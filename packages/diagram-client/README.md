@@ -392,10 +392,11 @@ startStockDiagram({ features: [new ContainerModule(bind => { bind(DiagramSurface
   Dialogram that understands `meta.surface` from one that does not: an older
   server leaves `modelChanged`'s `data` undefined, as a producer that sends
   none does. Require 0.9 once it is out.
-- The profile's `clientBehavior.initialView: 'fit'` makes the first view a
-  fit, done once the canvas has a size and `bounds()` answers: data that
-  comes later over `context.host` is waited for, as long as `boundsChanged()`
-  is called when it is in. A first view done before VS Code sized the
+- The first view is a fit no larger than drawn unless the profile's
+  `clientBehavior.initialView` says `'center'` (zoom 1) or `'fit'` (a fit that
+  may magnify). It is done once the canvas has a size and `bounds()` answers:
+  data that comes later over `context.host` is waited for, as long as
+  `boundsChanged()` is called when it is in. A first view done before VS Code sized the
   webview's frame (its canvas an iframe's default 300 × 150) is done once
   more when the frame takes its size. `clientBehavior.fitMaxZoom` caps how far that
   fit, Fit and `reveal` with `fit` zoom in (`1`: a small diagram opens at its
@@ -494,7 +495,9 @@ const MY_PROFILE: DiagramProfile = {
 
 What a reader may show and hide is declared by the profile or the model
 source (`DiagramProfile.viewOptions`, `GraphDocument.viewOptions`) and drawn
-by the platform under the palette's tools. A renderer of your own follows it
+by the platform under the palette's tools. The palette opens minimized until
+the reader opens it, and then as the reader last left it, in any diagram of
+the product. A renderer of your own follows it
 in the webview, with no round trip, by handling the action the platform
 dispatches each time what is checked changes (the first model that has the
 groups, a reader's click, a change the host made):

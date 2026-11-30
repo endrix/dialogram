@@ -2,7 +2,7 @@ import { CenterAction, FitToScreenAction, type Action } from '@eclipse-glsp/prot
 import { TYPES, type IActionDispatcher } from '@eclipse-glsp/client';
 import { inject, injectable, optional, postConstruct } from 'inversify';
 import { DiagramSurfaceHost, type ViewportRoot } from './diagram-surface-host';
-import { clientBehavior } from './profile';
+import { clientBehavior, fitMaxZoom } from './profile';
 
 /** The viewport a view was set with, to tell whether the reader has moved it since. */
 type Snapshot = { zoom: number; scroll: { x: number; y: number } };
@@ -14,16 +14,26 @@ function sameViewport(a: Snapshot, b: Snapshot): boolean {
     return a.zoom === b.zoom && a.scroll.x === b.scroll.x && a.scroll.y === b.scroll.y;
 }
 
-/** What the first view of a diagram is: the profile's `clientBehavior.initialView`, centre by default. */
+/**
+ * What the first view of a diagram is: the profile's `clientBehavior.initialView`.
+ * `center` centres it at zoom 1, and `fit` fits it as Fit does. A profile
+ * that names neither has it fitted no larger than drawn: a drawing that fits
+ * at zoom 1 is shown at zoom 1, and a larger one is made smaller until it
+ * fits, rather than cut at both sides.
+ */
 export function initialViewAction(view: unknown): Action {
-    return view === 'fit'
-        ? FitToScreenAction.create([], { animate: false })
-        : CenterAction.create([], { animate: false });
+    if (view === 'center') {
+        return CenterAction.create([], { animate: false });
+    }
+    if (view === 'fit') {
+        return FitToScreenAction.create([], { animate: false });
+    }
+    return FitToScreenAction.create([], { animate: false, maxZoom: Math.min(1, fitMaxZoom() ?? 1) });
 }
 
 /**
- * Shows a view the first time it is set: centred at zoom 1, or fitted when the
- * profile asks for it (`clientBehavior.initialView: 'fit'`).
+ * Shows a view the first time it is set: fitted no larger than drawn, or as
+ * the profile asks (`clientBehavior.initialView`, `initialViewAction`).
  *
  * Which views that is, is decided by `ViewportPreservingSetModelCommand`: a view
  * never shown in this editor gets a first view, a view navigated back to returns
