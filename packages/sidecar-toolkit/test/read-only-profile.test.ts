@@ -302,6 +302,25 @@ describe('openability by predicate', () => {
         })).sourceMarker).toBeDefined();
     });
 
+    it('reads an open file\'s unsaved text, as the button the platform shows from it does', async () => {
+        const dir = tempDir();
+        armLogs(dir);
+        const file = path.join(dir, 'typed.doc.txt');
+        fs.writeFileSync(file, 'unit one\n');
+        const p = createSidecarDiagramProfile(editableInput({
+            openability: { predicate: (text) => text.startsWith('%% diagram') }
+        }));
+        await expect(p.canOpenSource!(vscode.Uri.file(file), {})).resolves.toBe(false);
+        (vscodeMock.workspace as Record<string, unknown>).textDocuments = [
+            { uri: vscode.Uri.file(file), getText: () => '%% diagram\nunit one\n' }
+        ];
+        try {
+            await expect(p.canOpenSource!(vscode.Uri.file(file), {})).resolves.toBe(true);
+        } finally {
+            vscodeMock.resetWorkspace();
+        }
+    });
+
     it('is the openability a read-only profile may have', async () => {
         const dir = tempDir();
         const { sidecarLog } = armLogs(dir);

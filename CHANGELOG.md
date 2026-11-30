@@ -13,7 +13,9 @@ platform API version.
   says whether a file's text is the product's. The platform keeps the paths of
   the open files that pass in the context key `<key>.diagramSources`, asked as
   a file opens, a moment after its text changes and dropped when it closes, so
-  the button's `when` clause reads `resourcePath in <key>.diagramSources`.
+  the button's `when` clause reads `resourcePath in <key>.diagramSources`
+  (with `|| !<key>.diagramSources`, a Dialogram older than the key shows the
+  button on every file of the extension, as before).
   Where the profile gives no `canOpenSource`, the marker decides that too.
   sidecar-toolkit passes `openability.predicate` as the marker, and writes
   one for a Python product from data, `openability.python: { packages,

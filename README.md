@@ -162,7 +162,13 @@ becomes the profile's `sourceMarker`, and the platform keeps the open files
 whose text passes in the context key `<key>.diagramSources`. A product that
 shares its extension with others (every Python product draws `.py` files)
 writes its button's `when` clause as
-`resourcePath in <key>.diagramSources && !activeCustomEditorId`. A Python
+`resourceExtname == .ext && (resourcePath in <key>.diagramSources || !<key>.diagramSources) && !activeCustomEditorId`.
+The key is set as soon as the product activates, an empty list when no open
+file passes, so the second half holds only where it was never set: under a
+Dialogram older than the key, or before the product has activated, the button
+shows on every file of the extension, as it did before, and a click activates
+the product, whose own check then decides. The key is kept only for a profile
+with a marker. A Python
 product gives its predicate as data,
 `openability: { python: { packages: ['pkg'], decorators: ['network'] } }`:
 a file is its own when it imports one of the packages and uses one of the

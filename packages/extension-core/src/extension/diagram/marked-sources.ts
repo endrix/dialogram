@@ -63,23 +63,39 @@ export interface MarkedSourcesHost {
 }
 
 /**
- * The marker's answer for a document, or undefined for a document it is not
- * asked about: one not on disk (a diff's original, an output, an untitled
- * file), or of another extension. A diagram opens on a file on disk alone.
+ * Whether the marker is asked about a document at all: not about one that is
+ * not on disk (a diff's original, an output, an untitled file), nor one of
+ * another extension. A diagram opens on a file on disk alone.
  */
+function isAsked(document: MarkedSourceDocument, sourceExtensions: readonly string[] | undefined): boolean {
+    return document.uri.scheme === 'file' && matchesSourceExtension(document.uri.fsPath, sourceExtensions);
+}
+
+/** The marker's answer for a document, or undefined for a document it is not asked about. */
 export function markedPathOf(
     document: MarkedSourceDocument,
     marker: DiagramSourceMarker,
     sourceExtensions: readonly string[] | undefined
 ): { path: string; passes: boolean } | undefined {
-    if (document.uri.scheme !== 'file') {
+    if (!isAsked(document, sourceExtensions)) {
         return undefined;
     }
     const path = document.uri.fsPath;
-    if (!matchesSourceExtension(path, sourceExtensions)) {
-        return undefined;
-    }
     return { path, passes: passesMarker(marker, document.getText(), path) };
+}
+
+/**
+ * The spellings a `when` clause may compare a path in. `Uri.fsPath` writes a
+ * Windows drive letter in lower case, and `resourcePath` keeps the case the
+ * file was opened with, so a path with a drive letter is kept in both.
+ */
+export function pathSpellings(path: string): string[] {
+    const drive = /^([a-zA-Z]):/.exec(path);
+    if (!drive) {
+        return [path];
+    }
+    const rest = path.slice(1);
+    return [`${drive[1].toLowerCase()}${rest}`, `${drive[1].toUpperCase()}${rest}`];
 }
 
 function passesMarker(marker: DiagramSourceMarker, text: string, path: string): boolean {
@@ -103,13 +119,24 @@ export function trackMarkedSources(host: MarkedSourcesHost): Disposable & { path
     const timers = new Map<string, ReturnType<typeof setTimeout>>();
     let published: string | undefined;
 
-    const paths = (): string[] => [...new Set(passing.values())].sort();
+    const paths = (): string[] => [...new Set([...passing.values()].flatMap(pathSpellings))].sort();
     const publish = (): void => {
         const list = paths();
         const shown = JSON.stringify(list);
-        if (shown !== published) {
-            published = shown;
-            void host.setContext(host.contextKey, list);
+        if (shown === published) {
+            return;
+        }
+        published = shown;
+        // A key that was not set is set again at the next change.
+        const notSet = (): void => {
+            if (published === shown) {
+                published = undefined;
+            }
+        };
+        try {
+            Promise.resolve(host.setContext(host.contextKey, list)).catch(notSet);
+        } catch {
+            notSet();
         }
     };
     const ask = (document: MarkedSourceDocument): void => {
@@ -142,6 +169,11 @@ export function trackMarkedSources(host: MarkedSourcesHost): Disposable & { path
         // Typing asks once the typing stops: a pattern over a large file on
         // every keystroke is work nobody waits for.
         host.onDidChange(document => {
+            // An output, a diff's original or a file of another extension
+            // changes nothing here: no wait is armed for it.
+            if (!isAsked(document, host.sourceExtensions)) {
+                return;
+            }
             const key = document.uri.toString();
             cancel(key);
             timers.set(
@@ -170,6 +202,9 @@ export function trackMarkedSources(host: MarkedSourcesHost): Disposable & { path
             for (const subscription of subscriptions) {
                 subscription.dispose();
             }
+            // No runtime is behind the buttons any more: none is shown.
+            passing.clear();
+            publish();
         }
     };
 }
@@ -177,7 +212,9 @@ export function trackMarkedSources(host: MarkedSourcesHost): Disposable & { path
 /**
  * The openability check a marker gives a profile with no `canOpenSource` of
  * its own: the file's open text, unsaved edits included, or else its text on
- * disk. A file that cannot be read, or of another extension, is refused.
+ * disk. A file the marker is not asked about (not on disk, unreadable, or of
+ * another extension) answers undefined, unknown, and the caller's default
+ * decides, as with no marker.
  */
 export function markerOpenabilityCheck(
     marker: DiagramSourceMarker,
@@ -187,7 +224,7 @@ export function markerOpenabilityCheck(
     return async uri => {
         const read = await readText(uri.toString()).catch(() => undefined);
         if (!read || !matchesSourceExtension(read.path, sourceExtensions)) {
-            return false;
+            return undefined;
         }
         return passesMarker(marker, read.text, read.path);
     };

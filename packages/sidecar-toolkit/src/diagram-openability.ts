@@ -162,13 +162,27 @@ export interface PredicateOpenabilityConfig {
 }
 
 /**
+ * A file's text as the reader sees it: an open document's, unsaved edits
+ * included, else the file on disk. The platform shows the product's button
+ * from the open text (the profile's `sourceMarker`), so the open decides from
+ * the same text, or a decorator typed and not saved would show a button that
+ * opens the file as text.
+ */
+async function readOpenOrSaved(filePath: string): Promise<string> {
+    const open = (vscode.workspace.textDocuments ?? []).find(
+        document => document.uri.scheme === 'file' && document.uri.fsPath === filePath
+    );
+    return open ? open.getText() : fs.readFile(filePath, 'utf-8');
+}
+
+/**
  * The openability check decided by a {@link DiagramOpenabilityPredicate}: the
  * toolkit reads the file and calls the predicate with its text and path. No
  * sidecar probe and no decorator scan run; a file with none of the extensions,
  * one that cannot be read, or a predicate that throws, answers `false`.
  */
 export function createPredicateOpenabilityCheck(cfg: PredicateOpenabilityConfig): DiagramOpenabilityCheck {
-    const readFile = cfg.readFile ?? (async (p: string) => fs.readFile(p, 'utf-8'));
+    const readFile = cfg.readFile ?? readOpenOrSaved;
     return async (uri) => {
         const targetUri = vscode.Uri.parse(uri.toString());
         if (targetUri.scheme !== 'file' || !hasSourceExtension(targetUri.fsPath, cfg)) {

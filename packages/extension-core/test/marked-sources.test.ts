@@ -5,6 +5,7 @@ import {
     markedPathOf,
     markedSourcesContextKey,
     markerOpenabilityCheck,
+    pathSpellings,
     trackMarkedSources,
     type MarkedSourceDocument
 } from '../src/extension/diagram/marked-sources';
@@ -21,7 +22,10 @@ function doc(path: string, text: string, scheme = 'file'): MarkedSourceDocument 
 }
 
 /** A host whose events the test fires, and the context it was given. */
-function harness(open: MarkedSourceDocument[], options: { marker?: (text: string, file: string) => boolean } = {}) {
+function harness(
+    open: MarkedSourceDocument[],
+    options: { marker?: (text: string, file: string) => boolean; setContext?: (key: string, paths: string[]) => unknown } = {}
+) {
     const listeners = {
         open: [] as Array<(d: MarkedSourceDocument) => void>,
         change: [] as Array<(d: MarkedSourceDocument) => void>,
@@ -36,7 +40,10 @@ function harness(open: MarkedSourceDocument[], options: { marker?: (text: string
         contextKey: 'prod.diagramSources',
         marker: options.marker ?? marker,
         sourceExtensions: ['.py'],
-        setContext: (key, paths) => sets.push({ key, paths }),
+        setContext: (key, paths) => {
+            sets.push({ key, paths });
+            return options.setContext?.(key, paths);
+        },
         documents: () => open,
         onDidOpen: on(listeners.open),
         onDidChange: on(listeners.change),
@@ -133,15 +140,43 @@ describe('the marked sources', () => {
         expect(h.tracker.paths()).toEqual([]);
     });
 
-    it('lets go of its listeners and its pending asks when disposed', () => {
+    it('lets go of its listeners and its pending asks when disposed, and shows no button after', () => {
         const a = doc('/w/a.py', 'plain');
-        const h = harness([a]);
+        const b = doc('/w/b.py', '@mine');
+        const h = harness([a, b]);
         a.text = '@mine';
         h.change(a);
         h.tracker.dispose();
         vi.advanceTimersByTime(300);
         expect(h.listenerCount()).toBe(0);
         expect(h.tracker.paths()).toEqual([]);
+        expect(h.sets.at(-1)?.paths).toEqual([]);
+    });
+
+    it('keeps a Windows path in both spellings of its drive letter', () => {
+        expect(pathSpellings('c:\\w\\a.py')).toEqual(['c:\\w\\a.py', 'C:\\w\\a.py']);
+        expect(pathSpellings('/w/a.py')).toEqual(['/w/a.py']);
+        const h = harness([doc('c:\\w\\a.py', '@mine')]);
+        expect(h.tracker.paths()).toEqual(['C:\\w\\a.py', 'c:\\w\\a.py']);
+    });
+
+    it('arms no wait for a change to a document it is never asked about', () => {
+        const h = harness([]);
+        h.change(doc('/w/out', 'line', 'output'));
+        h.change(doc('/w/notes.txt', '@mine'));
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('sets the key again after a set that failed, though the list did not change', async () => {
+        let fail = true;
+        const h = harness([doc('/w/a.py', '@mine')], {
+            setContext: () => (fail ? Promise.reject(new Error('no window')) : undefined)
+        });
+        fail = false;
+        await Promise.resolve();
+        await Promise.resolve();
+        h.open(doc('/w/b.py', 'plain'));
+        expect(h.sets.map(s => s.paths)).toEqual([['/w/a.py'], ['/w/a.py']]);
     });
 });
 
@@ -157,13 +192,13 @@ describe('the openability a marker gives', () => {
         expect(await check('file:///w/b.py', {})).toBe(false);
     });
 
-    it('refuses a file it cannot read, or of another extension', async () => {
+    it('leaves a file it cannot read, or of another extension, to the default (unknown)', async () => {
         const check = markerOpenabilityCheck(marker, ['.py'], read({ '/w/c.txt': '@mine' }));
-        expect(await check('file:///w/missing.py', {})).toBe(false);
-        expect(await check('file:///w/c.txt', {})).toBe(false);
+        expect(await check('file:///w/missing.py', {})).toBeUndefined();
+        expect(await check('file:///w/c.txt', {})).toBeUndefined();
         const failing = markerOpenabilityCheck(marker, ['.py'], async () => {
             throw new Error('EACCES');
         });
-        expect(await failing('file:///w/a.py', {})).toBe(false);
+        expect(await failing('file:///w/a.py', {})).toBeUndefined();
     });
 });

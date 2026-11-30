@@ -16,7 +16,10 @@
  *
  * It is a pattern over the text, not a parse: an import or a decorator written
  * at the start of a line inside a string counts too. That costs a button on a
- * file that draws nothing, and nothing more.
+ * file that draws nothing, and nothing more. A relative import (`from .x
+ * import name`) is not taken: it names a module of the file's own package,
+ * which the pattern cannot tell from another's, and a product's own sources
+ * import it by its name.
  */
 import type { DiagramOpenabilityPredicate } from './diagram-openability.js';
 
