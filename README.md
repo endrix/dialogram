@@ -181,7 +181,7 @@ CSP, esbuild options, timing constraints) is in
 ## The `DiagramProfile` contract
 
 `packages/extension-core/src/api.ts` is the single source of truth
-(`DIALOGRAM_API_VERSION = '0.8.0'`). A profile carries, in outline:
+(`DIALOGRAM_API_VERSION = '0.9.0'`). A profile carries, in outline:
 
 | Group | Fields |
 | --- | --- |
@@ -265,7 +265,7 @@ below.
 
 Pre-1.0, **major.minor must match exactly** — a minor bump may break.
 Consumers must call `isApiVersionCompatible(api.apiVersion)` at activation
-and fail with an actionable message. `0.8.0` is the contract described
+and fail with an actionable message. `0.9.0` is the contract described
 here.
 
 ## The bundle-boundary law
@@ -410,7 +410,7 @@ consumer's profile input — never to extend the allow-list.
 ## Status
 
 The DiagramProfile v2 program (fully neutral core, sidecar toolkit, client
-library, first library-mode consumer) is complete; the API is at `0.8.0`. Known open items: a
+library, first library-mode consumer) is complete; the API is at `0.9.0`. Known open items: a
 `DiagramProfile.diagramType` field, publishing the `@dialogram/api` npm
 package and the Marketplace publisher, and passing `opencodePath` into the
 ACP client explicitly instead of via the environment.

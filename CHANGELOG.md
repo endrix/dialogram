@@ -6,13 +6,25 @@ platform API version.
 
 ## [Unreleased]
 
-**Release:** this release must bump `DIALOGRAM_API_VERSION` to 0.9 and ship
-with products built against it: its API removals (#127, #129), the stock
-bundle's dropping the agent workflow UI (#137) and the `@viewer` opener
-(#141), and the server's no longer answering agent discovery (#139), need a
-product still at 0.8 to fail its version check rather than run against what
-it no longer has; and a product that uses its profile's `runCli` needs a
-platform that hands it one.
+## [0.9.0] - 2026-11-30
+
+What a product needs to draw its own diagrams and run its own code: its own
+webview bundle on contribution points (what a double-click opens, the
+property panel, the annotation wizard), a diagram surface the product draws,
+symbols and buses, nodes opened in place, automata, views of an instance,
+groups pinned or laid out in rows, the launcher, a product's host code
+running its CLI as a run does (`runCli`), CLI variables from settings,
+images in the chat and `/untangle`; plus a first view that fits, a zoom
+range per profile, and a loading diagram that says what it is doing.
+(#109-#256)
+
+The minor bump is a break: the API loses members (#127, #129), the stock
+bundle no longer carries the agent workflow UI (#137) or the `@viewer`
+opener (#141), and the server no longer answers agent discovery (#139). A
+product still at 0.8 must fail its version check rather than run against
+what it no longer has. **Consumers must raise
+`EXPECTED_DIALOGRAM_API_VERSION` to `0.9.0`** in their `extension/main.ts`,
+or the platform refuses to load for them.
 
 ### Removed
 
