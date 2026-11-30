@@ -271,6 +271,56 @@ describe('openability by predicate', () => {
         expect(fs.existsSync(sidecarLog)).toBe(false);
     });
 
+    it('is the source marker the platform keeps the product\'s open files by', () => {
+        const predicate = (text: string) => text.startsWith('%% diagram');
+        const p = createSidecarDiagramProfile(editableInput({ openability: { predicate } }));
+        expect(p.sourceMarker).toBe(predicate);
+        // A probe answers nothing for an open file's text: no marker then.
+        expect(createSidecarDiagramProfile(editableInput({ openability: { probeOp: 'exportGraph' } })).sourceMarker)
+            .toBeUndefined();
+    });
+
+    it('is written from the packages and decorators of a Python product, and calls no sidecar', async () => {
+        const dir = tempDir();
+        const { sidecarLog } = armLogs(dir);
+        const drawn = path.join(dir, 'drawn.doc.txt');
+        const types = path.join(dir, 'types.doc.txt');
+        fs.writeFileSync(drawn, 'from lab.units import diagram\n\n@diagram\ndef top():\n    pass\n');
+        fs.writeFileSync(types, 'from lab.units import Token\n\nT = Token(int)\n');
+        const p = createSidecarDiagramProfile(editableInput({
+            openability: { probeOp: 'exportGraph', python: { packages: ['lab.units'], decorators: ['diagram'] } }
+        }));
+
+        await expect(p.canOpenSource!(vscode.Uri.file(drawn), {})).resolves.toBe(true);
+        await expect(p.canOpenSource!(vscode.Uri.file(types), {})).resolves.toBe(false);
+        expect(p.sourceMarker?.(fs.readFileSync(drawn, 'utf8'), drawn)).toBe(true);
+        expect(p.sourceMarker?.(fs.readFileSync(types, 'utf8'), types)).toBe(false);
+        expect(fs.existsSync(sidecarLog)).toBe(false);
+        // A read-only profile may have it too.
+        expect(createSidecarDiagramProfile(readOnlyInput({
+            openability: { python: { packages: ['lab.units'], decorators: ['diagram'] } }
+        })).sourceMarker).toBeDefined();
+    });
+
+    it('reads an open file\'s unsaved text, as the button the platform shows from it does', async () => {
+        const dir = tempDir();
+        armLogs(dir);
+        const file = path.join(dir, 'typed.doc.txt');
+        fs.writeFileSync(file, 'unit one\n');
+        const p = createSidecarDiagramProfile(editableInput({
+            openability: { predicate: (text) => text.startsWith('%% diagram') }
+        }));
+        await expect(p.canOpenSource!(vscode.Uri.file(file), {})).resolves.toBe(false);
+        (vscodeMock.workspace as Record<string, unknown>).textDocuments = [
+            { uri: vscode.Uri.file(file), getText: () => '%% diagram\nunit one\n' }
+        ];
+        try {
+            await expect(p.canOpenSource!(vscode.Uri.file(file), {})).resolves.toBe(true);
+        } finally {
+            vscodeMock.resetWorkspace();
+        }
+    });
+
     it('is the openability a read-only profile may have', async () => {
         const dir = tempDir();
         const { sidecarLog } = armLogs(dir);

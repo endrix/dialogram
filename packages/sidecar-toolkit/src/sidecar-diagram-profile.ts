@@ -38,6 +38,7 @@ import {
 } from './diagram-openability.js';
 import { createSidecarEditBackend } from './chat-edit-backend.js';
 import { createPythonNavigationProvider } from './python-navigation.js';
+import { pythonDecoratorMarker, type PythonSourceMarkerSpec } from './python-source-marker.js';
 import { registerSidecarCommands } from './sidecar-commands.js';
 import { runCli, type CliRunResult } from './cli-invocation.js';
 import { resolveRunRoot } from './run-root.js';
@@ -308,7 +309,10 @@ export interface SidecarProfileInput {
          * decides alone: no sidecar probe and no decorator scan run, whatever
          * else is set here (and it is the only form a `readOnly` profile may
          * probe with). A closure crosses the extension API, so it threads
-         * straight into the profile's `canOpenSource`.
+         * straight into the profile's `canOpenSource`, and into its
+         * `sourceMarker`: the platform then keeps `<key>.diagramSources`, the
+         * open files that pass, for the `when` clause of the product's
+         * Open Diagram button.
          *
          * It should be synchronous and cheap -- it runs on every candidate file
          * before anything is on screen -- and look only at the text it is given
@@ -318,6 +322,15 @@ export interface SidecarProfileInput {
          * it is called.
          */
         predicate?: DiagramOpenabilityPredicate;
+        /**
+         * The predicate of a Python product, as data: a file is the
+         * product's when it imports one of `packages` and uses one of
+         * `decorators` (`{ packages: ['pkg'], decorators: ['network'] }`).
+         * The toolkit writes the predicate (`python-source-marker.ts`), so a
+         * product keeps to type-only imports of the toolkit. `predicate`
+         * wins when both are given.
+         */
+        python?: PythonSourceMarkerSpec;
     };
 
     /**
@@ -602,10 +615,14 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             + 'a read-only profile reads its graph from the CLI and never spawns a sidecar.'
         );
     }
-    if (readOnly && input.openability?.probeOp && !input.openability.predicate) {
+    // The product's own answer: its predicate, or the one its Python imports
+    // and decorators give.
+    const openabilityPredicate = input.openability?.predicate
+        ?? (input.openability?.python ? pythonDecoratorMarker(input.openability.python) : undefined);
+    if (readOnly && input.openability?.probeOp && !openabilityPredicate) {
         throw new Error(
             'createSidecarDiagramProfile: readOnly cannot probe a sidecar for openability (openability.probeOp); '
-            + 'use openability.predicate or openability.decoratorName.'
+            + 'use openability.predicate, openability.python or openability.decoratorName.'
         );
     }
 
@@ -615,9 +632,9 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
 
     // The product's predicate decides alone when given; otherwise the sidecar
     // probe and the decorator scan, as before.
-    const canOpenSource = input.openability?.predicate
+    const canOpenSource = openabilityPredicate
         ? createPredicateOpenabilityCheck({
-            predicate: input.openability.predicate,
+            predicate: openabilityPredicate,
             sourceExtension: primarySourceExtension,
             sourceExtensions
         })
@@ -901,6 +918,9 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
         // platform then navigates straight to the referenced target.
         navigation: input.navigation === 'python' ? createPythonNavigationProvider() : undefined,
         canOpenSource,
+        // The same answer, asked of each open file, for the buttons that
+        // open the diagram (`resourcePath in <key>.diagramSources`).
+        sourceMarker: openabilityPredicate,
         editBackend,
         // Sidecar-backed products ship the in-host GLSP-MCP server on; the
         // per-user rollback lever is the `dialogram.chat.useGlspMcp` setting

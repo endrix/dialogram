@@ -435,6 +435,14 @@ export type DiagramOpenabilityCheck = (
 ) => Promise<boolean | undefined>;
 
 /**
+ * Whether a source's text is the product's own: a file of the product's
+ * extensions can be another product's too, since several products can draw
+ * the files of one language. `file` is the file's path. Synchronous and
+ * cheap: a pattern over the text, no I/O and no process.
+ */
+export type DiagramSourceMarker = (text: string, file: string) => boolean;
+
+/**
  * Host-side seam: the webview bundle a diagram profile serves. DATA ONLY
  * (SP2c bundle-boundary lesson): every field is a URI/path STRING — never a
  * code object (no ContainerModule, class, or closure). Paths are absolute fs
