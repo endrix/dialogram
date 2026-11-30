@@ -73,6 +73,7 @@ import {
     parseNavigationTrailArg as sharedParseNavigationTrailArg,
     parseStringListArg,
     viewRequestOf,
+    withAnsweredView,
     deriveTrailFallback as sharedDeriveTrailFallback
 } from './graph-load-request-options';
 import { DIAGRAM_MODEL_SOURCE } from './model-source-token';
@@ -656,6 +657,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         perf?: GraphLoadPerf,
         current?: { positions: Map<string, { x: number; y: number }>; routes: Map<string, { x: number; y: number }[]> }
     ): Promise<void> {
+        // A file that is one unit's view and nothing else is answered with
+        // that view, asked or not: shown, kept and edited as that view.
+        opts = withAnsweredView(opts, doc);
         const workflowRelationshipInfo = await this.getWorkflowRelationshipInfo(filePath);
         perf?.mark('relInfo');
         const localWorkflowNames = workflowRelationshipInfo.workflowNames;

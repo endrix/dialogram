@@ -162,8 +162,9 @@ becomes the profile's `sourceMarker`, and the platform keeps the open files
 whose text passes in the context key `<key>.diagramSources`. A product that
 shares its extension with others (every Python product draws `.py` files)
 writes its button's `when` clause as
-`resourceExtname == .ext && (resourcePath in <key>.diagramSources || !<key>.diagramSources) && !activeCustomEditorId`.
-The key is set as soon as the product activates, an empty list when no open
+`resourceExtname == .ext && resourcePath in <key>.diagramSources && !activeCustomEditorId || resourceExtname == .ext && !<key>.diagramSources && !activeCustomEditorId`,
+with no parentheses, which an older VS Code does not parse in a `when`
+clause (`&&` binds before `||` in every version). The key is set as soon as the product activates, an empty list when no open
 file passes, so the second half holds only where it was never set: under a
 Dialogram older than the key, or before the product has activated, the button
 shows on every file of the extension, as it did before, and a click activates
