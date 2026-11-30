@@ -1,10 +1,10 @@
 // What a product's own code compiles against the API.
 //
-// The API version stays 0.8.0 until the release, so a product built against
-// this API can meet an installed Dialogram that reports 0.8.0 and predates a
-// member. A member the platform hands a product (on the handle, and on any
-// other object it gives one) is therefore optional, as `runCli` is, and the
-// product checks for it before calling. And a product that stubs the handle
+// The members added while the API stayed at 0.8.0 are optional, as `runCli`
+// is: a product built against the API then could meet an installed Dialogram
+// that reported 0.8.0 and predated one, so it checks for a member the
+// platform hands it (on the handle, and on any other object it gives one)
+// before calling. And a product that stubs the handle
 // in its own tests, with only what an older API had, still compiles: under
 // `strict`, as a product's build is.
 import { beforeAll, describe, expect, it } from 'vitest';
