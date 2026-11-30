@@ -364,6 +364,24 @@ export function withTrailView(sourceUri: string, opts: Record<string, unknown>):
 }
 
 /**
+ * A request's options with the view its answer says it drew, when the request
+ * names none.
+ *
+ * A producer may answer a file that holds one unit's view and nothing else
+ * (no structure to draw) with that view, asked or not, and say so in the
+ * document's `meta.view`. The view is then the one shown, as if it had been
+ * asked for: the root says it, its layout is kept under the view's key, and
+ * an edit made in it names it. A view the request names is never replaced.
+ */
+export function withAnsweredView(opts: Record<string, unknown>, doc: unknown): Record<string, unknown> {
+    if (parseViewArg(opts[VIEW_ARG]) !== undefined) {
+        return opts;
+    }
+    const answered = parseViewArg((doc as { graph?: { meta?: Record<string, unknown> } } | undefined)?.graph?.meta?.['view']);
+    return answered === undefined ? opts : { ...opts, [VIEW_ARG]: answered };
+}
+
+/**
  * Derive a graph-source fallback (root workflow file + instance path) from the cross-file
  * breadcrumb trail when the caller didn't explicitly supply `cal:graphSourceUri`.
  */

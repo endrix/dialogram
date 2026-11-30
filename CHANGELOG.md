@@ -8,14 +8,21 @@ platform API version.
 
 ### Added
 
+- A producer may answer a file that is one unit's view and nothing else with
+  that view, asked or not, and say so in the document's `meta.view`. The view
+  is then the one shown, as if it had been asked for: the root says it
+  (`wf:view`), its layout is kept under the view's key, and an edit made in it
+  names it. A view the request names is never replaced.
 - A product's Open Diagram button can show on its own files alone, where
   several products share an extension. A profile's `sourceMarker(text, file)`
   says whether a file's text is the product's. The platform keeps the paths of
   the open files that pass in the context key `<key>.diagramSources`, asked as
   a file opens, a moment after its text changes and dropped when it closes, so
   the button's `when` clause reads `resourcePath in <key>.diagramSources`
-  (with `|| !<key>.diagramSources`, a Dialogram older than the key shows the
-  button on every file of the extension, as before).
+  (with a second half, `... || resourceExtname == .ext &&
+  !<key>.diagramSources ...`, a Dialogram older than the key shows the
+  button on every file of the extension, as before; the README has the
+  clause, without parentheses, which an older VS Code does not parse).
   Where the profile gives no `canOpenSource`, the marker decides that too.
   sidecar-toolkit passes `openability.predicate` as the marker, and writes
   one for a Python product from data, `openability.python: { packages,

@@ -754,9 +754,11 @@ export interface DiagramProfile {
    * too, from the file's open text or else from the file on disk.
    *
    * The key is set when the product activates, an empty list when no open
-   * file passes. So a clause that also reads `|| !<key>.diagramSources`
-   * holds that half only under a platform older than the key, where the
-   * button then shows on every file of the extension, as before.
+   * file passes. So a clause with a second half that reads
+   * `!<key>.diagramSources` holds that half only under a platform older than
+   * the key, where the button then shows on every file of the extension, as
+   * before. The README gives the clause, written without parentheses, which
+   * an older VS Code does not parse.
    *
    * It must be synchronous and cheap, since it runs on the extension host for
    * every such file the reader opens: a pattern over the text, no I/O and no
