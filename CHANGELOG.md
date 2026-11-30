@@ -6,29 +6,6 @@ platform API version.
 
 ## [Unreleased]
 
-### Added
-
-- A producer may answer a file that is one unit's view and nothing else with
-  that view, asked or not, and say so in the document's `meta.view`. The view
-  is then the one shown, as if it had been asked for: the root says it
-  (`wf:view`), its layout is kept under the view's key, and an edit made in it
-  names it. A view the request names is never replaced.
-- A product's Open Diagram button can show on its own files alone, where
-  several products share an extension. A profile's `sourceMarker(text, file)`
-  says whether a file's text is the product's. The platform keeps the paths of
-  the open files that pass in the context key `<key>.diagramSources`, asked as
-  a file opens, a moment after its text changes and dropped when it closes, so
-  the button's `when` clause reads `resourcePath in <key>.diagramSources`
-  (with a second half, `... || resourceExtname == .ext &&
-  !<key>.diagramSources ...`, a Dialogram older than the key shows the
-  button on every file of the extension, as before; the README has the
-  clause, without parentheses, which an older VS Code does not parse).
-  Where the profile gives no `canOpenSource`, the marker decides that too.
-  sidecar-toolkit passes `openability.predicate` as the marker, and writes
-  one for a Python product from data, `openability.python: { packages,
-  decorators }`: an import of one of its packages, and one of its decorators,
-  bare, through the module or under another name.
-
 ## [0.9.0] - 2026-11-30
 
 What a product needs to draw its own diagrams and run its own code: its own
@@ -37,9 +14,10 @@ property panel, the annotation wizard), a diagram surface the product draws,
 symbols and buses, nodes opened in place, automata, views of an instance,
 groups pinned or laid out in rows, the launcher, a product's host code
 running its CLI as a run does (`runCli`), CLI variables from settings,
-images in the chat and `/untangle`; plus a first view that fits, a zoom
-range per profile, and a loading diagram that says what it is doing.
-(#109-#256)
+images in the chat and `/untangle`, and an Open Diagram button on a
+product's own files alone; plus a first view that fits, a zoom range per
+profile, a view the producer answers with shown as asked, and a loading
+diagram that says what it is doing. (#109-#259)
 
 The minor bump is a break: the API loses members (#127, #129), the stock
 bundle no longer carries the agent workflow UI (#137) or the `@viewer`
@@ -113,6 +91,26 @@ or the platform refuses to load for them.
 
 ### Added
 
+- A producer may answer a file that is one unit's view and nothing else with
+  that view, asked or not, and say so in the document's `meta.view`. The view
+  is then the one shown, as if it had been asked for: the root says it
+  (`wf:view`), its layout is kept under the view's key, and an edit made in it
+  names it. A view the request names is never replaced.
+- A product's Open Diagram button can show on its own files alone, where
+  several products share an extension. A profile's `sourceMarker(text, file)`
+  says whether a file's text is the product's. The platform keeps the paths of
+  the open files that pass in the context key `<key>.diagramSources`, asked as
+  a file opens, a moment after its text changes and dropped when it closes, so
+  the button's `when` clause reads `resourcePath in <key>.diagramSources`
+  (with a second half, `... || resourceExtname == .ext &&
+  !<key>.diagramSources ...`, a Dialogram older than the key shows the
+  button on every file of the extension, as before; the README has the
+  clause, without parentheses, which an older VS Code does not parse).
+  Where the profile gives no `canOpenSource`, the marker decides that too.
+  sidecar-toolkit passes `openability.predicate` as the marker, and writes
+  one for a Python product from data, `openability.python: { packages,
+  decorators }`: an import of one of its packages, and one of its decorators,
+  bare, through the module or under another name.
 - **A server can name the view its model is** (`VIEWPORT_KEY_ARG`, the
   root arg `wf:viewportKey`, in `@dialogram/shared`). The viewport of a
   model set again was kept only for a root that names its source and
