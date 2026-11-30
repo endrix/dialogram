@@ -44,7 +44,7 @@ describe('the view a request is shown as', () => {
 });
 
 /** Load `document` as a request with `opts`; the root built and the layout keys asked. */
-async function load(document: unknown, opts: Record<string, unknown>): Promise<{ root?: any; layoutKeys: string[] }> {
+async function load(document: unknown, opts: Record<string, unknown>): Promise<{ root?: any; layoutKeys: string[]; askedAgain?: Record<string, unknown> }> {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'answered-view-'));
     const file = path.join(dir, 'counter.py');
     await fs.writeFile(file, '# counter\n');
@@ -55,6 +55,9 @@ async function load(document: unknown, opts: Record<string, unknown>): Promise<{
     const storage: any = new (WorkflowSourceModelStorage as any)();
     storage.storageOptions = { settingsNamespace: 'wf', operationPrefix: 'wf' };
     storage.ensureModelSource = () => undefined;
+    // The callers' refresh, which loads the file again with the options it is given.
+    let askedAgain: Record<string, unknown> | undefined;
+    storage.scheduleDeferredCallerDiscovery = (...args: unknown[]) => { askedAgain = args[4] as Record<string, unknown>; };
     storage.modelState = {
         root: undefined,
         set: (k: string, v: unknown) => state.set(k, v),
@@ -65,7 +68,8 @@ async function load(document: unknown, opts: Record<string, unknown>): Promise<{
         loadLayout: async (_file: string, key: string) => { layoutKeys.push(key); return undefined; },
         loadEdgeRoutes: async () => undefined,
         loadPortBuses: async () => undefined,
-        loadPortOrders: async () => undefined
+        loadPortOrders: async () => undefined,
+        loadUnwrittenStates: async () => undefined
     };
     try {
         await storage.finishLoadFromDoc(document, uri, file, { sourceUri: uri, ...opts });
@@ -73,19 +77,24 @@ async function load(document: unknown, opts: Record<string, unknown>): Promise<{
         // Past the root the load needs a live session; the root is what this tests.
     }
     await fs.rm(dir, { recursive: true, force: true });
-    return { root, layoutKeys };
+    return { root, layoutKeys, askedAgain };
 }
 
 describe('a file opened as the view its producer answered with', () => {
     it('is shown, kept and edited as that view', async () => {
-        const { root, layoutKeys } = await load(doc('actor'), {});
+        const { root, layoutKeys, askedAgain } = await load(doc('actor'), {});
+        expect(root).toBeDefined();
         expect(root?.args?.[VIEW_ARG]).toBe('actor');
         expect(root?.args?.[WorkflowDiagramMetadata.VIEW_REQUEST]).toEqual({ view: 'actor' });
         expect(layoutKeys).toEqual(['Counter@actor']);
+        // A load made again from here asks what was asked, not the view answered.
+        expect(askedAgain).toBeDefined();
+        expect(askedAgain?.[VIEW_ARG]).toBeUndefined();
     });
 
     it('is its structure when the answer names no view, as before', async () => {
         const { root, layoutKeys } = await load(doc(), {});
+        expect(root).toBeDefined();
         expect(root?.args?.[VIEW_ARG]).toBeUndefined();
         expect(root?.args?.[WorkflowDiagramMetadata.VIEW_REQUEST]).toEqual({});
         expect(layoutKeys).toEqual(['Counter']);

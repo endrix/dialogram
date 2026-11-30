@@ -658,8 +658,10 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         current?: { positions: Map<string, { x: number; y: number }>; routes: Map<string, { x: number; y: number }[]> }
     ): Promise<void> {
         // A file that is one unit's view and nothing else is answered with
-        // that view, asked or not: shown, kept and edited as that view.
-        opts = withAnsweredView(opts, doc);
+        // that view, asked or not: shown, kept and edited as that view. Only
+        // what is shown takes it; a request made again from here (the callers'
+        // refresh) asks what was asked.
+        const shown = withAnsweredView(opts, doc);
         const workflowRelationshipInfo = await this.getWorkflowRelationshipInfo(filePath);
         perf?.mark('relInfo');
         const localWorkflowNames = workflowRelationshipInfo.workflowNames;
@@ -706,7 +708,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // A view other than the structure draws other nodes: its layout is its
         // own, under the workflow's key with the view's suffix (an instance
         // layout already carries it from the trail's last crumb).
-        const view = parseViewArg(opts[VIEW_ARG]);
+        const view = parseViewArg(shown[VIEW_ARG]);
         if (view && !networkId.endsWith(`@${view}`)) {
             networkId = viewKey(networkId, view);
             if (fallbackLayout) {
@@ -908,7 +910,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         (gmodelRoot as any).args['wf:selectedWorkflow'] = workflowName || undefined;
         (gmodelRoot as any).args[RUNTIME_PROFILE_ARG] = this.storageOptions?.operationPrefix ?? '';
         (gmodelRoot as any).args['cal:networkName'] = workflowName || undefined;
-        const shownView = parseViewArg(opts[VIEW_ARG]);
+        const shownView = parseViewArg(shown[VIEW_ARG]);
         if (shownView) {
             (gmodelRoot as any).args[VIEW_ARG] = shownView;
         }
@@ -924,7 +926,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         (gmodelRoot as any).args['sourceUri'] = sourceUri;
         (gmodelRoot as any).args['wf:workflowFile'] = workflowFilePath;
         // What the view was asked for by, for an edit made in it to name the same.
-        (gmodelRoot as any).args[WorkflowDiagramMetadata.VIEW_REQUEST] = viewRequestOf(opts);
+        (gmodelRoot as any).args[WorkflowDiagramMetadata.VIEW_REQUEST] = viewRequestOf(shown);
         if (workflowName) {
             const workflowDefinitionRange = await this.getWorkflowDefinitionRange(workflowFilePath, workflowName);
             if (workflowDefinitionRange) {
