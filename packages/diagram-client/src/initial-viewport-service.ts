@@ -103,8 +103,10 @@ export class InitialViewportService {
 
     /**
      * @deprecated The first view is armed with the model's root (`arm`) and
-     * done once it can be right. Kept, with its old behaviour (the first view
-     * two frames from now, unconditionally), for a caller of the old name.
+     * done once it can be right. Kept for a caller of the old name, with its
+     * old timing (two frames from now, unconditionally). Despite its name it
+     * does the profile's first view (`initialViewAction`), which with no
+     * `initialView` is now a fit no larger than drawn, not a centre.
      */
     centerSoon(): void {
         this.later(() => {

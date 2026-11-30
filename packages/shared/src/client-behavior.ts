@@ -137,12 +137,13 @@ export interface DiagramClientBehavior {
     initialView?: 'center' | 'fit';
     /**
      * The largest zoom a fit takes, in CSS pixels per model unit: the first
-     * view's fit (`initialView: 'fit'`), Fit, and a surface's `reveal` with
-     * `fit`. A fit that names its own `maxZoom` keeps it. Absent, a fit
-     * zooms as far as the zoom range lets it, so a diagram of two small boxes
-     * opens magnified many times; `1` keeps it at its drawn size. Positive
-     * and finite, or it is ignored with a warning. The zoom limits win over
-     * it: a cap below `zoomLimits.min` fits at that minimum.
+     * view's fit (with no `initialView`, where it is never above 1 either,
+     * and with `'fit'`), Fit, and a surface's `reveal` with `fit`. A fit that
+     * names its own `maxZoom` keeps it. Absent, Fit and a `'fit'` first view
+     * zoom as far as the zoom range lets them, so a diagram of two small
+     * boxes is magnified many times; `1` keeps it at its drawn size.
+     * Positive and finite, or it is ignored with a warning. The zoom limits
+     * win over it: a cap below `zoomLimits.min` fits at that minimum.
      */
     fitMaxZoom?: number;
     /**
