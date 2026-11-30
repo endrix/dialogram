@@ -157,6 +157,17 @@ document. Openability can then be the product's own call,
 `openability.predicate: (text, file) => boolean`, a cheap synchronous look at
 the file's text that wins over the sidecar probe and the decorator scan.
 
+The same predicate decides where the product's Open Diagram button shows. It
+becomes the profile's `sourceMarker`, and the platform keeps the open files
+whose text passes in the context key `<key>.diagramSources`. A product that
+shares its extension with others (every Python product draws `.py` files)
+writes its button's `when` clause as
+`resourcePath in <key>.diagramSources && !activeCustomEditorId`. A Python
+product gives its predicate as data,
+`openability: { python: { packages: ['pkg'], decorators: ['network'] } }`:
+a file is its own when it imports one of the packages and uses one of the
+decorators.
+
 ### 2. Build-time library (custom views and model source)
 
 For a consumer with **fully custom views and its own model source**. Instead
@@ -189,7 +200,7 @@ CSP, esbuild options, timing constraints) is in
 | Commands | `commands` (21 consumer-owned command ids), `operationKinds` (port create/delete kind strings) |
 | Model & edits | `modelSource` factory, `edits` (`'read-only'` or a strategy with operation modules), `serverModules`, `serverDiagramModule` (library mode only), `storageOptions`, `supportsElementCreation` (`false` empties the creation palette) |
 | Client | `clientBehavior` (neutral capability flags injected into the webview), `clientAssets` (custom webview bundle — data only), `clientStylesheets` (the product's own stylesheets, served after the platform's — data only), `onWebviewMessage` (inbound message hook; its `ctx.revealRange(uri, range, { beside, preserveFocus })` opens a source over the diagram, or beside it) |
-| Features | `watch` (file globs, and `affects`: which open diagrams a changed file reloads), `onEditorOpened` / `onEditorClosed` (a file's first diagram editor opened, its last closed), `loadPhaseWords` (the product's words, or none, for the platform's loading steps), `navigation` (cross-file drill-down), `canOpenSource` (openability predicate), `editBackend` (chat mutation seam), `chat` (chat carry-overs), `runDriver` (factory receiving a `DiagramRunHost`), `statusSource` (node states from a report, shown on demand), `newSourceFile`, `viewOptions` (checkable groups of what a reader may show and hide, drawn in the palette; the reader's choices kept per file), `outline` (the rows of a `lazy` outline group, a page at a time: `page`, `locate`, `activate`) |
+| Features | `watch` (file globs, and `affects`: which open diagrams a changed file reloads), `onEditorOpened` / `onEditorClosed` (a file's first diagram editor opened, its last closed), `loadPhaseWords` (the product's words, or none, for the platform's loading steps), `navigation` (cross-file drill-down), `canOpenSource` (openability predicate), `sourceMarker` (whether a file's text is the product's, for its buttons), `editBackend` (chat mutation seam), `chat` (chat carry-overs), `runDriver` (factory receiving a `DiagramRunHost`), `statusSource` (node states from a report, shown on demand), `newSourceFile`, `viewOptions` (checkable groups of what a reader may show and hide, drawn in the palette; the reader's choices kept per file), `outline` (the rows of a `lazy` outline group, a page at a time: `page`, `locate`, `activate`) |
 
 Everything optional degrades gracefully: no `chat` → no chat backend, no
 `runDriver` → no run/stop commands or live glow, no `clientAssets` → the

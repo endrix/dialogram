@@ -6,6 +6,20 @@ platform API version.
 
 ## [Unreleased]
 
+### Added
+
+- A product's Open Diagram button can show on its own files alone, where
+  several products share an extension. A profile's `sourceMarker(text, file)`
+  says whether a file's text is the product's. The platform keeps the paths of
+  the open files that pass in the context key `<key>.diagramSources`, asked as
+  a file opens, a moment after its text changes and dropped when it closes, so
+  the button's `when` clause reads `resourcePath in <key>.diagramSources`.
+  Where the profile gives no `canOpenSource`, the marker decides that too.
+  sidecar-toolkit passes `openability.predicate` as the marker, and writes
+  one for a Python product from data, `openability.python: { packages,
+  decorators }`: an import of one of its packages, and one of its decorators,
+  bare, through the module or under another name.
+
 ## [0.9.0] - 2026-11-30
 
 What a product needs to draw its own diagrams and run its own code: its own

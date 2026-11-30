@@ -23,6 +23,7 @@ import type {
   DiagramModelSource,
   DiagramEditBackend,
   DiagramOpenabilityCheck,
+  DiagramSourceMarker,
   DiagramClientAssets,
   EntityPaletteItemSpec,
   NodeFamilySpec,
@@ -47,6 +48,7 @@ export type {
   DiagramClientBehavior,
   DiagramCommandIds,
   DiagramOperationKinds,
+  DiagramSourceMarker,
   EntityPaletteItemSpec,
   InProcessChatTool,
   NodeFamilySpec,
@@ -738,6 +740,24 @@ export interface DiagramProfile {
   navigation?: DiagramNavigationProvider;
   /** Openability predicate; `undefined` = always openable. */
   canOpenSource?: DiagramOpenabilityCheck;
+  /**
+   * Whether a source's text is this product's, for a file of its
+   * {@link sourceExtensions} that another product may own too.
+   *
+   * Given, the platform keeps the context key `<key>.diagramSources` as the
+   * paths of the open files on disk whose text passes, so a menu item whose
+   * `when` clause reads `resourcePath in <key>.diagramSources` shows on those
+   * files alone. Each editor group asks for its own file, so both sides of a
+   * split are right. A file is asked when it opens and again a moment after
+   * its text changes, unsaved edits included, and leaves the list when it
+   * closes. Where no {@link canOpenSource} is given, the marker decides that
+   * too, from the file's open text or else from the file on disk.
+   *
+   * It must be synchronous and cheap, since it runs on the extension host for
+   * every such file the reader opens: a pattern over the text, no I/O and no
+   * process. A throw counts as `false`.
+   */
+  sourceMarker?: DiagramSourceMarker;
   /** Chat mutation seam; chat features degrade gracefully when absent. */
   editBackend?: DiagramEditBackend;
   /** Chat carry-overs; when absent the chat backend is not activated. */

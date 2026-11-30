@@ -18,6 +18,8 @@ export {
     type DiagramOpenabilityPredicate
 } from './diagram-openability.js';
 
+export { type PythonSourceMarkerSpec } from './python-source-marker.js';
+
 export {
     type CreateNodeStrings,
     type CreateNodeBehavior,

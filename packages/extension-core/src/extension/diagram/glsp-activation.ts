@@ -31,6 +31,7 @@ import { ExecutionOverlayRegistry } from './execution-overlay';
 import { forwardExecutionOverlayEvents, forwardExecutionOverlayStates, type ExecutionOverlayWebviewSink } from './execution-overlay-bridge';
 import { registerStatusSource } from './status-source';
 import { OutlineHost } from './outline-host';
+import { openabilityOf, registerMarkedSources } from './marked-sources-vscode';
 import {
     activeSourceUri,
     readRequestedNetworkName,
@@ -379,6 +380,9 @@ export async function activateGlspIntegration(
         recentNavigationBySourceUri: new Map()
     };
 
+    // The files the product's buttons show on (`sourceMarker`).
+    registerMarkedSources(context, profile);
+
     console.log('[Workflow GLSP] Creating GLSP server...');
 
     // Lazy import to avoid loading modules at extension activation time
@@ -720,8 +724,9 @@ export async function activateGlspIntegration(
                             }
                         }
 
-                        const canOpen = profile.canOpenSource
-                            ? await profile.canOpenSource(targetUri, { requestedName: networkName })
+                        const canOpenSource = openabilityOf(profile);
+                        const canOpen = canOpenSource
+                            ? await canOpenSource(targetUri, { requestedName: networkName })
                             : undefined;
                         const graphFallbackAvailable = !!graphSourceUri
                             && !!rootWorkflow
@@ -1323,8 +1328,9 @@ function registerCalDiagramCommands(
                 return;
             }
             const requestedNetwork = readRequestedNetworkName(arg);
-            const canOpen = profile.canOpenSource
-                ? await profile.canOpenSource(sourceUri, { requestedName: requestedNetwork })
+            const canOpenSource = openabilityOf(profile);
+            const canOpen = canOpenSource
+                ? await canOpenSource(sourceUri, { requestedName: requestedNetwork })
                 : undefined;
             if (decideDiagramOpen(canOpen, false) === 'text-fallback') {
                 await showSourceAsText(sourceUri, inPlace(sourceUri, 'text', {
@@ -1388,8 +1394,9 @@ function registerCalDiagramCommands(
                 return;
             }
             const requestedNetwork = readRequestedNetworkName(arg);
-            const canOpen = profile.canOpenSource
-                ? await profile.canOpenSource(sourceUri, { requestedName: requestedNetwork })
+            const canOpenSource = openabilityOf(profile);
+            const canOpen = canOpenSource
+                ? await canOpenSource(sourceUri, { requestedName: requestedNetwork })
                 : undefined;
             if (decideDiagramOpen(canOpen, false) === 'text-fallback') {
                 await showSourceAsText(sourceUri, {
