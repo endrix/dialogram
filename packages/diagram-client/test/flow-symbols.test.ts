@@ -89,12 +89,44 @@ describe('flow symbols', () => {
                     if (!p.onSide) {
                         const inputSide = direction === 'DOWN' ? 'NORTH' : 'WEST';
                         const outputSide = direction === 'DOWN' ? 'SOUTH' : 'EAST';
-                        expect(p.side, where).toBe(p.of === 'operand' ? inputSide : outputSide);
+                        // A signal against the flow sits on the other edge.
+                        expect(p.side, where).toBe((p.of === 'operand') !== p.back ? inputSide : outputSide);
                     }
                 }
                 // No two pins on one spot.
                 const spots = new Set(s.pins.map(p => `${p.x},${p.y}`));
                 expect(spots.size, `${kind} ${direction}`).toBe(s.pins.length);
+            }
+        }
+    });
+
+    it('take a ready from below into an unbundle and give one back up from a bundle', () => {
+        // Dynamatic's two steps: a channel splits into its token and its data,
+        // then the token into its valid, against a ready from downstream; a
+        // bundle does the same the other way.
+        const pins = (kind: FlowSymbolKind, ins: number, outs: number, direction: FlowDirection) =>
+            FlowSymbols.spec({ symbol: kind }, ins, outs, direction)!.pins.map(p => `${p.of} ${p.index} ${p.side}${p.back ? ' back' : ''}`);
+        expect(pins('unbundle', 2, 1, 'DOWN')).toEqual(['operand 0 NORTH', 'result 0 SOUTH', 'operand 1 SOUTH back']);
+        expect(pins('unbundle', 2, 1, 'RIGHT')).toEqual(['operand 0 WEST', 'result 0 EAST', 'operand 1 EAST back']);
+        expect(pins('bundle', 1, 2, 'DOWN')).toEqual(['operand 0 NORTH', 'result 0 SOUTH', 'result 1 NORTH back']);
+        expect(pins('bundle', 1, 2, 'RIGHT')).toEqual(['operand 0 WEST', 'result 0 EAST', 'result 1 WEST back']);
+        // A channel with an upstream extra: token, data, then the extra back.
+        expect(pins('unbundle', 2, 2, 'DOWN')).toEqual(['operand 0 NORTH', 'result 0 SOUTH', 'result 1 SOUTH', 'operand 1 SOUTH back']);
+
+        // The ready goes back with an arrow; the valid alone is a wire, not a dashed token.
+        const ready = FlowSymbols.spec({ symbol: 'unbundle' }, 2, 1, 'DOWN')!;
+        expect(ready.shapes.filter(s => s.shape === 'polygon')).toHaveLength(1);
+        expect(ready.shapes.some(s => s.classes.includes('flow-dashed'))).toBe(false);
+    });
+
+    it('keep the channel forms of bundle and unbundle as they were', () => {
+        for (const direction of DIRECTIONS) {
+            const un = FlowSymbols.spec({ symbol: 'unbundle' }, 1, 2, direction)!;
+            const bu = FlowSymbols.spec({ symbol: 'bundle' }, 2, 1, direction)!;
+            for (const s of [un, bu]) {
+                expect(s.pins.some(p => p.back)).toBe(false);
+                expect([s.width, s.height].sort((a, b) => a - b)).toEqual([20, 30]);
+                expect(s.shapes.filter(x => x.classes.includes('flow-dashed'))).toHaveLength(1);
             }
         }
     });

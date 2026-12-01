@@ -67,6 +67,13 @@ export interface FlowPin {
     readonly index: number;
     /** On the side edge (a select, a condition, an index), not the input or output edge. */
     readonly onSide: boolean;
+    /**
+     * A signal that runs against the flow (a ready, an upstream extra): an
+     * operand on the output edge or a result on the input edge. An unbundle
+     * takes the ready of the channel it splits from below, a bundle gives
+     * the ready of the channel it makes back up.
+     */
+    readonly back: boolean;
     readonly x: number;
     readonly y: number;
     readonly side: FlowPortSide;
@@ -131,7 +138,7 @@ export namespace FlowSymbols {
         branch: [2, 2, 2, 2], pass: [1, 1, 1, 1],
         source: [0, 0, 1, 1], sink: [1, 1, 0, 0], constant: [0, 1, 1, 1],
         end: [0, ANY, 0, 0], instance: [0, ANY, 0, ANY],
-        bundle: [2, 2, 1, 1], unbundle: [1, 1, 2, 2],
+        bundle: [1, ANY, 1, ANY], unbundle: [1, ANY, 1, ANY],
         load: [2, 2, 2, 2], store: [2, 2, 2, 2], memory: [0, ANY, 0, ANY], 'load-store-queue': [0, ANY, 0, ANY],
         operator: [1, 2, 1, 1], compare: [2, 2, 1, 1], width: [1, 1, 1, 1], not: [1, 1, 1, 1]
     };
@@ -165,9 +172,14 @@ export namespace FlowSymbols {
             of: p.of,
             index: p.index,
             onSide: p.onSide,
+            back: p.back,
             x: round(X(p.f, p.c)),
             y: round(Y(p.f, p.c)),
-            side: p.onSide ? (down ? 'EAST' : 'SOUTH') : p.of === 'operand' ? (down ? 'NORTH' : 'WEST') : (down ? 'SOUTH' : 'EAST')
+            side: p.onSide
+                ? (down ? 'EAST' : 'SOUTH')
+                : (p.of === 'operand') !== p.back
+                  ? (down ? 'NORTH' : 'WEST')
+                  : (down ? 'SOUTH' : 'EAST')
         }));
         const shapes: FlowShape[] = [];
         def.draw(pen(shapes, X, Y));
@@ -188,6 +200,7 @@ export namespace FlowSymbols {
         of: 'operand' | 'result';
         index: number;
         onSide: boolean;
+        back: boolean;
         f: number;
         c: number;
     }
@@ -232,8 +245,8 @@ export namespace FlowSymbols {
     /** A text past `max` characters, cut short with an ellipsis: a long value widens its node no further. */
     const cut = (text: string, max: number): string => (text.length > max ? text.slice(0, max - 1) + '…' : text);
 
-    const operand = (index: number, f: number, c: number, onSide = false): PinAt => ({ of: 'operand', index, onSide, f, c });
-    const result = (index: number, f: number, c: number, onSide = false): PinAt => ({ of: 'result', index, onSide, f, c });
+    const operand = (index: number, f: number, c: number, onSide = false, back = false): PinAt => ({ of: 'operand', index, onSide, back, f, c });
+    const result = (index: number, f: number, c: number, onSide = false, back = false): PinAt => ({ of: 'result', index, onSide, back, f, c });
     const inputRow = (n: number, C: number): PinAt[] => Array.from({ length: n }, (_, k) => operand(k, 0, at(k, n, C)));
     const outputRow = (n: number, C: number, F: number): PinAt[] => Array.from({ length: n }, (_, k) => result(k, F, at(k, n, C)));
 
@@ -486,26 +499,54 @@ export namespace FlowSymbols {
             }
             case 'unbundle':
             case 'bundle': {
-                const C = across(2, 26), F = 20, c0 = at(0, 2, C), c1 = at(1, 2, C);
+                // The channel, wide, on one side of a bar; its signals on the
+                // other. Those that go with the flow come first: a channel's
+                // token (dashed) and its data, or a token's valid alone. Those
+                // that go against it come last, with an arrow back: the ready
+                // an unbundle takes from below, the ready a bundle gives back up.
                 const un = kind === 'unbundle';
+                const along = un ? outs : ins;
+                const against = (un ? ins : outs) - 1;
+                const n = along + against;
+                const C = across(n, 26), F = 20;
                 const b = un ? 8 : F - 8;
+                const c = (k: number): number => at(k, n, C);
+                const pins = un
+                    ? [
+                          operand(0, 0, C / 2),
+                          ...Array.from({ length: along }, (_, k) => result(k, F, c(k))),
+                          ...Array.from({ length: against }, (_, k) => operand(1 + k, F, c(along + k), false, true))
+                      ]
+                    : [
+                          ...Array.from({ length: along }, (_, k) => operand(k, 0, c(k))),
+                          result(0, F, C / 2),
+                          ...Array.from({ length: against }, (_, k) => result(1 + k, 0, c(along + k), false, true))
+                      ];
                 return {
-                    F, C,
-                    pins: un
-                        ? [operand(0, 0, C / 2), result(0, F, c0), result(1, F, c1)]
-                        : [operand(0, 0, c0), operand(1, 0, c1), result(0, F, C / 2)],
+                    F, C, pins,
                     draw: g => {
-                        // The channel, wide, splits into its token (dashed) and its data.
                         if (un) {
                             g.line(0, C / 2, b, C / 2, 'flow-channel');
-                            g.line(b, c0, F, c0, 'flow-dashed');
-                            g.line(b, c1, F, c1);
                         } else {
-                            g.line(0, c0, b, c0, 'flow-dashed');
-                            g.line(0, c1, b, c1);
                             g.line(b, C / 2, F, C / 2, 'flow-channel');
                         }
-                        g.bar(b - 1.4, c0 - 4, b + 1.4, c1 + 4);
+                        for (let k = 0; k < along; k++) {
+                            // A channel's token is dashed; a token's valid, alone, is a wire.
+                            const classes = k === 0 && along > 1 ? ['flow-dashed'] : [];
+                            if (un) {
+                                g.line(b, c(k), F, c(k), ...classes);
+                            } else {
+                                g.line(0, c(k), b, c(k), ...classes);
+                            }
+                        }
+                        for (let k = along; k < n; k++) {
+                            if (un) {
+                                g.arrow(F, c(k), b + 3, c(k));
+                            } else {
+                                g.arrow(b - 1.4, c(k), 2, c(k));
+                            }
+                        }
+                        g.bar(b - 1.4, Math.min(c(0), C / 2) - 4, b + 1.4, Math.max(c(n - 1), C / 2) + 4);
                     }
                 };
             }
