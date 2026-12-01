@@ -287,3 +287,25 @@ export function activeSourceUri(
 ): vscode.Uri | undefined {
     return [active.diagramUri, active.textEditorUri, active.tabUri].find(uri => isSource(uri));
 }
+
+/**
+ * {@link activeSourceUri} of the window as it is: the file of the active tab
+ * where that tab is a diagram of `customEditorViewType`, the active text
+ * editor's document, the file of the active tab. For a product's own commands
+ * that act on "the file in front" with no argument, as the platform's do.
+ */
+export function activeSourceInWindow(
+    customEditorViewType: string,
+    isSource: (uri: vscode.Uri | undefined) => boolean
+): vscode.Uri | undefined {
+    const input: unknown = vscode.window.tabGroups.activeTabGroup?.activeTab?.input;
+    // vscode.TabInputCustom has the shape { viewType: string, uri: vscode.Uri }.
+    const custom = input as { viewType?: unknown; uri?: unknown } | undefined;
+    const diagramUri = custom && typeof custom === 'object' && custom.viewType === customEditorViewType && custom.uri
+        ? custom.uri as vscode.Uri
+        : undefined;
+    return activeSourceUri(
+        { diagramUri, textEditorUri: vscode.window.activeTextEditor?.document.uri, tabUri: tabSourceUri(input) },
+        isSource
+    );
+}

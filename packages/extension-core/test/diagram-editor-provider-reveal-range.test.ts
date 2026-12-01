@@ -35,11 +35,14 @@ function layout(textIn: number[]) {
 }
 
 /** Reveal through the hook's own `ctx`, as a product does; what `showTextDocument` was asked. */
-async function reveal(options?: RevealRangeOptions): Promise<{ uri: string; options: vscode.TextDocumentShowOptions }> {
+async function reveal(
+    options?: RevealRangeOptions,
+    range: { startLine: number; startColumn?: number; endLine?: number; endColumn?: number } = { startLine: 4, startColumn: 2 }
+): Promise<{ uri: string; options: vscode.TextDocumentShowOptions }> {
     const showTextDocument = vi.fn(async () => undefined);
     (vscode.window as any).showTextDocument = showTextDocument;
     const onWebviewMessage = vi.fn(async (_uri: string, _message: unknown, ctx: any) => {
-        await ctx.revealRange(SOURCE.toString(), { startLine: 4, startColumn: 2 }, options);
+        await ctx.revealRange(SOURCE.toString(), range, options);
         return true;
     });
     const profile = { key: 'fixture', settingsNamespace: 'fixture', onWebviewMessage } as unknown as DiagramProfile;
@@ -61,7 +64,7 @@ async function reveal(options?: RevealRangeOptions): Promise<{ uri: string; opti
 
     expect(showTextDocument).toHaveBeenCalledTimes(1);
     const [uri, shown] = showTextDocument.mock.calls[0] as unknown as [vscode.Uri, vscode.TextDocumentShowOptions];
-    expect((shown.selection as vscode.Range).start).toMatchObject({ line: 4, character: 2 });
+    expect((shown.selection as vscode.Range).start).toMatchObject({ line: range.startLine, character: range.startColumn ?? 0 });
     return { uri: uri.toString(), options: shown };
 }
 
@@ -95,6 +98,29 @@ describe('revealRange from a diagram', () => {
     it('beside: not over the diagram where the diagram\'s group holds the file in a tab behind', async () => {
         layout([1]);
         expect((await reveal({ beside: true })).options.viewColumn).toBe(vscode.ViewColumn.Beside);
+    });
+
+    it('a range with no end is a place at its start, as before', async () => {
+        layout([]);
+        const selection = (await reveal()).options.selection as vscode.Range;
+
+        expect(selection.end).toMatchObject({ line: 4, character: 2 });
+    });
+
+    it('a range with an end selects to it, the whole of an operation', async () => {
+        layout([]);
+        const selection = (await reveal({ beside: true }, { startLine: 4, startColumn: 2, endLine: 9, endColumn: 13 })).options.selection as vscode.Range;
+
+        expect(selection.start).toMatchObject({ line: 4, character: 2 });
+        expect(selection.end).toMatchObject({ line: 9, character: 13 });
+    });
+
+    it('an end line with no column ends where that line starts', async () => {
+        layout([]);
+        const selection = (await reveal(undefined, { startLine: 4, endLine: 6 })).options.selection as vscode.Range;
+
+        expect(selection.start).toMatchObject({ line: 4, character: 0 });
+        expect(selection.end).toMatchObject({ line: 6, character: 0 });
     });
 
     it('preserveFocus: leaves the focus on the diagram', async () => {

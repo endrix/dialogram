@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
 import {
     TEXT_DOCUMENT_LIMIT_BYTES,
+    activeSourceInWindow,
     activeSourceUri,
     readRefreshCommandArgs,
     readRequestedNetworkName,
@@ -193,6 +194,42 @@ describe('activeSourceUri', () => {
         const notes = vscode.Uri.file('/designs/notes.txt');
         expect(activeSourceUri({ diagramUri: notes, textEditorUri: notes, tabUri: tab }, isFir)).toBe(tab);
         expect(activeSourceUri({ textEditorUri: notes, tabUri: notes }, isFir)).toBeUndefined();
+    });
+});
+
+describe('activeSourceInWindow', () => {
+    const isFir = (uri: vscode.Uri | undefined): boolean => !!uri && uri.fsPath.endsWith('.fir');
+    const shown = vscode.Uri.file('/designs/Shown.fir');
+    const edited = vscode.Uri.file('/designs/Edited.fir');
+
+    function windowWith(tabInput: unknown, textEditorUri?: vscode.Uri): void {
+        (vscode.window as any).tabGroups = { all: [], activeTabGroup: { activeTab: tabInput ? { input: tabInput } : undefined } };
+        (vscode.window as any).activeTextEditor = textEditorUri ? { document: { uri: textEditorUri } } : undefined;
+    }
+
+    afterEach(() => {
+        delete (vscode.window as any).tabGroups;
+        delete (vscode.window as any).activeTextEditor;
+    });
+
+    it('is the file of the active tab where it is the product\'s diagram', () => {
+        windowWith(new vscode.TabInputCustom(shown, 'fir.diagram'), edited);
+        expect(activeSourceInWindow('fir.diagram', isFir)).toBe(shown);
+    });
+
+    it('is the active text editor\'s file where the active tab is another product\'s editor', () => {
+        windowWith(new vscode.TabInputCustom(vscode.Uri.file('/designs/Other.bin'), 'hex.editor'), edited);
+        expect(activeSourceInWindow('fir.diagram', isFir)).toBe(edited);
+    });
+
+    it('is the active tab\'s file where VS Code reports no text editor', () => {
+        windowWith(new vscode.TabInputText(shown));
+        expect(activeSourceInWindow('fir.diagram', isFir)).toBe(shown);
+    });
+
+    it('is nothing where nothing in front is a source', () => {
+        windowWith(undefined);
+        expect(activeSourceInWindow('fir.diagram', isFir)).toBeUndefined();
     });
 });
 /**

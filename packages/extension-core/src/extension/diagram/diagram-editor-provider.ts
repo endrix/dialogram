@@ -35,6 +35,19 @@ import type { ViewOptionsHost } from './view-options-host';
 
 const RUN_ID_ARG = 'wf:runId';
 
+/**
+ * The selection a reveal makes: from the range's start to its end, or a place
+ * at its start where it has no end. A column left out is 0, so an end line with
+ * no column ends where that line starts.
+ */
+export function selectionOf(range: { startLine: number; startColumn?: number; endLine?: number; endColumn?: number }): vscode.Range {
+    const startColumn = range.startColumn ?? 0;
+    if (range.endLine === undefined) {
+        return new vscode.Range(range.startLine, startColumn, range.startLine, startColumn);
+    }
+    return new vscode.Range(range.startLine, startColumn, range.endLine, range.endColumn ?? 0);
+}
+
 /** How many crumbs a trail has; none for no trail, or one that cannot be read. */
 function crumbCount(navTrail: string | undefined): number {
     if (typeof navTrail !== 'string' || navTrail.trim() === '') {
@@ -1780,7 +1793,9 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
     /**
      * Open a source URI and select the given range — the `revealRange` capability
      * handed to a profile's {@link DiagramProfile.onWebviewMessage} hook. An
-     * absent range opens the document without a selection.
+     * absent range opens the document without a selection. A range selects
+     * from its start to its end, or is a place at its start where it has no
+     * end ({@link selectionOf}). VS Code centres the selection it is given.
      *
      * By default the file is shown where it is already open, or else in the
      * active group, which is the diagram's: over the diagram. `beside` keeps the
@@ -1791,13 +1806,11 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
      */
     private async revealRange(
         uriStr: string,
-        range?: { startLine: number; startColumn?: number },
+        range?: { startLine: number; startColumn?: number; endLine?: number; endColumn?: number },
         options?: RevealRangeOptions
     ): Promise<void> {
         const uri = vscode.Uri.parse(uriStr);
-        const selection = range
-            ? new vscode.Range(range.startLine, range.startColumn ?? 0, range.startLine, range.startColumn ?? 0)
-            : undefined;
+        const selection = range ? selectionOf(range) : undefined;
         const show: vscode.TextDocumentShowOptions = { selection, preserveFocus: options?.preserveFocus === true };
         if (options?.beside === true) {
             await vscode.window.showTextDocument(uri, { ...show, viewColumn: openColumnFor(uri, 'text') ?? vscode.ViewColumn.Beside });

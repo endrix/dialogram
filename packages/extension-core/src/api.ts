@@ -634,8 +634,9 @@ export interface DiagramProfile {
    * before (byte-identical parity). `ctx.postToWebview` posts back to the
    * webview the message came from, and to it alone when two editors show the
    * file (`DiagramProfileHandle.postToWebview` reaches every editor of it);
-   * `ctx.revealRange` opens a source URI and selects the range. Where
-   * the file is not open in another group, it opens in the active one, the
+   * `ctx.revealRange` opens a source URI and selects the range, from its
+   * start to its end where it has one (a range with no end is a place).
+   * VS Code centres the selection. Where the file is not open in another group, it opens in the active one, the
    * diagram's, over the diagram; `{ beside: true }` opens it in the group beside
    * instead (see {@link RevealRangeOptions}).
    *
@@ -654,7 +655,7 @@ export interface DiagramProfile {
       postToWebview(msg: unknown): void;
       revealRange(
         uriStr: string,
-        range?: { startLine: number; startColumn?: number },
+        range?: { startLine: number; startColumn?: number; endLine?: number; endColumn?: number },
         options?: RevealRangeOptions,
       ): Promise<void>;
     },

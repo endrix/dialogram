@@ -33,6 +33,7 @@ export {
 } from './extension/diagram/profile-elk-server-options';
 
 export {
+    activeSourceInWindow,
     resolveDiagramOpenTarget,
     type DiagramOpenTargetArg,
     type ResolveDiagramOpenTargetOptions
