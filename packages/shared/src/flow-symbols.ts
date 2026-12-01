@@ -229,6 +229,8 @@ export namespace FlowSymbols {
     /** About how wide a text is drawn. */
     const textWidth = (text: string, size: number, mono = false): number => text.length * size * (mono ? 0.62 : 0.56);
     const round = (v: number): number => Math.round(v * 100) / 100;
+    /** A text past `max` characters, cut short with an ellipsis: a long value widens its node no further. */
+    const cut = (text: string, max: number): string => (text.length > max ? text.slice(0, max - 1) + '…' : text);
 
     const operand = (index: number, f: number, c: number, onSide = false): PinAt => ({ of: 'operand', index, onSide, f, c });
     const result = (index: number, f: number, c: number, onSide = false): PinAt => ({ of: 'result', index, onSide, f, c });
@@ -294,18 +296,19 @@ export namespace FlowSymbols {
             case 'buffer':
             case 'init':
             case 'queue': {
-                const slots = kind === 'init' ? 1 : Math.max(1, Math.floor(d.slots ?? (kind === 'queue' ? 2 : 1)));
+                const given = typeof d.slots === 'number' && Number.isFinite(d.slots) ? d.slots : kind === 'queue' ? 2 : 1;
+                const slots = kind === 'init' ? 1 : Math.max(1, Math.floor(given));
                 // Past four slots, three cells and the count.
                 const many = slots > 4;
                 const cells = many ? 3 : slots;
                 const C = 16, L = 6 + 7 * cells + (many ? 10 : 0), F = L + 2 * S;
-                const cut = kind === 'buffer' ? d.cut : undefined;
+                const registers = kind === 'buffer' ? d.cut : undefined;
                 return {
                     F, C, pins: [operand(0, 0, C / 2), result(0, F, C / 2)],
                     draw: g => {
                         g.line(0, C / 2, S, C / 2);
                         g.line(F - S, C / 2, F, C / 2);
-                        g.rect(S, 2, F - S, C - 2, kind === 'queue' ? 'round' : 'square', 'flow-body', ...(cut === 'none' ? ['flow-dashed'] : []));
+                        g.rect(S, 2, F - S, C - 2, kind === 'queue' ? 'round' : 'square', 'flow-body', ...(registers === 'none' ? ['flow-dashed'] : []));
                         const cellsL = many ? L - 10 : L;
                         for (let k = 1; k <= cells - (many ? 0 : 1); k++) {
                             const f = S + (cellsL * k) / cells;
@@ -319,10 +322,10 @@ export namespace FlowSymbols {
                         }
                         // A bar on the output side registers data and valid,
                         // one on the input side registers ready.
-                        if (cut === 'dv' || cut === 'dvr') {
+                        if (registers === 'dv' || registers === 'dvr') {
                             g.bar(F - S - 1.2, 0, F - S + 1.2, C);
                         }
-                        if (cut === 'r' || cut === 'dvr') {
+                        if (registers === 'r' || registers === 'dvr') {
                             g.bar(S - 1.2, 0, S + 1.2, C);
                         }
                     }
@@ -428,10 +431,7 @@ export namespace FlowSymbols {
             case 'constant': {
                 // One with no trigger (an input) is a plain value, drawn dashed.
                 const plain = ins === 0;
-                let value = d.text ?? '?';
-                if (value.length > 10) {
-                    value = value.slice(0, 9) + '…';
-                }
+                const value = cut(d.text ?? '?', 10);
                 const base = room(textWidth(value, 10, true) + 14, plain ? 20 : 24, 18);
                 const F = base.F + (down ? 0 : 6), C = base.C;
                 const f0 = plain ? 1 : S;
@@ -461,7 +461,7 @@ export namespace FlowSymbols {
                 };
             }
             case 'instance': {
-                const label = d.text ?? 'instance';
+                const label = cut(d.text ?? 'instance', 24);
                 const n = Math.max(ins, outs, 1);
                 // Across to the right the double sides stand beside the name and take its room.
                 const base = room(textWidth(label, 10) + (down ? 22 : 32), 28, across(n, 30));
@@ -536,7 +536,7 @@ export namespace FlowSymbols {
             case 'load-store-queue': {
                 const queue = kind === 'load-store-queue';
                 const n = Math.max(ins, outs, 2);
-                const label = d.text ?? 'mem';
+                const label = cut(d.text ?? 'mem', 16);
                 // Across to the right the name runs between the faint lines (and the
                 // queue's band) and needs their room too.
                 const base = room(textWidth(label, 9, true) + (down ? 18 : 28 + (queue ? 7 : 0)), queue ? 44 : 36, across(n, 44));
@@ -575,7 +575,7 @@ export namespace FlowSymbols {
                         }
                         g.line(F / 2 + R, C / 2, F, C / 2);
                         g.circle(F / 2, C / 2, R, 'flow-body');
-                        g.glyph(F / 2, C / 2 - (glyph.length > 1 && d.mark ? 1.5 : 0), glyph, glyph.length > 1 ? 7.5 : 13, d.mark);
+                        g.glyph(F / 2, C / 2, glyph, glyph.length > 1 ? 7.5 : 13, d.mark);
                     }
                 };
             }
@@ -598,8 +598,11 @@ export namespace FlowSymbols {
                 };
             }
             case 'width': {
-                const to = (d.to ?? '').replace(/[<>]/g, '');
-                const C = 26, F = 22;
+                const to = cut((d.to ?? '').replace(/[<>]/g, ''), 8);
+                // The type sits halfway along, where the slanted sides take 4.5 of
+                // each side's room.
+                const base = room(textWidth(to, 8, true) + 12, 22, 26);
+                const F = base.F, C = base.C;
                 // Widening opens towards the output, narrowing closes.
                 const ends = d.variant === 'narrow' ? [2, 7] : [7, 2];
                 return {
@@ -659,12 +662,15 @@ export namespace FlowSymbols {
             },
             glyph: (f, c, value, size, mark) => {
                 const x = X(f, c), y = Y(f, c);
-                text(x, y, value, size, 'middle', 'name', 'flow-glyph');
+                // A word with a mark under it rises to make room, on the page
+                // whichever way the flow runs.
+                const word = value.length > 1;
+                text(x, word && mark ? y - 1.5 : y, value, size, 'middle', 'name', 'flow-glyph');
                 if (!mark) {
                     return;
                 }
                 // Under a word, to the lower right of a sign.
-                if (value.length > 1) {
+                if (word) {
                     text(x, y + 6.2, mark, 6, 'middle', 'detail', 'flow-mark');
                 } else {
                     text(x + size * 0.3 + 1.6, y + size * 0.3 + 1.4, mark, 6.5, 'start', 'detail', 'flow-mark');

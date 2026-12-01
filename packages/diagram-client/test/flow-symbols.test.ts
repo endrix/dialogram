@@ -21,7 +21,7 @@ const COUNTS: Record<FlowSymbolKind, [number, number]> = {
 };
 const DIRECTIONS: FlowDirection[] = ['DOWN', 'RIGHT'];
 /** Kinds whose text widens them across the flow: not drawn the same turned over. */
-const TEXT_ROOM = new Set<FlowSymbolKind>(['constant', 'end', 'instance', 'memory', 'load-store-queue']);
+const TEXT_ROOM = new Set<FlowSymbolKind>(['constant', 'end', 'instance', 'memory', 'load-store-queue', 'width']);
 
 const spec = (kind: FlowSymbolKind, direction: FlowDirection, extra: Record<string, unknown> = {}) =>
     FlowSymbols.spec({ symbol: kind, ...extra }, COUNTS[kind][0], COUNTS[kind][1], direction)!;
@@ -112,7 +112,7 @@ describe('flow symbols', () => {
 
     it('draw a flow to the right as the flow down the page turned over', () => {
         for (const kind of FlowSymbols.KINDS) {
-            if (TEXT_ROOM.has(kind) || kind === 'instance') {
+            if (TEXT_ROOM.has(kind)) {
                 continue;
             }
             const down = spec(kind, 'DOWN');
@@ -124,6 +124,51 @@ describe('flow symbols', () => {
                 expect([q.x, q.y], `${kind} ${p.of} ${p.index}`).toEqual([p.y, p.x]);
             }
         }
+    });
+
+    it('keep every text inside its box, as wide as it is drawn', () => {
+        // About how wide a text is drawn (flow-symbols.ts): a value is set in the
+        // editor's monospace font.
+        const widthOf = (s: Extract<FlowShape, { shape: 'text' }>) =>
+            s.text.length * s.size * (s.classes.includes('flow-value') ? 0.62 : 0.56);
+        const texts = {
+            constant: { text: '-2147483648' },
+            instance: { text: '@a_rather_long_callee_name_from_a_pass' },
+            memory: { text: '1024×1024×i32' },
+            'load-store-queue': { text: '1024×1024×i32' },
+            operator: { glyph: 'max', mark: 'u' },
+            compare: { glyph: 'ord', mark: 'f' },
+            width: { variant: 'widen', to: 'vector<4xi32>' }
+        } as Record<string, Record<string, unknown>>;
+        for (const kind of FlowSymbols.KINDS) {
+            for (const direction of DIRECTIONS) {
+                const s = spec(kind, direction, texts[kind] ?? { slots: 12 });
+                for (const t of s.shapes) {
+                    if (t.shape !== 'text') continue;
+                    const w = widthOf(t);
+                    const [left, right] = t.anchor === 'middle' ? [t.x - w / 2, t.x + w / 2] : [t.x, t.x + w];
+                    const where = `${kind} ${direction} '${t.text}'`;
+                    expect(left, where).toBeGreaterThanOrEqual(-0.5);
+                    expect(right, where).toBeLessThanOrEqual(s.width + 0.5);
+                }
+            }
+        }
+    });
+
+    it('raise a word above its mark, and centre it, whichever way the flow runs', () => {
+        for (const direction of DIRECTIONS) {
+            const s = spec('operator', direction, { glyph: 'max', mark: 'u' });
+            const [word, mark] = s.shapes.filter(t => t.shape === 'text') as Array<{ x: number; y: number }>;
+            expect(word.x, direction).toBeCloseTo(s.width / 2);
+            expect(word.y, direction).toBeCloseTo(s.height / 2 - 1.5);
+            expect(mark.y - word.y, direction).toBeCloseTo(7.7);
+        }
+    });
+
+    it('draw a buffer with a slot count that is not a number as one slot', () => {
+        const odd = FlowSymbols.spec({ symbol: 'buffer', slots: 'auto' as unknown as number }, 1, 1, 'DOWN')!;
+        expect(odd).toEqual(spec('buffer', 'DOWN'));
+        expect(Number.isFinite(FlowSymbols.spec({ symbol: 'queue', slots: Number.NaN }, 1, 1, 'RIGHT')!.width)).toBe(true);
     });
 
     it('widen a symbol across the flow for its text, along it to the right', () => {
