@@ -23,6 +23,11 @@ const DIRECTIONS: FlowDirection[] = ['DOWN', 'RIGHT'];
 /** Kinds whose text widens them across the flow: not drawn the same turned over. */
 const TEXT_ROOM = new Set<FlowSymbolKind>(['constant', 'end', 'instance', 'memory', 'load-store-queue', 'width']);
 
+/** The frames in pixels: every symbol's, and a choice's, larger. */
+const FRAME = FlowSymbols.FRAME * FlowSymbols.SCALE;
+const CHOICE = { along: FlowSymbols.CHOICE_ALONG * FlowSymbols.SCALE, across: FlowSymbols.CHOICE_ACROSS * FlowSymbols.SCALE };
+const CHOICES = new Set<FlowSymbolKind>(['mux', 'merge', 'control-merge', 'select', 'branch']);
+
 const spec = (kind: FlowSymbolKind, direction: FlowDirection, extra: Record<string, unknown> = {}) =>
     FlowSymbols.spec({ symbol: kind, ...extra }, COUNTS[kind][0], COUNTS[kind][1], direction)!;
 
@@ -125,8 +130,42 @@ describe('flow symbols', () => {
             const bu = FlowSymbols.spec({ symbol: 'bundle' }, 2, 1, direction)!;
             for (const s of [un, bu]) {
                 expect(s.pins.some(p => p.back)).toBe(false);
-                expect([s.width, s.height].sort((a, b) => a - b)).toEqual([20, 30]);
+                expect([s.width, s.height]).toEqual([FRAME, FRAME]);
                 expect(s.shapes.filter(x => x.classes.includes('flow-dashed'))).toHaveLength(1);
+            }
+        }
+    });
+
+    it('stand every symbol the same size, and a choice larger, unless its pins or its text need more', () => {
+        // Up to two pins a row, and the shortest text.
+        const few: Partial<Record<FlowSymbolKind, [number, number]>> = {
+            fork: [1, 2], 'lazy-fork': [1, 2], join: [2, 1], blocker: [2, 1], mux: [3, 1], select: [3, 1], merge: [2, 1],
+            end: [2, 0], instance: [2, 2]
+        };
+        const grown = new Set<FlowSymbolKind>(['memory', 'load-store-queue', 'instance', 'end']);
+        for (const kind of FlowSymbols.KINDS) {
+            if (grown.has(kind)) continue;
+            const [ins, outs] = few[kind] ?? COUNTS[kind];
+            for (const direction of DIRECTIONS) {
+                const s = FlowSymbols.spec({ symbol: kind, text: '0', glyph: '+', to: 'i8' }, ins, outs, direction)!;
+                const size = [s.width, s.height];
+                const expected = CHOICES.has(kind)
+                    ? direction === 'DOWN' ? [CHOICE.across, CHOICE.along] : [CHOICE.along, CHOICE.across]
+                    : [FRAME, FRAME];
+                expect(size, `${kind} ${direction}`).toEqual(expected);
+            }
+        }
+        // More pins than the frame holds widen it across.
+        expect(FlowSymbols.spec({ symbol: 'fork' }, 1, 5, 'DOWN')!.width).toBeGreaterThan(FRAME);
+    });
+
+    it('bring the select, the condition and the index in halfway along the side', () => {
+        for (const kind of ['mux', 'select', 'control-merge', 'branch'] as FlowSymbolKind[]) {
+            for (const direction of DIRECTIONS) {
+                const s = spec(kind, direction);
+                const side = s.pins.find(p => p.onSide)!;
+                const [along, length] = direction === 'DOWN' ? [side.y, s.height] : [side.x, s.width];
+                expect(along, `${kind} ${direction}`).toBeCloseTo(length / 2);
             }
         }
     });
@@ -192,8 +231,8 @@ describe('flow symbols', () => {
             const s = spec('operator', direction, { glyph: 'max', mark: 'u' });
             const [word, mark] = s.shapes.filter(t => t.shape === 'text') as Array<{ x: number; y: number }>;
             expect(word.x, direction).toBeCloseTo(s.width / 2);
-            expect(word.y, direction).toBeCloseTo(s.height / 2 - 1.5);
-            expect(mark.y - word.y, direction).toBeCloseTo(7.7);
+            expect(word.y, direction).toBeCloseTo(s.height / 2 - 1.5 * FlowSymbols.SCALE);
+            expect(mark.y - word.y, direction).toBeCloseTo(7.7 * FlowSymbols.SCALE);
         }
     });
 
@@ -229,14 +268,14 @@ describe('flow symbols', () => {
         expect(body('dv').classes).not.toContain('flow-dashed');
     });
 
-    it('draw a buffer cell per slot, and the count past four', () => {
+    it('draw a buffer cell per slot, and the count past four, in the one frame', () => {
         const cellLines = (slots: number) => spec('buffer', 'DOWN', { slots }).shapes
             .filter(s => s.shape === 'line' && s.classes.includes('flow-thin')).length;
         expect(cellLines(1)).toBe(0);
         expect(cellLines(3)).toBe(2);
         const many = spec('buffer', 'DOWN', { slots: 9 });
         expect(many.shapes.find(s => s.shape === 'text')).toMatchObject({ text: '9' });
-        expect(many.height).toBeGreaterThan(spec('buffer', 'DOWN', { slots: 4 }).height);
+        expect([many.width, many.height]).toEqual([FRAME, FRAME]);
     });
 
     it('show an operator sign with its mark, from the middle zoom and close in', () => {

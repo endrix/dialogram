@@ -13,9 +13,15 @@
  * A symbol is defined along its flow: `f` runs from the input edge (0) to the
  * output edge (F), `c` across it (0 to C). Inputs sit on the `f = 0` edge,
  * outputs on the `f = F` edge, and a side pin (a mux's select, a branch's
- * condition, a control merge's index) on the `c = C` edge. Down the page `f`
- * is y, so the side pins are on the right. Across to the right `f` is x, and
- * they are at the bottom. Text stays upright either way.
+ * condition, a control merge's index) halfway along the `c = C` edge. Down the
+ * page `f` is y, so the side pins are on the right. Across to the right `f` is
+ * x, and they are at the bottom. Text stays upright either way.
+ *
+ * Every symbol fills one frame (`FRAME` along and across), so they stand the
+ * same size in a diagram. A choice (a mux, a merge, a select) and the branch
+ * it mirrors fill a larger one. A symbol grows past its frame only where its
+ * pins or its text need the room. It is defined in units and drawn `SCALE`
+ * times larger.
  *
  * These are not the gates of `symbol-geometry.ts`, which a netlist draws left
  * to right with named pins. Neither shares a measure with the other.
@@ -108,12 +114,19 @@ export interface FlowSymbolSpec {
 }
 
 export namespace FlowSymbols {
+    /** Pixels per unit: every measure below is in units. */
+    export const SCALE = 1.5;
     /** Distance between two pins. */
-    export const PIN_PITCH_PX = 14;
+    export const PIN_PITCH = 14;
     /** Margin before the first pin and after the last. */
-    export const PIN_MARGIN_PX = 8;
+    export const PIN_MARGIN = 8;
     /** Stub between a pin and the body. */
-    export const STUB_PX = 6;
+    export const STUB = 6;
+    /** The frame a symbol fills, along its flow and across it. */
+    export const FRAME = 32;
+    /** The larger frame of a choice (a mux, a merge, a select) and of the branch it mirrors. */
+    export const CHOICE_ALONG = 40;
+    export const CHOICE_ACROSS = 48;
 
     export const FAMILY: Readonly<Record<FlowSymbolKind, FlowSymbolFamily>> = {
         buffer: 'storage', init: 'storage', queue: 'storage',
@@ -166,8 +179,8 @@ export namespace FlowSymbols {
         }
         const down = direction !== 'RIGHT';
         const def = define(kind, depiction, operands, results, down);
-        const X = (f: number, c: number): number => (down ? c : f);
-        const Y = (f: number, c: number): number => (down ? f : c);
+        const X = (f: number, c: number): number => SCALE * (down ? c : f);
+        const Y = (f: number, c: number): number => SCALE * (down ? f : c);
         const pins: FlowPin[] = def.pins.map(p => ({
             of: p.of,
             index: p.index,
@@ -231,14 +244,16 @@ export namespace FlowSymbols {
         tiny(f: number, c: number, text: string): void;
     }
 
-    const P = PIN_PITCH_PX;
-    const M = PIN_MARGIN_PX;
-    const S = STUB_PX;
+    const P = PIN_PITCH;
+    const M = PIN_MARGIN;
+    const S = STUB;
 
     /** How far across a row of `n` pins needs, at least `min`. */
     const across = (n: number, min: number): number => Math.max(min, 2 * M + (Math.max(n, 1) - 1) * P);
-    /** Where pin `i` of a row of `n` sits across a symbol `C` wide. */
-    const at = (i: number, n: number, C: number): number => C / 2 + (i - (n - 1) / 2) * P;
+    /** Where pin `i` of a row of `n` sits across a symbol `C` wide, `pitch` apart. */
+    const at = (i: number, n: number, C: number, pitch = P): number => C / 2 + (i - (n - 1) / 2) * pitch;
+    /** The pitch of a row of `n` pins spread over the wide edge of a choice `C` across. */
+    const spread = (n: number, C: number): number => Math.max(P, C / (n + 1));
     /** About how wide a text is drawn. */
     const textWidth = (text: string, size: number, mono = false): number => text.length * size * (mono ? 0.62 : 0.56);
     const round = (v: number): number => Math.round(v * 100) / 100;
@@ -270,26 +285,25 @@ export namespace FlowSymbols {
         switch (kind) {
             case 'fork':
             case 'lazy-fork': {
-                const C = across(outs, 16), F = 22;
+                const C = across(outs, FRAME), F = FRAME, knot = 13;
                 return {
                     F, C, pins: [operand(0, 0, C / 2), ...outputRow(outs, C, F)],
                     draw: g => {
-                        const knot = 9;
                         g.line(0, C / 2, knot, C / 2);
                         for (let k = 0; k < outs; k++) {
-                            g.path([[knot, C / 2], [F - 6, at(k, outs, C)], [F, at(k, outs, C)]]);
+                            g.path([[knot, C / 2], [F - 8, at(k, outs, C)], [F, at(k, outs, C)]]);
                         }
                         if (kind === 'fork') {
-                            g.dot(knot, C / 2, 3.3);
+                            g.dot(knot, C / 2, 3.6);
                         } else {
-                            g.ring(knot, C / 2, 3.6);
+                            g.ring(knot, C / 2, 3.8);
                         }
                     }
                 };
             }
             case 'join':
             case 'blocker': {
-                const n = Math.max(ins, 1), C = across(n, 16), F = 22, b = 11;
+                const n = Math.max(ins, 1), C = across(n, FRAME), F = FRAME, b = 14;
                 const blocker = kind === 'blocker';
                 const outC = blocker ? at(0, n, C) : C / 2;
                 return {
@@ -314,32 +328,34 @@ export namespace FlowSymbols {
                 // Past four slots, three cells and the count.
                 const many = slots > 4;
                 const cells = many ? 3 : slots;
-                const C = 16, L = 6 + 7 * cells + (many ? 10 : 0), F = L + 2 * S;
+                const C = FRAME, F = FRAME, L = F - 2 * S;
+                // The body across: the bars that mark a registered side stand out of it.
+                const c0 = C / 2 - 9, c1 = C / 2 + 9;
                 const registers = kind === 'buffer' ? d.cut : undefined;
                 return {
                     F, C, pins: [operand(0, 0, C / 2), result(0, F, C / 2)],
                     draw: g => {
                         g.line(0, C / 2, S, C / 2);
                         g.line(F - S, C / 2, F, C / 2);
-                        g.rect(S, 2, F - S, C - 2, kind === 'queue' ? 'round' : 'square', 'flow-body', ...(registers === 'none' ? ['flow-dashed'] : []));
-                        const cellsL = many ? L - 10 : L;
+                        g.rect(S, c0, F - S, c1, kind === 'queue' ? 'round' : 'square', 'flow-body', ...(registers === 'none' ? ['flow-dashed'] : []));
+                        const cellsL = many ? L - 9 : L;
                         for (let k = 1; k <= cells - (many ? 0 : 1); k++) {
                             const f = S + (cellsL * k) / cells;
-                            g.line(f, 3.5, f, C - 3.5, 'flow-thin');
+                            g.line(f, c0 + 1.5, f, c1 - 1.5, 'flow-thin');
                         }
                         if (many) {
-                            g.value(S + cellsL + 5, C / 2, String(slots), 7);
+                            g.value(S + cellsL + 4.5, C / 2, String(slots), 7);
                         }
                         if (kind === 'init') {
-                            g.dot(F / 2, C / 2, 2.6);
+                            g.dot(F / 2, C / 2, 3);
                         }
                         // A bar on the output side registers data and valid,
                         // one on the input side registers ready.
                         if (registers === 'dv' || registers === 'dvr') {
-                            g.bar(F - S - 1.2, 0, F - S + 1.2, C);
+                            g.bar(F - S - 1.2, c0 - 2, F - S + 1.2, c1 + 2);
                         }
                         if (registers === 'r' || registers === 'dvr') {
-                            g.bar(S - 1.2, 0, S + 1.2, C);
+                            g.bar(S - 1.2, c0 - 2, S + 1.2, c1 + 2);
                         }
                     }
                 };
@@ -351,21 +367,23 @@ export namespace FlowSymbols {
                 const selects = kind === 'mux' || kind === 'select';
                 const dataIns = selects ? ins - 1 : ins;
                 const rows = Math.max(dataIns, 2);
-                const C = across(rows, kind === 'select' ? 26 : 22), F = kind === 'select' ? 24 : 26;
+                const C = across(rows, CHOICE_ACROSS), F = CHOICE_ALONG;
+                const row = (k: number): number => at(k, rows, C, spread(rows, C));
                 const narrow = C * 0.24;
                 // The c of the trapezoid's far edge at f.
                 const edge = (f: number): number => C - 1 - ((narrow - 1) * (f - S)) / (F - 2 * S);
-                const selF = F * 0.66, indexF = F * 0.62;
+                // The select and the index come in halfway along the side.
+                const sideF = F / 2;
                 const pins: PinAt[] = [];
                 if (selects) {
-                    pins.push(operand(0, selF, C, true));
+                    pins.push(operand(0, sideF, C, true));
                 }
                 for (let k = 0; k < dataIns; k++) {
-                    pins.push(operand(selects ? k + 1 : k, 0, at(k, rows, C)));
+                    pins.push(operand(selects ? k + 1 : k, 0, row(k)));
                 }
                 pins.push(result(0, F, C / 2));
                 if (kind === 'control-merge') {
-                    pins.push(result(1, indexF, C, true));
+                    pins.push(result(1, sideF, C, true));
                 }
                 return {
                     F, C, pins,
@@ -374,70 +392,73 @@ export namespace FlowSymbols {
                         g.poly([[S, 1], [F - S, narrow], [F - S, C - narrow], [S, C - 1]], 'flow-body');
                         if (kind === 'mux') {
                             for (let k = 0; k < dataIns; k++) {
-                                g.tiny(S + 3.6, at(k, rows, C), String(k));
+                                g.tiny(S + 4.5, row(k), String(k));
                             }
                         }
                         if (kind === 'select') {
-                            g.glyph(F / 2, C / 2, '?', 11);
+                            g.glyph(F / 2, C / 2, '?', 14);
                         }
                         if (selects) {
-                            g.line(selF, edge(selF), selF, C);
-                            g.dot(selF, edge(selF), 2.4);
+                            g.line(sideF, edge(sideF), sideF, C);
+                            g.dot(sideF, edge(sideF), 2.8);
                         }
                         if (kind === 'control-merge') {
-                            g.line(indexF, edge(indexF), indexF, C);
-                            g.ring(indexF, edge(indexF), 2.4);
+                            g.line(sideF, edge(sideF), sideF, C);
+                            g.ring(sideF, edge(sideF), 2.8);
                         }
                     }
                 };
             }
             case 'branch': {
-                const C = across(2, 26), F = 26, narrow = C * 0.24;
+                const C = across(2, CHOICE_ACROSS), F = CHOICE_ALONG, narrow = C * 0.24;
+                const out = (k: number): number => at(k, 2, C, spread(2, C));
                 const edge = (f: number): number => C - narrow + ((narrow - 1) * (f - S)) / (F - 2 * S);
-                const condF = F * 0.36;
-                const pins = [operand(0, condF, C, true), operand(1, 0, C / 2), result(0, F, at(0, 2, C)), result(1, F, at(1, 2, C))];
+                // The condition comes in halfway along the side.
+                const condF = F / 2;
+                const pins = [operand(0, condF, C, true), operand(1, 0, C / 2), result(0, F, out(0)), result(1, F, out(1))];
                 return {
                     F, C, pins,
                     draw: g => {
                         stubs(g, pins, F);
                         g.poly([[S, narrow], [F - S, 1], [F - S, C - 1], [S, C - narrow]], 'flow-body');
-                        g.tiny(F - S - 3.6, at(0, 2, C), 'T');
-                        g.tiny(F - S - 3.6, at(1, 2, C), 'F');
+                        g.tiny(F - S - 4.5, out(0), 'T');
+                        g.tiny(F - S - 4.5, out(1), 'F');
                         g.line(condF, edge(condF), condF, C);
-                        g.dot(condF, edge(condF), 2.4);
+                        g.dot(condF, edge(condF), 2.8);
                     }
                 };
             }
             case 'pass': {
-                const C = 14, F = 18;
+                const C = FRAME, F = FRAME;
                 return {
                     F, C, pins: [operand(0, 0, C / 2), result(0, F, C / 2)],
                     draw: g => {
                         g.line(0, C / 2, S, C / 2);
-                        g.poly([[S, 2], [F - 2, C / 2], [S, C - 2]], 'flow-body');
+                        g.poly([[S, C / 2 - 10], [F - S, C / 2], [S, C / 2 + 10]], 'flow-body');
+                        g.line(F - S, C / 2, F, C / 2);
                     }
                 };
             }
             case 'source': {
-                const C = 16, F = 20;
+                const C = FRAME, F = FRAME, o = F / 2 - 2, r = 9;
                 return {
                     F, C, pins: [result(0, F, C / 2)],
                     draw: g => {
-                        g.circle(8, C / 2, 6, 'flow-body');
-                        g.dot(8, C / 2, 2.2);
-                        g.line(14, C / 2, F, C / 2);
+                        g.circle(o, C / 2, r, 'flow-body');
+                        g.dot(o, C / 2, 3);
+                        g.line(o + r, C / 2, F, C / 2);
                     }
                 };
             }
             case 'sink': {
-                const C = 20, F = 16;
+                const C = FRAME, F = FRAME, b = 14;
                 return {
                     F, C, pins: [operand(0, 0, C / 2)],
                     draw: g => {
-                        g.line(0, C / 2, 7, C / 2);
-                        g.line(7, 2, 7, C - 2, 'flow-thick');
-                        g.line(10.5, 5.5, 10.5, C - 5.5, 'flow-thick');
-                        g.line(14, 8.5, 14, C - 8.5, 'flow-thick');
+                        g.line(0, C / 2, b, C / 2);
+                        g.line(b, C / 2 - 10, b, C / 2 + 10, 'flow-thick');
+                        g.line(b + 4.5, C / 2 - 6.5, b + 4.5, C / 2 + 6.5, 'flow-thick');
+                        g.line(b + 9, C / 2 - 3, b + 9, C / 2 + 3, 'flow-thick');
                     }
                 };
             }
@@ -445,31 +466,37 @@ export namespace FlowSymbols {
                 // One with no trigger (an input) is a plain value, drawn dashed.
                 const plain = ins === 0;
                 const value = cut(d.text ?? '?', 10);
-                const base = room(textWidth(value, 10, true) + 14, plain ? 20 : 24, 18);
-                const F = base.F + (down ? 0 : 6), C = base.C;
-                const f0 = plain ? 1 : S;
+                const text = textWidth(value, 10, true);
+                const f0 = plain ? 2 : S;
+                // The value runs across a flow that runs down (the tag spans
+                // the frame then), and along one that runs right, between the
+                // tag's back and its shoulder.
+                const F = down ? FRAME : Math.max(FRAME, f0 + text + 6 + 8);
+                const C = down ? Math.max(FRAME, text + 12) : FRAME;
+                const c0 = down ? 1 : 5, shoulder = F - 8, tip = F - 2;
                 return {
                     F, C, pins: [...(plain ? [] : [operand(0, 0, C / 2)]), result(0, F, C / 2)],
                     draw: g => {
                         if (!plain) {
                             g.line(0, C / 2, S, C / 2);
                         }
-                        g.poly([[f0, 1], [F - 6, 1], [F - 1, C / 2], [F - 6, C - 1], [f0, C - 1]], 'flow-body', ...(plain ? ['flow-dashed'] : []));
-                        g.value((f0 + F - 6) / 2, C / 2, value);
+                        g.poly([[f0, c0], [shoulder, c0], [tip, C / 2], [shoulder, C - c0], [f0, C - c0]], 'flow-body', ...(plain ? ['flow-dashed'] : []));
+                        g.line(tip, C / 2, F, C / 2);
+                        g.value((f0 + shoulder) / 2, C / 2, value);
                     }
                 };
             }
             case 'end': {
                 const n = Math.max(ins, 1);
-                const base = room(28, 20, across(n, 30));
+                const base = room(28, FRAME, across(n, FRAME));
                 const F = base.F, C = base.C;
                 const pins = inputRow(ins, C);
                 return {
                     F, C, pins,
                     draw: g => {
                         stubs(g, pins, F);
-                        g.rect(S, 1, F - 1, C - 1, 'pill', 'flow-body');
-                        g.label((S + F - 1) / 2, C / 2, 'end');
+                        g.rect(S, 3, F - 2, C - 3, 'pill', 'flow-body');
+                        g.label((S + F - 2) / 2, C / 2, 'end');
                     }
                 };
             }
@@ -477,7 +504,7 @@ export namespace FlowSymbols {
                 const label = cut(d.text ?? 'instance', 24);
                 const n = Math.max(ins, outs, 1);
                 // Across to the right the double sides stand beside the name and take its room.
-                const base = room(textWidth(label, 10) + (down ? 22 : 32), 28, across(n, 30));
+                const base = room(textWidth(label, 10) + (down ? 22 : 32), FRAME, across(n, FRAME));
                 const F = base.F, C = base.C;
                 const pins = [...inputRow(ins, C), ...outputRow(outs, C, F)];
                 return {
@@ -508,8 +535,8 @@ export namespace FlowSymbols {
                 const along = un ? outs : ins;
                 const against = (un ? ins : outs) - 1;
                 const n = along + against;
-                const C = across(n, 26), F = 20;
-                const b = un ? 8 : F - 8;
+                const C = across(n, FRAME), F = FRAME;
+                const b = un ? 13 : F - 13;
                 const c = (k: number): number => at(k, n, C);
                 const pins = un
                     ? [
@@ -552,7 +579,7 @@ export namespace FlowSymbols {
             }
             case 'load':
             case 'store': {
-                const C = across(2, 26), F = 30;
+                const C = across(2, FRAME), F = FRAME;
                 const load = kind === 'load';
                 const pins = [...inputRow(2, C), ...outputRow(2, C, F)];
                 return {
@@ -561,14 +588,14 @@ export namespace FlowSymbols {
                         stubs(g, pins, F);
                         g.rect(S, 1, F - S, C - 1, 'square', 'flow-body');
                         // The memory's stack, and the arrow from it (a load) or into it (a store).
-                        const stackAt = load ? S + 4 : F - S - 10;
+                        const stackAt = load ? S + 3 : F - S - 9;
                         for (let k = 0; k < 3; k++) {
-                            g.line(stackAt + 3 * k, C / 2 - 6, stackAt + 3 * k, C / 2 + 6, 'flow-thin');
+                            g.line(stackAt + 3 * k, C / 2 - 7, stackAt + 3 * k, C / 2 + 7, 'flow-thin');
                         }
                         if (load) {
-                            g.arrow(S + 12, C / 2, F - S - 3, C / 2);
+                            g.arrow(S + 11, C / 2, F - S - 2.5, C / 2);
                         } else {
-                            g.arrow(S + 3, C / 2, F - S - 12, C / 2);
+                            g.arrow(S + 2, C / 2, F - S - 11.5, C / 2);
                         }
                     }
                 };
@@ -604,7 +631,7 @@ export namespace FlowSymbols {
             }
             case 'operator': {
                 const glyph = d.glyph ?? '?';
-                const n = ins, C = across(n, 26), F = 26, R = 10.5;
+                const n = ins, C = across(n, FRAME), F = FRAME, R = 12;
                 const pins = [...inputRow(n, C), result(0, F, C / 2)];
                 return {
                     F, C, pins,
@@ -616,13 +643,13 @@ export namespace FlowSymbols {
                         }
                         g.line(F / 2 + R, C / 2, F, C / 2);
                         g.circle(F / 2, C / 2, R, 'flow-body');
-                        g.glyph(F / 2, C / 2, glyph, glyph.length > 1 ? 7.5 : 13, d.mark);
+                        g.glyph(F / 2, C / 2, glyph, glyph.length > 1 ? 8.5 : 15, d.mark);
                     }
                 };
             }
             case 'compare': {
                 const glyph = d.glyph ?? '?';
-                const C = across(2, 28), F = 28, rf = 11, rc = 12.5;
+                const C = across(2, FRAME), F = FRAME, rf = 12, rc = 13.5;
                 const pins = [...inputRow(2, C), result(0, F, C / 2)];
                 return {
                     F, C, pins,
@@ -634,18 +661,18 @@ export namespace FlowSymbols {
                         }
                         g.line(F / 2 + rf, C / 2, F, C / 2);
                         g.poly([[F / 2 - rf, C / 2], [F / 2, C / 2 - rc], [F / 2 + rf, C / 2], [F / 2, C / 2 + rc]], 'flow-body');
-                        g.glyph(F / 2, C / 2, glyph, glyph.length > 1 ? 7.5 : 12, d.mark);
+                        g.glyph(F / 2, C / 2, glyph, glyph.length > 1 ? 8 : 13, d.mark);
                     }
                 };
             }
             case 'width': {
                 const to = cut((d.to ?? '').replace(/[<>]/g, ''), 8);
-                // The type sits halfway along, where the slanted sides take 4.5 of
+                // The type sits halfway along, where the slanted sides take 6 of
                 // each side's room.
-                const base = room(textWidth(to, 8, true) + 12, 22, 26);
+                const base = room(textWidth(to, 8, true) + 14, FRAME, FRAME);
                 const F = base.F, C = base.C;
                 // Widening opens towards the output, narrowing closes.
-                const ends = d.variant === 'narrow' ? [2, 7] : [7, 2];
+                const ends = d.variant === 'narrow' ? [3, 9] : [9, 3];
                 return {
                     F, C, pins: [operand(0, 0, C / 2), result(0, F, C / 2)],
                     draw: g => {
@@ -660,13 +687,13 @@ export namespace FlowSymbols {
                 };
             }
             case 'not': {
-                const C = 18, F = 22;
+                const C = FRAME, F = FRAME, r = 3;
                 return {
                     F, C, pins: [operand(0, 0, C / 2), result(0, F, C / 2)],
                     draw: g => {
                         g.line(0, C / 2, S, C / 2);
-                        g.poly([[S, 2.5], [F - S - 5, C / 2], [S, C - 2.5]], 'flow-body');
-                        g.circle(F - S - 2.5, C / 2, 2.5, 'flow-body');
+                        g.poly([[S, C / 2 - 9], [F - S - 2 * r, C / 2], [S, C / 2 + 9]], 'flow-body');
+                        g.circle(F - S - r, C / 2, r, 'flow-body');
                         g.line(F - S, C / 2, F, C / 2);
                     }
                 };
@@ -689,11 +716,11 @@ export namespace FlowSymbols {
             rect: (f0, c0, f1, c1, rounding, ...classes) => {
                 const x = Math.min(X(f0, c0), X(f1, c1)), y = Math.min(Y(f0, c0), Y(f1, c1));
                 const width = Math.abs(X(f1, c1) - X(f0, c0)), height = Math.abs(Y(f1, c1) - Y(f0, c0));
-                const rx = rounding === 'pill' ? Math.min(width, height) / 2 : rounding === 'round' ? 5 : 1.5;
+                const rx = rounding === 'pill' ? Math.min(width, height) / 2 : (rounding === 'round' ? 5 : 1.5) * SCALE;
                 out.push({ shape: 'rect', x: round(x), y: round(y), width: round(width), height: round(height), rx: round(rx), classes });
             },
             bar: (f0, c0, f1, c1) => g.rect(f0, c0, f1, c1, 'square', 'flow-bar'),
-            circle: (f, c, r, ...classes) => out.push({ shape: 'circle', cx: round(X(f, c)), cy: round(Y(f, c)), r, classes }),
+            circle: (f, c, r, ...classes) => out.push({ shape: 'circle', cx: round(X(f, c)), cy: round(Y(f, c)), r: round(r * SCALE), classes }),
             dot: (f, c, r) => g.circle(f, c, r, 'flow-dot'),
             ring: (f, c, r) => g.circle(f, c, r, 'flow-ring'),
             arrow: (f1, c1, f2, c2) => {
@@ -706,20 +733,21 @@ export namespace FlowSymbols {
                 // A word with a mark under it rises to make room, on the page
                 // whichever way the flow runs.
                 const word = value.length > 1;
-                text(x, word && mark ? y - 1.5 : y, value, size, 'middle', 'name', 'flow-glyph');
+                const k = SCALE;
+                text(x, word && mark ? y - 1.5 * k : y, value, size * k, 'middle', 'name', 'flow-glyph');
                 if (!mark) {
                     return;
                 }
                 // Under a word, to the lower right of a sign.
                 if (word) {
-                    text(x, y + 6.2, mark, 6, 'middle', 'detail', 'flow-mark');
+                    text(x, y + 6.2 * k, mark, 6 * k, 'middle', 'detail', 'flow-mark');
                 } else {
-                    text(x + size * 0.3 + 1.6, y + size * 0.3 + 1.4, mark, 6.5, 'start', 'detail', 'flow-mark');
+                    text(x + (size * 0.3 + 1.6) * k, y + (size * 0.3 + 1.4) * k, mark, 6.5 * k, 'start', 'detail', 'flow-mark');
                 }
             },
-            value: (f, c, value, size = 10) => text(X(f, c), Y(f, c), value, size, 'middle', 'name', 'flow-value'),
-            label: (f, c, value, size = 10) => text(X(f, c), Y(f, c), value, size, 'middle', 'name', 'flow-label'),
-            tiny: (f, c, value) => text(X(f, c), Y(f, c), value, 6.5, 'middle', 'detail', 'flow-tiny')
+            value: (f, c, value, size = 10) => text(X(f, c), Y(f, c), value, size * SCALE, 'middle', 'name', 'flow-value'),
+            label: (f, c, value, size = 10) => text(X(f, c), Y(f, c), value, size * SCALE, 'middle', 'name', 'flow-label'),
+            tiny: (f, c, value) => text(X(f, c), Y(f, c), value, 6.5 * SCALE, 'middle', 'detail', 'flow-tiny')
         };
         return g;
     }
