@@ -172,6 +172,10 @@ export {
     type DetailLevel
 } from './zoom-detail';
 export { DetailGraphView } from './detail-graph-view';
+// A node drawn as a dataflow pictogram (flow-symbols.ts in shared): a product
+// view draws the outline the spec gives, inside its node, and imports the
+// colours (`@dialogram/diagram-client/flow-symbols.css`).
+export { renderFlowSymbol } from './flow-symbol-views';
 // The rendered diagram as a self-contained SVG (svg-export.ts), for a product
 // that exports a node of its own: the platform's host saves what the webview
 // posts as `SVG_EXTRACTED`, and says why as `SVG_EXTRACT_FAILED`. The style
