@@ -636,9 +636,10 @@ export interface DiagramProfile {
    * file (`DiagramProfileHandle.postToWebview` reaches every editor of it);
    * `ctx.revealRange` opens a source URI and selects the range, from its
    * start to its end where it has one (a range with no end is a place).
-   * VS Code centres the selection. Where the file is not open in another group, it opens in the active one, the
-   * diagram's, over the diagram; `{ beside: true }` opens it in the group beside
-   * instead (see {@link RevealRangeOptions}).
+   * VS Code scrolls a selection that is out of view to the centre. Where the
+   * file is not open in another group, it opens in the active one, the
+   * diagram's, over the diagram; `{ beside: true }` opens it in the group
+   * beside instead (see {@link RevealRangeOptions}).
    *
    * The webview side is `postToHost(message)` and `onHostMessage(listener)`
    * from `@dialogram/diagram-client` (a diagram surface gets both as

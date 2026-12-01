@@ -61,7 +61,9 @@ export interface DiagramCommandIds {
      * Run and stop a workflow, and the agent tool settings of a run. Only a
      * sidecar product registers them (its run driver), and its profile always
      * has them (`SidecarProfileCommandIds`). A profile built on
-     * `@dialogram/extension-core` alone leaves them out.
+     * `@dialogram/extension-core` alone leaves them out: it has no run driver,
+     * so the webview offers no run, stop, resume or rerun that would ask for
+     * them. A product that reads them from a `DiagramProfile` checks for one.
      */
     stopWorkflow?: string;
     /** See {@link stopWorkflow}. */

@@ -18,7 +18,7 @@ vi.mock('@eclipse-glsp/vscode-integration', () => ({
     GlspVscodeConnector: class {}
 }));
 
-const { WorkflowEditorProvider } = await import('../src/extension/diagram/diagram-editor-provider');
+const { WorkflowEditorProvider, selectionOf } = await import('../src/extension/diagram/diagram-editor-provider');
 
 const DIAGRAM = vscode.Uri.file('/w/chip.dsl');
 const SOURCE = vscode.Uri.file('/w/cells.dsl');
@@ -129,5 +129,34 @@ describe('revealRange from a diagram', () => {
 
         expect(options.preserveFocus).toBe(true);
         expect(options.viewColumn).toBe(vscode.ViewColumn.Beside);
+    });
+});
+
+// The range comes from a webview: each value is checked, and an end that
+// cannot be one leaves a place at the start rather than a wrong selection.
+describe('selectionOf', () => {
+    const ends = (range: Parameters<typeof selectionOf>[0]) => {
+        const r = selectionOf(range);
+        return [r.start.line, r.start.character, r.end.line, r.end.character];
+    };
+
+    it('on one line with no end column, is a place at the start, not the text before it', () => {
+        expect(ends({ startLine: 4, startColumn: 10, endLine: 4 })).toEqual([4, 10, 4, 10]);
+    });
+
+    it('with an end line below and no end column, ends where that line starts', () => {
+        expect(ends({ startLine: 4, startColumn: 10, endLine: 6 })).toEqual([4, 10, 6, 0]);
+    });
+
+    it('with an end before the start, is a place at the start', () => {
+        expect(ends({ startLine: 4, startColumn: 2, endLine: 3, endColumn: 9 })).toEqual([4, 2, 4, 2]);
+        expect(ends({ startLine: 4, startColumn: 10, endLine: 4, endColumn: 3 })).toEqual([4, 10, 4, 10]);
+    });
+
+    it('takes no negative, fractional or missing number as a line or a column', () => {
+        expect(ends({ startLine: 4, startColumn: 2, endLine: -1, endColumn: 5 })).toEqual([4, 2, 4, 2]);
+        expect(ends({ startLine: 4, startColumn: 2, endLine: Number.NaN })).toEqual([4, 2, 4, 2]);
+        expect(ends({ startLine: 4, startColumn: -3, endLine: 5, endColumn: 1.5 })).toEqual([4, 0, 5, 0]);
+        expect(ends({ startLine: Number.NaN })).toEqual([0, 0, 0, 0]);
     });
 });
