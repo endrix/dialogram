@@ -18,7 +18,7 @@ vi.mock('@eclipse-glsp/vscode-integration', () => ({
     GlspVscodeConnector: class {}
 }));
 
-const { WorkflowEditorProvider } = await import('../src/extension/diagram/diagram-editor-provider');
+const { WorkflowEditorProvider, selectionOf } = await import('../src/extension/diagram/diagram-editor-provider');
 
 const DIAGRAM = vscode.Uri.file('/w/chip.dsl');
 const SOURCE = vscode.Uri.file('/w/cells.dsl');
@@ -35,11 +35,14 @@ function layout(textIn: number[]) {
 }
 
 /** Reveal through the hook's own `ctx`, as a product does; what `showTextDocument` was asked. */
-async function reveal(options?: RevealRangeOptions): Promise<{ uri: string; options: vscode.TextDocumentShowOptions }> {
+async function reveal(
+    options?: RevealRangeOptions,
+    range: { startLine: number; startColumn?: number; endLine?: number; endColumn?: number } = { startLine: 4, startColumn: 2 }
+): Promise<{ uri: string; options: vscode.TextDocumentShowOptions }> {
     const showTextDocument = vi.fn(async () => undefined);
     (vscode.window as any).showTextDocument = showTextDocument;
     const onWebviewMessage = vi.fn(async (_uri: string, _message: unknown, ctx: any) => {
-        await ctx.revealRange(SOURCE.toString(), { startLine: 4, startColumn: 2 }, options);
+        await ctx.revealRange(SOURCE.toString(), range, options);
         return true;
     });
     const profile = { key: 'fixture', settingsNamespace: 'fixture', onWebviewMessage } as unknown as DiagramProfile;
@@ -61,7 +64,7 @@ async function reveal(options?: RevealRangeOptions): Promise<{ uri: string; opti
 
     expect(showTextDocument).toHaveBeenCalledTimes(1);
     const [uri, shown] = showTextDocument.mock.calls[0] as unknown as [vscode.Uri, vscode.TextDocumentShowOptions];
-    expect((shown.selection as vscode.Range).start).toMatchObject({ line: 4, character: 2 });
+    expect((shown.selection as vscode.Range).start).toMatchObject({ line: range.startLine, character: range.startColumn ?? 0 });
     return { uri: uri.toString(), options: shown };
 }
 
@@ -97,11 +100,63 @@ describe('revealRange from a diagram', () => {
         expect((await reveal({ beside: true })).options.viewColumn).toBe(vscode.ViewColumn.Beside);
     });
 
+    it('a range with no end is a place at its start, as before', async () => {
+        layout([]);
+        const selection = (await reveal()).options.selection as vscode.Range;
+
+        expect(selection.end).toMatchObject({ line: 4, character: 2 });
+    });
+
+    it('a range with an end selects to it, the whole of an operation', async () => {
+        layout([]);
+        const selection = (await reveal({ beside: true }, { startLine: 4, startColumn: 2, endLine: 9, endColumn: 13 })).options.selection as vscode.Range;
+
+        expect(selection.start).toMatchObject({ line: 4, character: 2 });
+        expect(selection.end).toMatchObject({ line: 9, character: 13 });
+    });
+
+    it('an end line with no column ends where that line starts', async () => {
+        layout([]);
+        const selection = (await reveal(undefined, { startLine: 4, endLine: 6 })).options.selection as vscode.Range;
+
+        expect(selection.start).toMatchObject({ line: 4, character: 0 });
+        expect(selection.end).toMatchObject({ line: 6, character: 0 });
+    });
+
     it('preserveFocus: leaves the focus on the diagram', async () => {
         layout([]);
         const { options } = await reveal({ beside: true, preserveFocus: true });
 
         expect(options.preserveFocus).toBe(true);
         expect(options.viewColumn).toBe(vscode.ViewColumn.Beside);
+    });
+});
+
+// The range comes from a webview: each value is checked, and an end that
+// cannot be one leaves a place at the start rather than a wrong selection.
+describe('selectionOf', () => {
+    const ends = (range: Parameters<typeof selectionOf>[0]) => {
+        const r = selectionOf(range);
+        return [r.start.line, r.start.character, r.end.line, r.end.character];
+    };
+
+    it('on one line with no end column, is a place at the start, not the text before it', () => {
+        expect(ends({ startLine: 4, startColumn: 10, endLine: 4 })).toEqual([4, 10, 4, 10]);
+    });
+
+    it('with an end line below and no end column, ends where that line starts', () => {
+        expect(ends({ startLine: 4, startColumn: 10, endLine: 6 })).toEqual([4, 10, 6, 0]);
+    });
+
+    it('with an end before the start, is a place at the start', () => {
+        expect(ends({ startLine: 4, startColumn: 2, endLine: 3, endColumn: 9 })).toEqual([4, 2, 4, 2]);
+        expect(ends({ startLine: 4, startColumn: 10, endLine: 4, endColumn: 3 })).toEqual([4, 10, 4, 10]);
+    });
+
+    it('takes no negative, fractional or missing number as a line or a column', () => {
+        expect(ends({ startLine: 4, startColumn: 2, endLine: -1, endColumn: 5 })).toEqual([4, 2, 4, 2]);
+        expect(ends({ startLine: 4, startColumn: 2, endLine: Number.NaN })).toEqual([4, 2, 4, 2]);
+        expect(ends({ startLine: 4, startColumn: -3, endLine: 5, endColumn: 1.5 })).toEqual([4, 0, 5, 0]);
+        expect(ends({ startLine: Number.NaN })).toEqual([0, 0, 0, 0]);
     });
 });

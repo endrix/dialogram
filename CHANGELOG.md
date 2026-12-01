@@ -6,7 +6,27 @@ platform API version.
 
 ## [Unreleased]
 
+### Added
+
+- **A reveal that selects a whole range.** `ctx.revealRange` (a profile's
+  `onWebviewMessage` hook) takes an `endLine` and an `endColumn`, and selects
+  from the start to the end: a double click on an operation selects all of
+  it. A range with no end is a place at its start, as before, and so is one
+  whose end is not a line or a column or comes before the start.
+- **`activeSourceInWindow`** from `@dialogram/extension-core`: the file a
+  product's own command with no argument is about (the active diagram's,
+  else the active text editor's, else the active tab's), as the platform's
+  own commands find it.
+
 ### Changed
+
+- **Command ids a product does not have.** `runWorkflow`, `stopWorkflow`,
+  `setAgentToolConfig`, `getAgentToolConfig` and `createNewContainer` are
+  optional in `DiagramCommandIds`: only a sidecar product registers them, and
+  its `SidecarProfileCommandIds` still has them all. A profile built on
+  `@dialogram/extension-core` alone leaves them out. A product that reads one
+  from a `DiagramProfile` now gets `string | undefined` and checks for it
+  (none of the products in this tree reads them).
 
 - **A first view that shows the whole drawing.** A profile that names no
   `clientBehavior.initialView` now opens a view fitted clear of the overlays,

@@ -86,6 +86,13 @@ function kindLabelsOf(strings: Partial<CreateNodeStrings> | undefined): { instan
  * commands. The derived id is what every product spelled by hand before.
  */
 export interface SidecarProfileCommandIds extends DiagramCommandIds {
+    /** Registered by the run driver, so always present here. */
+    stopWorkflow: string;
+    runWorkflow: string;
+    setAgentToolConfig: string;
+    getAgentToolConfig: string;
+    /** Registered with the product's template, so always present here. */
+    createNewContainer: string;
     sidecarEdit: string;
     sidecarSend: string;
 }

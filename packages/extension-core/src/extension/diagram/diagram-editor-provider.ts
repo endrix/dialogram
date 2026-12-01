@@ -35,6 +35,32 @@ import type { ViewOptionsHost } from './view-options-host';
 
 const RUN_ID_ARG = 'wf:runId';
 
+/** A line or a column as a range may hold one: a whole number, not below 0. */
+function isPlace(value: unknown): value is number {
+    return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+}
+
+/**
+ * The selection a reveal makes: from the range's start to its end. The values
+ * come from a webview, so each is checked. A start column left out or not a
+ * place is 0. An end left out, not a place, or before the start gives a place
+ * at the start, with nothing selected. An end line with no column ends where
+ * that line starts, or at the start where it is the start's line.
+ */
+export function selectionOf(range: { startLine: number; startColumn?: number; endLine?: number; endColumn?: number }): vscode.Range {
+    const startLine = isPlace(range.startLine) ? range.startLine : 0;
+    const startColumn = isPlace(range.startColumn) ? range.startColumn : 0;
+    const place = new vscode.Range(startLine, startColumn, startLine, startColumn);
+    if (!isPlace(range.endLine) || range.endLine < startLine) {
+        return place;
+    }
+    const endColumn = isPlace(range.endColumn) ? range.endColumn : range.endLine > startLine ? 0 : startColumn;
+    if (range.endLine === startLine && endColumn < startColumn) {
+        return place;
+    }
+    return new vscode.Range(startLine, startColumn, range.endLine, endColumn);
+}
+
 /** How many crumbs a trail has; none for no trail, or one that cannot be read. */
 function crumbCount(navTrail: string | undefined): number {
     if (typeof navTrail !== 'string' || navTrail.trim() === '') {
@@ -1780,7 +1806,10 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
     /**
      * Open a source URI and select the given range — the `revealRange` capability
      * handed to a profile's {@link DiagramProfile.onWebviewMessage} hook. An
-     * absent range opens the document without a selection.
+     * absent range opens the document without a selection. A range selects
+     * from its start to its end, or is a place at its start where it has no
+     * end ({@link selectionOf}). VS Code scrolls a selection that is out of
+     * view to the centre, and leaves one in view where it is.
      *
      * By default the file is shown where it is already open, or else in the
      * active group, which is the diagram's: over the diagram. `beside` keeps the
@@ -1791,13 +1820,11 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
      */
     private async revealRange(
         uriStr: string,
-        range?: { startLine: number; startColumn?: number },
+        range?: { startLine: number; startColumn?: number; endLine?: number; endColumn?: number },
         options?: RevealRangeOptions
     ): Promise<void> {
         const uri = vscode.Uri.parse(uriStr);
-        const selection = range
-            ? new vscode.Range(range.startLine, range.startColumn ?? 0, range.startLine, range.startColumn ?? 0)
-            : undefined;
+        const selection = range ? selectionOf(range) : undefined;
         const show: vscode.TextDocumentShowOptions = { selection, preserveFocus: options?.preserveFocus === true };
         if (options?.beside === true) {
             await vscode.window.showTextDocument(uri, { ...show, viewColumn: openColumnFor(uri, 'text') ?? vscode.ViewColumn.Beside });

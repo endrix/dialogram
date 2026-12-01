@@ -33,13 +33,12 @@ import { registerStatusSource } from './status-source';
 import { OutlineHost } from './outline-host';
 import { openabilityOf, registerMarkedSources } from './marked-sources-vscode';
 import {
-    activeSourceUri,
+    activeSourceInWindow,
     readRequestedNetworkName,
     refreshCommand,
     refreshDiagramModels,
     resolveDiagramOpenTarget,
     sizeOfFile,
-    tabSourceUri,
     type DiagramOpenTargetArg,
     type RefreshHost,
     type RefreshRequest
@@ -1223,14 +1222,7 @@ function registerCalDiagramCommands(
         !!uri && matchesSourceExtension(uri.fsPath, profile.sourceExtensions);
 
     const getActiveWorkflowUri = (): vscode.Uri | undefined =>
-        activeSourceUri(
-            {
-                diagramUri: getActiveWorkflowDiagramUri(),
-                textEditorUri: vscode.window.activeTextEditor?.document.uri,
-                tabUri: tabSourceUri(vscode.window.tabGroups.activeTabGroup.activeTab?.input)
-            },
-            isProfileSource
-        );
+        activeSourceInWindow(profile.customEditorViewType, isProfileSource);
 
     /** A file's size, for a source VS Code will not open as text (see `fileSize`). */
     const sourceFileSize = async (uri: vscode.Uri): Promise<number | undefined> => {

@@ -57,18 +57,34 @@ export interface DiagramCommandIds {
     exportSvg: string;
     toggleGrid: string;
     setQueueTraceVisible: string;
-    stopWorkflow: string;
-    runWorkflow: string;
+    /**
+     * Run and stop a workflow, and the agent tool settings of a run. Only a
+     * sidecar product registers them (its run driver), and its profile always
+     * has them (`SidecarProfileCommandIds`). A profile built on
+     * `@dialogram/extension-core` alone leaves them out: it has no run driver,
+     * so the webview offers no run, stop, resume or rerun that would ask for
+     * them. A product that reads them from a `DiagramProfile` checks for one.
+     */
+    stopWorkflow?: string;
+    /** See {@link stopWorkflow}. */
+    runWorkflow?: string;
     layoutDiagramIfNeeded: string;
-    setAgentToolConfig: string;
-    getAgentToolConfig: string;
+    /** See {@link stopWorkflow}. */
+    setAgentToolConfig?: string;
+    /** See {@link stopWorkflow}. */
+    getAgentToolConfig?: string;
     /** @deprecated Nothing registers or runs it; accepted and ignored. */
     createAgentToolPolicyFile?: string;
     /** @deprecated Nothing registers or runs it; accepted and ignored. */
     chatAddViewerEditor?: string;
     /** @deprecated Nothing registers or runs it; accepted and ignored. */
     chatAddViewerTask?: string;
-    createNewContainer: string;
+    /**
+     * Create a new source file. Only a sidecar product registers it (with its
+     * template), and a profile built on `@dialogram/extension-core` alone
+     * leaves it out.
+     */
+    createNewContainer?: string;
     /**
      * The launcher: starts an external program on the arguments a viewer
      * gives it, for outputs with no editor in VS Code. A profile without it
