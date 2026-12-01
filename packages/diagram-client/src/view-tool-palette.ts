@@ -20,12 +20,18 @@
  * A product's palette extends it, and draws what it has of its own in the
  * body (a search, settings) in `drawOwnContent`: it is then counted, so that
  * body is not hidden as empty.
+ *
+ * It opens minimized, its button alone at the top right, until the reader
+ * opens it; then each diagram of the product, of any file, opens it as the
+ * reader last left it (`PaletteOpenState`). GLSP opens it over the drawing
+ * at every show.
  */
-import { type Action, SetModelAction, ToolPalette, UpdateModelAction } from '@eclipse-glsp/client';
+import { type Action, type GModelRoot, SetModelAction, ToolPalette, UpdateModelAction } from '@eclipse-glsp/client';
 import { WorkflowDiagramMetadata } from '@dialogram/shared';
 import { inject, injectable, optional } from 'inversify';
+import { settingsNamespace } from './profile';
 import { ViewOptionsService } from './view-options';
-import { drawViewOptionGroups, VIEW_OPTIONS_CLASS, ViewOptionsCollapse } from './view-options-palette';
+import { drawViewOptionGroups, safeStorage, VIEW_OPTIONS_CLASS, ViewOptionsCollapse } from './view-options-palette';
 
 /** What GLSP's palette says when it has nothing to show. */
 const NO_RESULTS = 'No results found.';
@@ -33,6 +39,46 @@ const NO_RESULTS = 'No results found.';
 export const EMPTY_PALETTE_BODY_CLASS = 'palette-body-empty';
 /** The class of the words this palette says when a filter found nothing. */
 const NOTHING_FOUND_CLASS = 'palette-nothing-found';
+
+/** GLSP's icon on the palette's button while the palette is open, and while it is minimized. */
+const OPEN_ICON_CLASS = 'codicon-chevron-right';
+const MINIMIZED_ICON_CLASS = 'codicon-tools';
+
+/**
+ * Whether the reader left the palette open, kept in the webview's storage
+ * for the product as the view options' headings are. Minimized until the
+ * reader opens it; where the storage cannot be written, the choice still
+ * holds while the webview lives.
+ */
+export class PaletteOpenState {
+    private open: boolean | undefined;
+
+    constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem'> | undefined = safeStorage()) {}
+
+    isOpen(): boolean {
+        if (this.open === undefined) {
+            try {
+                this.open = this.storage?.getItem(this.key()) === 'open';
+            } catch {
+                this.open = false;
+            }
+        }
+        return this.open;
+    }
+
+    set(open: boolean): void {
+        this.open = open;
+        try {
+            this.storage?.setItem(this.key(), open ? 'open' : 'minimized');
+        } catch {
+            // Kept while the webview lives.
+        }
+    }
+
+    private key(): string {
+        return `${settingsNamespace()}.palette`;
+    }
+}
 
 /** What of a root's arguments the server's palette items depend on. */
 export function paletteKeyOf(args: Record<string, unknown> | undefined): string {
@@ -52,7 +98,38 @@ export class ViewToolPalette extends ToolPalette {
     private paletteKey: string | undefined;
     private paletteChanged = false;
     private readonly collapse = new ViewOptionsCollapse();
+    private readonly openState = new PaletteOpenState();
     private viewOptionsWatched = false;
+
+    /** Shown as the reader left it: GLSP opens it at every show. */
+    protected override onBeforeShow(containerElement: HTMLElement, root: Readonly<GModelRoot>): void {
+        super.onBeforeShow(containerElement, root);
+        if (!this.openState.isOpen()) {
+            containerElement.style.maxHeight = '0px';
+        }
+        this.drawToggle();
+    }
+
+    protected override addMinimizePaletteButton(): void {
+        super.addMinimizePaletteButton();
+        // GLSP's handler is the icon's: the click reaches the button after it
+        // opened or minimized the palette, and what the reader chose is kept.
+        this.toggleButton?.addEventListener('click', () => this.openState.set(this.isPaletteMaximized()));
+        this.drawToggle();
+    }
+
+    /** The button's icon and title as the palette is: GLSP changes them on its click alone. */
+    private drawToggle(): void {
+        const button = this.toggleButton as HTMLDivElement | undefined;
+        const icon = button?.querySelector('.codicon');
+        if (!button || !icon || !this.containerElement) {
+            return;
+        }
+        const open = this.isPaletteMaximized();
+        icon.classList.toggle(OPEN_ICON_CLASS, open);
+        icon.classList.toggle(MINIMIZED_ICON_CLASS, !open);
+        this.updateMinimizePaletteButtonTooltip(button);
+    }
 
     override handle(action: Action): void {
         if (UpdateModelAction.is(action) || SetModelAction.is(action)) {

@@ -52,9 +52,19 @@ afterEach(() => {
 });
 
 describe('the first view', () => {
-    it('is a centre by default, a fit when the profile asks for one', () => {
-        expect(initialViewAction(undefined)).toMatchObject({ kind: 'center', animate: false, retainZoom: false });
-        expect(initialViewAction('fit')).toMatchObject({ kind: 'fit', animate: false });
+    it('is a fit no larger than drawn by default, a centre or a fit when the profile asks for one', () => {
+        expect(initialViewAction(undefined)).toMatchObject({ kind: 'fit', animate: false, maxZoom: 1 });
+        expect(initialViewAction('center')).toMatchObject({ kind: 'center', animate: false, retainZoom: false });
+        const fit = initialViewAction('fit') as { kind: string; maxZoom?: number };
+        expect(fit).toMatchObject({ kind: 'fit', animate: false });
+        expect(fit.maxZoom).toBeUndefined();
+    });
+
+    it('is never larger by default than the profile lets a fit be', () => {
+        (globalThis as any).diagramIdentifier = { clientBehavior: { fitMaxZoom: 0.5 } };
+        expect(initialViewAction(undefined)).toMatchObject({ kind: 'fit', maxZoom: 0.5 });
+        (globalThis as any).diagramIdentifier = { clientBehavior: { fitMaxZoom: 4 } };
+        expect(initialViewAction(undefined)).toMatchObject({ kind: 'fit', maxZoom: 1 });
     });
 
     it('is done once, at the first render with a canvas, however many renders follow', () => {
@@ -91,7 +101,7 @@ describe('the first view', () => {
         expect(dispatched).toEqual([]);
         host.ready = true;
         host.boundsChanged();
-        expect(dispatched.map(a => a.kind)).toEqual(['center']);
+        expect(dispatched.map(a => a.kind)).toEqual(['fit']);
         host.boundsChanged();
         expect(dispatched).toHaveLength(1);
     });
@@ -134,7 +144,7 @@ describe('the first view', () => {
             s.arm(early());
             host.render(early());
             host.render(root());
-            expect(dispatched.map(a => a.kind)).toEqual(['center', 'center']);
+            expect(dispatched.map(a => a.kind)).toEqual(['fit', 'fit']);
             expect(s.shown).toBe(2);
         });
 
@@ -176,7 +186,7 @@ describe('the first view', () => {
         const { s, dispatched } = service(undefined);
         s.arm(root());
         await new Promise(resolve => setTimeout(resolve, 60));
-        expect(dispatched.map(a => a.kind)).toEqual(['center']);
+        expect(dispatched.map(a => a.kind)).toEqual(['fit']);
     });
 });
 

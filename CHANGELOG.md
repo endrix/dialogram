@@ -6,6 +6,20 @@ platform API version.
 
 ## [Unreleased]
 
+### Changed
+
+- **A first view that shows the whole drawing.** A profile that names no
+  `clientBehavior.initialView` now opens a view fitted clear of the overlays,
+  no larger than drawn (nor than `fitMaxZoom`), instead of centred at zoom 1:
+  a drawing that fits at zoom 1 still opens at zoom 1, and a larger one is
+  made smaller until it fits instead of being cut at both sides. `'center'`
+  keeps the old first view, and `'fit'` still magnifies a small drawing.
+- **The palette opens minimized.** GLSP opened it over the drawing at every
+  show. It now opens minimized until the reader opens it, and then as the
+  reader last left it, in any diagram of the product (kept in the webview's
+  storage under `<settingsNamespace>.palette`, as the view options'
+  headings are).
+
 ## [0.9.0] - 2026-11-30
 
 What a product needs to draw its own diagrams and run its own code: its own

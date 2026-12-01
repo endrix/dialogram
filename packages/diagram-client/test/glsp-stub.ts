@@ -182,6 +182,36 @@ export class ToolPalette {
     protected bodyDiv?: HTMLElement;
     protected searchField?: HTMLInputElement;
     protected containerElement?: HTMLElement;
+    protected toggleButton?: HTMLElement;
+    /** As GLSP's: the palette opened at every show. */
+    protected onBeforeShow(_containerElement: HTMLElement, _root: unknown): void {
+        this.containerElement!.style.maxHeight = '500px';
+    }
+    /** As GLSP's: a button whose icon's click opens or minimizes the palette and flips the icon. */
+    protected addMinimizePaletteButton(): void {
+        const button = document.createElement('div');
+        button.classList.add('minimize-palette-button');
+        const icon = document.createElement('i');
+        icon.classList.add('codicon', 'codicon-chevron-right');
+        this.updateMinimizePaletteButtonTooltip(button);
+        icon.onclick = () => {
+            this.containerElement!.style.maxHeight = this.isPaletteMaximized() ? '0px' : '500px';
+            this.updateMinimizePaletteButtonTooltip(button);
+            icon.classList.toggle('codicon-tools');
+            icon.classList.toggle('codicon-chevron-right');
+        };
+        button.appendChild(icon);
+        if (this.toggleButton) {
+            this.toggleButton.replaceWith(button);
+        }
+        this.toggleButton = button;
+    }
+    protected updateMinimizePaletteButtonTooltip(button: HTMLDivElement): void {
+        button.title = this.isPaletteMaximized() ? 'Minimize palette' : 'Maximize palette';
+    }
+    protected isPaletteMaximized(): boolean {
+        return !!this.containerElement && this.containerElement.style.maxHeight !== '0px';
+    }
     dynamicItems = false;
     asked = 0;
     protected createBody(): void {

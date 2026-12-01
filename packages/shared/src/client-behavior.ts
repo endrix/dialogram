@@ -124,9 +124,12 @@ export interface DiagramClientBehavior {
      */
     zoomLimits?: { min: number; max: number };
     /**
-     * What a view shows the first time it is opened: `center` (the default)
-     * centres the content at zoom 1, `fit` fits it into the canvas clear of
-     * the palette and the other overlays. Done once per view, as soon as the
+     * What a view shows the first time it is opened. Absent, the content is
+     * fitted into the canvas clear of the palette and the other overlays, no
+     * larger than drawn (nor than `fitMaxZoom`): a drawing that fits at zoom
+     * 1 is shown at zoom 1, a larger one is made smaller until it fits.
+     * `center` centres it at zoom 1 whatever its size, and `fit` fits it as
+     * Fit does, magnified if it is small. Done once per view, as soon as the
      * content has bounds (a diagram surface's included), and once more when
      * it was done before VS Code sized the webview's frame; a view navigated
      * back to returns to where it was left, as before.
@@ -134,12 +137,13 @@ export interface DiagramClientBehavior {
     initialView?: 'center' | 'fit';
     /**
      * The largest zoom a fit takes, in CSS pixels per model unit: the first
-     * view's fit (`initialView: 'fit'`), Fit, and a surface's `reveal` with
-     * `fit`. A fit that names its own `maxZoom` keeps it. Absent, a fit
-     * zooms as far as the zoom range lets it, so a diagram of two small boxes
-     * opens magnified many times; `1` keeps it at its drawn size. Positive
-     * and finite, or it is ignored with a warning. The zoom limits win over
-     * it: a cap below `zoomLimits.min` fits at that minimum.
+     * view's fit (with no `initialView`, where it is never above 1 either,
+     * and with `'fit'`), Fit, and a surface's `reveal` with `fit`. A fit that
+     * names its own `maxZoom` keeps it. Absent, Fit and a `'fit'` first view
+     * zoom as far as the zoom range lets them, so a diagram of two small
+     * boxes is magnified many times; `1` keeps it at its drawn size.
+     * Positive and finite, or it is ignored with a warning. The zoom limits
+     * win over it: a cap below `zoomLimits.min` fits at that minimum.
      */
     fitMaxZoom?: number;
     /**

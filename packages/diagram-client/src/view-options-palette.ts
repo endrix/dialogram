@@ -267,7 +267,8 @@ export class ViewOptionsCollapse {
     }
 }
 
-function safeStorage(): Storage | undefined {
+/** The webview's storage, or none where reading it throws. */
+export function safeStorage(): Storage | undefined {
     try {
         return globalThis.localStorage;
     } catch {
