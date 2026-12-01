@@ -30,6 +30,7 @@ export * from './header-lines';
 export * from './node-summary';
 export * from './port-label-geometry';
 export * from './symbol-geometry';
+export * from './flow-symbols';
 export * from './node-open';
 export * from './node-actions';
 export * from './transition-label';

@@ -1,0 +1,56 @@
+/* Flow symbols (flow-symbols.ts, flow-symbol-views.ts): dataflow pictograms
+   in the theme's colours. A product that draws them imports this file.
+
+   The lines are the editor's foreground. The body of the six tinted families
+   is a quarter of a chart colour over the editor's background (buffers green,
+   forks and joins purple, muxes and merges blue, branches yellow, memories
+   red, constants orange). The other families fill with the widget background,
+   as a box does. Every colour is a theme variable, so a dark, a light and a
+   high contrast theme all draw them. The line widths go with the drawing's
+   scale (FlowSymbols.SCALE, 2): a symbol's outline reads as heavy as the
+   wires that end on it. */
+.flow-symbol {
+    --flow-ink: var(--vscode-foreground);
+    --flow-ground: var(--vscode-editor-background);
+    --flow-body: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+}
+.flow-symbol.flow-storage { --flow-body: color-mix(in srgb, var(--vscode-charts-green) 24%, var(--flow-ground)); }
+.flow-symbol.flow-split { --flow-body: color-mix(in srgb, var(--vscode-charts-purple) 24%, var(--flow-ground)); }
+.flow-symbol.flow-choice { --flow-body: color-mix(in srgb, var(--vscode-charts-blue) 24%, var(--flow-ground)); }
+.flow-symbol.flow-branch { --flow-body: color-mix(in srgb, var(--vscode-charts-yellow) 24%, var(--flow-ground)); }
+.flow-symbol.flow-memory { --flow-body: color-mix(in srgb, var(--vscode-charts-red) 24%, var(--flow-ground)); }
+.flow-symbol.flow-constant { --flow-body: color-mix(in srgb, var(--vscode-charts-orange) 24%, var(--flow-ground)); }
+
+.flow-symbol .flow-hit { fill: transparent; stroke: none; }
+.flow-symbol .flow-line {
+    fill: none;
+    stroke: var(--flow-ink);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.flow-symbol .flow-line.flow-thick { stroke-width: 3; }
+.flow-symbol .flow-line.flow-thin { stroke-width: 1.2; }
+.flow-symbol .flow-line.flow-faint { stroke-width: 1.1; opacity: 0.4; }
+.flow-symbol .flow-line.flow-dashed { stroke-dasharray: 3.2 3; }
+.flow-symbol .flow-line.flow-channel { stroke-width: 3.8; }
+.flow-symbol .flow-body {
+    fill: var(--flow-body);
+    stroke: var(--flow-ink);
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+}
+.flow-symbol .flow-body.flow-dashed { stroke-dasharray: 4 2.7; }
+.flow-symbol .flow-bar,
+.flow-symbol .flow-dot,
+.flow-symbol .flow-fill { fill: var(--flow-ink); stroke: none; }
+.flow-symbol .flow-ring { fill: var(--flow-ground); stroke: var(--flow-ink); stroke-width: 1.8; }
+.flow-symbol text {
+    fill: var(--flow-ink);
+    font-family: var(--vscode-font-family);
+    pointer-events: none;
+}
+.flow-symbol .flow-glyph { font-weight: 600; }
+.flow-symbol .flow-value { font-family: var(--vscode-editor-font-family); }
+.flow-symbol .flow-tiny { font-weight: 600; opacity: 0.72; }
+.flow-symbol .flow-mark { opacity: 0.8; }
