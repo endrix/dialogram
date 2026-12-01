@@ -53,6 +53,16 @@ describe('flow symbol views', () => {
         }
     });
 
+    it('size and anchor their text inline, where a product rule for text cannot reach', () => {
+        const spec = FlowSymbols.spec({ symbol: 'branch' }, 2, 2, 'DOWN')!;
+        const texts = ((renderFlowSymbol(spec) as unknown as Drawn).children as Drawn[]).filter(n => n.tag === 'text');
+        expect(texts.length).toBeGreaterThan(0);
+        for (const t of texts) {
+            const size = t.props.attrs['font-size'];
+            expect(t.props.style).toEqual({ fontSize: `${size}px`, textAnchor: t.props.attrs['text-anchor'], dominantBaseline: 'central' });
+        }
+    });
+
     it('colour with theme variables only', () => {
         const body = css.replace(/\/\*[\s\S]*?\*\//g, '');
         expect(body).not.toMatch(/#[0-9a-f]{3,8}\b/i);

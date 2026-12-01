@@ -27,9 +27,13 @@ function shapeNode(s: FlowShape): VNode {
         case 'circle':
             return svg('circle', { class: classes(s.classes), attrs: { cx: s.cx, cy: s.cy, r: s.r } });
         case 'text':
+            // The size and the anchor are the spec's, measured to fit the
+            // body: an inline style, so a product's own rule for its text (a
+            // label size, say) cannot change them, as it would an attribute.
             return svg('text', {
                 class: classes([...s.classes, ZOOM_TEXT_CLASSES[s.level]]),
-                attrs: { x: s.x, y: s.y, 'font-size': s.size, 'text-anchor': s.anchor, 'dominant-baseline': 'central' }
+                attrs: { x: s.x, y: s.y, 'font-size': s.size, 'text-anchor': s.anchor, 'dominant-baseline': 'central' },
+                style: { fontSize: `${s.size}px`, textAnchor: s.anchor, dominantBaseline: 'central' }
             }, s.text);
     }
 }
