@@ -115,7 +115,7 @@ export interface FlowSymbolSpec {
 
 export namespace FlowSymbols {
     /** Pixels per unit: every measure below is in units. */
-    export const SCALE = 1.5;
+    export const SCALE = 2;
     /** Distance between two pins. */
     export const PIN_PITCH = 14;
     /** Margin before the first pin and after the last. */

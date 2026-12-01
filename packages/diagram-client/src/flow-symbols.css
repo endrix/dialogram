@@ -6,7 +6,9 @@
    forks and joins purple, muxes and merges blue, branches yellow, memories
    red, constants orange). The other families fill with the widget background,
    as a box does. Every colour is a theme variable, so a dark, a light and a
-   high contrast theme all draw them. */
+   high contrast theme all draw them. The line widths go with the drawing's
+   scale (FlowSymbols.SCALE, 2): a symbol's outline reads as heavy as the
+   wires that end on it. */
 .flow-symbol {
     --flow-ink: var(--vscode-foreground);
     --flow-ground: var(--vscode-editor-background);
@@ -23,26 +25,26 @@
 .flow-symbol .flow-line {
     fill: none;
     stroke: var(--flow-ink);
-    stroke-width: 1.3;
+    stroke-width: 1.8;
     stroke-linecap: round;
     stroke-linejoin: round;
 }
-.flow-symbol .flow-line.flow-thick { stroke-width: 2.2; }
-.flow-symbol .flow-line.flow-thin { stroke-width: 0.9; }
-.flow-symbol .flow-line.flow-faint { stroke-width: 0.8; opacity: 0.4; }
-.flow-symbol .flow-line.flow-dashed { stroke-dasharray: 2.4 2.2; }
-.flow-symbol .flow-line.flow-channel { stroke-width: 2.8; }
+.flow-symbol .flow-line.flow-thick { stroke-width: 3; }
+.flow-symbol .flow-line.flow-thin { stroke-width: 1.2; }
+.flow-symbol .flow-line.flow-faint { stroke-width: 1.1; opacity: 0.4; }
+.flow-symbol .flow-line.flow-dashed { stroke-dasharray: 3.2 3; }
+.flow-symbol .flow-line.flow-channel { stroke-width: 3.8; }
 .flow-symbol .flow-body {
     fill: var(--flow-body);
     stroke: var(--flow-ink);
-    stroke-width: 1.3;
+    stroke-width: 1.8;
     stroke-linejoin: round;
 }
-.flow-symbol .flow-body.flow-dashed { stroke-dasharray: 3 2; }
+.flow-symbol .flow-body.flow-dashed { stroke-dasharray: 4 2.7; }
 .flow-symbol .flow-bar,
 .flow-symbol .flow-dot,
 .flow-symbol .flow-fill { fill: var(--flow-ink); stroke: none; }
-.flow-symbol .flow-ring { fill: var(--flow-ground); stroke: var(--flow-ink); stroke-width: 1.3; }
+.flow-symbol .flow-ring { fill: var(--flow-ground); stroke: var(--flow-ink); stroke-width: 1.8; }
 .flow-symbol text {
     fill: var(--flow-ink);
     font-family: var(--vscode-font-family);
