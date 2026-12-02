@@ -9,6 +9,13 @@
  * started again by the next layout that asks for it; until then layouts go to
  * elkjs. Nothing waits on a server that cannot start: no Java, no jar, or no
  * "listening" within the start timeout, and the layout goes to elkjs.
+ *
+ * A layout that overflows the stack of its thread is the other failure the
+ * server does not answer: it catches the error, logs it and leaves the
+ * request open, so the layout would wait out its whole timeout. The threads
+ * get a stack deep graphs fit in ({@link ELK_SERVER_STACK}), and a server
+ * that still says it overflowed is killed like one out of heap, which ends
+ * the request at once.
  */
 import * as cp from 'node:child_process';
 import * as fs from 'node:fs';
@@ -20,6 +27,22 @@ import type { ElkServerOptions } from './elk-server-options';
 export const ELK_SERVER_START_TIMEOUT_MS = 15_000;
 
 const LISTENING = /listening (?:to|on) [^\s:]*:(\d+)/i;
+
+/**
+ * The stack of the server's threads, when the JVM options name none. ELK's
+ * network simplex walks its spanning tree by recursion, a frame a node. On
+ * the megabyte a JVM gives a thread, a warm server overflowed on a deep graph
+ * of 10,000 nodes that it lays out in five seconds with this stack, as it
+ * does one of 20,000. The memory is reserved, and used only as deep as a
+ * layout goes.
+ */
+export const ELK_SERVER_STACK = '-Xss64m';
+
+/** The JVM's arguments for these options: split on whitespace, with the stack the server needs unless one is named. */
+export function jvmArguments(javaOpts: string | undefined): string[] {
+    const given = (javaOpts ?? '').split(/\s+/).filter(Boolean);
+    return given.some(option => /^-Xss|^-XX:ThreadStackSize=/.test(option)) ? given : [ELK_SERVER_STACK, ...given];
+}
 
 export type SpawnFunction = (command: string, args: string[], options: cp.SpawnOptions) => cp.ChildProcess;
 
@@ -82,7 +105,7 @@ export class ElkServerProcess {
             return this.failed(`no ELK server jar at ${this.options.jar}`);
         }
         const port = await freePort();
-        const args = [...(this.options.javaOpts ?? '').split(/\s+/).filter(Boolean), '-jar', this.options.jar, '--socket'];
+        const args = [...jvmArguments(this.options.javaOpts), '-jar', this.options.jar, '--socket'];
         let child: cp.ChildProcess;
         try {
             child = this.spawn(this.javaPath(), args, {
@@ -101,8 +124,14 @@ export class ElkServerProcess {
             }
         });
         child.stderr?.on('data', data => {
-            if (/OutOfMemoryError|Java heap space/.test(String(data))) {
+            const said = String(data);
+            if (/OutOfMemoryError|Java heap space/.test(said)) {
                 console.error('[dialogram layout] the ELK server ran out of heap; it restarts with the next layout (raise -Xmx in the layout settings)');
+                child.kill('SIGKILL');
+            } else if (/StackOverflowError/.test(said)) {
+                // The server goes on, but the layout that overflowed is never
+                // answered: ending the process ends its request.
+                console.error('[dialogram layout] the ELK server ran out of stack on a layout; it restarts with the next layout (raise -Xss in the layout settings)');
                 child.kill('SIGKILL');
             }
         });

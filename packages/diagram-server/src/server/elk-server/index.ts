@@ -11,7 +11,7 @@ import type { ElkServerOptions } from './elk-server-options';
 import { SwitchingElk } from './switching-elk';
 
 export * from './elk-server-options';
-export { ElkServerProcess } from './elk-server-process';
+export { ELK_SERVER_STACK, ElkServerProcess, jvmArguments } from './elk-server-process';
 export {
     AUTO_ELKJS_BUDGET_MS,
     ELKJS_TAKEOVER_BUDGET_MS,

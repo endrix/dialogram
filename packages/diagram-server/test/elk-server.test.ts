@@ -21,7 +21,7 @@ import ElkConstructor from 'elkjs/lib/elk.bundled.js';
 import type { ELK, ElkNode } from 'elkjs';
 import { DefaultElementFilter } from '@eclipse-glsp/layout-elk';
 import { FRAME_HEADER_BYTES, FRAME_MAGIC, encodeFrame, layoutOnServer } from '../src/server/elk-server/elk-server-client';
-import { ElkServerProcess, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
+import { ELK_SERVER_STACK, ElkServerProcess, jvmArguments, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
 import {
     AUTO_ELKJS_BUDGET_MS,
     ELKJS_TAKEOVER_BUDGET_MS,
@@ -157,8 +157,41 @@ describe('the ELK server process', () => {
 
         expect(first).toBe(5123);
         expect(second).toBe(5123);
-        expect(spawned).toEqual([['-Xmx1g', '-jar', jar, '--socket']]);
+        expect(spawned).toEqual([[ELK_SERVER_STACK, '-Xmx1g', '-jar', jar, '--socket']]);
         process.dispose();
+    });
+
+    it('gives the threads of the server a deep stack, unless the JVM options name one', () => {
+        expect(ELK_SERVER_STACK).toBe('-Xss64m');
+        expect(jvmArguments(undefined)).toEqual(['-Xss64m']);
+        expect(jvmArguments('  -Xmx2g   -ea ')).toEqual(['-Xss64m', '-Xmx2g', '-ea']);
+        expect(jvmArguments('-Xmx2g -Xss8m')).toEqual(['-Xmx2g', '-Xss8m']);
+        expect(jvmArguments('-XX:ThreadStackSize=4096')).toEqual(['-XX:ThreadStackSize=4096']);
+    });
+
+    it('ends a server that says a layout overflowed its stack, which it would never answer', async () => {
+        const children: ChildProcess[] = [];
+        const spawn: SpawnFunction = () => {
+            const child = fakeChild(`ELK Server listening on /127.0.0.1:${5300 + children.length}`);
+            children.push(child);
+            return child;
+        };
+        const process = new ElkServerProcess({ jar }, spawn);
+        const said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            expect(await process.ensureStarted()).toBe(5300);
+            // What java.util.logging prints for the error the server caught.
+            (children[0] as any).stderr.write('SEVERE: [3] Error: null\njava.lang.StackOverflowError\n\tat org.eclipse.elk.alg.common.networksimplex.NetworkSimplex.tightTreeDFS(NetworkSimplex.java:412)\n');
+            await new Promise(resolve => setTimeout(resolve, 10));
+
+            expect((children[0] as any).killed).toBe(true);
+            expect(said.mock.calls.map(call => String(call[0])).join('\n')).toMatch(/ran out of stack on a layout/);
+            // The next layout starts it again.
+            expect(await process.ensureStarted()).toBe(5301);
+        } finally {
+            said.mockRestore();
+            process.dispose();
+        }
     });
 
     it('starts again after the process died', async () => {

@@ -29,7 +29,7 @@ export interface ElkServerOptions {
     jar: string;
     /** The `java` to run; default `$JAVA_HOME/bin/java`, else `java` on the PATH. */
     javaPath?: string;
-    /** JVM options, split on whitespace (e.g. `-Xmx2g`). */
+    /** JVM options, split on whitespace (e.g. `-Xmx2g`). The server's threads get a 64 MB stack unless `-Xss` is among them. */
     javaOpts?: string;
     /**
      * How long one layout may take on the server. Past it elkjs takes the

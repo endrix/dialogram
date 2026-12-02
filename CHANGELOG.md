@@ -211,6 +211,17 @@ platform API version.
 
 ### Fixed
 
+- **The ELK server lays out deep graphs, and one it cannot is not waited
+  for.** ELK's network simplex walks a graph by recursion, and on the
+  megabyte a JVM gives a thread a warm server overflowed its stack on a deep
+  graph of 10,000 nodes. The server catches that error, logs it and never
+  answers, so the layout waited out its whole timeout (120 s) before it was
+  refused or handed to elkjs. The server's threads now get a 64 MB stack
+  (`ELK_SERVER_STACK`, unless the JVM options of `layout.javaOpts` name one
+  with `-Xss`), with which that graph lays out in five seconds and one of
+  20,000 nodes in ten. A server that still reports a stack overflow is ended
+  like one out of heap, which fails the layout at once (3.5 s on a stack
+  made too small for the check), and it starts again with the next layout.
 - **A flow symbol whose text is not a string.** A number in a depiction's
   `text`, `glyph`, `mark` or `to` (from a producer's JSON) is read as its
   digits, and any other value that is not a string counts as one not given.
