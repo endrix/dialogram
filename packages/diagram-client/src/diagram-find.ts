@@ -136,12 +136,19 @@ function testOf(text: string, regex: boolean): ((value: string) => boolean) | un
     return value => value.toLowerCase().includes(needle);
 }
 
-/** The element to start from: the scope's node while it is there, else the root. */
-function startOf(root: FindElement, scope: FindScope | undefined, byId: ((id: string) => FindElement | undefined) | undefined): FindElement {
-    if (!scope?.elementId) {
-        return root;
-    }
-    return byId?.(scope.elementId) ?? findById(root, scope.elementId) ?? root;
+/** The node of a scope, while the model holds it. */
+function scopeNodeOf(root: FindElement, scope: FindScope | undefined, byId: ((id: string) => FindElement | undefined) | undefined): FindElement | undefined {
+    return scope?.elementId ? byId?.(scope.elementId) ?? findById(root, scope.elementId) : undefined;
+}
+
+/**
+ * The elements to start from: what the scope's node holds, while it is
+ * there, else the root. The node itself is not searched: the reader has it
+ * selected, and asked for what is inside it.
+ */
+function startOf(root: FindElement, scope: FindScope | undefined, byId: ((id: string) => FindElement | undefined) | undefined): readonly FindElement[] {
+    const node = scopeNodeOf(root, scope, byId);
+    return node ? node.children ?? [] : [root];
 }
 
 function findById(root: FindElement, id: string): FindElement | undefined {
@@ -172,7 +179,7 @@ export function findMatches(
     const limit = query.limit ?? FIND_LIMIT;
     const matches: FindMatch[] = [];
     let total = 0;
-    const stack: FindElement[] = [startOf(root, query.scope, byId)];
+    const stack: FindElement[] = [...startOf(root, query.scope, byId)].reverse();
     while (stack.length > 0) {
         const element = stack.pop()!;
         if (isFindable(element)) {
@@ -292,8 +299,18 @@ export class DiagramFindPanel {
     private field: string | undefined;
     private regex = false;
     private scope: FindScope | undefined;
-    /** The node find itself selected last: its selection is no scope. */
-    private revealed: string | undefined;
+    /**
+     * A node whose selection is no scope: the hit find selected last, or the
+     * scope the reader left with its ×. Both are selected or deselected by
+     * an action, which is handled after the click returns: `before` is the
+     * selection at the click, and `seen` says the selection has been that
+     * node since.
+     */
+    private passed: { id: string; seen: boolean; before: string } | undefined;
+    /** The text the palette was last told (`onQuery`). */
+    private told = '';
+    /** What the list shows, so that a search with the same answer leaves its rows, and the focus on one, alone. */
+    private listed = '';
     private debounce: ReturnType<typeof setTimeout> | undefined;
 
     constructor(private readonly options: FindPanelOptions) {
@@ -320,15 +337,15 @@ export class DiagramFindPanel {
         this.input.className = 'diagram-find-input';
         this.input.placeholder = 'find in the diagram…';
         this.input.setAttribute('aria-label', 'Find in the diagram');
-        this.input.addEventListener('input', () => {
-            this.options.onQuery?.(this.input.value);
-            this.schedule();
-        });
+        this.input.addEventListener('input', () => this.schedule());
         this.input.addEventListener('keydown', event => {
             if (event.key === 'Escape') {
                 event.stopPropagation();
                 this.hide();
             } else if (event.key === 'Enter') {
+                // The list may still be that of the text before the last
+                // keys: the search waits for a pause in the typing.
+                this.search();
                 this.results.querySelector<HTMLElement>('.diagram-find-result')?.click();
             }
         });
@@ -396,7 +413,8 @@ export class DiagramFindPanel {
 
     show(): void {
         this.element.hidden = false;
-        this.options.onQuery?.(this.input.value);
+        this.told = this.input.value;
+        this.options.onQuery?.(this.told);
         this.input.focus();
         this.input.select();
         this.search();
@@ -404,6 +422,11 @@ export class DiagramFindPanel {
 
     hide(): void {
         this.element.hidden = true;
+        if (this.debounce) {
+            clearTimeout(this.debounce);
+            this.debounce = undefined;
+        }
+        this.told = '';
         this.options.onQuery?.('');
     }
 
@@ -473,6 +496,9 @@ export class DiagramFindPanel {
             clear.title = 'Find in the whole view instead';
             clear.setAttribute('aria-label', clear.title);
             clear.addEventListener('click', () => {
+                // The node stays selected until the action that deselects it
+                // is handled: until then its selection is no scope.
+                this.passed = this.scope?.elementId ? { id: this.scope.elementId, seen: true, before: '' } : undefined;
                 this.scope = undefined;
                 this.options.onClearScope();
                 this.drawScope();
@@ -493,38 +519,76 @@ export class DiagramFindPanel {
         if (JSON.stringify(fields) !== JSON.stringify(this.fields)) {
             this.drawFields(fields);
         }
-        // Read before every query, not only when the box opens: the reader
-        // picks what to search in by clicking the diagram, and the box stays
-        // open through it.
-        // A hit find selected is not where the reader asked to search: the
-        // scope stays what it was until the reader selects something else.
-        const selected = this.options.getSelected().filter(isFindable);
-        const own = selected.length === 1 && selected[0].id === this.revealed;
-        const scope = own ? this.scope : findScopeOf(selected);
+        // The palette filters its tools by the text searched: told here and
+        // not at every key, since it draws its whole body again for it.
+        if (this.input.value !== this.told) {
+            this.told = this.input.value;
+            this.options.onQuery?.(this.told);
+        }
+        const scope = this.scopeNow(root);
         if (scope?.elementId !== this.scope?.elementId || this.scopeRow.childElementCount === 0) {
             this.scope = scope;
             this.drawScope();
         }
-        const { matches, total } = findMatches(root, {
-            text: this.input.value,
-            field: this.fields.length > 1 ? this.field : this.fields[0]?.key,
-            regex: this.regex,
-            scope: this.scope
-        }, this.options.getById);
         if (this.input.value.trim() === '') {
+            this.listed = '';
             this.summary.textContent = '';
             this.results.replaceChildren();
             return;
         }
+        // Tabs are drawn for two fields or more. A root that names one gets
+        // none, and a search of that one field alone would be a filter the
+        // reader cannot see: every text of a node is matched instead.
+        const { matches, total } = findMatches(root, {
+            text: this.input.value,
+            field: this.fields.length > 1 ? this.field : undefined,
+            regex: this.regex,
+            scope: this.scope
+        }, this.options.getById);
+        const listed = JSON.stringify([total, this.scope?.name, matches]);
+        if (listed === this.listed) {
+            return;
+        }
+        this.listed = listed;
         this.summary.textContent = findSummary(total, matches.length);
         this.results.replaceChildren(...matches.map(match => this.drawMatch(match)));
+    }
+
+    /**
+     * Where to search now. Read before every query, not only when the box
+     * opens: the reader picks what to search in by clicking the diagram, and
+     * the box stays open through it. A node find selected itself, or one the
+     * reader left with the ×, is not where the reader asked to search: the
+     * scope stays what it was until something else is selected.
+     */
+    private scopeNow(root: FindElement | undefined): FindScope | undefined {
+        const selected = this.options.getSelected().filter(isFindable);
+        const passed = this.passed;
+        if (passed) {
+            const isPassed = selected.length === 1 && selected[0].id === passed.id;
+            passed.seen = passed.seen || isPassed;
+            // Its action not handled yet, the selection is still that of the click.
+            if (isPassed || (!passed.seen && this.selectedIds() === passed.before)) {
+                // Kept while the model holds its node: a chip naming a node
+                // that is gone would say a search of the whole view is inside it.
+                return root && this.scope && !scopeNodeOf(root, this.scope, this.options.getById) ? undefined : this.scope;
+            }
+            // The reader selected something else: a later selection of that
+            // node is theirs, and a scope again.
+            this.passed = undefined;
+        }
+        return findScopeOf(selected);
+    }
+
+    private selectedIds(): string {
+        return this.options.getSelected().filter(isFindable).map(element => element.id).join('\n');
     }
 
     private drawMatch(match: FindMatch): HTMLElement {
         const row = document.createElement('button');
         row.className = 'diagram-find-result';
         row.addEventListener('click', () => {
-            this.revealed = match.elementId;
+            this.passed = { id: match.elementId, seen: false, before: this.selectedIds() };
             this.options.onReveal(match.elementId);
         });
         const primary = document.createElement('span');

@@ -559,8 +559,8 @@ export namespace WorkflowDiagramMetadata {
     /**
      * On the root: the fields find offers as tabs, `[{ key, label, title? }]`,
      * each matched against the text of that key in a node's `SEARCH_TEXT`.
-     * The first is chosen first. Without them find matches a node by its name
-     * and any text it has.
+     * The first is chosen first. Tabs take two fields or more: with one, or
+     * none, find matches a node by its name and any text it has.
      */
     export const SEARCH_FIELDS = 'wf:searchFields';
     /**

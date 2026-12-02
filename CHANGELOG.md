@@ -15,7 +15,8 @@ platform API version.
   text a producer adds for find (`wf:searchText`, one text, or a text per
   field). A root that names fields (`wf:searchFields`, `[{ key, label,
   title? }]`) gets a tab per field. A query can be a regular expression.
-  With one node selected the search stays inside it, and the chip says so.
+  With one node selected that holds others, the search stays inside it
+  and the chip says so, following the selection while the box is open.
   Each row ends with the name of the node the match is in (its line, inside
   a scope of that name), and a node's `wf:searchDetail` tells like matches
   apart. A click, or Enter for the first row, selects the hit and centres

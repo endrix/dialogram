@@ -183,6 +183,10 @@ export class ViewToolPalette extends ToolPalette {
             if (this.bodyDiv) {
                 this.findPanel.mount(this.bodyDiv);
             }
+            // The reader picks where to search by clicking the diagram: the
+            // chip and the matches follow the selection while the box is open.
+            (this.editorContext as { onSelectionChanged?: (listener: () => void) => unknown } | undefined)
+                ?.onSelectionChanged?.(() => this.findPanel?.refresh());
         }
         return this.findPanel;
     }

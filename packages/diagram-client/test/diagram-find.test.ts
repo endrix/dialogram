@@ -118,6 +118,13 @@ describe('findMatches', () => {
         expect(ids(findMatches(module(), { text: 'constant', field: 'op', scope: { ...scope, elementId: 'gone' } }))).toEqual(['f.0', 'g.0']);
     });
 
+    it('searches what the scope holds, not the node of the scope itself', () => {
+        const scope = { elementId: 'g', label: 'in @g', name: '@g' };
+        expect(ids(findMatches(module(), { text: 'func', field: 'op' }))).toEqual(['f', 'g']);
+        expect(ids(findMatches(module(), { text: 'func', field: 'op', scope }))).toEqual([]);
+        expect(ids(findMatches(workflow(), { text: 'review', scope: { elementId: 'g', label: 'in review' } }))).toEqual([]);
+    });
+
     it('takes the scope from the index when it is given one', () => {
         const root = module();
         const byId = vi.fn(() => root.children![1]);
@@ -194,16 +201,20 @@ describe('the box', () => {
         const revealed: string[] = [];
         const queries: string[] = [];
         let cleared = 0;
+        // The selection is cleared by an action, handled after the click
+        // returns: `land` is that moment.
         const panel = new DiagramFindPanel({
             getRoot: () => root,
             getSelected: () => selected,
             onReveal: id => revealed.push(id),
-            onClearScope: () => {
-                cleared++;
-                selected.length = 0;
-            },
+            onClearScope: () => cleared++,
             onQuery: text => queries.push(text)
         });
+        const select = (...elements: FindElement[]): void => {
+            selected.splice(0, selected.length, ...elements);
+            panel.refresh();
+        };
+        const chip = (): string => panel.element.querySelector('.diagram-find-scope-chip')?.textContent ?? '';
         document.body.appendChild(panel.element);
         const input = panel.element.querySelector<HTMLInputElement>('.diagram-find-input')!;
         const type = (text: string): void => {
@@ -212,7 +223,7 @@ describe('the box', () => {
             vi.advanceTimersByTime(200);
         };
         const rows = (): string[] => Array.from(panel.element.querySelectorAll('.diagram-find-result')).map(row => row.textContent ?? '');
-        return { panel, input, type, rows, revealed, queries, cleared: () => cleared };
+        return { panel, input, type, rows, revealed, queries, select, chip, cleared: () => cleared };
     }
 
     it('opens on the query, lists what it finds and goes to the first on Enter', () => {
@@ -262,40 +273,130 @@ describe('the box', () => {
         expect(panel.element.querySelector('.diagram-find-regex')).not.toBeNull();
     });
 
+    it('goes on Enter to the first match of the text as it is, not as it was a moment ago', () => {
+        vi.useFakeTimers();
+        const { panel, input, type, revealed, queries } = box(workflow());
+        panel.show();
+        type('planner');
+        // Typed and entered within the pause the search waits for.
+        input.value = 'critic';
+        input.dispatchEvent(new Event('input'));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+        expect(revealed).toEqual(['b']);
+        expect(queries).toEqual(['', 'planner', 'critic']);
+    });
+
+    it('tells the palette its text with the search, not at every key', () => {
+        vi.useFakeTimers();
+        const { panel, input, queries } = box(workflow());
+        panel.show();
+        for (const text of ['p', 'pl', 'pla']) {
+            input.value = text;
+            input.dispatchEvent(new Event('input'));
+            vi.advanceTimersByTime(50);
+        }
+        expect(queries).toEqual(['']);
+        vi.advanceTimersByTime(200);
+        expect(queries).toEqual(['', 'pla']);
+    });
+
+    it('matches every text where the root names one field, which gets no tab', () => {
+        vi.useFakeTimers();
+        const root = model({
+            id: 'graph',
+            type: 'graph',
+            args: { 'wf:searchFields': [{ key: 'op', label: 'Op' }] },
+            children: [node('x', { 'cal:entityName': 'decode', 'wf:searchText': { op: 'func.func' } })]
+        });
+        const { panel, type, rows } = box(root);
+        panel.show();
+        expect(panel.element.querySelectorAll('.diagram-find-field[data-field]')).toHaveLength(0);
+        type('decode');
+        expect(rows()).toEqual(['decode']);
+        type('func');
+        expect(rows()).toEqual(['func.func']);
+    });
+
     it('searches inside the selection, and in the whole view once the chip is cleared', () => {
         vi.useFakeTimers();
         const root = module();
-        const { panel, type, rows, cleared } = box(root, [root.children![1]]);
+        const { panel, type, rows, cleared, select, chip } = box(root, [root.children![1]]);
         panel.show();
-        expect(panel.element.querySelector('.diagram-find-scope-chip')?.textContent).toBe('in @g');
+        expect(chip()).toBe('in @g');
         type('constant');
         // The context repeats the scope: the row ends with nothing, having no line.
         expect(rows()).toEqual(['arith.constant%c1']);
+        // The node stays selected until the action that deselects it is handled.
         panel.element.querySelector<HTMLButtonElement>('.diagram-find-scope-clear')!.click();
         expect(cleared()).toBe(1);
-        expect(panel.element.querySelector('.diagram-find-scope-chip')?.textContent).toBe('in view');
+        expect(chip()).toBe('in view');
         expect(rows()).toHaveLength(2);
+        type('constan');
+        expect(chip()).toBe('in view');
+        select();
+        expect(chip()).toBe('in view');
+        // Selected again by the reader, it is a scope again.
+        select(root.children![1]);
+        expect(chip()).toBe('in @g');
+        expect(rows()).toHaveLength(1);
     });
 
     it('keeps its scope when it selects a hit itself, and follows the reader\'s next selection', () => {
         vi.useFakeTimers();
         const root = module();
-        const selected: FindElement[] = [root.children![0]];
-        const { panel, type, rows } = box(root, selected);
+        const [f, g] = root.children!;
+        const { panel, type, rows, select, chip } = box(root, [f]);
+        const row = (index: number): HTMLButtonElement => panel.element.querySelectorAll<HTMLButtonElement>('.diagram-find-result')[index];
         panel.show();
         type('arith');
         expect(rows()).toHaveLength(2);
-        // The reveal selects the hit, as the palette's does.
-        panel.element.querySelector<HTMLButtonElement>('.diagram-find-result')!.click();
-        selected.splice(0, selected.length, root.children![0].children![0]);
-        type('arith.');
-        expect(panel.element.querySelector('.diagram-find-scope-chip')?.textContent).toBe('in @f');
+        // The reveal selects the hit, as the palette's does, by an action.
+        row(0).click();
+        select(f.children![0]);
+        expect(chip()).toBe('in @f');
         expect(rows()).toHaveLength(2);
+        // The next hit, and a model update before its action is handled.
+        row(1).click();
+        panel.refresh();
+        expect(chip()).toBe('in @f');
+        select(f.children![1]);
+        expect(chip()).toBe('in @f');
         // The reader selects another function: the search follows.
-        selected.splice(0, selected.length, root.children![1]);
-        type('arith');
-        expect(panel.element.querySelector('.diagram-find-scope-chip')?.textContent).toBe('in @g');
+        select(g);
+        expect(chip()).toBe('in @g');
         expect(rows()).toHaveLength(1);
+    });
+
+    it('takes a node it revealed as the scope once the reader selects it again', () => {
+        vi.useFakeTimers();
+        const root = module();
+        const g = root.children![1];
+        const { panel, type, select, chip } = box(root);
+        panel.show();
+        panel.element.querySelector<HTMLButtonElement>('.diagram-find-field[data-field="name"]')!.click();
+        type('@g');
+        panel.element.querySelector<HTMLButtonElement>('.diagram-find-result')!.click();
+        select(g);
+        expect(chip()).toBe('in view');
+        select();
+        select(g);
+        expect(chip()).toBe('in @g');
+    });
+
+    it('leaves its rows alone when a search gives the same answer, so that a row keeps the focus', () => {
+        vi.useFakeTimers();
+        const root = workflow();
+        const { panel, type, select } = box(root);
+        panel.show();
+        type('planner');
+        const first = panel.element.querySelector<HTMLButtonElement>('.diagram-find-result')!;
+        first.focus();
+        first.click();
+        select(root.children![0].children![0]);
+        expect(panel.element.querySelector('.diagram-find-result')).toBe(first);
+        expect(document.activeElement).toBe(first);
+        type('critic');
+        expect(panel.element.querySelector('.diagram-find-result')).not.toBe(first);
     });
 
     it('goes to the top of a body, once', () => {
@@ -310,7 +411,10 @@ describe('the box', () => {
 });
 
 describe('the palette', () => {
-    afterEach(() => document.body.replaceChildren());
+    afterEach(() => {
+        vi.useRealTimers();
+        document.body.replaceChildren();
+    });
 
     function palette(items: unknown[] = [], zoom = 1) {
         const dispatched: Array<{ kind: string } & Record<string, unknown>> = [];
@@ -322,9 +426,18 @@ describe('the palette', () => {
         tools.paletteItems = items;
         tools.searchField = document.createElement('input');
         tools.actionDispatcher = { dispatch: (action: any) => dispatched.push(action) };
-        tools.editorContext = { modelRoot: root, selectedElements: [] };
+        const selectionListeners: Array<() => void> = [];
+        tools.editorContext = {
+            modelRoot: root,
+            selectedElements: [] as FindElement[],
+            onSelectionChanged: (listener: () => void) => selectionListeners.push(listener)
+        };
         tools.createBody();
-        return { tools, dispatched, body: (): HTMLElement => tools.bodyDiv as HTMLElement };
+        const select = (...elements: FindElement[]): void => {
+            tools.editorContext.selectedElements = elements;
+            selectionListeners.forEach(listener => listener());
+        };
+        return { tools, dispatched, root, select, body: (): HTMLElement => tools.bodyDiv as HTMLElement };
     }
 
     it('opens find with its loupe, at the top of the body, which is then not hidden as empty', () => {
@@ -340,12 +453,16 @@ describe('the palette', () => {
     });
 
     it('filters its tools by the text of find, and keeps find at the top of the body drawn again', () => {
+        vi.useFakeTimers();
         const { tools, body } = palette([{ label: 'Nodes', children: [{ label: 'Agent' }, { label: 'Tool call' }] }]);
         const find = tools.find();
         find.show();
         const input = find.element.querySelector('.diagram-find-input') as HTMLInputElement;
         input.value = 'agent';
         input.dispatchEvent(new Event('input'));
+        // The body is drawn again with the search, not at every key.
+        expect(body().querySelectorAll('.tool-button')).toHaveLength(2);
+        vi.advanceTimersByTime(200);
         expect(Array.from(body().querySelectorAll('.tool-button')).map(button => button.textContent)).toEqual(['Agent']);
         expect(body().firstElementChild).toBe(find.element);
         // GLSP drew a new body: the next key still goes to the query, where the caret was.
@@ -354,6 +471,23 @@ describe('the palette', () => {
         expect(tools.searchField.value).toBe('agent');
         find.hide();
         expect(Array.from(body().querySelectorAll('.tool-button')).map(button => button.textContent)).toEqual(['Agent', 'Tool call']);
+    });
+
+    it('follows the selection while find is open: the chip and the matches are those of the node clicked', () => {
+        vi.useFakeTimers();
+        const { tools, root, select } = palette();
+        const find = tools.find();
+        find.show();
+        const input = find.element.querySelector('.diagram-find-input') as HTMLInputElement;
+        input.value = 'planner';
+        input.dispatchEvent(new Event('input'));
+        vi.advanceTimersByTime(200);
+        const chip = (): string => find.element.querySelector('.diagram-find-scope-chip')?.textContent ?? '';
+        expect(chip()).toBe('in view');
+        expect(find.element.querySelectorAll('.diagram-find-result')).toHaveLength(2);
+        select(root.children![0]);
+        expect(chip()).toBe('in review');
+        expect(find.element.querySelectorAll('.diagram-find-result')).toHaveLength(1);
     });
 
     it('selects a hit and centres it where names are drawn, or fits it where they are not', () => {
