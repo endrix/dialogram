@@ -564,9 +564,20 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             const failed = buildFailed(doc);
             const kept = failed ? this.keptGraphFor(workflowFilePath, resolvedOptions) : undefined;
             if (kept) {
-                const stale = staleDocument(kept.doc, kept.drawnAt, firstBuildError(doc));
-                this.lastDocument = { doc: stale, sourceUri: kept.sourceUri, filePath: kept.filePath, opts: kept.opts };
-                await this.finishLoadFromDoc(stale, kept.sourceUri, kept.filePath, kept.opts, perf);
+                const stale = staleDocument(kept.doc, kept.drawnAt, firstBuildError(doc, workflowFilePath));
+                // The view is the kept one (asksForKeptView), and whatever
+                // else the request chose (a run, a trail) is taken, so a
+                // later rebuild asks for it.
+                const keptOptions = { ...kept.opts, ...resolvedOptions };
+                this.lastDocument = { doc: stale, sourceUri: kept.sourceUri, filePath: kept.filePath, opts: keptOptions };
+                if (watched) {
+                    reporter?.sayPhase(
+                        'drawing',
+                        { message: 'Drawing the diagram', detail: sizeOfGraph(stale) },
+                        { file: kept.filePath, ...countOfGraph(stale) }
+                    );
+                }
+                await this.finishLoadFromDoc(stale, kept.sourceUri, kept.filePath, keptOptions, perf);
                 return;
             }
             if (!failed) {

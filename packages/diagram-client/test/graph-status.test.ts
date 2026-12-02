@@ -65,6 +65,12 @@ describe('the words of the bar', () => {
         expect(staleErrorText(undefined)).toBe('The file no longer builds.');
     });
 
+    it('say where the error is once, whether the message starts or ends with it', () => {
+        expect(staleErrorText({ message: '/w/flow.py:3: invalid syntax', file: '/w/flow.py', line: 3 })).toBe('/w/flow.py:3: invalid syntax');
+        expect(staleErrorText({ message: "expected ':' (flow.py, line 15)", file: '/w/flow.py', line: 15, column: 1 })).toBe("flow.py:15:1: expected ':'");
+        expect(staleErrorText({ message: "expected ':' (other.py, line 15)", file: '/w/flow.py', line: 15 })).toBe("flow.py:15: expected ':' (other.py, line 15)");
+    });
+
     it('say the time the diagram was drawn, and the day when it was not today', () => {
         const time = new Date(SINCE).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
         expect(staleSinceText(SINCE, SINCE + 60_000)).toBe(`diagram from ${time}`);
@@ -107,6 +113,16 @@ describe('the view', () => {
         statusView.modelRootChanged({ type: 'graph', args: {}, children: [{ type: 'node:op' }] });
         expect(document.getElementById('workflow-stale-bar')).toBeNull();
         expect(document.body.classList.contains(STALE_GRAPH_CLASS)).toBe(false);
+    });
+
+    it('is read out again only when the error it names changes', () => {
+        const { view: statusView } = view();
+        statusView.modelRootChanged(staleRoot());
+        const first = document.querySelector('#workflow-stale-bar button');
+        statusView.modelRootChanged(staleRoot());
+        expect(document.querySelector('#workflow-stale-bar button')).toBe(first);
+        statusView.modelRootChanged(staleRoot({ ...ERROR, line: 7 }));
+        expect(document.querySelector('#workflow-stale-bar button')?.textContent).toBe('Go to line 7');
     });
 
     it('offers no line to go to when the error names none', () => {

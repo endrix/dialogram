@@ -13,6 +13,7 @@
  * Only the same view is kept: a reader who asks for another workflow, view
  * or instance and gets a failure is not shown the one they left.
  */
+import * as path from 'node:path';
 import type { GraphDiagnostic, GraphDocument, StaleGraphError } from '@dialogram/shared';
 import { INSTANCE_PATH_ARG, ROOT_WORKFLOW_ARG, VIEW_ARG, parseStringListArg } from './graph-load-request-options';
 
@@ -36,12 +37,28 @@ export function buildFailed(doc: Pick<GraphDocument, 'failed' | 'partial' | 'err
     return reportsErrors && Array.isArray(nodes) && nodes.length === 0;
 }
 
+/** A file an error names, made absolute against the file built when it is relative. */
+function resolvedFile(file: string | undefined, builtFile: string | undefined): string | undefined {
+    if (!file || !builtFile || path.isAbsolute(file) || /^[a-z][a-z0-9+.-]*:/i.test(file)) {
+        return file;
+    }
+    return path.resolve(path.dirname(builtFile), file);
+}
+
 /**
  * The first error of a failed build, as the bar names it: the first one that
  * says where it is (in the document's errors, then its diagnostics), else the
- * first one there is, which the bar names without a line to go to.
+ * first one there is, which the bar names without a line to go to. A file an
+ * error names relative to the file built (`builtFile`) is made absolute, so
+ * "Go to line N" opens it.
  */
-export function firstBuildError(doc: Pick<GraphDocument, 'errors' | 'diagnostics'>): StaleGraphError | undefined {
+export function firstBuildError(doc: Pick<GraphDocument, 'errors' | 'diagnostics'>, builtFile?: string): StaleGraphError | undefined {
+    const error = firstErrorAsReported(doc);
+    const file = resolvedFile(error?.file, builtFile);
+    return error && file !== error.file ? { ...error, file } : error;
+}
+
+function firstErrorAsReported(doc: Pick<GraphDocument, 'errors' | 'diagnostics'>): StaleGraphError | undefined {
     const errors = (Array.isArray(doc.errors) ? doc.errors : [])
         .filter(each => typeof each?.message === 'string' && each.message.trim() !== '');
     const diagnostics = (Array.isArray(doc.diagnostics) ? doc.diagnostics : [])
@@ -70,6 +87,20 @@ export function firstBuildError(doc: Pick<GraphDocument, 'errors' | 'diagnostics
     }
     const anyDiagnostic = diagnostics[0];
     return anyDiagnostic ? { message: anyDiagnostic.message.trim(), ...(anyDiagnostic.uri ? { file: anyDiagnostic.uri } : {}) } : undefined;
+}
+
+/**
+ * Whether an operation would change the file while the graph on screen is
+ * stale: every operation but those that only change the view (`viewOnly`:
+ * placing, routing, laying out, opening a node, a bus), and a compound of
+ * which any part would. A stale graph no longer matches the file, so an
+ * edit taken from it would be written at places the file no longer has.
+ */
+export function changesFileWhileStale(operation: { kind: string; operationList?: unknown }, viewOnly: ReadonlySet<string>): boolean {
+    if (Array.isArray(operation.operationList)) {
+        return operation.operationList.some(each => changesFileWhileStale(each as { kind: string }, viewOnly));
+    }
+    return !viewOnly.has(operation.kind);
 }
 
 /** What a request names of the view it asks for, where it names it. */

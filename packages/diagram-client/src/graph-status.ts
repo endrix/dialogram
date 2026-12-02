@@ -87,11 +87,20 @@ export function staleErrorText(error: StaleGraphError | undefined): string {
     if (!error) {
         return 'The file no longer builds.';
     }
-    const firstLine = error.message.split(/\r?\n/).find(line => line.trim() !== '')?.trim() ?? error.message;
-    const where = error.file && error.line
-        ? `${baseName(error.file)}:${error.line}${error.column ? `:${error.column}` : ''}: `
-        : '';
-    return firstLine.startsWith(where) ? firstLine : `${where}${firstLine}`;
+    let firstLine = error.message.split(/\r?\n/).find(line => line.trim() !== '')?.trim() ?? error.message;
+    if (!error.file || !error.line) {
+        return firstLine;
+    }
+    // A message that ends with where it is (`(flow.py, line 3)`) says it
+    // once, in front, and one that starts with where it is says it as it is.
+    const said = ` (${baseName(error.file)}, line ${error.line})`;
+    if (firstLine.endsWith(said)) {
+        firstLine = firstLine.slice(0, -said.length);
+    }
+    if (/^\S+:\d+(?::\d+)?:\s/.test(firstLine)) {
+        return firstLine;
+    }
+    return `${baseName(error.file)}:${error.line}${error.column ? `:${error.column}` : ''}: ${firstLine}`;
 }
 
 /** When the diagram on screen was drawn: the time today, the day and time before. */
@@ -172,6 +181,8 @@ function describeError(error: GraphLoadError): string {
 @injectable()
 export class GraphStatusView {
     @inject(TYPES.IActionDispatcher) protected readonly actionDispatcher!: IActionDispatcher;
+    /** Keeps `--wf-stale-bar-height` the bar's, which wraps when the pane narrows. */
+    protected barObserver?: ResizeObserver;
 
     modelRootChanged(root: unknown): void {
         if (typeof document === 'undefined' || !document.body) {
@@ -195,12 +206,23 @@ export class GraphStatusView {
         const body = document.body;
         const existing = document.getElementById(STALE_BAR_ID);
         if (!state) {
+            this.barObserver?.disconnect();
+            this.barObserver = undefined;
             existing?.remove();
             body.classList.remove(STALE_GRAPH_CLASS);
             body.style.removeProperty('--wf-stale-bar-height');
             return;
         }
+        // Every model of the stale graph (a selection, a layout) comes here.
+        // The bar is an alert, read out whenever its content changes, so it
+        // changes only with the error or the graph it names.
+        const said = JSON.stringify([state.since, state.error ?? null, state.sourceUri ?? null]);
+        if (existing && existing.dataset.said === said) {
+            body.classList.add(STALE_GRAPH_CLASS);
+            return;
+        }
         const bar = existing ?? document.createElement('div');
+        bar.dataset.said = said;
         bar.id = STALE_BAR_ID;
         bar.className = 'workflow-stale-bar';
         bar.setAttribute('role', 'alert');
@@ -243,7 +265,20 @@ export class GraphStatusView {
         body.classList.add(STALE_GRAPH_CLASS);
         // The palette and the chip move down by the bar's height, which wraps
         // in a narrow pane.
-        body.style.setProperty('--wf-stale-bar-height', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+        this.setBarHeight(bar);
+        if (!this.barObserver && typeof ResizeObserver !== 'undefined') {
+            this.barObserver = new ResizeObserver(() => {
+                const shown = document.getElementById(STALE_BAR_ID);
+                if (shown) {
+                    this.setBarHeight(shown);
+                }
+            });
+            this.barObserver.observe(bar);
+        }
+    }
+
+    protected setBarHeight(bar: HTMLElement): void {
+        document.body.style.setProperty('--wf-stale-bar-height', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
     }
 
     protected renderCenterIssue(issue: ReturnType<typeof computeGraphLoadIssueOverlayState>, graphErrors: GraphLoadError[]): void {

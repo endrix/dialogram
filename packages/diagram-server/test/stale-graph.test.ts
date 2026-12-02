@@ -12,7 +12,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { WorkflowDiagramMetadata, type DiagramModelSource, type GraphDocument } from '@dialogram/shared';
 import { WorkflowSourceModelStorage } from '../src/server/source-model-storage';
 import { GraphGModelSource, type PyGraphDocument } from '../src/model/graph-gmodel-source';
-import { asksForKeptView, buildFailed, firstBuildError } from '../src/server/stale-graph';
+import { asksForKeptView, buildFailed, changesFileWhileStale, firstBuildError } from '../src/server/stale-graph';
+import { STALE_GRAPH_EDIT_REFUSED, WorkflowOperationActionHandler, staleGraphViewOperations } from '../src/server/operation-action-handler';
 
 const SOURCE = 'file:///w/flow.py';
 
@@ -72,6 +73,13 @@ describe('the first error of a failed build', () => {
             ]
         } as unknown as GraphDocument;
         expect(firstBuildError(doc)).toEqual({ message: 'expected an indented block', file: '/w/flow.py', line: 8, column: 4 });
+    });
+
+    it('names a file relative to the file built as an absolute one, and leaves the others', () => {
+        expect(firstBuildError(failure({ message: 'bad', file: 'lib/helper.py', line: 2 }), '/w/flow.py')?.file).toBe('/w/lib/helper.py');
+        expect(firstBuildError(failure({ message: 'bad', file: '/x/helper.py', line: 2 }), '/w/flow.py')?.file).toBe('/x/helper.py');
+        expect(firstBuildError(failure({ message: 'bad', file: 'file:///x/helper.py', line: 2 }), '/w/flow.py')?.file).toBe('file:///x/helper.py');
+        expect(firstBuildError(failure({ message: 'bad', file: 'helper.py', line: 2 }))?.file).toBe('helper.py');
     });
 
     it('names no line when none of them says where it is', () => {
@@ -144,6 +152,15 @@ describe('a failed build', () => {
         expect(other.drawn[1].doc.failed).toBe(true);
     });
 
+    it('takes what else the failed request chose, so a later rebuild asks for it', async () => {
+        const { load, drawn, storage } = storageAnswering([built('a'), failure()]);
+        await load({ networkName: 'main' });
+        await load({ 'wf:selectedRunId': 'r2' });
+        expect(drawn[1].doc.graph.nodes[0].id).toBe('a');
+        expect(drawn[1].opts).toMatchObject({ networkName: 'main', 'wf:selectedRunId': 'r2' });
+        expect(storage.lastDocument.opts).toMatchObject({ networkName: 'main', 'wf:selectedRunId': 'r2' });
+    });
+
     it('is forgotten by the next build that succeeds', async () => {
         const { load, drawn } = storageAnswering([built('a'), failure(), built('b'), failure()]);
         await load();
@@ -182,5 +199,32 @@ describe('the root of a stale graph', () => {
         const args = rootArgs({}) ?? {};
         expect(args[WorkflowDiagramMetadata.STALE_SINCE]).toBeUndefined();
         expect(args[WorkflowDiagramMetadata.READ_ONLY_VIEW]).toBeUndefined();
+    });
+});
+
+describe('an edit while the graph is stale', () => {
+    const viewOnly = staleGraphViewOperations();
+
+    it('is refused when it would change the file, and taken when it changes only the view', () => {
+        expect(changesFileWhileStale({ kind: 'changeBounds' }, viewOnly)).toBe(false);
+        expect(changesFileWhileStale({ kind: 'dialogram.layoutUntangled' }, viewOnly)).toBe(false);
+        expect(changesFileWhileStale({ kind: 'createNode' }, viewOnly)).toBe(true);
+        expect(changesFileWhileStale({ kind: 'deleteElement' }, viewOnly)).toBe(true);
+        expect(changesFileWhileStale({ kind: 'applyLabelEdit' }, viewOnly)).toBe(true);
+        expect(changesFileWhileStale({ kind: 'aProductsOwnEdit' }, viewOnly)).toBe(true);
+    });
+
+    it('is refused when any part of a compound would change the file', () => {
+        expect(changesFileWhileStale({ kind: 'compound', operationList: [{ kind: 'changeBounds' }, { kind: 'changeRoutingPoints' }] }, viewOnly)).toBe(false);
+        expect(changesFileWhileStale({ kind: 'compound', operationList: [{ kind: 'changeBounds' }, { kind: 'paste' }] }, viewOnly)).toBe(true);
+    });
+
+    it('is answered with why, and never reaches a handler', async () => {
+        const handler = new WorkflowOperationActionHandler(['createNode']) as any;
+        handler.modelState = { root: { args: { [WorkflowDiagramMetadata.STALE_SINCE]: 1_700_000_000_000 } } };
+        handler.executeOperation = vi.fn();
+        const answer = await handler.execute({ kind: 'createNode', isOperation: true, elementTypeId: 'node:task' });
+        expect(answer).toEqual([expect.objectContaining({ kind: 'message', message: STALE_GRAPH_EDIT_REFUSED, severity: 'WARNING' })]);
+        expect(handler.executeOperation).not.toHaveBeenCalled();
     });
 });

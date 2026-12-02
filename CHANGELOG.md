@@ -14,7 +14,9 @@ platform API version.
   (`file:line:col: message`), the time the diagram shown was drawn, and "Go
   to line N", which shows the error in the text beside the diagram. The
   graph can still be selected, traced and opened, and is read-only while it
-  lasts. The next build that succeeds takes the bar and the dimming away. A
+  lasts: an operation that would change the file is refused with a message,
+  whichever way it comes (a tool, a key, a paste, the chat), and one that
+  only moves, routes or lays out is taken. The next build that succeeds takes the bar and the dimming away. A
   file that never built shows its failure as before. A model source marks a
   failure with `GraphDocument.failed` (the toolkit's failure document does),
   and a document that reports errors with no node to draw (a sidecar's empty
