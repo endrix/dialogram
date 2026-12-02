@@ -22,6 +22,21 @@ const FILE_LEVEL_FAILURE = 'graph_export_failed';
 const isLine = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1;
 
 /**
+ * Whether a build failed: the failure document, or a document that reports
+ * errors and has no node to draw. A sidecar may answer a syntax error with an
+ * empty partial graph and the error, which is the graph the card is drawn
+ * for. A partial graph with nodes in it is the file's, drawn as it is.
+ */
+export function buildFailed(doc: Pick<GraphDocument, 'failed' | 'partial' | 'errors' | 'graph'>): boolean {
+    if (doc.failed === true) {
+        return true;
+    }
+    const reportsErrors = doc.partial === true || (Array.isArray(doc.errors) && doc.errors.length > 0);
+    const nodes = (doc.graph as { nodes?: unknown } | null | undefined)?.nodes;
+    return reportsErrors && Array.isArray(nodes) && nodes.length === 0;
+}
+
+/**
  * The first error of a failed build, as the bar names it: the first one that
  * says where it is (in the document's errors, then its diagnostics), else the
  * first one there is, which the bar names without a line to go to.

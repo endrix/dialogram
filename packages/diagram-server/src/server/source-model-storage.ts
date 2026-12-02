@@ -77,7 +77,7 @@ import {
     deriveTrailFallback as sharedDeriveTrailFallback
 } from './graph-load-request-options';
 import { DIAGRAM_MODEL_SOURCE } from './model-source-token';
-import { asksForKeptView, firstBuildError, staleDocument } from './stale-graph';
+import { asksForKeptView, buildFailed, firstBuildError, staleDocument } from './stale-graph';
 
 /** A document that built, and when it was drawn (`keptGraphFor`). */
 type SourceModelStorageBuilt = { doc: any; sourceUri: string; filePath: string; opts: Record<string, unknown>; drawnAt: number };
@@ -561,14 +561,15 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // A failed build of the view on screen keeps the graph it last
             // built, marked stale with the error (stale-graph.ts). Its
             // diagnostics are published above all the same.
-            const kept = doc.failed === true ? this.keptGraphFor(workflowFilePath, resolvedOptions) : undefined;
+            const failed = buildFailed(doc);
+            const kept = failed ? this.keptGraphFor(workflowFilePath, resolvedOptions) : undefined;
             if (kept) {
                 const stale = staleDocument(kept.doc, kept.drawnAt, firstBuildError(doc));
                 this.lastDocument = { doc: stale, sourceUri: kept.sourceUri, filePath: kept.filePath, opts: kept.opts };
                 await this.finishLoadFromDoc(stale, kept.sourceUri, kept.filePath, kept.opts, perf);
                 return;
             }
-            if (doc.failed !== true) {
+            if (!failed) {
                 this.lastBuilt = { doc, sourceUri, filePath: workflowFilePath, opts: resolvedOptions, drawnAt: Date.now() };
             }
             this.lastDocument = { doc, sourceUri, filePath: workflowFilePath, opts: resolvedOptions };

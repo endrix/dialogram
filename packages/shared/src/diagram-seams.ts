@@ -114,6 +114,8 @@ export interface GraphDocument {
      * `diagnostics`): its graph is a placeholder, not the file's. Where the
      * file built before, the storage keeps that graph on screen instead,
      * marked `stale`, and draws this one only for a file that never built.
+     * A document that reports errors (`partial`, `errors`) and has no node to
+     * draw is taken as failed too.
      */
     failed?: boolean;
     /**

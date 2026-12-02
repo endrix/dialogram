@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { WorkflowDiagramMetadata, type DiagramModelSource, type GraphDocument } from '@dialogram/shared';
 import { WorkflowSourceModelStorage } from '../src/server/source-model-storage';
 import { GraphGModelSource, type PyGraphDocument } from '../src/model/graph-gmodel-source';
-import { asksForKeptView, firstBuildError } from '../src/server/stale-graph';
+import { asksForKeptView, buildFailed, firstBuildError } from '../src/server/stale-graph';
 
 const SOURCE = 'file:///w/flow.py';
 
@@ -41,6 +41,21 @@ function storageAnswering(answers: GraphDocument[]) {
         storage.loadSourceModel({ kind: 'requestModel', requestId: 'r', options: { sourceUri: SOURCE, ...options } }) as Promise<void>;
     return { load, drawn, storage };
 }
+
+describe('a build that failed', () => {
+    it('is the failure document, or errors with nothing to draw', () => {
+        expect(buildFailed(failure())).toBe(true);
+        const empty = { partial: true, errors: [{ message: "expected ':'", line: 15 }], graph: { id: 'calpy_actor', nodes: [], edges: [] } };
+        expect(buildFailed(empty as unknown as GraphDocument)).toBe(true);
+        expect(buildFailed({ errors: [{ message: 'bad' }], graph: { nodes: [] } } as unknown as GraphDocument)).toBe(true);
+    });
+
+    it('is not a partial graph with nodes, an empty graph with no error, or a graph of another shape', () => {
+        expect(buildFailed({ ...built('a'), partial: true, errors: [{ message: 'NameError' }] } as GraphDocument)).toBe(false);
+        expect(buildFailed({ graph: { nodes: [] } } as unknown as GraphDocument)).toBe(false);
+        expect(buildFailed({ partial: true, errors: [{ message: 'bad' }], graph: { operations: {} } } as unknown as GraphDocument)).toBe(false);
+    });
+});
 
 describe('the first error of a failed build', () => {
     it('is the first that says where it is', () => {
@@ -101,6 +116,20 @@ describe('a failed build', () => {
         } finally {
             vi.useRealTimers();
         }
+    });
+
+    it('keeps the graph when the build reports errors and draws nothing', async () => {
+        const empty = {
+            version: '1',
+            partial: true,
+            errors: [{ message: "expected ':' (calpy_actor.py, line 15)", file: '/w/flow.py', line: 15 }],
+            graph: { id: 'flow', nodes: [], edges: [] }
+        } as unknown as GraphDocument;
+        const { load, drawn } = storageAnswering([built('a'), empty]);
+        await load();
+        await load();
+        expect(drawn[1].doc.graph.nodes[0].id).toBe('a');
+        expect(drawn[1].doc.stale.error).toEqual({ message: "expected ':' (calpy_actor.py, line 15)", file: '/w/flow.py', line: 15 });
     });
 
     it('draws its failure for a file that never built, and for another view', async () => {

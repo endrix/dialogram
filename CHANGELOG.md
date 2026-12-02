@@ -16,8 +16,10 @@ platform API version.
   graph can still be selected, traced and opened, and is read-only while it
   lasts. The next build that succeeds takes the bar and the dimming away. A
   file that never built shows its failure as before. A model source marks a
-  failure with `GraphDocument.failed` (the toolkit's failure document does);
-  the root carries `wf:staleSince` and `wf:staleError`. The bar and the card
+  failure with `GraphDocument.failed` (the toolkit's failure document does),
+  and a document that reports errors with no node to draw (a sidecar's empty
+  partial graph for a syntax error) counts as one too. The root carries
+  `wf:staleSince` and `wf:staleError`. The bar and the card
   of a file that built nothing to draw are `GraphStatusView`, bound in the
   base module for every product, with their own `graph-status.css`. The
   palette, the floating buttons, the crumbs, the chip and the docked panel
