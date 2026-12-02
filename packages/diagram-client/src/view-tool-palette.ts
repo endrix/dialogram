@@ -148,10 +148,6 @@ export class ViewToolPalette extends ToolPalette {
             this.paletteKey = key;
         }
         super.handle(action);
-        if (UpdateModelAction.is(action) || SetModelAction.is(action)) {
-            // The matches of the model now shown.
-            this.findPanel?.refresh();
-        }
     }
 
     /** The loupe opens find in the diagram, not GLSP's field. */
@@ -185,8 +181,15 @@ export class ViewToolPalette extends ToolPalette {
             }
             // The reader picks where to search by clicking the diagram: the
             // chip and the matches follow the selection while the box is open.
-            (this.editorContext as { onSelectionChanged?: (listener: () => void) => unknown } | undefined)
-                ?.onSelectionChanged?.(() => this.findPanel?.refresh());
+            // They follow the model too, once it is the one shown: the action
+            // that brings a model is handled before its root is in place, and
+            // a search then would be of the model it replaces.
+            const context = this.editorContext as {
+                onSelectionChanged?: (listener: () => void) => unknown;
+                onModelRootChanged?: (listener: () => void) => unknown;
+            } | undefined;
+            context?.onSelectionChanged?.(() => this.findPanel?.refresh());
+            context?.onModelRootChanged?.(() => this.findPanel?.refresh());
         }
         return this.findPanel;
     }

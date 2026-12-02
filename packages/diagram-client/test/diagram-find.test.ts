@@ -427,17 +427,26 @@ describe('the palette', () => {
         tools.searchField = document.createElement('input');
         tools.actionDispatcher = { dispatch: (action: any) => dispatched.push(action) };
         const selectionListeners: Array<() => void> = [];
+        const rootListeners: Array<() => void> = [];
         tools.editorContext = {
             modelRoot: root,
             selectedElements: [] as FindElement[],
-            onSelectionChanged: (listener: () => void) => selectionListeners.push(listener)
+            onSelectionChanged: (listener: () => void) => selectionListeners.push(listener),
+            onModelRootChanged: (listener: () => void) => rootListeners.push(listener)
         };
         tools.createBody();
         const select = (...elements: FindElement[]): void => {
             tools.editorContext.selectedElements = elements;
             selectionListeners.forEach(listener => listener());
         };
-        return { tools, dispatched, root, select, body: (): HTMLElement => tools.bodyDiv as HTMLElement };
+        // A model arrives as GLSP brings it: the action is handled while the
+        // root it replaces is still the one shown, and the root changes after.
+        const update = (newRoot: FindElement): void => {
+            tools.handle({ kind: 'updateModel', newRoot });
+            tools.editorContext.modelRoot = newRoot;
+            rootListeners.forEach(listener => listener());
+        };
+        return { tools, dispatched, root, select, update, body: (): HTMLElement => tools.bodyDiv as HTMLElement };
     }
 
     it('opens find with its loupe, at the top of the body, which is then not hidden as empty', () => {
@@ -488,6 +497,24 @@ describe('the palette', () => {
         select(root.children![0]);
         expect(chip()).toBe('in review');
         expect(find.element.querySelectorAll('.diagram-find-result')).toHaveLength(1);
+    });
+
+    it('follows the model while find is open: the matches are those of the model now shown', () => {
+        vi.useFakeTimers();
+        const { tools, root, update } = palette();
+        const find = tools.find();
+        find.show();
+        const input = find.element.querySelector('.diagram-find-input') as HTMLInputElement;
+        input.value = 'planner';
+        input.dispatchEvent(new Event('input'));
+        vi.advanceTimersByTime(200);
+        const rows = (): string[] => Array.from(find.element.querySelectorAll('.diagram-find-result')).map(row => row.textContent ?? '');
+        expect(rows()).toHaveLength(2);
+        const next = workflow();
+        (next as { zoom?: number }).zoom = (root as { zoom?: number }).zoom;
+        next.children![0].children!.push({ id: 'd', type: 'node:task', args: { 'cal:entityName': 'planner 3' }, parent: next.children![0] });
+        update(next);
+        expect(rows()).toEqual(['plannerreview', 'planner 3review', 'Planner 2']);
     });
 
     it('selects a hit and centres it where names are drawn, or fits it where they are not', () => {
