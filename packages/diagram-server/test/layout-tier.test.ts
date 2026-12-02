@@ -167,6 +167,8 @@ describe('WorkflowElkLayoutEngine and the tier', () => {
                 if (tier === 'fast') {
                     expect(dispatched).toHaveLength(1);
                     expect(dispatched[0].kind).toBe('status');
+                    // A warning: the status line draws nothing less (status-line.css).
+                    expect(dispatched[0].severity).toBe('WARNING');
                     expect(dispatched[0].message).toBe(`${nodes} nodes: laid out roughly. Run Layout for the full layout.`);
                 } else {
                     expect(dispatched).toHaveLength(0);

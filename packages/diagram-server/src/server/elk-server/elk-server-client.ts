@@ -34,6 +34,18 @@ export async function encodeFrame(json: string): Promise<Buffer> {
 }
 
 /**
+ * A layout the server did not answer within its time. The server is still on
+ * it: a layout cannot be taken back from it ({@link ElkServerProcess.during}
+ * ends a server that has nothing else to answer).
+ */
+export class ElkServerTimeoutError extends Error {
+    constructor(readonly timeoutMs: number) {
+        super(`the ELK server took longer than ${timeoutMs} ms`);
+        this.name = 'ElkServerTimeoutError';
+    }
+}
+
+/**
  * Lay `graph` out on the server at `port`, writing the positions, sizes and
  * routes back into it (as elkjs would) and resolving with it.
  */
@@ -54,10 +66,10 @@ export function layoutOnServer(port: number, graph: ElkNode, timeoutMs: number):
                 resolve(result!);
             }
         };
-        const timer = setTimeout(
-            () => finish(new Error(`the ELK server took longer than ${timeoutMs} ms`)),
-            timeoutMs
-        );
+        // A host kept busy (by an elkjs layout of another diagram, say) runs
+        // this timer before it reads an answer that arrived meanwhile: the
+        // answer is read first, and only a server that has none timed out.
+        const timer = setTimeout(() => setImmediate(() => finish(new ElkServerTimeoutError(timeoutMs))), timeoutMs);
 
         const chunks: Buffer[] = [];
         let received = 0;

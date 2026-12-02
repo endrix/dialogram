@@ -36,6 +36,8 @@ export const CANVAS_OVERLAYS = [
     '.minimize-palette-button',
     '.floating-tool-btn',
     '.workflow-breadcrumb-overlay',
+    // The status line (status-line.css): not drawn, and so not counted, without words.
+    '.sprotty-status',
     '.workflow-fab-stack',
     '.property-panel.floating:not(.collapsed)',
     '.workflow-chat-panel.visible',

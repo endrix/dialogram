@@ -13,13 +13,14 @@
  * (`SERVER_ALGORITHMS`: an automaton placed by stress) stays on elkjs, which
  * has them all.
  *
- * A server that is not there (no Java, no jar) leaves every graph to elkjs.
- * One that was asked and did not answer, in time or at all, leaves the graph
- * to elkjs only when elkjs is estimated to finish in the time a layout may
- * take ({@link elkjsTakeoverMs}). elkjs runs on the extension host's thread: a
- * graph the server could not lay out in two minutes would hold every diagram,
- * and the host, for many times that. Such a layout is refused
- * ({@link LayoutRefusedError}) and the diagram stays as it was.
+ * elkjs takes a graph only when it is estimated to finish within a minute
+ * ({@link ELKJS_BUDGET_MS}), whoever was to lay the graph out: a server that
+ * was asked and did not answer, in time or at all, one that is not there (no
+ * Java, no jar), or elkjs itself by the person's choice. elkjs runs on the extension host's thread, and a graph of thousands
+ * of nodes holds every diagram, and the host, for minutes or for an hour.
+ * Past that estimate a graph is the server's alone: without its answer the
+ * layout is refused ({@link LayoutRefusedError}), with the reason the server
+ * did not lay it out, and the diagram stays as it was.
  */
 import type { ELK, ElkLayoutArguments, ElkNode } from 'elkjs';
 import { LAYOUT_TIER_MIDDLE_NODES } from '../layout-configurator';
@@ -86,26 +87,18 @@ export function goesToServer(engine: ElkServerOptions['engine'], estimate: Pick<
 }
 
 /**
- * What elkjs may take for a layout the server did not answer, whatever the
- * server's timeout: a minute.
+ * What elkjs may be estimated to take for a layout, at most: a minute,
+ * whoever was to lay the graph out and whatever the timeout of the server. A
+ * long timeout says how long a layout may take on the server, where nothing
+ * waits on it, and is no leave for elkjs to hold the host as long. The
+ * estimate is good to a factor of two, so the minute is half a minute to two
+ * of a host that answers nothing.
  */
-export const ELKJS_TAKEOVER_BUDGET_MS = 60_000;
+export const ELKJS_BUDGET_MS = 60_000;
 
 /**
- * What elkjs may be estimated to take for a layout the server was asked for
- * and did not answer: the server's timeout, and no less than a minute. The
- * timeout says how long a layout may take on the server, where nothing waits
- * on it. A short one (a slow server is to hand over soon) is no reason to
- * refuse a graph elkjs lays out in ten seconds, and the estimate is good to a
- * factor of two.
- */
-export function elkjsTakeoverMs(timeoutMs: number): number {
-    return Math.max(timeoutMs, ELKJS_TAKEOVER_BUDGET_MS);
-}
-
-/**
- * A layout that was not run: the server did not answer, and elkjs would hold
- * the host for longer than a layout may take.
+ * A layout that was not run: the server did not lay it out, and elkjs would
+ * hold the host for longer than a layout may take.
  */
 export class LayoutRefusedError extends Error {
     constructor(
@@ -124,20 +117,30 @@ type LaidOut<T extends ElkNode> = Awaited<ReturnType<ELK['layout']>> & Omit<T, '
 export class SwitchingElk implements ELK {
     constructor(
         private readonly elkjs: ELK,
-        private readonly server: Pick<ElkServerProcess, 'ensureStarted'> & Partial<Pick<ElkServerProcess, 'during'>>,
-        private readonly options: Pick<ElkServerOptions, 'engine' | 'timeoutMs'>,
+        private readonly server: Pick<ElkServerProcess, 'ensureStarted'> & Partial<Pick<ElkServerProcess, 'during' | 'failure'>>,
+        private readonly options: Pick<ElkServerOptions, 'engine' | 'timeoutMs' | 'rates'>,
         private readonly layoutOnPort: typeof layoutOnServer = layoutOnServer
     ) {}
 
     async layout<T extends ElkNode>(graph: T, args?: ElkLayoutArguments): Promise<LaidOut<T>> {
         const size = elkGraphSize(graph);
-        const estimate = estimateElkLayout(graph);
+        // By the rates of the product when it measured its own, else by those of the preset the graph asks for.
+        const estimate = estimateElkLayout(graph, this.options.rates);
         const what = `${size.nodes} nodes, ${size.edges} edges`;
-        if (goesToServer(this.options.engine, estimate) && serverCanLayOut(graph)) {
+        const timeoutMs = this.options.timeoutMs ?? DEFAULT_ELK_SERVER_TIMEOUT_MS;
+        /** Why the server does not lay this graph out: what a refusal says, when elkjs may not take it either. */
+        let reason: string;
+        if (!goesToServer(this.options.engine, estimate)) {
+            // Under `auto` this is a graph elkjs is quick on: only a person's choice of elkjs keeps a slow one here.
+            reason = this.options.engine === 'elkjs' ? 'the layout engine is set to elkjs' : 'the ELK server was not asked';
+        } else if (!serverCanLayOut(graph)) {
+            reason = 'the ELK server has not the algorithm this graph asks for';
+        } else {
             const port = await this.server.ensureStarted();
-            if (port !== undefined) {
+            if (port === undefined) {
+                reason = this.server.failure ?? 'the ELK server is not running';
+            } else {
                 const started = Date.now();
-                const timeoutMs = this.options.timeoutMs ?? DEFAULT_ELK_SERVER_TIMEOUT_MS;
                 try {
                     // The server's layout is written into the graph it was given, as elkjs's is.
                     // Through the process, which knows by it what its server has still to answer.
@@ -146,16 +149,19 @@ export class SwitchingElk implements ELK {
                     console.log(`[dialogram layout] ELK server: ${what} in ${Date.now() - started} ms (estimated ${estimate.serverMs} ms, elkjs ${estimate.elkjsMs} ms)`);
                     return result as LaidOut<T>;
                 } catch (error) {
-                    const reason = error instanceof Error ? error.message : String(error);
-                    if (estimate.elkjsMs > elkjsTakeoverMs(timeoutMs)) {
-                        throw new LayoutRefusedError(
-                            `Not laid out: ${reason}, and elkjs would take about ${formatLayoutMs(estimate.elkjsMs)} for ${what}, with every diagram waiting.`,
-                            estimate.elkjsMs
-                        );
+                    reason = error instanceof Error ? error.message : String(error);
+                    if (estimate.elkjsMs <= ELKJS_BUDGET_MS) {
+                        console.warn(`[dialogram layout] ${reason}; laying out with elkjs`);
                     }
-                    console.warn(`[dialogram layout] ${reason}; laying out with elkjs`);
                 }
             }
+        }
+        // Past what elkjs may take, a graph is the server's alone.
+        if (estimate.elkjsMs > ELKJS_BUDGET_MS) {
+            throw new LayoutRefusedError(
+                `Not laid out: ${reason}, and elkjs would take about ${formatLayoutMs(estimate.elkjsMs)} for ${what}, with every diagram waiting.`,
+                estimate.elkjsMs
+            );
         }
         const started = Date.now();
         const result = await this.elkjs.layout(graph, args);

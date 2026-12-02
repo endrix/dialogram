@@ -8,7 +8,7 @@
  * the new one is not set, and only then.
  */
 import * as path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
     DEFAULT_ELK_SERVER_JAVA_OPTS,
     composeElkServerOptions,
@@ -49,6 +49,40 @@ describe('composeElkServerOptions', () => {
 
         expect(chosen).toMatchObject({ engine: 'elkjs', jar: '/abs/elk.jar', javaPath: '/opt/java/bin/java', javaOpts: '-Xmx6g', timeoutMs: 30000 });
         expect(unknown?.engine).toBe('auto');
+    });
+
+    it('hands on the rates of a product that measured its own layout, and names none for one that did not', () => {
+        const rates = {
+            elkjs: { msPerSpanUnit: 1.4, msPerSpanUnitSquared: 0, msPerNode: 0, msPerNodeSquared: 0.02 },
+            'elk-server': { msPerSpanUnit: 0.16, msPerSpanUnitSquared: 0, msPerNode: 4.5, msPerNodeSquared: 0 }
+        };
+        const measured = composeElkServerOptions({ elkServer: { jar: '/abs/elk.jar', rates } }, '/ext', settings({}), setIn({}));
+        const platform = composeElkServerOptions({ elkServer: { jar: '/abs/elk.jar' } }, '/ext', settings({}), setIn({}));
+
+        expect(measured?.rates).toBe(rates);
+        expect(platform).not.toHaveProperty('rates');
+    });
+
+    it('leaves out rates that cannot price a layout, and says so: an engine missing, a rate that is no number', () => {
+        const elkjs = { msPerSpanUnit: 1.4, msPerSpanUnitSquared: 0, msPerNode: 0, msPerNodeSquared: 0.02 };
+        const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            const compose = (rates: unknown): unknown =>
+                composeElkServerOptions({ elkServer: { jar: '/abs/elk.jar', rates: rates as never } }, '/ext', settings({}), setIn({}));
+
+            expect(compose({ elkjs })).not.toHaveProperty('rates');
+            expect(compose({ elkjs, 'elk-server': { ...elkjs, msPerNode: Number.NaN } })).not.toHaveProperty('rates');
+            expect(compose({ elkjs, 'elk-server': { ...elkjs, msPerNode: -1 } })).not.toHaveProperty('rates');
+            expect(compose({ elkjs, 'elk-server': { msPerSpanUnit: 1 } })).not.toHaveProperty('rates');
+            expect(compose(null)).not.toHaveProperty('rates');
+            // All zero prices every graph at nothing.
+            const zero = { msPerSpanUnit: 0, msPerSpanUnitSquared: 0, msPerNode: 0, msPerNodeSquared: 0 };
+            expect(compose({ elkjs: zero, 'elk-server': elkjs })).not.toHaveProperty('rates');
+            expect(warned).toHaveBeenCalledTimes(6);
+            expect(String(warned.mock.calls[0][0])).toContain('elkServer.rates');
+        } finally {
+            warned.mockRestore();
+        }
     });
 });
 

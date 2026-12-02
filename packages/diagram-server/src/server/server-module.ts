@@ -176,8 +176,10 @@ export function createWorkflowServerModules(
     additionalModules.push(elkLayoutModule);
 
     // Large graphs on the Java ELK server, when the product ships it: the
-    // engine's ELK becomes one that sends them there and keeps the rest on elkjs.
-    if (options?.elkServer && options.elkServer.engine !== 'elkjs') {
+    // engine's ELK becomes one that sends them there and keeps the rest on
+    // elkjs. With elkjs chosen it sends none, and still refuses the layout
+    // elkjs would hold the host for.
+    if (options?.elkServer) {
         const elkFactory = createElkFactory(elkDefaults, options.elkServer);
         additionalModules.push(new ContainerModule((_bind, _unbind, _isBound, rebind) => {
             rebind(ElkFactory).toConstantValue(elkFactory);

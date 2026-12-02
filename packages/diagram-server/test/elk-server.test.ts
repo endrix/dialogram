@@ -20,19 +20,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ElkConstructor from 'elkjs/lib/elk.bundled.js';
 import type { ELK, ElkNode } from 'elkjs';
 import { DefaultElementFilter } from '@eclipse-glsp/layout-elk';
-import { FRAME_HEADER_BYTES, FRAME_MAGIC, encodeFrame, layoutOnServer } from '../src/server/elk-server/elk-server-client';
-import { ELK_SERVER_OUT_OF_STACK, ELK_SERVER_STACK, ElkServerProcess, jvmArguments, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
+import { ElkServerTimeoutError, FRAME_HEADER_BYTES, FRAME_MAGIC, encodeFrame, layoutOnServer } from '../src/server/elk-server/elk-server-client';
+import { ELK_SERVER_OUT_OF_STACK, ELK_SERVER_STACK, ELK_SERVER_STUCK_MS, ElkServerProcess, jvmArguments, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
 import {
     AUTO_ELKJS_BUDGET_MS,
-    ELKJS_TAKEOVER_BUDGET_MS,
+    ELKJS_BUDGET_MS,
     LayoutRefusedError,
     SwitchingElk,
     elkGraphSize,
-    elkjsTakeoverMs,
     goesToServer,
     serverCanLayOut
 } from '../src/server/elk-server/switching-elk';
-import { estimateElkLayout } from '../src/server/layout-cost';
+import { estimateElkLayout, type LayoutEngineName, type LayoutRates } from '../src/server/layout-cost';
 import { createElkFactory, disposeElkServers, sharedElkServerProcess } from '../src/server/elk-server/index';
 import { GraphGModelSource } from '../src/model/graph-gmodel-source';
 import { convertToGModelRoot } from '../src/server/gmodel-convert';
@@ -257,6 +256,88 @@ describe('the ELK server process', () => {
             process.dispose();
         });
 
+        it('ends a server a layout timed out on, which is still on that layout, and starts another for the next', async () => {
+            const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            try {
+                const { process, children } = started();
+                const port = (await process.ensureStarted())!;
+                const timedOut = process.during(port, () => Promise.reject(new ElkServerTimeoutError(120_000)));
+
+                await expect(timedOut).rejects.toThrow('the ELK server took longer than 120000 ms');
+                expect(children[0].killed).toBe(true);
+                expect(warned.mock.calls.map(call => String(call[0])).join('\n')).toMatch(/still on the layout that timed out/);
+                expect(await process.ensureStarted()).toBe(5301);
+                expect(children[1].killed).toBe(false);
+                process.dispose();
+            } finally {
+                warned.mockRestore();
+            }
+        });
+
+        it('lets a server a layout timed out on answer the other layouts it was asked, then ends it', async () => {
+            const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            try {
+                const { process, children } = started();
+                const port = (await process.ensureStarted())!;
+                const other = inFlight(children[0]);
+                const answered = process.during(port, other.layout);
+                const timedOut = process.during(port, () => Promise.reject(new ElkServerTimeoutError(120_000)));
+
+                await expect(timedOut).rejects.toBeInstanceOf(ElkServerTimeoutError);
+                // Still answering the other diagram, and no longer the server new layouts go to.
+                expect(children[0].killed).toBe(false);
+                expect(await process.ensureStarted()).toBe(5301);
+
+                other.answer();
+                await expect(answered).resolves.toBe('laid out');
+                expect(children[0].killed).toBe(true);
+                expect(children[1].killed).toBe(false);
+                process.dispose();
+            } finally {
+                warned.mockRestore();
+            }
+        });
+
+        it('leaves a server that had less than a minute for the layout: a short timeout is a wish for elkjs, and a JVM ended at every layout never gets warm', async () => {
+            const { process, children } = started();
+            const port = (await process.ensureStarted())!;
+            expect(ELK_SERVER_STUCK_MS).toBe(60_000);
+
+            await expect(process.during(port, () => Promise.reject(new ElkServerTimeoutError(5000)))).rejects.toBeInstanceOf(ElkServerTimeoutError);
+            expect(children[0].killed).toBe(false);
+            expect(await process.ensureStarted()).toBe(port);
+            process.dispose();
+        });
+
+        it('does not end a layout still asked for when the one that timed out overflows later', async () => {
+            const { process, children } = started();
+            const port = (await process.ensureStarted())!;
+            const other = inFlight(children[0]);
+            const answered = process.during(port, other.layout);
+            await expect(process.during(port, () => Promise.reject(new ElkServerTimeoutError(5000)))).rejects.toBeInstanceOf(ElkServerTimeoutError);
+
+            // The server is still on the layout that timed out, and now says it overflowed.
+            children[0].stderr.write(OVERFLOW);
+            await settle();
+            expect(children[0].killed).toBe(false);
+
+            other.answer();
+            await expect(answered).resolves.toBe('laid out');
+            // Retired by the overflow, and with nothing left to answer.
+            expect(children[0].killed).toBe(true);
+            process.dispose();
+        });
+
+        it('keeps a server whose layout failed otherwise: only one still at work is ended', async () => {
+            const { process, children } = started();
+            const port = (await process.ensureStarted())!;
+
+            await expect(process.during(port, () => Promise.reject(new Error('the ELK server closed the connection')))).rejects.toThrow();
+            expect(children[0].killed).toBe(false);
+            expect(await process.ensureStarted()).toBe(port);
+            process.dispose();
+        });
+
         it('hears the line when the pipe hands it over in pieces, and not the word inside another line', async () => {
             const { process, children } = started();
             await process.ensureStarted();
@@ -301,12 +382,80 @@ describe('the ELK server process', () => {
         process.dispose();
     });
 
-    it('gives up, without throwing, when there is no jar or the server never says it listens', async () => {
+    it('gives up, without throwing, when there is no jar or the server never says it listens, and says which', async () => {
         const never = new ElkServerProcess({ jar }, () => fakeChild(undefined), 50);
         const nojar = new ElkServerProcess({ jar: path.join(__dirname, 'no-such.jar') }, () => fakeChild('listening on /127.0.0.1:1'));
 
         expect(await never.ensureStarted()).toBeUndefined();
         expect(await nojar.ensureStarted()).toBeUndefined();
+        expect(never.failure).toBe('the ELK server did not start within 50 ms (is Java 17 or later installed?)');
+        expect(nojar.failure).toMatch(/^no ELK server jar at .+no-such\.jar$/);
+    });
+
+    it('says a java that is not there could not be run, at once, not that the server was slow to start', async () => {
+        const missing = (): ChildProcess => {
+            const child = fakeChild(undefined);
+            setTimeout(() => child.emit('error', new Error('spawn /opt/none/java ENOENT')), 5);
+            return child;
+        };
+        const process = new ElkServerProcess({ jar, javaPath: '/opt/none/java' }, missing, 60_000);
+
+        expect(await process.ensureStarted()).toBeUndefined();
+        expect(process.failure).toBe('the ELK server could not be run with /opt/none/java (spawn /opt/none/java ENOENT; is Java 17 or later installed?)');
+    });
+
+    it('says a java that ends as it starts did so, with its last word, not that the server was slow to start', async () => {
+        const tooOld = (): ChildProcess => {
+            const child = fakeChild(undefined);
+            setTimeout(() => {
+                child.stderr!.write('Error: LinkageError occurred while loading main class\n\tjava.lang.UnsupportedClassVersionError: class file version 61.0\n');
+                setTimeout(() => {
+                    (child as any).exitCode = 1;
+                    child.emit('exit', 1, null);
+                }, 5);
+            }, 5);
+            return child;
+        };
+        const process = new ElkServerProcess({ jar }, tooOld, 60_000);
+
+        expect(await process.ensureStarted()).toBeUndefined();
+        expect(process.failure).toBe(
+            'the ELK server exited with code 1 as it started (java.lang.UnsupportedClassVersionError: class file version 61.0); it needs Java 17 or later'
+        );
+    });
+
+    it('names the exception of a JVM that ends as it starts, not the frame under it, and Java 17 only where that is the reason', async () => {
+        const ending = (said: string) => (): ChildProcess => {
+            const child = fakeChild(undefined);
+            setTimeout(() => {
+                // The exit comes first, the words after it.
+                (child as any).exitCode = 1;
+                child.emit('exit', 1, null);
+                child.stderr!.write(said);
+            }, 5);
+            return child;
+        };
+        const java8 = new ElkServerProcess(
+            { jar },
+            ending('Exception in thread "main" java.lang.UnsupportedClassVersionError: Main has been compiled by a more recent version\n\tat java.lang.ClassLoader.defineClass1(Native Method)\n'),
+            60_000
+        );
+        expect(await java8.ensureStarted()).toBeUndefined();
+        expect(java8.failure).toBe(
+            'the ELK server exited with code 1 as it started (Exception in thread "main" java.lang.UnsupportedClassVersionError: Main has been compiled by a more recent version); it needs Java 17 or later'
+        );
+
+        const option = new ElkServerProcess({ jar }, ending('Unrecognized option: -Xfoo\nError: Could not create the Java Virtual Machine.\nError: A fatal exception has occurred. Program will exit.\n'), 60_000);
+        expect(await option.ensureStarted()).toBeUndefined();
+        expect(option.failure).toBe('the ELK server exited with code 1 as it started (Unrecognized option: -Xfoo Error: Could not create the Java Virtual Machine.)');
+    });
+
+    it('has no failure to tell once a server runs', async () => {
+        const process = new ElkServerProcess({ jar }, () => fakeChild('listening on /127.0.0.1:5310'));
+
+        expect(await process.ensureStarted()).toBe(5310);
+        expect(process.failure).toBeUndefined();
+        process.dispose();
     });
 
     it('stays stopped once disposed', async () => {
@@ -450,7 +599,7 @@ describe('the engine a graph goes to', () => {
         expect(failing.calls).toBe(1);
     });
 
-    it('refuses a layout the server did not answer and elkjs would not finish within the same time', async () => {
+    it('refuses a layout the server did not answer and elkjs would not finish within the minute', async () => {
         const js = elkjs();
         const graph = longEdges(300);
         const estimated = estimateElkLayout(graph).elkjsMs;
@@ -463,45 +612,163 @@ describe('the engine a graph goes to', () => {
         expect(js.calls).toBe(0);
     });
 
-    it('leaves the same graph to elkjs when elkjs is estimated to finish within the time the server had', async () => {
+    it('refuses it whatever the timeout of the server: a long one is no leave for elkjs to hold the host as long', async () => {
         const js = elkjs();
         const graph = longEdges(300);
         const failing = async (): Promise<ElkNode> => { throw new Error('the ELK server closed the connection'); };
-        await new SwitchingElk(js, server(5000), { engine: 'auto', timeoutMs: estimateElkLayout(graph).elkjsMs }, failing).layout(graph);
+        // The server had ten times what elkjs is estimated to need.
+        const refused = new SwitchingElk(js, server(5000), { engine: 'auto', timeoutMs: 10 * estimateElkLayout(graph).elkjsMs }, failing).layout(graph);
 
-        expect(js.calls).toBe(1);
+        await expect(refused).rejects.toBeInstanceOf(LayoutRefusedError);
+        expect(js.calls).toBe(0);
     });
 
     it('does not refuse by a short timeout a graph elkjs lays out within the minute', async () => {
-        expect(elkjsTakeoverMs(5000)).toBe(ELKJS_TAKEOVER_BUDGET_MS);
-        expect(elkjsTakeoverMs(120_000)).toBe(120_000);
+        expect(ELKJS_BUDGET_MS).toBe(60_000);
 
         // The server is to hand over after 100 ms, and elkjs needs seconds.
         const js = elkjs();
         const graph = longEdges(60);
         const estimated = estimateElkLayout(graph).elkjsMs;
         expect(estimated).toBeGreaterThan(100);
-        expect(estimated).toBeLessThan(ELKJS_TAKEOVER_BUDGET_MS);
+        expect(estimated).toBeLessThan(ELKJS_BUDGET_MS);
         const timedOut = async (): Promise<ElkNode> => { throw new Error('the ELK server took longer than 100 ms'); };
         await new SwitchingElk(js, server(5000), { engine: 'elk-server', timeoutMs: 100 }, timedOut).layout(graph);
 
         expect(js.calls).toBe(1);
     });
 
-    it('never refuses a graph when there is no server to ask: elkjs is all there is', async () => {
-        const js = elkjs();
-        await new SwitchingElk(js, server(undefined), { engine: 'auto', timeoutMs: 1 }).layout(longEdges(300));
+    describe('with the rates of a product that measured its own layout', () => {
+        // Its elkjs goes with the square of the nodes of a pass, where the platform's options are near linear.
+        const rates: Readonly<Record<LayoutEngineName, LayoutRates>> = {
+            elkjs: { msPerSpanUnit: 0, msPerSpanUnitSquared: 0, msPerNode: 0, msPerNodeSquared: 10 },
+            'elk-server': { msPerSpanUnit: 0, msPerSpanUnitSquared: 0, msPerNode: 1, msPerNodeSquared: 0 }
+        };
 
-        expect(js.calls).toBe(1);
+        it('chooses the engine by them: a chain the platform keeps on elkjs goes to the server', async () => {
+            const js = elkjs();
+            const sent: number[] = [];
+            await new SwitchingElk(js, server(5000), { engine: 'auto', rates }, async (port, g) => { sent.push(port); return g; }).layout(chain(20));
+
+            expect(estimateElkLayout(chain(20)).elkjsMs).toBeLessThan(AUTO_ELKJS_BUDGET_MS);
+            expect(estimateElkLayout(chain(20), rates).elkjsMs).toBe(4000);
+            expect(sent).toEqual([5000]);
+            expect(js.calls).toBe(0);
+        });
+
+        it('refuses by them a layout the server did not answer, which the rates of the platform leave to elkjs', async () => {
+            const graph = chain(100);
+            expect(estimateElkLayout(graph).elkjsMs).toBeLessThan(ELKJS_BUDGET_MS);
+            const timedOut = async (): Promise<ElkNode> => { throw new Error('the ELK server took longer than 100 ms'); };
+
+            const byPlatform = elkjs();
+            await new SwitchingElk(byPlatform, server(5000), { engine: 'elk-server', timeoutMs: 100 }, timedOut).layout(graph);
+            const byProduct = elkjs();
+            const refused = new SwitchingElk(byProduct, server(5000), { engine: 'elk-server', timeoutMs: 100, rates }, timedOut).layout(graph);
+
+            expect(byPlatform.calls).toBe(1);
+            await expect(refused).rejects.toBeInstanceOf(LayoutRefusedError);
+            await expect(refused).rejects.toMatchObject({ estimateMs: 100_000 });
+            await expect(refused).rejects.toThrow(/elkjs would take about 2 min for 100 nodes, 99 edges/);
+            expect(byProduct.calls).toBe(0);
+        });
+
+        it('says their estimate beside what the layout took', async () => {
+            const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+            try {
+                await new SwitchingElk(elkjs(), server(5000), { engine: 'elk-server', rates }, async (_port, g) => g).layout(chain(20));
+                expect(log.mock.calls.map(call => String(call[0])).join('\n')).toMatch(/ELK server: 20 nodes, 19 edges in \d+ ms \(estimated 20 ms, elkjs 4000 ms\)/);
+            } finally {
+                log.mockRestore();
+            }
+        });
+    });
+
+    describe('with no server to lay a graph out', () => {
+        it('refuses the graph elkjs is not to take, and says why there is no server', async () => {
+            const js = elkjs();
+            const noJava = { ...server(undefined), failure: 'the ELK server could not be run with java (spawn java ENOENT; is Java 17 or later installed?)' };
+            const refused = new SwitchingElk(js, noJava, { engine: 'auto' }).layout(longEdges(300));
+
+            await expect(refused).rejects.toBeInstanceOf(LayoutRefusedError);
+            await expect(refused).rejects.toThrow(
+                /^Not laid out: the ELK server could not be run with java \(spawn java ENOENT; is Java 17 or later installed\?\), and elkjs would take about .+ for 300 nodes, \d+ edges, with every diagram waiting\.$/
+            );
+            expect(js.calls).toBe(0);
+        });
+
+        it('says so when the server gave no reason', async () => {
+            const refused = new SwitchingElk(elkjs(), server(undefined), { engine: 'elk-server' }).layout(longEdges(300));
+
+            await expect(refused).rejects.toThrow(/^Not laid out: the ELK server is not running, and elkjs would take about /);
+        });
+
+        it('still hands elkjs the graph it finishes in time', async () => {
+            const js = elkjs();
+            const graph = longEdges(60);
+            expect(estimateElkLayout(graph).elkjsMs).toBeGreaterThan(AUTO_ELKJS_BUDGET_MS);
+            await new SwitchingElk(js, server(undefined), { engine: 'auto' }).layout(graph);
+
+            expect(js.calls).toBe(1);
+        });
+    });
+
+    it('does not blame a choice of elkjs nobody made, for options that name no engine it knows', async () => {
+        const refused = new SwitchingElk(elkjs(), server(5000), { engine: undefined as never }, async g => g).layout(longEdges(300));
+
+        await expect(refused).rejects.toThrow(/^Not laid out: the ELK server was not asked, and elkjs would take about /);
+    });
+
+    describe('with elkjs chosen', () => {
+        it('never asks for the server, and lays out what elkjs finishes in time', async () => {
+            const js = elkjs();
+            const java = server(5000);
+            await new SwitchingElk(js, java, { engine: 'elkjs' }, async g => g).layout(longEdges(60));
+
+            expect(js.calls).toBe(1);
+            expect(java.starts).toBe(0);
+        });
+
+        it('refuses the graph elkjs would hold the host for, which is the server’s alone', async () => {
+            const js = elkjs();
+            const java = server(5000);
+            const refused = new SwitchingElk(js, java, { engine: 'elkjs' }, async g => g).layout(longEdges(300));
+
+            await expect(refused).rejects.toBeInstanceOf(LayoutRefusedError);
+            await expect(refused).rejects.toThrow(/^Not laid out: the layout engine is set to elkjs, and elkjs would take about .+ for 300 nodes, \d+ edges, with every diagram waiting\.$/);
+            expect(js.calls).toBe(0);
+            expect(java.starts).toBe(0);
+        });
+    });
+
+    it('refuses a graph of an algorithm the server has not when elkjs would hold the host for its layered part', async () => {
+        const js = elkjs();
+        const java = server(5000);
+        const graph = longEdges(300);
+        graph.children!.push({ id: 'automaton', layoutOptions: { 'elk.algorithm': 'stress' }, children: [{ id: 's0', width: 10, height: 10 }] });
+        const refused = new SwitchingElk(js, java, { engine: 'elk-server' }, async g => g).layout(graph);
+
+        await expect(refused).rejects.toThrow(/^Not laid out: the ELK server has not the algorithm this graph asks for, and elkjs would take about /);
+        expect(java.starts).toBe(0);
     });
 });
 
 describe('the ELK factory a diagram server gets', () => {
     const defaults = { algorithms: ['layered'], defaultLayoutOptions: {} };
 
-    it('is plain elkjs without a server, or with elkjs chosen', () => {
+    it('is plain elkjs for a product that ships no server', () => {
         expect(createElkFactory(defaults)()).not.toBeInstanceOf(SwitchingElk);
-        expect(createElkFactory(defaults, { engine: 'elkjs', jar: '/x.jar' })()).not.toBeInstanceOf(SwitchingElk);
+    });
+
+    it('is the switch with elkjs chosen too: elkjs lays out, and what it is not to take is refused', async () => {
+        const elk = createElkFactory(defaults, { engine: 'elkjs', jar: '/no/such.jar' });
+
+        expect(elk()).toBeInstanceOf(SwitchingElk);
+        // elkjs itself: with no jar at that path, a server could not have answered.
+        const laidOut = await elk().layout({ id: 'root', children: [{ id: 'a', width: 10, height: 10 }] });
+        expect(laidOut.children?.[0].x).toBeTypeOf('number');
+        // Plain elkjs would have started on this one.
+        await expect(elk().layout(longEdges(300))).rejects.toThrow(/^Not laid out: the layout engine is set to elkjs/);
     });
 
     it('is the switch otherwise, every session sharing one process per jar and JVM', () => {

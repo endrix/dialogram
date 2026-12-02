@@ -296,7 +296,10 @@ export interface SidecarProfileInput {
     /**
      * The Java ELK server the product ships, for large graphs: its fat jar,
      * relative to the extension's root. Threaded onto `profile.elkServer`; the
-     * engine is the person's choice, under `<settingsNamespace>.layout.*`.
+     * engine is the person's choice, under `<settingsNamespace>.layout.*`. No
+     * rates are named here (`DiagramProfile.elkServer.rates`): a sidecar
+     * product lays out with the presets of the platform, which has the rates
+     * of each.
      */
     elkServer?: { jar: string };
 
