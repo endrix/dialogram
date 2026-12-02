@@ -80,14 +80,16 @@ export class VscodeUi {
         });
     }
 
-    async quickPick(options: { items: VscodeQuickPickItem[]; placeHolder?: string }): Promise<string | undefined> {
+    /** The id of the item picked, or undefined when the pick is escaped. */
+    async quickPick(options: { items: VscodeQuickPickItem[]; placeHolder?: string; title?: string }): Promise<string | undefined> {
         const requestId = this.newRequestId();
         const msg: UiRequest = {
             type: 'dialogram.ui.quickPick',
             requestId,
             payload: {
                 items: options.items,
-                placeHolder: options.placeHolder ?? ''
+                placeHolder: options.placeHolder ?? '',
+                ...(options.title ? { title: options.title } : {})
             }
         };
         return await this.request<string | undefined>(msg);

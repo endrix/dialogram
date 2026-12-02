@@ -1,21 +1,25 @@
 /**
  * The palette's export takes the surface's image when it offers one, checks
  * it is a PNG, and sends it to the host's export path; without one it is the
- * SVG export as before. And a product's own messages to and from its host
- * go through a supported channel that never carries the platform's.
+ * SVG export, which asks what the file holds. And a product's own messages to
+ * and from its host go through a supported channel that never carries the
+ * platform's.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const bridge = vi.hoisted(() => ({
     posted: [] as any[],
     listeners: [] as Array<(message: unknown) => void>,
-    postOk: true
+    postOk: true,
+    asked: 0
 }));
 
 vi.mock('../src/vscode-ui', () => ({
     VscodeUi: {
         instance: {
             post: (message: unknown) => { bridge.posted.push(message); return bridge.postOk; },
+            // The SVG asks what the file holds (svg-export-choices.test.ts): here, the screen.
+            quickPick: async () => { bridge.asked += 1; return 'displayed'; },
             onMessage: (listener: (message: unknown) => void) => {
                 bridge.listeners.push(listener);
                 return () => { bridge.listeners.splice(bridge.listeners.indexOf(listener), 1); };
@@ -50,6 +54,7 @@ function host(image: unknown, offers = true): any {
 beforeEach(() => {
     bridge.posted.length = 0;
     bridge.listeners.length = 0;
+    bridge.asked = 0;
     (globalThis as any).diagramIdentifier = { label: 'shapes' };
 });
 
@@ -61,11 +66,14 @@ describe('the export', () => {
         expect(type).toBe(PNG_EXTRACTED);
         expect(payload.byteLength).toBe(PNG.length);
         expect(Array.from(Buffer.from(payload.data, 'base64'))).toEqual(Array.from(PNG));
+        // The surface's image is what it is: no question of detail.
+        expect(bridge.asked).toBe(0);
     });
 
-    it('is the SVG, as before, without a surface or with one that offers no image', async () => {
+    it('is the SVG, at the detail asked for, without a surface or with one that offers no image', async () => {
         await exportDiagram(undefined);
         await exportDiagram(host(undefined, false));
+        expect(bridge.asked).toBe(2);
         expect(bridge.posted.map(m => m.type)).toEqual(['dialogram.svg.extracted', 'dialogram.svg.extracted']);
     });
 

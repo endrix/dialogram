@@ -398,6 +398,7 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
                     const requestId = message.payload?.requestId as string | undefined;
                     const items = (message.payload?.items as Array<any> | undefined) ?? [];
                     const placeHolder = message.payload?.placeHolder as string | undefined;
+                    const title = typeof message.payload?.title === 'string' ? message.payload.title : undefined;
 
                     const picked = await vscode.window.showQuickPick(
                         items.map(it => ({
@@ -406,7 +407,7 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
                             detail: it.detail ? String(it.detail) : undefined,
                             id: String(it.id ?? it.label ?? '')
                         })),
-                        { placeHolder }
+                        { placeHolder, title }
                     );
 
                     await webview.postMessage({

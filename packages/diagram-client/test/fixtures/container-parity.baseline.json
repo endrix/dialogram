@@ -187,6 +187,11 @@
         "impl": "WorkflowPaletteIconStartup"
     },
     {
+        "op": "bindAsService",
+        "service": "Symbol(stub.IDiagramStartup)",
+        "impl": "SvgExportStartup"
+    },
+    {
         "impl": "WorkflowNetworkNavigationMouseListener",
         "op": "bindAsService",
         "service": "Symbol(stub.MouseListener)"

@@ -56,6 +56,7 @@ import { ViewportPreservingSetModelCommand } from './viewport-preserving-set-mod
 import { FitClearOfOverlaysCommand } from './fit-clear-of-overlays';
 import { RunningAgentsBar } from './running-agents-bar';
 import { ExecutionOverlayMessageBridge } from './execution-overlay-message-bridge';
+import { SvgExportStartup } from './svg-export-startup';
 import { RunAgentStreamActionHandler } from './editing-action-handlers';
 import { ContainedMovementRestrictor } from './contained-movement-restrictor';
 import { NodeSizePreservingBoundsApplicator } from './node-size-preserving-bounds-applicator';
@@ -180,6 +181,9 @@ export const diagramBaseModule = new ContainerModule((bind, unbind, isBound, reb
     // drops them ("unknown method: actionMessage"), which kept the bar dark.
     bind(ExecutionOverlayMessageBridge).toSelf().inSingletonScope();
     bind(TYPES.IDiagramStartup).toService(ExecutionOverlayMessageBridge);
+    // The export of the diagram (svg-export-command.ts) redraws it and puts the
+    // view back through these.
+    bindAsService(context, TYPES.IDiagramStartup, SvgExportStartup);
 
     // Fold streamed run events into the RunningAgentsBar (the neutral overlay
     // glow path). No-ops until the execution-overlay channel feeds it.

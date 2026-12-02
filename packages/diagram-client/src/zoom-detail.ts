@@ -79,6 +79,24 @@ export function markDetail(vnode: VNode | undefined, zoom: unknown, targetKind: 
     return vnode;
 }
 
+/** Set while a full-detail export draws the diagram (svg-export-command.ts). */
+let everything = false;
+
+/**
+ * Whether the diagram is being drawn for a full-detail export, whatever the
+ * zoom. A product whose own views leave things out below a zoom (ports, a
+ * body table, an edge's labels: a render budget the stylesheet cannot lift)
+ * draws them while this is true.
+ */
+export function drawsEverything(): boolean {
+    return everything;
+}
+
+/** What {@link drawsEverything} answers: set and cleared by the export alone. */
+export function setDrawsEverything(on: boolean): void {
+    everything = on;
+}
+
 /** The detail classes `element` carries, taken off while `body` runs and put back after: an export draws everything. */
 export function withFullDetail<T>(element: { classList?: DOMTokenList } | null | undefined, body: () => T): T {
     const list = element?.classList;
