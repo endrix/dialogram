@@ -21,6 +21,7 @@
 @import './graph-status.css';
 @import './floating-buttons.css';
 @import './hierarchy-outline.css';
+@import './diagram-find.css';
 
 :root {
      --sprotty-background: var(--vscode-editor-background, #1e1e1e);

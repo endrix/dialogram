@@ -8,6 +8,23 @@ platform API version.
 
 ### Added
 
+- **Find in the diagram.** The palette's loupe opens a box at the top of
+  the palette that finds nodes in the model, not in the drawing, so a node
+  off screen or too small to be drawn at the zoom is found too. It matches a
+  node by its name (`cal:entityName`, or the label of a frame) and by the
+  text a producer adds for find (`wf:searchText`, one text, or a text per
+  field). A root that names fields (`wf:searchFields`, `[{ key, label,
+  title? }]`) gets a tab per field. A query can be a regular expression.
+  With one node selected that holds others, the search stays inside it
+  and the chip says so, following the selection while the box is open.
+  Each row ends with the name of the node the match is in (its line, inside
+  a scope of that name), and a node's `wf:searchDetail` tells like matches
+  apart. A click, or Enter for the first row, selects the hit and centres
+  it, at the zoom shown where names are drawn there, else fitted no closer
+  than 1:1 (a product whose matches are read in the detail of a node says
+  that zoom, `ViewToolPalette.findReadableZoom`). In a palette that lists tools the same text filters the tools,
+  as GLSP's field did. The box is `DiagramFindPanel`, its search
+  `findMatches`, and its styles `diagram-find.css`.
 - **A failed build keeps the diagram.** A file that built before and fails
   to build now (a syntax error typed halfway) keeps the graph it last built
   for the same view, dimmed under a red bar: the first error of the build
@@ -50,6 +67,11 @@ platform API version.
 
 ### Changed
 
+- **The palette's loupe opens find**, not GLSP's field. That field
+  filtered the tools and the lines of the view options, and said "No
+  results found." when it matched neither. The text of find filters the
+  tools alone, and the view options stay whole while it is open: what it
+  finds is nodes, and it says itself what it matched.
 - **Command ids a product does not have.** `runWorkflow`, `stopWorkflow`,
   `setAgentToolConfig`, `getAgentToolConfig` and `createNewContainer` are
   optional in `DiagramCommandIds`: only a sidecar product registers them, and

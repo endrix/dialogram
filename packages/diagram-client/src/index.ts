@@ -237,6 +237,20 @@ export {
 // feature modules, which come after the base module that binds this one. It
 // draws what it has of its own in `drawOwnContent`.
 export { ViewToolPalette, EMPTY_PALETTE_BODY_CLASS } from './view-tool-palette';
+// Find in the diagram, which the palette's loupe opens (diagram-find.ts): a
+// producer feeds it with `SEARCH_TEXT`, `SEARCH_DETAIL` and `SEARCH_FIELDS`.
+// Its styles are `diagram-find.css` (diagram-client.css @imports it).
+export {
+    DiagramFindPanel,
+    FIND_PANEL_CLASS,
+    findMatches,
+    findScopeOf,
+    findTextsOf,
+    type FindElement,
+    type FindMatch,
+    type FindQuery,
+    type FindScope
+} from './diagram-find';
 // The mark on a product's own card over the canvas, for Fit and `reveal` to
 // keep the drawing clear of it (canvas-overlays.ts).
 export { CANVAS_OVERLAY_ATTRIBUTE } from './canvas-overlays';

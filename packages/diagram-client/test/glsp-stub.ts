@@ -245,6 +245,29 @@ export class ToolPalette {
         this.asked++;
         this.dynamic = this.dynamicItems;
     }
+    protected paletteItemsCopy: unknown[] = [];
+    /** As GLSP's: the loupe, whose click shows or hides the header's field. */
+    protected createSearchButton(): HTMLElement {
+        const icon = document.createElement('i');
+        icon.classList.add('codicon', 'codicon-search', 'search-icon');
+        icon.onclick = () => {
+            if (this.searchField) {
+                this.searchField.style.display = this.searchField.style.display === 'none' ? '' : 'none';
+            }
+        };
+        return icon;
+    }
+    /** As GLSP's: the items whose children's labels hold the filter, from a copy of them all. */
+    protected requestFilterUpdate(filter: string): void {
+        if (this.paletteItemsCopy.length === 0) {
+            this.paletteItemsCopy = JSON.parse(JSON.stringify(this.paletteItems));
+        }
+        const all = JSON.parse(JSON.stringify(this.paletteItemsCopy)) as Array<{ label: string; children?: Array<{ label: string }> }>;
+        this.paletteItems = all
+            .map(group => ({ ...group, children: (group.children ?? []).filter(child => child.label.toLowerCase().includes(filter.toLowerCase())) }))
+            .filter(group => group.children.length > 0);
+        this.createBody();
+    }
     handle(action: unknown): void {
         if (UpdateModelAction.is(action) || SetModelAction.is(action)) {
             void this.reloadPaletteBody();

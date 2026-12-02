@@ -543,6 +543,27 @@ export namespace WorkflowDiagramMetadata {
      */
     export const STALE_ERROR = 'wf:staleError';
     /**
+     * On a node: what find in the diagram (the palette's loupe) matches
+     * besides the name of the node (`ENTITY_NAME`, or `GROUP_LABEL` on a
+     * frame). A text, matched with the name, or a text per search field the
+     * root names in `SEARCH_FIELDS`. The field `name` stands for the name of
+     * the node, where the producer names it otherwise for find.
+     */
+    export const SEARCH_TEXT = 'wf:searchText';
+    /**
+     * On a node: a text shown after a match on its row, so that like matches
+     * can be told apart (the value a step defines, say). It is shown only
+     * where the match does not already hold it.
+     */
+    export const SEARCH_DETAIL = 'wf:searchDetail';
+    /**
+     * On the root: the fields find offers as tabs, `[{ key, label, title? }]`,
+     * each matched against the text of that key in a node's `SEARCH_TEXT`.
+     * The first is chosen first. Tabs take two fields or more: with one, or
+     * none, find matches a node by its name and any text it has.
+     */
+    export const SEARCH_FIELDS = 'wf:searchFields';
+    /**
      * On the root of a read-only view: what the reader can still edit in it,
      * as the producer said (`graph.meta.edits`). `transition`: the
      * transitions of its automaton, drawn from a state to a state with the
@@ -796,6 +817,36 @@ export function viewCreatesOf(rootArgs: Record<string, unknown> | undefined): Vi
             ...(group ? { group } : {}),
             ...(asks.length > 0 ? { asks } : {})
         });
+    }
+    return out;
+}
+
+/** A field of find in the diagram, as a root names it in `SEARCH_FIELDS`. */
+export interface SearchField {
+    /** The key of the text it matches in a node's `SEARCH_TEXT`. */
+    key: string;
+    /** What its tab reads. */
+    label: string;
+    /** What its tab says on hover. */
+    title?: string;
+}
+
+/** The fields of find a root names (`SEARCH_FIELDS`), those that are well formed. */
+export function searchFieldsOf(rootArgs: Record<string, unknown> | undefined): SearchField[] {
+    const fields = rootArgs?.[WorkflowDiagramMetadata.SEARCH_FIELDS];
+    if (!Array.isArray(fields)) {
+        return [];
+    }
+    const seen = new Set<string>();
+    const out: SearchField[] = [];
+    for (const field of fields) {
+        const key = (field as { key?: unknown } | null)?.key;
+        const label = (field as { label?: unknown } | null)?.label;
+        const title = (field as { title?: unknown } | null)?.title;
+        if (typeof key === 'string' && key !== '' && typeof label === 'string' && label !== '' && !seen.has(key)) {
+            seen.add(key);
+            out.push(typeof title === 'string' && title !== '' ? { key, label, title } : { key, label });
+        }
     }
     return out;
 }
