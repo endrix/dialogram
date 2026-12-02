@@ -1,10 +1,10 @@
 /* Flow symbols (flow-symbols.ts, flow-symbol-views.ts): dataflow pictograms
    in the theme's colours. A product that draws them imports this file.
 
-   The lines are the editor's foreground. The body of the six tinted families
+   The lines are the editor's foreground. The body of the seven tinted families
    is a quarter of a chart colour over the editor's background (buffers green,
    forks and joins purple, muxes and merges blue, branches yellow, memories
-   red, constants orange). The other families fill with the widget background,
+   red, constants orange, speculation purple). The other families fill with the widget background,
    as a box does. Every colour is a theme variable, so a dark, a light and a
    high contrast theme all draw them. The line widths go with the drawing's
    scale (FlowSymbols.SCALE, 2): a symbol's outline reads as heavy as the
@@ -20,6 +20,9 @@
 .flow-symbol.flow-branch { --flow-body: color-mix(in srgb, var(--vscode-charts-yellow) 24%, var(--flow-ground)); }
 .flow-symbol.flow-memory { --flow-body: color-mix(in srgb, var(--vscode-charts-red) 24%, var(--flow-ground)); }
 .flow-symbol.flow-constant { --flow-body: color-mix(in srgb, var(--vscode-charts-orange) 24%, var(--flow-ground)); }
+/* Speculation takes purple too: a fork, a join and a blocker have no body, so
+   no other symbol shows it. */
+.flow-symbol.flow-spec { --flow-body: color-mix(in srgb, var(--vscode-charts-purple) 24%, var(--flow-ground)); }
 
 .flow-symbol .flow-hit { fill: transparent; stroke: none; }
 .flow-symbol .flow-line {
@@ -51,6 +54,7 @@
     pointer-events: none;
 }
 .flow-symbol .flow-glyph { font-weight: 600; }
+.flow-symbol .flow-italic { font-style: italic; }
 .flow-symbol .flow-value { font-family: var(--vscode-editor-font-family); }
 .flow-symbol .flow-tiny { font-weight: 600; opacity: 0.72; }
 .flow-symbol .flow-mark { opacity: 0.8; }
