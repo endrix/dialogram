@@ -23,9 +23,9 @@ const isLine = (value: unknown): value is number => typeof value === 'number' &&
 
 /**
  * Whether a build failed: the failure document, or a document that reports
- * errors and has no node to draw. A sidecar may answer a syntax error with an
- * empty partial graph and the error, which is the graph the card is drawn
- * for. A partial graph with nodes in it is the file's, drawn as it is.
+ * errors and has no node to draw. A model source may answer a syntax error
+ * with an empty partial graph and the error, which is the graph the card is
+ * drawn for. A partial graph with nodes in it is the file's, drawn as it is.
  */
 export function buildFailed(doc: Pick<GraphDocument, 'failed' | 'partial' | 'errors' | 'graph'>): boolean {
     if (doc.failed === true) {
