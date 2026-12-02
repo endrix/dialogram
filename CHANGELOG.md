@@ -8,6 +8,25 @@ platform API version.
 
 ### Added
 
+- **A failed build keeps the diagram.** A file that built before and fails
+  to build now (a syntax error typed halfway) keeps the graph it last built
+  for the same view, dimmed under a red bar: the first error of the build
+  (`file:line:col: message`), the time the diagram shown was drawn, and "Go
+  to line N", which shows the error in the text beside the diagram. The
+  graph can still be selected, traced and opened, and is read-only while it
+  lasts: an operation that would change the file is refused with a message,
+  whichever way it comes (a tool, a key, a paste, the chat), and one that
+  only moves, routes or lays out is taken. The next build that succeeds takes the bar and the dimming away. A
+  file that never built shows its failure as before. A model source marks a
+  failure with `GraphDocument.failed` (the toolkit's failure document does),
+  and a document that reports errors with no node to draw (a sidecar's empty
+  partial graph for a syntax error) counts as one too. The root carries
+  `wf:staleSince` and `wf:staleError`. The bar and the card
+  of a file that built nothing to draw are `GraphStatusView`, bound in the
+  base module for every product, with their own `graph-status.css`. The
+  palette, the floating buttons, the crumbs, the chip and the docked panel
+  move below the bar. A plain open of a file takes `beside: true` in its show
+  options.
 - **A reveal that selects a whole range.** `ctx.revealRange` (a profile's
   `onWebviewMessage` hook) takes an `endLine` and an `endColumn`, and selects
   from the start to the end: a double click on an operation selects all of
@@ -50,6 +69,15 @@ platform API version.
   reader last left it, in any diagram of the product (kept in the webview's
   storage under `<settingsNamespace>.palette`, as the view options'
   headings are).
+
+### Fixed
+
+- **"Beside" never opens over the diagram.** A reveal or an open with
+  `beside: true` from a diagram whose group also held the text in a tab
+  behind it opened the text in that group, over the diagram, since
+  `openColumnFor` says "here" for a group that holds the file.
+  `besideColumnFor` takes another group that shows the text, then the active
+  group only when the text is its active tab, and else the group beside.
 
 ## [0.9.0] - 2026-11-30
 

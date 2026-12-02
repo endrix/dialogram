@@ -29,7 +29,7 @@ import { listAcpConnectors, watchAcpConnectorChoice, workspaceDirFor } from '../
 import { normalizeSourceUriKey } from '@dialogram/diagram-server/server/uri-keys';
 import type { OutOfBandWrite } from '@dialogram/diagram-server/server/out-of-band-writes';
 import { matchesSourceExtension, sourceWatchGlobs } from './source-extensions';
-import { inPlace, openColumnFor } from './open-in-place';
+import { besideColumnFor, inPlace, openColumnFor } from './open-in-place';
 import type { OutlineHost } from './outline-host';
 import type { ViewOptionsHost } from './view-options-host';
 
@@ -1828,7 +1828,7 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
         const selection = range ? selectionOf(range) : undefined;
         const show: vscode.TextDocumentShowOptions = { selection, preserveFocus: options?.preserveFocus === true };
         if (options?.beside === true) {
-            await vscode.window.showTextDocument(uri, { ...show, viewColumn: openColumnFor(uri, 'text') ?? vscode.ViewColumn.Beside });
+            await vscode.window.showTextDocument(uri, { ...show, viewColumn: besideColumnFor(uri) });
             return;
         }
         await vscode.window.showTextDocument(uri, inPlace(uri, 'text', show));

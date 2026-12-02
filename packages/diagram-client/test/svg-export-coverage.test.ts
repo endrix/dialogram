@@ -43,6 +43,7 @@ const NOT_EXPORTED: Record<string, string> = {
     right: 'HTML panel layout',
     bottom: 'HTML panel layout',
     left: 'HTML panel layout, and the run ring, which the export redraws as a stroke',
+    translate: 'HTML overlays moved below the red bar of a stale graph; the diagram is positioned by transforms',
     inset: 'HTML panel layout, and the run ring, which the export redraws as a stroke',
     visibility: 'hidden elements are dropped from the export, not styled',
     font: 'shorthand; the computed longhands are carried instead',

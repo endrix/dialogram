@@ -109,6 +109,24 @@ export interface GraphDocument {
     graph: unknown;
     partial?: boolean;
     errors?: Array<{ message?: string; file?: string; line?: number; column?: number }>;
+    /**
+     * The build failed, and this document only says so (its `errors`, its
+     * `diagnostics`): its graph is a placeholder, not the file's. Where the
+     * file built before, the storage keeps that graph on screen instead,
+     * marked `stale`, and draws this one only for a file that never built.
+     * A document that reports errors (`partial`, `errors`) and has no node to
+     * draw is taken as failed too.
+     */
+    failed?: boolean;
+    /**
+     * The graph is the last one the file built, kept because a later build
+     * failed: when it was drawn (epoch ms) and the first error of the build
+     * that failed. Published on the root as `wf:staleSince` and
+     * `wf:staleError`, and the view is read-only while it lasts. The
+     * storage sets it; a product with a storage of its own sets the root
+     * args itself.
+     */
+    stale?: { since: number; error?: StaleGraphError };
     /** Normalized diagnostics; storage publishes these verbatim (no product-shaped walking). */
     diagnostics?: GraphDiagnostic[];
     /**
@@ -132,6 +150,14 @@ export interface GraphDocument {
      * (`DiagramStorageOptions.nodeList`), and never published as they are.
      */
     hierarchyGraphs?: HierarchyGraph[];
+}
+
+/** The first error of a failed build, as the bar over a stale graph names it. One-based line and column. */
+export interface StaleGraphError {
+    message: string;
+    file?: string;
+    line?: number;
+    column?: number;
 }
 
 /** One instance's graph in a hierarchy export (`GraphDocument.hierarchyGraphs`). */

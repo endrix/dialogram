@@ -1,8 +1,37 @@
 import type { Action, MaybePromise, Operation } from '@eclipse-glsp/protocol';
-import { CreateEdgeOperation } from '@eclipse-glsp/protocol';
+import { ChangeBoundsOperation, ChangeRoutingPointsOperation, CreateEdgeOperation, LayoutOperation, MessageAction } from '@eclipse-glsp/protocol';
 import { inject, injectable } from 'inversify';
 import { OperationActionHandler } from '@eclipse-glsp/server';
 import { Operations } from '@eclipse-glsp/server';
+import { ToggleNodeOpenOperation, TogglePortBusOperation, WorkflowDiagramMetadata } from '@dialogram/shared';
+import { WORKFLOW_LAYOUT_BOUNDARY_FLOW_OPERATION_KIND } from '../operations/layout-boundary-flow-handler';
+import { WORKFLOW_LAYOUT_SERPENTINE_MESH_OPERATION_KIND } from '../operations/layout-serpentine-mesh-handler';
+import { WORKFLOW_LAYOUT_FREE_PORTS_OPERATION_KIND, WORKFLOW_LAYOUT_UNTANGLED_OPERATION_KIND } from '../operations/layout-tuned-handler';
+import { WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND } from '../operations/reroute-edges-avoid-overlaps-handler';
+import { WORKFLOW_RESET_EDGE_ROUTES_OPERATION_KIND } from '../operations/reset-edge-routes-handler';
+import { changesFileWhileStale } from './stale-graph';
+
+/** What a stale graph still takes: the operations that change only the view, never the file. */
+let viewOnlyOperations: ReadonlySet<string> | undefined;
+export function staleGraphViewOperations(): ReadonlySet<string> {
+    viewOnlyOperations ??= new Set<string>([
+        ChangeBoundsOperation.KIND,
+        ChangeRoutingPointsOperation.KIND,
+        LayoutOperation.KIND,
+        ToggleNodeOpenOperation.KIND,
+        TogglePortBusOperation.KIND,
+        WORKFLOW_LAYOUT_BOUNDARY_FLOW_OPERATION_KIND,
+        WORKFLOW_LAYOUT_SERPENTINE_MESH_OPERATION_KIND,
+        WORKFLOW_LAYOUT_UNTANGLED_OPERATION_KIND,
+        WORKFLOW_LAYOUT_FREE_PORTS_OPERATION_KIND,
+        WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND,
+        WORKFLOW_RESET_EDGE_ROUTES_OPERATION_KIND
+    ]);
+    return viewOnlyOperations;
+}
+
+/** Said when an edit is refused because the graph on screen is the last one the file built. */
+export const STALE_GRAPH_EDIT_REFUSED = 'The diagram is the last one the file built. Fix the error in the file to edit it again.';
 
 @injectable()
 export class WorkflowOperationActionHandler extends OperationActionHandler {
@@ -20,6 +49,14 @@ export class WorkflowOperationActionHandler extends OperationActionHandler {
             });
         } else {
             console.log('[WorkflowOperationActionHandler] operation received', { kind: action.kind });
+        }
+
+        // A stale graph (stale-graph.ts) is read-only for every edit,
+        // whichever way it comes (a tool, a key, a paste, the chat): the
+        // palette and the menu hide the edits, and this refuses the rest.
+        const rootArgs = (this.modelState?.root as { args?: Record<string, unknown> } | undefined)?.args;
+        if (rootArgs?.[WorkflowDiagramMetadata.STALE_SINCE] !== undefined && changesFileWhileStale(action, staleGraphViewOperations())) {
+            return [MessageAction.create(STALE_GRAPH_EDIT_REFUSED, { severity: 'WARNING' })];
         }
 
         return super.execute(action);

@@ -57,6 +57,7 @@ import { FitClearOfOverlaysCommand } from './fit-clear-of-overlays';
 import { RunningAgentsBar } from './running-agents-bar';
 import { ExecutionOverlayMessageBridge } from './execution-overlay-message-bridge';
 import { SvgExportStartup } from './svg-export-startup';
+import { GraphStatusView } from './graph-status';
 import { RunAgentStreamActionHandler } from './editing-action-handlers';
 import { ContainedMovementRestrictor } from './contained-movement-restrictor';
 import { NodeSizePreservingBoundsApplicator } from './node-size-preserving-bounds-applicator';
@@ -184,6 +185,10 @@ export const diagramBaseModule = new ContainerModule((bind, unbind, isBound, reb
     // The export of the diagram (svg-export-command.ts) redraws it and puts the
     // view back through these.
     bindAsService(context, TYPES.IDiagramStartup, SvgExportStartup);
+    // What the diagram says of a graph that is not the file's: the red bar
+    // over a graph kept from the last build, the card of a file that built
+    // nothing (graph-status.ts). Here, so every product has them.
+    bindAsService(context, TYPES.IGModelRootListener, GraphStatusView);
 
     // Fold streamed run events into the RunningAgentsBar (the neutral overlay
     // glow path). No-ops until the execution-overlay channel feeds it.

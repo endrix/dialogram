@@ -77,6 +77,10 @@ import {
     deriveTrailFallback as sharedDeriveTrailFallback
 } from './graph-load-request-options';
 import { DIAGRAM_MODEL_SOURCE } from './model-source-token';
+import { asksForKeptView, buildFailed, firstBuildError, staleDocument } from './stale-graph';
+
+/** A document that built, and when it was drawn (`keptGraphFor`). */
+type SourceModelStorageBuilt = { doc: any; sourceUri: string; filePath: string; opts: Record<string, unknown>; drawnAt: number };
 
 /**
  * Exclude glob for the run-output *workspace* fallback scans (viewer run-log + live overlay). These
@@ -253,6 +257,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
      * from it rather than asking the producer for the graph again.
      */
     private lastDocument?: { doc: any; sourceUri: string; filePath: string; opts: Record<string, unknown> };
+    /**
+     * The last document that built, and when it was drawn: what a failed
+     * build of the same view keeps on screen, marked stale (stale-graph.ts).
+     */
+    private lastBuilt?: SourceModelStorageBuilt;
 
     /**
      * Short-TTL cache for {@link getWorkflowCallerReferences}. That lookup walks every source
@@ -410,6 +419,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         return {
             version: '1',
             partial: true,
+            failed: true,
             errors: [{ message, file: filePath }],
             graph: {
                 id: `wf:${fallbackGraphName}`,
@@ -548,6 +558,31 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // The model source may resolve different request options than the caller passed (the
             // breadcrumb-trail retry); `finishLoadFromDoc` needs those resolved options for layout/id.
             const resolvedOptions = (doc as { resolvedOptions?: Record<string, unknown> }).resolvedOptions ?? opts;
+            // A failed build of the view on screen keeps the graph it last
+            // built, marked stale with the error (stale-graph.ts). Its
+            // diagnostics are published above all the same.
+            const failed = buildFailed(doc);
+            const kept = failed ? this.keptGraphFor(workflowFilePath, resolvedOptions) : undefined;
+            if (kept) {
+                const stale = staleDocument(kept.doc, kept.drawnAt, firstBuildError(doc, workflowFilePath));
+                // The view is the kept one (asksForKeptView), and whatever
+                // else the request chose (a run, a trail) is taken, so a
+                // later rebuild asks for it.
+                const keptOptions = { ...kept.opts, ...resolvedOptions };
+                this.lastDocument = { doc: stale, sourceUri: kept.sourceUri, filePath: kept.filePath, opts: keptOptions };
+                if (watched) {
+                    reporter?.sayPhase(
+                        'drawing',
+                        { message: 'Drawing the diagram', detail: sizeOfGraph(stale) },
+                        { file: kept.filePath, ...countOfGraph(stale) }
+                    );
+                }
+                await this.finishLoadFromDoc(stale, kept.sourceUri, kept.filePath, keptOptions, perf);
+                return;
+            }
+            if (!failed) {
+                this.lastBuilt = { doc, sourceUri, filePath: workflowFilePath, opts: resolvedOptions, drawnAt: Date.now() };
+            }
             this.lastDocument = { doc, sourceUri, filePath: workflowFilePath, opts: resolvedOptions };
             if (watched) {
                 const size = countOfGraph(doc);
@@ -573,6 +608,12 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 this.loadCancellation?.end(signal);
             }
         }
+    }
+
+    /** The last graph that built, when a failed build of `filePath` asks for its view. */
+    private keptGraphFor(filePath: string, failedOptions: Record<string, unknown>): SourceModelStorageBuilt | undefined {
+        const built = this.lastBuilt;
+        return built && built.filePath === filePath && asksForKeptView(built.opts, failedOptions) ? built : undefined;
     }
 
     /**
