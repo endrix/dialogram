@@ -38,7 +38,7 @@ export type FlowSymbolKind =
     | 'source' | 'sink' | 'constant'
     | 'end' | 'instance'
     | 'bundle' | 'unbundle'
-    | 'load' | 'store' | 'memory' | 'load-store-queue'
+    | 'load' | 'store' | 'memory' | 'load-store-queue' | 'ram'
     | 'operator' | 'compare' | 'width' | 'not';
 
 /** A family of symbols, drawn in one tint. */
@@ -136,7 +136,7 @@ export namespace FlowSymbols {
         source: 'token', sink: 'token', constant: 'constant',
         end: 'terminal', instance: 'terminal',
         bundle: 'bundle', unbundle: 'bundle',
-        load: 'memory', store: 'memory', memory: 'memory', 'load-store-queue': 'memory',
+        load: 'memory', store: 'memory', memory: 'memory', 'load-store-queue': 'memory', ram: 'memory',
         operator: 'arith', compare: 'arith', width: 'arith', not: 'arith'
     };
 
@@ -152,7 +152,7 @@ export namespace FlowSymbols {
         source: [0, 0, 1, 1], sink: [1, 1, 0, 0], constant: [0, 1, 1, 1],
         end: [0, ANY, 0, 0], instance: [0, ANY, 0, ANY],
         bundle: [1, ANY, 1, ANY], unbundle: [1, ANY, 1, ANY],
-        load: [2, 2, 2, 2], store: [2, 2, 2, 2], memory: [0, ANY, 0, ANY], 'load-store-queue': [0, ANY, 0, ANY],
+        load: [2, 2, 2, 2], store: [2, 2, 2, 2], memory: [0, ANY, 0, ANY], 'load-store-queue': [0, ANY, 0, ANY], ram: [0, 0, 1, 1],
         operator: [1, 2, 1, 1], compare: [2, 2, 1, 1], width: [1, 1, 1, 1], not: [1, 1, 1, 1]
     };
 
@@ -626,6 +626,31 @@ export namespace FlowSymbols {
                         g.line(S + q + 4, 4, S + q + 4, C - 4, 'flow-faint');
                         g.line(F - S - 4, 4, F - S - 4, C - 4, 'flow-faint');
                         g.value((F + q) / 2, C / 2, label, 9);
+                    }
+                };
+            }
+            case 'ram': {
+                // The memory itself, behind the interface that its loads and
+                // stores go through. It is drawn as the stack of a load and of
+                // a store, alone and larger, with its shape after it. It has no
+                // input, so the body starts at the edge, as the body of a plain
+                // constant does.
+                const label = cut(d.text ?? 'ram', 16);
+                const text = textWidth(label, 9, true);
+                const f0 = 2, stackAt = f0 + 4, stackEnd = stackAt + 6;
+                const F = down ? 36 : Math.max(36, text + 28);
+                const C = down ? Math.max(FRAME, text + 12) : FRAME;
+                // A word is at most twice as long as in a load.
+                const half = Math.min(C / 2 - 5, 14);
+                return {
+                    F, C, pins: [result(0, F, C / 2)],
+                    draw: g => {
+                        g.rect(f0, 1, F - S, C - 1, 'square', 'flow-body');
+                        for (let k = 0; k < 3; k++) {
+                            g.line(stackAt + 3 * k, C / 2 - half, stackAt + 3 * k, C / 2 + half, 'flow-thin');
+                        }
+                        g.line(F - S, C / 2, F, C / 2);
+                        g.value((stackEnd + F - S) / 2, C / 2, label, 9);
                     }
                 };
             }

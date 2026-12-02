@@ -16,12 +16,12 @@ const COUNTS: Record<FlowSymbolKind, [number, number]> = {
     source: [0, 1], sink: [1, 0], constant: [1, 1],
     end: [4, 0], instance: [2, 2],
     bundle: [2, 1], unbundle: [1, 2],
-    load: [2, 2], store: [2, 2], memory: [4, 2], 'load-store-queue': [5, 3],
+    load: [2, 2], store: [2, 2], memory: [4, 2], 'load-store-queue': [5, 3], ram: [0, 1],
     operator: [2, 1], compare: [2, 1], width: [1, 1], not: [1, 1]
 };
 const DIRECTIONS: FlowDirection[] = ['DOWN', 'RIGHT'];
 /** Kinds whose text widens them across the flow: not drawn the same turned over. */
-const TEXT_ROOM = new Set<FlowSymbolKind>(['constant', 'end', 'instance', 'memory', 'load-store-queue', 'width']);
+const TEXT_ROOM = new Set<FlowSymbolKind>(['constant', 'end', 'instance', 'memory', 'load-store-queue', 'ram', 'width']);
 
 /** The frames in pixels: every symbol's, and a choice's, larger. */
 const FRAME = FlowSymbols.FRAME * FlowSymbols.SCALE;
@@ -49,7 +49,7 @@ function pointsOf(s: FlowShape): Array<[number, number]> {
 
 describe('flow symbols', () => {
     it('list every kind, each in a family', () => {
-        expect(FlowSymbols.KINDS).toHaveLength(28);
+        expect(FlowSymbols.KINDS).toHaveLength(29);
         expect(Object.keys(COUNTS).sort()).toEqual([...FlowSymbols.KINDS].sort());
     });
 
@@ -142,7 +142,7 @@ describe('flow symbols', () => {
             fork: [1, 2], 'lazy-fork': [1, 2], join: [2, 1], blocker: [2, 1], mux: [3, 1], select: [3, 1], merge: [2, 1],
             end: [2, 0], instance: [2, 2]
         };
-        const grown = new Set<FlowSymbolKind>(['memory', 'load-store-queue', 'instance', 'end']);
+        const grown = new Set<FlowSymbolKind>(['memory', 'load-store-queue', 'ram', 'instance', 'end']);
         for (const kind of FlowSymbols.KINDS) {
             if (grown.has(kind)) continue;
             const [ins, outs] = few[kind] ?? COUNTS[kind];
@@ -207,6 +207,7 @@ describe('flow symbols', () => {
             instance: { text: '@a_rather_long_callee_name_from_a_pass' },
             memory: { text: '1024×1024×i32' },
             'load-store-queue': { text: '1024×1024×i32' },
+            ram: { text: '1024×1024×i32' },
             operator: { glyph: 'max', mark: 'u' },
             compare: { glyph: 'ord', mark: 'f' },
             width: { variant: 'widen', to: 'vector<4xi32>' }
@@ -276,6 +277,36 @@ describe('flow symbols', () => {
         const many = spec('buffer', 'DOWN', { slots: 9 });
         expect(many.shapes.find(s => s.shape === 'text')).toMatchObject({ text: '9' });
         expect([many.width, many.height]).toEqual([FRAME, FRAME]);
+    });
+
+    it('draw a memory as the stack of a load with its shape, and one pin, its output', () => {
+        type Line = { x1: number; y1: number; x2: number; y2: number };
+        const words = (direction: FlowDirection): Line[] => spec('ram', direction, { text: '64×i10' }).shapes
+            .filter(s => s.shape === 'line' && s.classes.includes('flow-thin')) as unknown as Line[];
+        for (const direction of DIRECTIONS) {
+            const s = spec('ram', direction, { text: '64×i10' });
+            expect(s.family).toBe('memory');
+            expect(s.pins.map(p => `${p.of} ${p.index} ${p.side}`)).toEqual([`result 0 ${direction === 'DOWN' ? 'SOUTH' : 'EAST'}`]);
+            expect(s.shapes.find(t => t.shape === 'text')).toMatchObject({ text: '64×i10', level: 'name' });
+            // Three words, as a load has.
+            expect(words(direction)).toHaveLength(3);
+            const load = spec('load', direction).shapes.filter(l => l.shape === 'line' && l.classes.includes('flow-thin'));
+            expect(load).toHaveLength(3);
+        }
+        // The words lie across the flow and turn with it, as those of a load do.
+        expect(words('DOWN').every(w => w.y1 === w.y2 && w.x1 !== w.x2)).toBe(true);
+        expect(words('RIGHT').every(w => w.x1 === w.x2 && w.y1 !== w.y2)).toBe(true);
+        // With no shape it says what it is.
+        expect(spec('ram', 'DOWN').shapes.find(t => t.shape === 'text')).toMatchObject({ text: 'ram' });
+        // A long shape widens it across a flow down, along a flow to the right.
+        expect(spec('ram', 'DOWN', { text: '1024×1024×i32' }).width).toBeGreaterThan(spec('ram', 'DOWN', { text: '8×i8' }).width);
+        expect(spec('ram', 'DOWN', { text: '1024×1024×i32' }).height).toBe(spec('ram', 'DOWN', { text: '8×i8' }).height);
+        expect(spec('ram', 'RIGHT', { text: '1024×1024×i32' }).width).toBeGreaterThan(spec('ram', 'RIGHT', { text: '8×i8' }).width);
+        expect(spec('ram', 'RIGHT', { text: '1024×1024×i32' }).height).toBe(FRAME);
+        // It takes no operand and gives one result.
+        expect(FlowSymbols.spec({ symbol: 'ram' }, 1, 1, 'DOWN')).toBeUndefined();
+        expect(FlowSymbols.spec({ symbol: 'ram' }, 0, 2, 'DOWN')).toBeUndefined();
+        expect(FlowSymbols.spec({ symbol: 'ram' }, 0, 0, 'DOWN')).toBeUndefined();
     });
 
     it('show an operator sign with its mark, from the middle zoom and close in', () => {
