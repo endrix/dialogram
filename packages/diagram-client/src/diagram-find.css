@@ -1,0 +1,192 @@
+/* ── Find in the diagram (diagram-find.ts) ────────────────────────────────
+   A block at the top of the palette's body, not a window over it: it
+   extends the palette downwards, and the palette stays one thing. Its own
+   file, so that a product that draws its own palette imports it alone. */
+
+.diagram-find {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 180px;
+    padding: 6px 4px 5px;
+    /* The ground of the palette's tool groups: the body under it shows the
+       canvas through. */
+    background: var(--vscode-settings-dropdownBackground, var(--vscode-editorWidget-background, #252526));
+    color: var(--vscode-foreground, #ccc);
+    font-size: 11px;
+    text-align: left;
+}
+
+.diagram-find[hidden] {
+    display: none;
+}
+
+/* The rows are content, not settings: they take the breathing room the
+   lines of the view options take from their own padding. */
+.diagram-find > *:not(.diagram-find-results) {
+    margin: 0 2px;
+}
+
+.diagram-find-heading {
+    font-weight: 600;
+}
+
+.diagram-find-scope {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.diagram-find-scope-chip {
+    max-width: 240px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 10px;
+    background: var(--vscode-badge-background, #4d4d4d);
+    color: var(--vscode-badge-foreground, #fff);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.diagram-find-scope-clear {
+    padding: 0 2px;
+    border: none;
+    background: transparent;
+    color: var(--vscode-descriptionForeground, #8b8b8b);
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.diagram-find-scope-clear:hover {
+    color: var(--vscode-foreground, #ccc);
+}
+
+.diagram-find-query {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.diagram-find-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 4px 6px;
+    border: 1px solid var(--vscode-input-border, var(--vscode-dropdown-border, #454545));
+    border-radius: 3px;
+    background: var(--vscode-input-background, #3c3c3c);
+    color: var(--vscode-input-foreground, #ccc);
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 11px;
+}
+
+.diagram-find-input:focus {
+    outline: 1px solid var(--vscode-focusBorder, #007fd4);
+    outline-offset: -1px;
+}
+
+.diagram-find-fields {
+    display: flex;
+    gap: 4px;
+}
+
+.diagram-find-fields[hidden] {
+    display: none;
+}
+
+.diagram-find-field {
+    padding: 2px 8px;
+    border: 1px solid var(--vscode-dropdown-border, #454545);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--vscode-foreground, #ccc);
+    font-size: 10px;
+    cursor: pointer;
+}
+
+.diagram-find-field:hover {
+    background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.18));
+}
+
+.diagram-find-field.active {
+    border-color: var(--vscode-inputOption-activeBorder, var(--vscode-focusBorder, #007fd4));
+    background: var(--vscode-inputOption-activeBackground, rgba(51, 153, 255, 0.3));
+    color: var(--vscode-inputOption-activeForeground, var(--vscode-foreground, #fff));
+}
+
+.diagram-find-regex {
+    flex: none;
+    font-family: var(--vscode-editor-font-family, monospace);
+}
+
+/* The count above the list: it says whether the query was any good
+   without a row read. */
+.diagram-find-summary {
+    min-height: 13px;
+    font-size: 10px;
+    color: var(--vscode-descriptionForeground, #8b8b8b);
+}
+
+/* Bounded, or a query matching two thousand nodes makes the palette taller
+   than the window and the view options out of reach. */
+.diagram-find-results {
+    display: flex;
+    flex-direction: column;
+    max-height: 220px;
+    overflow-y: auto;
+}
+
+.diagram-find-result {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 3px 6px;
+    border: none;
+    border-radius: 3px;
+    background: transparent;
+    color: var(--vscode-foreground, #ccc);
+    font-size: 11px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.diagram-find-result:hover,
+.diagram-find-result:focus-visible {
+    background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.18));
+}
+
+.diagram-find-result-primary {
+    flex: 0 1 auto;
+    font-family: var(--vscode-editor-font-family, monospace);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* What tells like matches apart (the value a step defines): beside the
+   match, not off in the last column. */
+.diagram-find-result-detail {
+    flex: 0 1 auto;
+    margin-right: auto;
+    padding-left: 8px;
+    font-family: var(--vscode-editor-font-family, monospace);
+    color: var(--vscode-charts-blue, var(--vscode-focusBorder, #3794ff));
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.diagram-find-result-context {
+    flex: 0 0 auto;
+    max-width: 130px;
+    font-size: 10px;
+    color: var(--vscode-descriptionForeground, #8b8b8b);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}

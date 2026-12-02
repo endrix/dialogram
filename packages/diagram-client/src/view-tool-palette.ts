@@ -14,12 +14,18 @@
  * (`view-options.ts`, `view-options-palette.ts`), and redraws them, and only
  * them, when they change. GLSP says "No results found." whenever it has no
  * tools, which a palette with view options, or with nothing at all (a
- * product that creates nothing), is not: it says it only when a filter
- * matched neither a tool nor a line.
+ * product that creates nothing), is not: it says nothing of it, and find
+ * says what its text matched.
  *
  * A product's palette extends it, and draws what it has of its own in the
- * body (a search, settings) in `drawOwnContent`: it is then counted, so that
- * body is not hidden as empty.
+ * body (settings) in `drawOwnContent`: it is then counted, so that body is
+ * not hidden as empty.
+ *
+ * Its loupe opens find in the diagram (`diagram-find.ts`) at the top of the
+ * body, in place of GLSP's field that filters the tools alone: the same text
+ * filters the tools, where there are any, and finds nodes in the model. A
+ * hit is selected and centred, at the zoom shown where the names are drawn
+ * there, else fitted.
  *
  * It opens minimized, its button alone at the top right, until the reader
  * opens it; then each diagram of the product, of any file, opens it as the
@@ -27,18 +33,21 @@
  * at every show.
  */
 import { type Action, type GModelRoot, SetModelAction, ToolPalette, UpdateModelAction } from '@eclipse-glsp/client';
+import { CenterAction, FitToScreenAction, SelectAction } from '@eclipse-glsp/protocol';
 import { WorkflowDiagramMetadata } from '@dialogram/shared';
 import { inject, injectable, optional } from 'inversify';
+import { DiagramFindPanel, type FindElement } from './diagram-find';
 import { settingsNamespace } from './profile';
 import { ViewOptionsService } from './view-options';
 import { drawViewOptionGroups, safeStorage, VIEW_OPTIONS_CLASS, ViewOptionsCollapse } from './view-options-palette';
+import { NAME_ZOOM } from './zoom-detail';
 
-/** What GLSP's palette says when it has nothing to show. */
-const NO_RESULTS = 'No results found.';
 /** The class of the body when it has nothing at all to show, and is not drawn. */
 export const EMPTY_PALETTE_BODY_CLASS = 'palette-body-empty';
-/** The class of the words this palette says when a filter found nothing. */
-const NOTHING_FOUND_CLASS = 'palette-nothing-found';
+/** How close a hit is fitted when the zoom shown draws no names: no closer than the drawing's own size. */
+const FIND_FIT_MAX_ZOOM = 1;
+/** The margin around a hit that is fitted. */
+const FIND_FIT_PADDING = 40;
 
 /** GLSP's icon on the palette's button while the palette is open, and while it is minimized. */
 const OPEN_ICON_CLASS = 'codicon-chevron-right';
@@ -100,6 +109,7 @@ export class ViewToolPalette extends ToolPalette {
     private readonly collapse = new ViewOptionsCollapse();
     private readonly openState = new PaletteOpenState();
     private viewOptionsWatched = false;
+    private findPanel: DiagramFindPanel | undefined;
 
     /** Shown as the reader left it: GLSP opens it at every show. */
     protected override onBeforeShow(containerElement: HTMLElement, root: Readonly<GModelRoot>): void {
@@ -138,6 +148,70 @@ export class ViewToolPalette extends ToolPalette {
             this.paletteKey = key;
         }
         super.handle(action);
+        if (UpdateModelAction.is(action) || SetModelAction.is(action)) {
+            // The matches of the model now shown.
+            this.findPanel?.refresh();
+        }
+    }
+
+    /** The loupe opens find in the diagram, not GLSP's field. */
+    protected override createSearchButton(): HTMLElement {
+        const button = super.createSearchButton();
+        button.title = 'Find in the diagram';
+        button.ariaLabel = button.title;
+        button.onclick = event => {
+            event.stopPropagation();
+            this.find().toggle();
+        };
+        return button;
+    }
+
+    /** The box of find, made once and kept at the top of the body each time it is drawn. */
+    protected find(): DiagramFindPanel {
+        if (!this.findPanel) {
+            this.findPanel = new DiagramFindPanel({
+                getRoot: () => this.editorContext?.modelRoot as unknown as FindElement | undefined,
+                getById: id => (this.editorContext?.modelRoot as unknown as { index?: { getById(id: string): unknown } } | undefined)
+                    ?.index?.getById(id) as FindElement | undefined,
+                getSelected: () => (this.editorContext?.selectedElements ?? []) as unknown as FindElement[],
+                onReveal: id => this.revealFound(id),
+                onClearScope: () => void this.actionDispatcher.dispatch(
+                    SelectAction.create({ selectedElementsIDs: [], deselectedElementsIDs: true })
+                ),
+                onQuery: text => this.filterTools(text)
+            });
+            if (this.bodyDiv) {
+                this.findPanel.mount(this.bodyDiv);
+            }
+        }
+        return this.findPanel;
+    }
+
+    /**
+     * The tools filtered by the text of find, as GLSP's field filters them,
+     * where the palette lists any. The text goes in GLSP's field too, hidden,
+     * so that the tools asked for again are filtered by it as well.
+     */
+    private filterTools(text: string): void {
+        const tools = (this.paletteItemsCopy ?? []).length > 0 || (this.paletteItems ?? []).length > 0;
+        if (tools && this.searchField && this.searchField.value !== text) {
+            this.searchField.value = text;
+            this.requestFilterUpdate(text);
+        } else {
+            this.markEmpty();
+        }
+    }
+
+    /** Select a hit and bring it in sight, where it can be read. */
+    private revealFound(id: string): void {
+        void this.actionDispatcher.dispatch(SelectAction.create({ selectedElementsIDs: [id], deselectedElementsIDs: true }));
+        const zoom = (this.editorContext?.modelRoot as unknown as { zoom?: unknown } | undefined)?.zoom;
+        // Centred at the zoom shown when names are drawn there, so that going
+        // through the matches does not zoom at every click. Below it, a
+        // centred hit is a box without a name: it is fitted instead.
+        void this.actionDispatcher.dispatch(typeof zoom === 'number' && zoom >= NAME_ZOOM
+            ? CenterAction.create([id], { animate: true, retainZoom: true })
+            : FitToScreenAction.create([id], { padding: FIND_FIT_PADDING, maxZoom: FIND_FIT_MAX_ZOOM, animate: true }));
     }
 
     protected override async setPaletteItems(): Promise<void> {
@@ -156,6 +230,8 @@ export class ViewToolPalette extends ToolPalette {
     }
 
     protected override createBody(): void {
+        // GLSP draws a new body in place of the old, the box of find with it.
+        const refocus = this.findPanel?.keepFocus();
         super.createBody();
         const body = this.bodyDiv;
         if (body) {
@@ -166,7 +242,11 @@ export class ViewToolPalette extends ToolPalette {
                 body.lastElementChild.remove();
             }
             this.drawOwnContent(body);
+            if (this.findPanel) {
+                this.findPanel.mount(body);
+            }
         }
+        refocus?.();
         if (!this.viewOptionsWatched && this.viewOptions) {
             this.viewOptionsWatched = true;
             this.viewOptions.onDidChange(() => this.drawViewOptions());
@@ -189,9 +269,6 @@ export class ViewToolPalette extends ToolPalette {
         if (!body || typeof document === 'undefined') {
             return;
         }
-        const filter = this.searchField?.value ?? '';
-        const tools = (this.paletteItems ?? []).length > 0;
-        body.querySelector(`:scope > .${NOTHING_FOUND_CLASS}`)?.remove();
         let holder = body.querySelector<HTMLElement>(`:scope > .${VIEW_OPTIONS_CLASS}`);
         if (!holder) {
             holder = document.createElement('div');
@@ -214,8 +291,10 @@ export class ViewToolPalette extends ToolPalette {
             item: active.dataset.item,
             header: active.classList.contains('view-options-header')
         } : undefined;
+        // The text of find filters the tools, not the view options: what is
+        // found is nodes.
         holder.replaceChildren(...drawViewOptionGroups(service?.groups ?? [], {
-            filter,
+            filter: '',
             isCollapsed: group => this.collapse.isCollapsed(group),
             onCollapse: (group, collapsed) => {
                 this.collapse.set(group, collapsed);
@@ -236,18 +315,26 @@ export class ViewToolPalette extends ToolPalette {
                 again?.focus({ preventScroll: true });
             }
         }
-        const options = holder.childElementCount > 0;
-        // What the product drew of its own: anything else in the body.
-        const own = Array.from(body.children).some(child => child !== holder && !child.classList.contains('tool-group') && !child.classList.contains('tool-button'))
-            || (!tools && body.querySelector(':scope > .tool-button') !== null);
-        if (!tools && !options && filter.trim() !== '') {
-            // A filter that matched neither a tool nor a line: that is what
-            // the words are for.
-            const nothing = document.createElement('div');
-            nothing.classList.add('tool-button', NOTHING_FOUND_CLASS);
-            nothing.textContent = NO_RESULTS;
-            body.insertBefore(nothing, holder);
+        this.markEmpty();
+    }
+
+    /**
+     * The body hidden when it has nothing to show: no tool, no view option,
+     * nothing of the product's own, and find closed.
+     */
+    private markEmpty(): void {
+        const body = this.bodyDiv;
+        if (!body) {
+            return;
         }
-        body.classList.toggle(EMPTY_PALETTE_BODY_CLASS, !tools && !options && !own && filter.trim() === '');
+        const tools = (this.paletteItems ?? []).length > 0;
+        const holder = body.querySelector(`:scope > .${VIEW_OPTIONS_CLASS}`);
+        const options = (holder?.childElementCount ?? 0) > 0;
+        const find = this.findPanel?.element;
+        // What the product drew of its own: anything else in the body.
+        const own = Array.from(body.children).some(child => child !== holder && child !== find
+            && !child.classList.contains('tool-group') && !child.classList.contains('tool-button'))
+            || (!tools && body.querySelector(':scope > .tool-button') !== null);
+        body.classList.toggle(EMPTY_PALETTE_BODY_CLASS, !tools && !options && !own && !(this.findPanel?.isOpen ?? false));
     }
 }

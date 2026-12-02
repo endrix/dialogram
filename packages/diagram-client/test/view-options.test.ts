@@ -458,16 +458,18 @@ describe('the palette', () => {
         expect(body().textContent).not.toContain('No results found.');
     });
 
-    it('says it when a filter matched neither a tool nor a line', () => {
+    it('leaves the view options whole, and says nothing, whatever text the hidden field of GLSP holds', () => {
+        // The loupe opens find (diagram-find.ts), whose text filters the
+        // tools alone: what it finds is nodes, and it says so itself.
         const service = new TestService();
         service.modelRootChanged(rootOf([kinds]));
+        palette(service, []);
+        const lines = body().querySelectorAll('.view-option').length;
+        expect(lines).toBeGreaterThan(1);
         search.value = 'zzz';
         palette(service, []);
-        expect(body().textContent).toBe('No results found.');
-        search.value = 'kind 7';
-        palette(service, []);
         expect(body().textContent).not.toContain('No results found.');
-        expect(body().querySelectorAll('.view-option')).toHaveLength(1);
+        expect(body().querySelectorAll('.view-option')).toHaveLength(lines);
     });
 
     /** A product's palette with a row of its own in the body, drawn with the palette's classes. */
@@ -505,16 +507,12 @@ describe('the palette', () => {
         expect(body().classList.contains(EMPTY_PALETTE_BODY_CLASS)).toBe(false);
     });
 
-    it('still says it found nothing, beside the product\'s row, when a filter matched no tool and no line', () => {
+    it('keeps the product\'s row and the view options, and says nothing, whatever the hidden field holds', () => {
         const service = new TestService();
         service.modelRootChanged(rootOf([kinds]));
         search.value = 'zzz';
         const made = ownPalette(service, []);
         expect(body().querySelectorAll('.own-row')).toHaveLength(1);
-        expect(body().textContent).toContain('No results found.');
-        made.drawViewOptions();
-        expect(body().textContent!.match(/No results found\./g)).toHaveLength(1);
-        search.value = '';
         made.drawViewOptions();
         expect(body().textContent).not.toContain('No results found.');
         expect(body().querySelectorAll('.own-row')).toHaveLength(1);
