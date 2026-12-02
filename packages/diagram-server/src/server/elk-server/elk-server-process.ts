@@ -21,11 +21,17 @@
  * answers what else it was asked ({@link ElkServerProcess.during}), and is
  * ended when the layouts that overflowed are all it has left. Ending it is
  * what ends them, with the reason ({@link ELK_SERVER_OUT_OF_STACK}).
+ *
+ * A layout that ran past its time is the same to the server: nobody waits
+ * for it, and the server stays on it, a core and a heap of a gigabyte for
+ * minutes on a graph of thousands of nodes. It cannot be told to stop, so it
+ * is retired too, and ended once it has nothing else to answer.
  */
 import * as cp from 'node:child_process';
 import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as path from 'node:path';
+import { ElkServerTimeoutError } from './elk-server-client';
 import type { ElkServerOptions } from './elk-server-options';
 
 /** How long a starting server has to say it is listening. */
@@ -120,6 +126,8 @@ export class ElkServerProcess {
      * that server has still to answer. A server that said a layout overflowed
      * its stack is ended once the layouts it cannot answer are all it has
      * left, and those fail with the reason, not with the closed connection.
+     * A server a layout timed out on is still working on it: it is ended once
+     * it has nothing else to answer, and the next layout starts another.
      */
     async during<T>(port: number, layout: () => Promise<T>): Promise<T> {
         const server = this.servers.get(port);
@@ -137,11 +145,23 @@ export class ElkServerProcess {
             // by its timeout say, is taken for the one that overflowed.
             if (server.overflowed > 0) {
                 server.overflowed--;
+            } else if (error instanceof ElkServerTimeoutError && !server.retired) {
+                console.warn('[dialogram layout] the ELK server is still on the layout that timed out; the next layout starts another server');
+                this.retire(server);
             }
             throw error;
         } finally {
             server.asked--;
             this.endWhenDone(server);
+        }
+    }
+
+    /** No new layout goes to `server`: the next one starts another. */
+    private retire(server: StartedServer): void {
+        server.retired = true;
+        if (this.child === server.child) {
+            this.child = undefined;
+            this.port = undefined;
         }
     }
 
@@ -163,11 +183,7 @@ export class ElkServerProcess {
         } else if (STACK_OVERFLOW_LINE.test(line)) {
             console.error('[dialogram layout] the ELK server ran out of stack on a layout; the next layout starts another server');
             server.overflowed++;
-            server.retired = true;
-            if (this.child === server.child) {
-                this.child = undefined;
-                this.port = undefined;
-            }
+            this.retire(server);
             this.endWhenDone(server);
         }
     }

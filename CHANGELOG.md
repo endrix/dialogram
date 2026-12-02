@@ -182,6 +182,13 @@ platform API version.
   (a Java before 17) exited, with its last line, where both were reported as
   a server slow to start.
 
+- **A server a layout timed out on is ended.** A layout that ran past its
+  time cannot be taken back from the ELK server, which stayed on it with
+  nobody waiting: a core and a gigabyte of heap, for minutes on a graph of
+  thousands of nodes, while the next layouts queued behind it. Such a server
+  is retired, as one that overflowed its stack is. It answers what else it
+  was asked and is then ended, and the next layout starts another.
+
 - **The status line is read without the pointer.** What the server says of
   a diagram (a `StatusAction`: a layout that was refused, one that was run
   roughly) was an icon in the top left corner, under the controls of a

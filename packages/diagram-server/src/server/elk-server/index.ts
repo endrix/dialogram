@@ -21,7 +21,7 @@ export {
     goesToServer,
     serverCanLayOut
 } from './switching-elk';
-export { layoutOnServer } from './elk-server-client';
+export { ElkServerTimeoutError, layoutOnServer } from './elk-server-client';
 
 const processes = new Map<string, ElkServerProcess>();
 

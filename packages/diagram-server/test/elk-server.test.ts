@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ElkConstructor from 'elkjs/lib/elk.bundled.js';
 import type { ELK, ElkNode } from 'elkjs';
 import { DefaultElementFilter } from '@eclipse-glsp/layout-elk';
-import { FRAME_HEADER_BYTES, FRAME_MAGIC, encodeFrame, layoutOnServer } from '../src/server/elk-server/elk-server-client';
+import { ElkServerTimeoutError, FRAME_HEADER_BYTES, FRAME_MAGIC, encodeFrame, layoutOnServer } from '../src/server/elk-server/elk-server-client';
 import { ELK_SERVER_OUT_OF_STACK, ELK_SERVER_STACK, ElkServerProcess, jvmArguments, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
 import {
     AUTO_ELKJS_BUDGET_MS,
@@ -253,6 +253,58 @@ describe('the ELK server process', () => {
             await expect(answered).resolves.toBe('laid out');
             // Retired, and with nothing left to answer.
             expect(children[0].killed).toBe(true);
+            process.dispose();
+        });
+
+        it('ends a server a layout timed out on, which is still on that layout, and starts another for the next', async () => {
+            const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            try {
+                const { process, children } = started();
+                const port = (await process.ensureStarted())!;
+                const timedOut = process.during(port, () => Promise.reject(new ElkServerTimeoutError(120_000)));
+
+                await expect(timedOut).rejects.toThrow('the ELK server took longer than 120000 ms');
+                expect(children[0].killed).toBe(true);
+                expect(warned.mock.calls.map(call => String(call[0])).join('\n')).toMatch(/still on the layout that timed out/);
+                expect(await process.ensureStarted()).toBe(5301);
+                expect(children[1].killed).toBe(false);
+                process.dispose();
+            } finally {
+                warned.mockRestore();
+            }
+        });
+
+        it('lets a server a layout timed out on answer the other layouts it was asked, then ends it', async () => {
+            const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+            try {
+                const { process, children } = started();
+                const port = (await process.ensureStarted())!;
+                const other = inFlight(children[0]);
+                const answered = process.during(port, other.layout);
+                const timedOut = process.during(port, () => Promise.reject(new ElkServerTimeoutError(120_000)));
+
+                await expect(timedOut).rejects.toBeInstanceOf(ElkServerTimeoutError);
+                // Still answering the other diagram, and no longer the server new layouts go to.
+                expect(children[0].killed).toBe(false);
+                expect(await process.ensureStarted()).toBe(5301);
+
+                other.answer();
+                await expect(answered).resolves.toBe('laid out');
+                expect(children[0].killed).toBe(true);
+                expect(children[1].killed).toBe(false);
+                process.dispose();
+            } finally {
+                warned.mockRestore();
+            }
+        });
+
+        it('keeps a server whose layout failed otherwise: only one still at work is ended', async () => {
+            const { process, children } = started();
+            const port = (await process.ensureStarted())!;
+
+            await expect(process.during(port, () => Promise.reject(new Error('the ELK server closed the connection')))).rejects.toThrow();
+            expect(children[0].killed).toBe(false);
+            expect(await process.ensureStarted()).toBe(port);
             process.dispose();
         });
 
