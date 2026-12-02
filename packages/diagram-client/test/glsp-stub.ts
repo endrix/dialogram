@@ -430,3 +430,17 @@ export const ModifyCSSFeedbackAction = {
     KIND: 'modifyCSSFeedback',
     create: (options: { elements?: unknown[]; add?: string[]; remove?: string[] } = {}) => ({ kind: 'modifyCSSFeedback', ...options })
 };
+
+/** The viewport actions the export redraws the diagram with (svg-export-command.ts). */
+export const InitializeCanvasBoundsAction = {
+    KIND: 'initializeCanvasBounds',
+    create: (newCanvasBounds: { x: number; y: number; width: number; height: number }) => ({ kind: 'initializeCanvasBounds', newCanvasBounds })
+};
+export const FitToScreenAction = {
+    KIND: 'fit',
+    create: (elementIds: string[], options: { padding?: number; maxZoom?: number; animate?: boolean } = {}) => ({ kind: 'fit', elementIds, ...options })
+};
+export const SetViewportAction = {
+    KIND: 'viewport',
+    create: (elementId: string, newViewport: unknown, options: { animate?: boolean } = {}) => ({ kind: 'viewport', elementId, newViewport, animate: options.animate ?? true })
+};

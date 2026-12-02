@@ -17,6 +17,17 @@ platform API version.
   product's own command with no argument is about (the active diagram's,
   else the active text editor's, else the active tab's), as the platform's
   own commands find it.
+- **Export SVG asks what the file holds.** The command and the palette's
+  button offer full detail (at 1:1, every name and port, what is off screen
+  included), as displayed (the screen at its zoom) or the structure only (as
+  displayed, without the ports), in a quick pick that names what the zoom
+  leaves out. A full-detail export draws the whole diagram first: until now
+  what lay off screen was culled from the file. A surface's PNG is not asked.
+  `exportSvg(target)` exports a node of a product's own with the same
+  question, `setSvgExportViews` says what a product's views leave out (the
+  structure's selector, what they stop drawing below a zoom), and
+  `drawsEverything()` is true while a full-detail export draws, for views
+  with a render budget of their own. `VscodeUi.quickPick` takes a `title`.
 
 ### Changed
 

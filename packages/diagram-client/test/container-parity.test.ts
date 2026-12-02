@@ -59,6 +59,9 @@
  * listener), the record of what the hidden render drew (bound to itself and as a hidden vnode
  * postprocessor), and Center bound to the `SurfaceAwareCenterCommand` that frames the content as
  * Fit does (viewport-content.ts).
+ * So is `IDiagramStartup -> SvgExportStartup`, which records the dispatcher and the
+ * model's root for the export, which redraws the whole diagram for full detail and
+ * puts the view back (svg-export-command.ts).
  * The oracle still does its job: it fails on any binding this composition gains
  * or loses, and updating the fixture is the deliberate act of accepting one.
  * Regenerate it only after confirming the diff contains exactly the bindings the

@@ -503,9 +503,11 @@ export interface ExtractedSvg {
 /**
  * The rendered diagram: sprotty's root svg and, inside it, the group that
  * carries the viewport's scale and translation with every element under it.
+ * Looked for `within` the element of one diagram, for a page that holds two;
+ * the first on the page by default.
  */
-export function renderedDiagram(): { svgRoot: SVGSVGElement; graph: SVGGraphicsElement } | undefined {
-    const svgRoot = document.querySelector('.sprotty svg');
+export function renderedDiagram(within: ParentNode = document): { svgRoot: SVGSVGElement; graph: SVGGraphicsElement } | undefined {
+    const svgRoot = within.querySelector('.sprotty svg');
     if (!(svgRoot instanceof SVGSVGElement)) {
         return undefined;
     }

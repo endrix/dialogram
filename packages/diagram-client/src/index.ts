@@ -168,6 +168,7 @@ export {
     NAME_ZOOM,
     ZOOM_TEXT_CLASSES,
     detailLevel,
+    drawsEverything,
     withFullDetail,
     type DetailLevel
 } from './zoom-detail';
@@ -201,7 +202,19 @@ export {
     type ExtractOptions,
     type ExtractedSvg
 } from './svg-export';
-export { SVG_EXTRACTED, SVG_EXTRACT_FAILED } from './svg-export-command';
+// The export itself, for a product that exports one node of its own: the
+// reader picks full detail, as displayed or the structure, and the host saves
+// the file. A product whose views are not the stock ones says what their
+// structure leaves out and what they stop drawing below a zoom.
+export {
+    SVG_EXTRACTED,
+    SVG_EXTRACT_FAILED,
+    exportSvg,
+    setSvgExportViews,
+    type ExportDetail,
+    type SvgExportTarget,
+    type SvgExportViews
+} from './svg-export-command';
 // The view options of the diagram shown (view-options.ts): a product's client
 // module handles `ViewOptionsChangedAction` to redraw when the reader or the
 // host turns a line, or asks `ViewOptionsService` what is checked.
