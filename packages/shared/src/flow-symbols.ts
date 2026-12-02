@@ -261,10 +261,12 @@ export namespace FlowSymbols {
     const cut = (text: string, max: number): string => (text.length > max ? text.slice(0, max - 1) + '…' : text);
     /**
      * A text of a depiction, or `fallback` when the producer gave none. A
-     * producer may send anything, and a value that is not a string, or an
-     * empty one, counts as none: its length would size the symbol.
+     * producer may send anything. A number is read as its digits, and any
+     * other value that is not a string counts as none, because its length
+     * would size the symbol.
      */
-    const textOf = (value: unknown, fallback: string): string => (typeof value === 'string' && value.length > 0 ? value : fallback);
+    const textOf = (value: unknown, fallback: string): string =>
+        typeof value === 'string' ? value : typeof value === 'number' && Number.isFinite(value) ? String(value) : fallback;
 
     const operand = (index: number, f: number, c: number, onSide = false, back = false): PinAt => ({ of: 'operand', index, onSide, back, f, c });
     const result = (index: number, f: number, c: number, onSide = false, back = false): PinAt => ({ of: 'result', index, onSide, back, f, c });
@@ -640,8 +642,8 @@ export namespace FlowSymbols {
                 // stores go through. It is drawn as the stack of a load and of
                 // a store, alone and longer, with its shape after it. It has no
                 // input, so the body starts at the edge, as the body of a plain
-                // constant does.
-                const label = cut(textOf(d.text, 'ram'), 16);
+                // constant does. With no shape, or a blank one, it says what it is.
+                const label = cut(textOf(d.text, '').trim() || 'ram', 16);
                 const text = textWidth(label, 9, true);
                 const f0 = 2, stackAt = f0 + 3, stackEnd = stackAt + 6;
                 // Down the page the stack and the shape under it fill the one

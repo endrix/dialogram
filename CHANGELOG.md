@@ -101,10 +101,11 @@ platform API version.
 
 ### Fixed
 
-- **A flow symbol whose text is not a string.** A depiction's `text`,
-  `glyph`, `mark` or `to` that is not a string (a number from a producer's
-  JSON), or is empty, counts as one not given. A number in `text` used to
-  size the symbol and place its pins at NaN, and one in `to` threw.
+- **A flow symbol whose text is not a string.** A number in a depiction's
+  `text`, `glyph`, `mark` or `to` (from a producer's JSON) is read as its
+  digits, and any other value that is not a string counts as one not given.
+  A number in `text` used to size the symbol and place its pins at NaN, and
+  one in `to` threw.
 - **"Beside" never opens over the diagram.** A reveal or an open with
   `beside: true` from a diagram whose group also held the text in a tab
   behind it opened the text in that group, over the diagram, since

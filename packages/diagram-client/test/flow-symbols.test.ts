@@ -305,9 +305,10 @@ describe('flow symbols', () => {
         // The words lie across the flow and turn with it, as those of a load do.
         expect(words('ram', 'DOWN').every(w => w.y1 === w.y2 && w.x1 !== w.x2)).toBe(true);
         expect(words('ram', 'RIGHT').every(w => w.x1 === w.x2 && w.y1 !== w.y2)).toBe(true);
-        // With no shape, or an empty one, it says what it is.
+        // With no shape, or a blank one, it says what it is.
         expect(spec('ram', 'DOWN').shapes.find(t => t.shape === 'text')).toMatchObject({ text: 'ram' });
         expect(spec('ram', 'DOWN', { text: '' })).toEqual(spec('ram', 'DOWN'));
+        expect(spec('ram', 'RIGHT', { text: '  ' })).toEqual(spec('ram', 'RIGHT'));
         // A shape past sixteen characters is cut short.
         expect(spec('ram', 'DOWN', { text: '1024×1024×1024×i64' }).shapes.find(t => t.shape === 'text')).toMatchObject({ text: '1024×1024×1024×…' });
         // Down the page it fills the one frame along the flow and widens across
@@ -324,21 +325,27 @@ describe('flow symbols', () => {
         expect(FlowSymbols.spec({ symbol: 'ram' }, 0, 0, 'DOWN')).toBeUndefined();
     });
 
-    it('draw a text, a sign or a type that is not a string, or is empty, as one not given', () => {
-        // A producer may send anything: a number where a text goes must not size the symbol.
+    it('read a number where a text goes as its digits, and any other value that is not a string as none given', () => {
+        // A producer may send anything, and what it sends where a text goes must not size the symbol.
         const fields: Array<[FlowSymbolKind, string]> = [
             ['constant', 'text'], ['instance', 'text'], ['memory', 'text'], ['load-store-queue', 'text'], ['ram', 'text'],
-            ['operator', 'glyph'], ['compare', 'glyph'], ['operator', 'mark'], ['width', 'to']
+            ['operator', 'glyph'], ['compare', 'glyph'], ['operator', 'mark'], ['compare', 'mark'], ['width', 'to']
         ];
         for (const [kind, field] of fields) {
             for (const direction of DIRECTIONS) {
                 const plain = spec(kind, direction);
-                for (const odd of [64, { a: 1 }, null, true, '']) {
-                    const s = spec(kind, direction, { [field]: odd });
-                    expect(s, `${kind} ${direction} ${field} ${JSON.stringify(odd)}`).toEqual(plain);
-                    expect(Number.isFinite(s.width) && Number.isFinite(s.height)).toBe(true);
+                for (const odd of [{ a: 1 }, [64], null, true, NaN, Infinity]) {
+                    expect(spec(kind, direction, { [field]: odd }), `${kind} ${direction} ${field} ${String(odd)}`).toEqual(plain);
                 }
+                const digits = spec(kind, direction, { [field]: 64 });
+                expect(digits, `${kind} ${direction} ${field} 64`).toEqual(spec(kind, direction, { [field]: '64' }));
+                expect(digits.shapes.some(t => t.shape === 'text' && t.text === '64'), `${kind} ${direction} ${field} 64`).toBe(true);
+                expect(Number.isFinite(digits.width) && Number.isFinite(digits.height)).toBe(true);
             }
+        }
+        // An empty text is still a text: a constant, an instance and a memory draw none, as before.
+        for (const kind of ['constant', 'instance', 'memory'] as const) {
+            expect(spec(kind, 'DOWN', { text: '' }).shapes.find(t => t.shape === 'text'), kind).toMatchObject({ text: '' });
         }
     });
 
