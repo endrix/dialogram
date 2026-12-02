@@ -32,7 +32,7 @@ import {
     goesToServer,
     serverCanLayOut
 } from '../src/server/elk-server/switching-elk';
-import { estimateElkLayout } from '../src/server/layout-cost';
+import { estimateElkLayout, type LayoutEngineName, type LayoutRates } from '../src/server/layout-cost';
 import { createElkFactory, disposeElkServers, sharedElkServerProcess } from '../src/server/elk-server/index';
 import { GraphGModelSource } from '../src/model/graph-gmodel-source';
 import { convertToGModelRoot } from '../src/server/gmodel-convert';
@@ -301,12 +301,34 @@ describe('the ELK server process', () => {
         process.dispose();
     });
 
-    it('gives up, without throwing, when there is no jar or the server never says it listens', async () => {
+    it('gives up, without throwing, when there is no jar or the server never says it listens, and says which', async () => {
         const never = new ElkServerProcess({ jar }, () => fakeChild(undefined), 50);
         const nojar = new ElkServerProcess({ jar: path.join(__dirname, 'no-such.jar') }, () => fakeChild('listening on /127.0.0.1:1'));
 
         expect(await never.ensureStarted()).toBeUndefined();
         expect(await nojar.ensureStarted()).toBeUndefined();
+        expect(never.failure).toBe('the ELK server did not start within 50 ms (is Java 17 or later installed?)');
+        expect(nojar.failure).toMatch(/^no ELK server jar at .+no-such\.jar$/);
+    });
+
+    it('says a java that is not there could not be run, at once, not that the server was slow to start', async () => {
+        const missing = (): ChildProcess => {
+            const child = fakeChild(undefined);
+            setTimeout(() => child.emit('error', new Error('spawn /opt/none/java ENOENT')), 5);
+            return child;
+        };
+        const process = new ElkServerProcess({ jar, javaPath: '/opt/none/java' }, missing, 60_000);
+
+        expect(await process.ensureStarted()).toBeUndefined();
+        expect(process.failure).toBe('the ELK server could not be run with /opt/none/java (spawn /opt/none/java ENOENT)');
+    });
+
+    it('has no failure to tell once a server runs', async () => {
+        const process = new ElkServerProcess({ jar }, () => fakeChild('listening on /127.0.0.1:5310'));
+
+        expect(await process.ensureStarted()).toBe(5310);
+        expect(process.failure).toBeUndefined();
+        process.dispose();
     });
 
     it('stays stopped once disposed', async () => {
@@ -488,20 +510,131 @@ describe('the engine a graph goes to', () => {
         expect(js.calls).toBe(1);
     });
 
-    it('never refuses a graph when there is no server to ask: elkjs is all there is', async () => {
-        const js = elkjs();
-        await new SwitchingElk(js, server(undefined), { engine: 'auto', timeoutMs: 1 }).layout(longEdges(300));
+    describe('with the rates of a product that measured its own layout', () => {
+        // Its elkjs goes with the square of the nodes of a pass, where the platform's options are near linear.
+        const rates: Readonly<Record<LayoutEngineName, LayoutRates>> = {
+            elkjs: { msPerSpanUnit: 0, msPerSpanUnitSquared: 0, msPerNode: 0, msPerNodeSquared: 10 },
+            'elk-server': { msPerSpanUnit: 0, msPerSpanUnitSquared: 0, msPerNode: 1, msPerNodeSquared: 0 }
+        };
 
-        expect(js.calls).toBe(1);
+        it('chooses the engine by them: a chain the platform keeps on elkjs goes to the server', async () => {
+            const js = elkjs();
+            const sent: number[] = [];
+            await new SwitchingElk(js, server(5000), { engine: 'auto', rates }, async (port, g) => { sent.push(port); return g; }).layout(chain(20));
+
+            expect(estimateElkLayout(chain(20)).elkjsMs).toBeLessThan(AUTO_ELKJS_BUDGET_MS);
+            expect(estimateElkLayout(chain(20), rates).elkjsMs).toBe(4000);
+            expect(sent).toEqual([5000]);
+            expect(js.calls).toBe(0);
+        });
+
+        it('refuses by them a layout the server did not answer, which the rates of the platform leave to elkjs', async () => {
+            const graph = chain(100);
+            expect(estimateElkLayout(graph).elkjsMs).toBeLessThan(ELKJS_TAKEOVER_BUDGET_MS);
+            const timedOut = async (): Promise<ElkNode> => { throw new Error('the ELK server took longer than 100 ms'); };
+
+            const byPlatform = elkjs();
+            await new SwitchingElk(byPlatform, server(5000), { engine: 'elk-server', timeoutMs: 100 }, timedOut).layout(graph);
+            const byProduct = elkjs();
+            const refused = new SwitchingElk(byProduct, server(5000), { engine: 'elk-server', timeoutMs: 100, rates }, timedOut).layout(graph);
+
+            expect(byPlatform.calls).toBe(1);
+            await expect(refused).rejects.toBeInstanceOf(LayoutRefusedError);
+            await expect(refused).rejects.toMatchObject({ estimateMs: 100_000 });
+            await expect(refused).rejects.toThrow(/elkjs would take about 2 min for 100 nodes, 99 edges/);
+            expect(byProduct.calls).toBe(0);
+        });
+
+        it('says their estimate beside what the layout took', async () => {
+            const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+            try {
+                await new SwitchingElk(elkjs(), server(5000), { engine: 'elk-server', rates }, async (_port, g) => g).layout(chain(20));
+                expect(log.mock.calls.map(call => String(call[0])).join('\n')).toMatch(/ELK server: 20 nodes, 19 edges in \d+ ms \(estimated 20 ms, elkjs 4000 ms\)/);
+            } finally {
+                log.mockRestore();
+            }
+        });
+    });
+
+    describe('with no server to lay a graph out', () => {
+        it('refuses the graph elkjs is not to take, and says why there is no server', async () => {
+            const js = elkjs();
+            const noJava = { ...server(undefined), failure: 'the ELK server could not be run with java (spawn java ENOENT)' };
+            const refused = new SwitchingElk(js, noJava, { engine: 'auto' }).layout(longEdges(300));
+
+            await expect(refused).rejects.toBeInstanceOf(LayoutRefusedError);
+            await expect(refused).rejects.toThrow(
+                /^Not laid out: the ELK server could not be run with java \(spawn java ENOENT\), and elkjs would take about .+ for 300 nodes, \d+ edges, with every diagram waiting\.$/
+            );
+            expect(js.calls).toBe(0);
+        });
+
+        it('says so when the server gave no reason', async () => {
+            const refused = new SwitchingElk(elkjs(), server(undefined), { engine: 'elk-server' }).layout(longEdges(300));
+
+            await expect(refused).rejects.toThrow(/^Not laid out: the ELK server is not running, and elkjs would take about /);
+        });
+
+        it('still hands elkjs the graph it finishes in time', async () => {
+            const js = elkjs();
+            const graph = longEdges(60);
+            expect(estimateElkLayout(graph).elkjsMs).toBeGreaterThan(AUTO_ELKJS_BUDGET_MS);
+            await new SwitchingElk(js, server(undefined), { engine: 'auto' }).layout(graph);
+
+            expect(js.calls).toBe(1);
+        });
+    });
+
+    describe('with elkjs chosen', () => {
+        it('never asks for the server, and lays out what elkjs finishes in time', async () => {
+            const js = elkjs();
+            const java = server(5000);
+            await new SwitchingElk(js, java, { engine: 'elkjs' }, async g => g).layout(longEdges(60));
+
+            expect(js.calls).toBe(1);
+            expect(java.starts).toBe(0);
+        });
+
+        it('refuses the graph elkjs would hold the host for, which is the server’s alone', async () => {
+            const js = elkjs();
+            const java = server(5000);
+            const refused = new SwitchingElk(js, java, { engine: 'elkjs' }, async g => g).layout(longEdges(300));
+
+            await expect(refused).rejects.toBeInstanceOf(LayoutRefusedError);
+            await expect(refused).rejects.toThrow(/^Not laid out: the layout engine is set to elkjs, and elkjs would take about .+ for 300 nodes, \d+ edges, with every diagram waiting\.$/);
+            expect(js.calls).toBe(0);
+            expect(java.starts).toBe(0);
+        });
+    });
+
+    it('refuses a graph of an algorithm the server has not when elkjs would hold the host for its layered part', async () => {
+        const js = elkjs();
+        const java = server(5000);
+        const graph = longEdges(300);
+        graph.children!.push({ id: 'automaton', layoutOptions: { 'elk.algorithm': 'stress' }, children: [{ id: 's0', width: 10, height: 10 }] });
+        const refused = new SwitchingElk(js, java, { engine: 'elk-server' }, async g => g).layout(graph);
+
+        await expect(refused).rejects.toThrow(/^Not laid out: the ELK server has not the algorithm this graph asks for, and elkjs would take about /);
+        expect(java.starts).toBe(0);
     });
 });
 
 describe('the ELK factory a diagram server gets', () => {
     const defaults = { algorithms: ['layered'], defaultLayoutOptions: {} };
 
-    it('is plain elkjs without a server, or with elkjs chosen', () => {
+    it('is plain elkjs for a product that ships no server', () => {
         expect(createElkFactory(defaults)()).not.toBeInstanceOf(SwitchingElk);
-        expect(createElkFactory(defaults, { engine: 'elkjs', jar: '/x.jar' })()).not.toBeInstanceOf(SwitchingElk);
+    });
+
+    it('is the switch with elkjs chosen too: elkjs lays out, and what it is not to take is refused', async () => {
+        const elk = createElkFactory(defaults, { engine: 'elkjs', jar: '/no/such.jar' });
+
+        expect(elk()).toBeInstanceOf(SwitchingElk);
+        // elkjs itself: with no jar at that path, a server could not have answered.
+        const laidOut = await elk().layout({ id: 'root', children: [{ id: 'a', width: 10, height: 10 }] });
+        expect(laidOut.children?.[0].x).toBeTypeOf('number');
+        // Plain elkjs would have started on this one.
+        await expect(elk().layout(longEdges(300))).rejects.toThrow(/^Not laid out: the layout engine is set to elkjs/);
     });
 
     it('is the switch otherwise, every session sharing one process per jar and JVM', () => {

@@ -15,7 +15,8 @@ copying this file into its extension and naming it in its profile
   jar's ELK together.
 - SHA-256: `230f85d9db016031c0af74e3645dc90224de8a7abe4b4c64da12b90964de7da3`
 - Needs: Java 17 or later (class file version 61) on the machine, since ELK
-  0.10 is built for it. Without it every layout stays on elkjs.
+  0.10 is built for it. Without it elkjs lays out what it finishes in time,
+  and a larger graph is not laid out.
 - Run: `java -jar elk-server-0.3.0-all.jar --socket`, port from the
   `ELK_SERVER_PORT` environment variable. Talk to it only in the framed mode
   (`GZ10`, a 4-byte big-endian length, a gzip body, both ways): the plain JSON

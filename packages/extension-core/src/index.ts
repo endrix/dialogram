@@ -11,6 +11,7 @@ export {
     type DialogramApi,
     type DiagramProfile,
     type DiagramProfileHandle,
+    type ElkEngineRates,
     type ElkServerSettingName,
     type ChatPayload,
     type ChatMessageSink,

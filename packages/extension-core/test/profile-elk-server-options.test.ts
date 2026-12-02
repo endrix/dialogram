@@ -50,6 +50,18 @@ describe('composeElkServerOptions', () => {
         expect(chosen).toMatchObject({ engine: 'elkjs', jar: '/abs/elk.jar', javaPath: '/opt/java/bin/java', javaOpts: '-Xmx6g', timeoutMs: 30000 });
         expect(unknown?.engine).toBe('auto');
     });
+
+    it('hands on the rates of a product that measured its own layout, and names none for one that did not', () => {
+        const rates = {
+            elkjs: { msPerSpanUnit: 1.4, msPerSpanUnitSquared: 0, msPerNode: 0, msPerNodeSquared: 0.02 },
+            'elk-server': { msPerSpanUnit: 0.16, msPerSpanUnitSquared: 0, msPerNode: 4.5, msPerNodeSquared: 0 }
+        };
+        const measured = composeElkServerOptions({ elkServer: { jar: '/abs/elk.jar', rates } }, '/ext', settings({}), setIn({}));
+        const platform = composeElkServerOptions({ elkServer: { jar: '/abs/elk.jar' } }, '/ext', settings({}), setIn({}));
+
+        expect(measured?.rates).toBe(rates);
+        expect(platform).not.toHaveProperty('rates');
+    });
 });
 
 describe('former keys', () => {

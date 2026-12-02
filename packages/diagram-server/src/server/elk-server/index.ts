@@ -45,14 +45,21 @@ export function disposeElkServers(): void {
     processes.clear();
 }
 
+/** The server of a product whose person chose elkjs: none, and none is started. */
+const NO_SERVER = { ensureStarted: async (): Promise<undefined> => undefined };
+
 /**
  * An ELK factory for the layout engine: elkjs with these defaults, behind the
- * server when the options ask for it.
+ * switch when the product ships a server. The switch sends a graph to the
+ * server as the options say, and keeps from elkjs what elkjs is not to take.
  */
 export function createElkFactory(elkjsOptions: { algorithms: string[]; defaultLayoutOptions: LayoutOptions }, server?: ElkServerOptions): () => ELK {
     const elkjs = (): ELK => new (ElkConstructor as any)(elkjsOptions);
-    if (!server || server.engine === 'elkjs') {
+    if (!server) {
         return elkjs;
     }
-    return () => new SwitchingElk(elkjs(), sharedElkServerProcess(server), server);
+    // With elkjs chosen no server is ever started, and the switch still stands
+    // before elkjs: it refuses the layout elkjs is not to take.
+    const process = server.engine === 'elkjs' ? NO_SERVER : sharedElkServerProcess(server);
+    return () => new SwitchingElk(elkjs(), process, server);
 }

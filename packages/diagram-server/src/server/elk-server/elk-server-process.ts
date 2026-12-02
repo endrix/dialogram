@@ -235,10 +235,19 @@ export class ElkServerProcess {
             }
         });
 
+        // A `java` that is not there is an error of the spawn, not a server that is slow to start.
+        let notRun: Error | undefined;
+        child.once('error', error => {
+            notRun = error;
+        });
         const listening = await this.waitForListening(child);
         if (listening === undefined) {
             this.stop();
-            return this.failed(`the ELK server did not start within ${this.startTimeoutMs} ms (is Java 17 or later installed?)`);
+            return this.failed(
+                notRun
+                    ? `the ELK server could not be run with ${this.javaPath()} (${notRun.message})`
+                    : `the ELK server did not start within ${this.startTimeoutMs} ms (is Java 17 or later installed?)`
+            );
         }
         this.port = listening;
         this.servers.set(listening, server);
@@ -288,9 +297,14 @@ export class ElkServerProcess {
         return 'java';
     }
 
+    /** Why the server is not running, after a start that failed: what a refused layout says. */
+    get failure(): string | undefined {
+        return this.lastFailure;
+    }
+
     private failed(reason: string): undefined {
         if (reason !== this.lastFailure) {
-            console.warn(`[dialogram layout] ${reason}; laying out with elkjs`);
+            console.warn(`[dialogram layout] ${reason}; elkjs lays out what it can`);
             this.lastFailure = reason;
         }
         return undefined;

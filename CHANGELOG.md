@@ -34,6 +34,17 @@ platform API version.
   seven graphs of a real design. The estimate is good to about a factor of
   two.
 
+- **The layout rates of a product** (`DiagramProfile.elkServer.rates`,
+  `ElkServerOptions.rates`). The rates of the platform were measured with its
+  own layout options, and a product that lays out with other options can be
+  far from them. mlir-viewer has a configurator of its own: one function of
+  6,172 nodes, 5,960 of them in one block, is 24 s on elkjs by the middle
+  rates and 12 min by the rates mlir measured, and elkjs was still on it
+  after 35 minutes. A product that measured its layout names its rates
+  beside its jar. `auto` then chooses the engine by them, a layout elkjs is
+  not to take is refused by them, and the log gives their estimate beside
+  the time a layout took. A product that names none is priced as before.
+
 - **A `ram` flow symbol.** The flow symbols (`FlowSymbols`, the dataflow
   pictograms a product draws a node as) have a 29th kind, `ram`, in the
   memory family: a memory itself, with no operand and one result. `memory`
@@ -148,18 +159,24 @@ platform API version.
   nodes. Every layout logs its estimate beside the time it took
   (`[dialogram layout] elkjs: 40 nodes, 110 edges in 229 ms (estimated
   228 ms)`).
-- **A layout the ELK server did not answer is refused when elkjs would not
-  finish it in the same time.** The server's timeout
-  (`<settingsNamespace>.layout.serverTimeoutMs`, 120 s) or failure used to
-  hand any graph to elkjs, which runs on the extension host's thread: a
-  graph the server could not finish in two minutes held every diagram, and
-  the host, for many times that. Such a layout now fails with a
+- **elkjs takes no layout it would hold the host for: such a graph is the
+  ELK server's alone.** elkjs runs on the extension host's thread. A graph
+  the server could not finish in two minutes, or one opened without Java,
+  went to elkjs and held every diagram, and the host, for many times that:
+  one function of 6,172 nodes in mlir-viewer was still on elkjs after 35
+  minutes. Whoever was to lay a graph out, elkjs now takes it only when it is
+  estimated to finish within the server's timeout
+  (`<settingsNamespace>.layout.serverTimeoutMs`, 120 s), or within a minute
+  when the timeout is shorter (`elkjsTakeoverMs`). That holds for a server
+  that timed out or failed, for one that is not running (no Java, no jar),
+  and with `layout.engine` set to `elkjs`, where the switch now stands before
+  elkjs too and starts no server. Past the estimate the layout fails with a
   `LayoutRefusedError`, and the diagram says on its status line that it was
-  not laid out, with the estimate. A graph elkjs is estimated to finish
-  within the timeout still falls back to it, or within a minute when the
-  timeout is shorter (`elkjsTakeoverMs`), and so does every graph when there
-  is no server to ask (no Java, no jar): elkjs is all there is then. A Free
-  Ports layout is refused at its probe, so the server is asked once.
+  not laid out, why the server did not lay it out, and what elkjs would have
+  taken. A Free Ports layout is refused at its probe, so the server is asked
+  once. A `java` that is not there is now reported as one that could not be
+  run, with the error of the system, and not as a server slow to start.
+
 - **A layout that fails leaves the diagram as it was.** The layout commands
   clear every edge route before ELK is asked, and Untangled and Free Ports
   move the ports first. A layout that then failed, for any reason, left the

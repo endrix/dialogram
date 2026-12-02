@@ -3,7 +3,8 @@
  *
  * The product says where its jar is (`DiagramProfile.elkServer`); the person
  * says which engine and which JVM, in the product's settings
- * (`<settingsNamespace>.layout.*`). Read once, when the diagram server starts:
+ * (`<settingsNamespace>.layout.*`). The rates of a product that measured its
+ * own layout (`elkServer.rates`) go through as they are. Read once, when the diagram server starts:
  * a change takes effect after a window reload.
  *
  * A product that renamed these settings names the keys it used before
@@ -54,7 +55,9 @@ export function composeElkServerOptions(
         jar: path.resolve(extensionPath, profile.elkServer.jar),
         javaPath: read<string>('javaPath') || undefined,
         javaOpts: read<string>('javaOpts') || DEFAULT_ELK_SERVER_JAVA_OPTS,
-        timeoutMs: typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : undefined
+        timeoutMs: typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : undefined,
+        // The product's own, not a setting: they belong to the options it lays out with.
+        ...(profile.elkServer.rates ? { rates: profile.elkServer.rates } : {})
     };
 }
 

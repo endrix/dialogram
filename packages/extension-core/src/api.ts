@@ -520,6 +520,19 @@ export interface DiagramViewOptions {
 export type ElkServerSettingName = 'engine' | 'javaPath' | 'javaOpts' | 'serverTimeoutMs';
 
 /**
+ * What a layout costs on one engine, for `DiagramProfile.elkServer.rates`:
+ * milliseconds for each layer an edge spans and for each node of a pass, and
+ * for the square of each. The shape of `LayoutRates` in diagram-server
+ * `layout-cost.ts`, which says how the rates of the platform were fitted.
+ */
+export interface ElkEngineRates {
+  msPerSpanUnit: number;
+  msPerSpanUnitSquared: number;
+  msPerNode: number;
+  msPerNodeSquared: number;
+}
+
+/**
  * v2 diagram profile — the complete activation contract at
  * `DIALOGRAM_API_VERSION` 0.3.0. It carries everything the platform needs to
  * activate a diagram for one consumer; NO external-tool/product vocabulary appears
@@ -804,8 +817,19 @@ export interface DiagramProfile {
    * these settings before (`{ engine: 'elk.layoutEngine' }`): a former key a
    * person has set is read while the new one is not, so their setting keeps
    * working while they move to the new name.
+   *
+   * `rates` are for a product that lays out with ELK options of its own: what
+   * a layout costs on each engine, as it measured them (`LayoutRates` of
+   * diagram-server `layout-cost.ts`). `auto` then chooses the engine by them,
+   * and a layout the server did not answer is refused by them. Absent, the
+   * rates are the ones the platform measured with its own options, which a
+   * graph laid out with other options can be far from.
    */
-  elkServer?: { jar: string; formerKeys?: Partial<Record<ElkServerSettingName, string>> };
+  elkServer?: {
+    jar: string;
+    formerKeys?: Partial<Record<ElkServerSettingName, string>>;
+    rates?: Readonly<Record<"elkjs" | "elk-server", ElkEngineRates>>;
+  };
   /** Run driver factory; when absent no run/stop commands or live glow are wired. */
   runDriver?: DiagramRunDriverFactory;
   /** Node states from a report the product's tool makes, shown on demand with
