@@ -25,7 +25,7 @@ export function registerDiagramViewType(viewType: string): void {
     diagramViewTypes.add(viewType);
 }
 
-interface TabLike { input?: unknown }
+interface TabLike { input?: unknown; isActive?: boolean }
 interface GroupLike { viewColumn: vscode.ViewColumn; tabs: readonly TabLike[] }
 
 function shows(input: unknown, uri: vscode.Uri, kind: OpenKind): boolean {
@@ -65,6 +65,29 @@ export function openColumnFor(
         return undefined;
     }
     return groups.find(has)?.viewColumn;
+}
+
+/**
+ * Where a file's text opens beside the diagram, so the diagram stays in
+ * sight: a group other than the active one that shows the text; the active
+ * one when the text is the tab it shows (the reader is in the text, the
+ * diagram elsewhere); else a new group beside. Not `openColumnFor`, whose
+ * answer for an active group that has the file in another tab (the diagram
+ * on top) is the active group.
+ */
+export function besideColumnFor(
+    uri: vscode.Uri,
+    groups: readonly GroupLike[] = vscode.window.tabGroups?.all ?? [],
+    active: GroupLike | undefined = vscode.window.tabGroups?.activeTabGroup
+): vscode.ViewColumn {
+    const other = groups.find(group => group.viewColumn !== active?.viewColumn && group.tabs.some(tab => shows(tab.input, uri, 'text')));
+    if (other) {
+        return other.viewColumn;
+    }
+    if (active && active.tabs.some(tab => tab.isActive === true && shows(tab.input, uri, 'text'))) {
+        return active.viewColumn;
+    }
+    return vscode.ViewColumn.Beside;
 }
 
 /** `options` with the column the file is already open in, unless the caller named one. */
@@ -155,8 +178,8 @@ function isViewColumn(value: unknown): value is vscode.ViewColumn {
  * the line asked for, in that group. What is malformed is left out: a range
  * `vscode.Range` would throw on, a column VS Code has no group for.
  *
- * `beside: true` keeps the diagram in sight, as `revealRange` does: the file
- * is shown in another group where it is open there, else in the group beside.
+ * `beside: true` keeps the diagram in sight, as `revealRange` does
+ * (`besideColumnFor`).
  */
 export function plainOpenOptions(uri: vscode.Uri, args: Record<string, unknown> | undefined): vscode.TextDocumentShowOptions {
     const sent: Record<string, unknown> = { ...(args ?? {}), ...(parseShowOptionsArg(args) ?? {}) };
@@ -167,7 +190,7 @@ export function plainOpenOptions(uri: vscode.Uri, args: Record<string, unknown> 
         ...(isSerializedRange(sent.selection) ? { selection: serializedRangeToVscodeRange(sent.selection) } : {})
     };
     if (sent.beside === true && options.viewColumn === undefined) {
-        return { ...options, viewColumn: openColumnFor(uri, 'text') ?? vscode.ViewColumn.Beside };
+        return { ...options, viewColumn: besideColumnFor(uri) };
     }
     return inPlace(uri, 'text', options);
 }

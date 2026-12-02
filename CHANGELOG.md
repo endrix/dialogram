@@ -19,8 +19,10 @@ platform API version.
   failure with `GraphDocument.failed` (the toolkit's failure document does);
   the root carries `wf:staleSince` and `wf:staleError`. The bar and the card
   of a file that built nothing to draw are `GraphStatusView`, bound in the
-  base module for every product, with their own `graph-status.css`. A plain
-  open of a file takes `beside: true` in its show options.
+  base module for every product, with their own `graph-status.css`. The
+  palette, the floating buttons, the crumbs, the chip and the docked panel
+  move below the bar. A plain open of a file takes `beside: true` in its show
+  options.
 - **A reveal that selects a whole range.** `ctx.revealRange` (a profile's
   `onWebviewMessage` hook) takes an `endLine` and an `endColumn`, and selects
   from the start to the end: a double click on an operation selects all of
@@ -63,6 +65,15 @@ platform API version.
   reader last left it, in any diagram of the product (kept in the webview's
   storage under `<settingsNamespace>.palette`, as the view options'
   headings are).
+
+### Fixed
+
+- **"Beside" never opens over the diagram.** A reveal or an open with
+  `beside: true` from a diagram whose group also held the text in a tab
+  behind it opened the text in that group, over the diagram, since
+  `openColumnFor` says "here" for a group that holds the file.
+  `besideColumnFor` takes another group that shows the text, then the active
+  group only when the text is its active tab, and else the group beside.
 
 ## [0.9.0] - 2026-11-30
 

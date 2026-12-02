@@ -40,6 +40,8 @@ export const CANVAS_OVERLAYS = [
     '.property-panel.floating:not(.collapsed)',
     '.workflow-chat-panel.visible',
     '.workflow-hierarchy-outline:not([hidden])',
+    // The red bar over a graph kept from the last build (graph-status.ts).
+    '.workflow-stale-bar',
     `[${CANVAS_OVERLAY_ATTRIBUTE}]:not([${CANVAS_OVERLAY_ATTRIBUTE}="false"]):not([hidden])`
 ];
 

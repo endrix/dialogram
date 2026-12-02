@@ -80,13 +80,21 @@
     outline-offset: 1px;
 }
 
-/* What sits along the top of the canvas moves below the bar. */
-.wf-stale-graph .tool-palette {
-    margin-top: var(--wf-stale-bar-height, 0px);
+/* What sits along the top of the canvas moves below the bar, by its height
+   (it wraps in a narrow pane): the palette and its button, the floating
+   buttons, the crumbs and the chip move as a whole (`translate` adds to a
+   `transform` they have), the docked panel starts below it. */
+.wf-stale-graph .tool-palette,
+.wf-stale-graph .minimize-palette-button,
+.wf-stale-graph .floating-tool-btn,
+.wf-stale-graph .workflow-breadcrumb-overlay,
+.wf-stale-graph .workflow-graph-warning {
+    translate: 0 var(--wf-stale-bar-height, 0px);
 }
 
-.wf-stale-graph .workflow-graph-warning {
-    top: calc(10px + var(--wf-stale-bar-height, 0px));
+.wf-stale-graph .property-panel {
+    top: var(--wf-stale-bar-height, 0px);
+    height: calc(100% - var(--wf-stale-bar-height, 0px));
 }
 
 /* --- A file that built nothing to draw: the card in the middle --- */

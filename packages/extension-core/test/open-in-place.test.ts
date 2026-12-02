@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import * as vscode from 'vscode';
 import { afterEach } from 'vitest';
-import { inPlace, openColumnFor, openWithArguments, plainOpenOptions, registerDiagramViewType } from '../src/extension/diagram/open-in-place';
+import { besideColumnFor, inPlace, openColumnFor, openWithArguments, plainOpenOptions, registerDiagramViewType } from '../src/extension/diagram/open-in-place';
 
 const uri = (file: string) => vscode.Uri.file(file);
 const text = (file: string) => ({ input: { uri: uri(file) } });
@@ -100,6 +100,18 @@ describe('an open, through the window’s own tabs', () => {
         expect(plainOpenOptions(uri('/w/absent.py'), { jsonOpenerOptions: beside }).viewColumn).toBe(vscode.ViewColumn.Beside);
         // A column the diagram named is taken as it is.
         expect(plainOpenOptions(uri('/w/absent.py'), { jsonOpenerOptions: JSON.stringify({ beside: true, viewColumn: 3 }) }).viewColumn).toBe(3);
+    });
+
+    it('never shows the text over the diagram when beside it is asked for', () => {
+        const diagramTab = { ...custom('/w/cpu.py', 'workflow.networkDiagram'), isActive: true };
+        const textTab = { ...text('/w/cpu.py'), isActive: false };
+        // The diagram's group has the text in a tab behind the diagram: a new group beside.
+        expect(besideColumnFor(uri('/w/cpu.py'), [group(1, diagramTab, textTab)], group(1, diagramTab, textTab))).toBe(vscode.ViewColumn.Beside);
+        // The reader is in the text, the diagram in another group: the text's group.
+        const inText = group(2, { ...text('/w/cpu.py'), isActive: true });
+        expect(besideColumnFor(uri('/w/cpu.py'), [group(1, diagramTab), inText], inText)).toBe(2);
+        // Another group has the text: that one, whatever is active.
+        expect(besideColumnFor(uri('/w/cpu.py'), [group(1, diagramTab, textTab), group(3, text('/w/cpu.py'))], group(1, diagramTab, textTab))).toBe(3);
     });
 
     it('takes options sent as args as GLSP did, the JSON over them', () => {
