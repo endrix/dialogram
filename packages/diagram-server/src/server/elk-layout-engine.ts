@@ -28,6 +28,7 @@ import { drawInSourceOrder, givenPortOrders, gportSide, onePortOrderPerDefinitio
 import { FAST_LAYOUT_OPTIONS, countLayoutElements, layoutTierFor, type LayoutGraphSize, type LayoutTier } from './layout-configurator';
 import { isRowsLayout } from '../model/group-edges';
 import { joinPinToPinEdges, splitPinToPinEdges } from './pin-to-pin-edges';
+import { LayoutRefusedError } from './elk-server/switching-elk';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -249,7 +250,18 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
 
             // A wire from a frame's pin to another of its pins, laid out inside it.
             const splits = splitPinToPinEdges(elkGraph);
-            const result = (await (this as any).elk.layout(elkGraph)) as ElkNode;
+            let result: ElkNode;
+            try {
+                result = (await (this as any).elk.layout(elkGraph)) as ElkNode;
+            } catch (error) {
+                // A layout the engines could not take leaves the diagram as it
+                // was: say why where the reader looks, the log is not it.
+                if (error instanceof LayoutRefusedError && this.actionDispatcher) {
+                    void Promise.resolve(this.actionDispatcher.dispatch(StatusAction.create(error.message, { severity: 'ERROR' })))
+                        .catch(e => console.warn('[cal-elk] layout status not shown:', e));
+                }
+                throw error;
+            }
             joinPinToPinEdges(result, splits);
             this.applyLayout(result);
             if (pinned.length > 0) {

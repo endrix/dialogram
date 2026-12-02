@@ -206,6 +206,11 @@ export function restoreNodeLayoutOptions(
 export async function runBoundaryFlowLayout(root: any, layoutEngine: LayoutEngine): Promise<void> {
     const previousLayoutOptionsByNodeId = applyBoundaryFlowLayerConstraints(root, new Set<string>(), false);
     clearAllEdgeRoutingPoints(root);
-    await layoutEngine.layout();
-    restoreNodeLayoutOptions(root, previousLayoutOptionsByNodeId);
+    try {
+        await layoutEngine.layout();
+    } finally {
+        // Also when the layout was refused or failed: the constraints are this
+        // run's, and left on the nodes they would pin the next layout too.
+        restoreNodeLayoutOptions(root, previousLayoutOptionsByNodeId);
+    }
 }

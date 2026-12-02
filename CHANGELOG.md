@@ -8,6 +8,29 @@ platform API version.
 
 ### Added
 
+- **An estimate of a layered layout, before it runs**
+  (`@dialogram/diagram-server/server/layout-cost`). A layout is costed pass
+  by pass: a pass is what one container lays out, its nodes and the edges
+  among them, with no positions and no sizes. `layerSpan` layers the nodes by
+  their longest path, as ELK does, and sums the layers each edge spans (every
+  layer an edge skips is a dummy node to ELK, which is where its time goes).
+  The edges of a cycle are turned round as ELK turns them, by its greedy
+  order, and a port of a container that an edge of the inside ends on is a
+  node of the pass, as it is to ELK.
+  `estimatePassMs` turns a pass into milliseconds with the rates of an engine,
+  and `estimateElkLayout` does both for the ELK graph about to be laid out,
+  with the rates of the preset the graph asks for (`LAYOUT_RATES`: elkjs and
+  the ELK server on the default, middle and fast presets). A product costs
+  what it has not laid out yet the same way (what opening a collapsed
+  container would take): it builds the passes from its own model, says which
+  edges only order the layers (`counted: false`) or run against the flow
+  (`orders: false`), and gives the rates it measured on its own layout
+  options. The rates of the platform are measured by
+  `test/layout-rates.measure.test.ts` and fitted by
+  `scripts/fit-layout-rates.mjs`, on 84 generated networks of 30 to 10,000
+  nodes, and checked on seven graphs of a real design. The estimate is good
+  to about a factor of two.
+
 - **A `ram` flow symbol.** The flow symbols (`FlowSymbols`, the dataflow
   pictograms a product draws a node as) have a 29th kind, `ram`, in the
   memory family: a memory itself, with no operand and one result. `memory`
@@ -108,6 +131,28 @@ platform API version.
   with a render budget of their own. `VscodeUi.quickPick` takes a `title`.
 
 ### Changed
+
+- **`auto` chooses the layout engine by what a layout is estimated to take**,
+  not by 150 nodes or 400 edges. A graph goes to the Java ELK server when
+  elkjs is estimated to need more than a second for it (`AUTO_ELKJS_BUDGET_MS`),
+  and stays on elkjs otherwise. Size said little: of two graphs of 150 nodes
+  on the default preset, elkjs laid one out in 0.7 s and the other in 21 s,
+  with the host waiting, and both stayed on elkjs (the server takes 0.2 s
+  and 2.5 s). The engines lay a graph out alike, so the diagram does not
+  show which one took it. A diagram elkjs lays out within the second stays
+  on it as before. Every layout logs its estimate beside the time it took
+  (`[dialogram layout] elkjs: 40 nodes, 110 edges in 229 ms (estimated
+  228 ms)`).
+- **A layout the ELK server did not answer is refused when elkjs would not
+  finish it in the same time.** The server's timeout
+  (`<settingsNamespace>.layout.serverTimeoutMs`, 120 s) or failure used to
+  hand any graph to elkjs, which runs on the extension host's thread: a
+  graph the server could not finish in two minutes held every diagram, and
+  the host, for many times that. Such a layout now fails with a
+  `LayoutRefusedError`, and the diagram says on its status line that it was
+  not laid out, with the estimate. A graph elkjs is estimated to finish
+  within the timeout still falls back to it, and so does every graph when
+  there is no server to ask (no Java, no jar): elkjs is all there is then.
 
 - **The palette's loupe opens find**, not GLSP's field. That field
   filtered the tools and the lines of the view options, and said "No

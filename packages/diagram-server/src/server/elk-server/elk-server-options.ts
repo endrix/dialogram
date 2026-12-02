@@ -16,11 +16,11 @@
 
 /** Which engine lays a graph out. */
 export type LayoutEngineChoice =
-    /** The server above the size where the platform's cheaper presets start, elkjs below and whenever the server is unavailable. */
+    /** The server for a graph elkjs is estimated to be slow on (`layout-cost.ts`), elkjs for the rest and whenever the server is not there. */
     | 'auto'
     /** elkjs only; the server is never started. */
     | 'elkjs'
-    /** The server for every graph, elkjs only when the server is unavailable. */
+    /** The server for every graph, elkjs only when the server is not there. */
     | 'elk-server';
 
 export interface ElkServerOptions {
@@ -31,7 +31,11 @@ export interface ElkServerOptions {
     javaPath?: string;
     /** JVM options, split on whitespace (e.g. `-Xmx2g`). */
     javaOpts?: string;
-    /** How long one layout may take on the server before elkjs takes it over. Default 120 s. */
+    /**
+     * How long one layout may take on the server. Past it elkjs takes the
+     * layout over when it is estimated to finish within the same time, and
+     * the layout is refused otherwise. Default 120 s.
+     */
     timeoutMs?: number;
 }
 

@@ -16,13 +16,14 @@ import { createServer, type Server } from 'node:net';
 import * as path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import ElkConstructor from 'elkjs/lib/elk.bundled.js';
 import type { ELK, ElkNode } from 'elkjs';
 import { DefaultElementFilter } from '@eclipse-glsp/layout-elk';
 import { FRAME_HEADER_BYTES, FRAME_MAGIC, encodeFrame, layoutOnServer } from '../src/server/elk-server/elk-server-client';
 import { ElkServerProcess, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
-import { SwitchingElk, elkGraphSize, goesToServer, serverCanLayOut } from '../src/server/elk-server/switching-elk';
+import { AUTO_ELKJS_BUDGET_MS, LayoutRefusedError, SwitchingElk, elkGraphSize, goesToServer, serverCanLayOut } from '../src/server/elk-server/switching-elk';
+import { estimateElkLayout } from '../src/server/layout-cost';
 import { createElkFactory, disposeElkServers, sharedElkServerProcess } from '../src/server/elk-server/index';
 import { GraphGModelSource } from '../src/model/graph-gmodel-source';
 import { convertToGModelRoot } from '../src/server/gmodel-convert';
@@ -187,6 +188,17 @@ function chain(count: number): ElkNode {
     return { id: 'root', children, edges };
 }
 
+/** `count` nodes in a chain, each also read by every tenth node after it: edges that skip most of the layers. */
+function longEdges(count: number): ElkNode {
+    const graph = chain(count);
+    for (let from = 0; from < count; from++) {
+        for (let to = from + 10; to < count; to += 10) {
+            graph.edges!.push({ id: `l${from}-${to}`, sources: [`n${from}`], targets: [`n${to}`] });
+        }
+    }
+    return graph;
+}
+
 describe('the engine a graph goes to', () => {
     const elkjs = (): ELK & { calls: number } => {
         const elk: any = { calls: 0, layout: async (g: ElkNode) => { elk.calls++; return g; } };
@@ -199,12 +211,11 @@ describe('the engine a graph goes to', () => {
             .toEqual({ nodes: 3, edges: 1 });
     });
 
-    it('is the server past the size where the cheaper presets start, under auto', () => {
-        expect(goesToServer('auto', { nodes: 150, edges: 400 })).toBe(false);
-        expect(goesToServer('auto', { nodes: 151, edges: 0 })).toBe(true);
-        expect(goesToServer('auto', { nodes: 10, edges: 401 })).toBe(true);
-        expect(goesToServer('elk-server', { nodes: 1, edges: 0 })).toBe(true);
-        expect(goesToServer('elkjs', { nodes: 5000, edges: 9000 })).toBe(false);
+    it('is the server for a graph elkjs is estimated to be slow on, under auto', () => {
+        expect(goesToServer('auto', { elkjsMs: AUTO_ELKJS_BUDGET_MS })).toBe(false);
+        expect(goesToServer('auto', { elkjsMs: AUTO_ELKJS_BUDGET_MS + 1 })).toBe(true);
+        expect(goesToServer('elk-server', { elkjsMs: 0 })).toBe(true);
+        expect(goesToServer('elkjs', { elkjsMs: 3_600_000 })).toBe(false);
     });
 
     it('keeps a small graph on elkjs and never starts the server for it', async () => {
@@ -212,17 +223,43 @@ describe('the engine a graph goes to', () => {
         const java = server(5000);
         await new SwitchingElk(js, java, { engine: 'auto' }, async g => g).layout(chain(20));
 
+        expect(estimateElkLayout(chain(20)).elkjsMs).toBeLessThan(AUTO_ELKJS_BUDGET_MS);
         expect(js.calls).toBe(1);
         expect(java.starts).toBe(0);
     });
 
-    it('sends a large graph to the server', async () => {
+    it('sends a graph elkjs would be slow on to the server', async () => {
         const js = elkjs();
         const sent: number[] = [];
-        await new SwitchingElk(js, server(5000), { engine: 'auto' }, async (port, g) => { sent.push(port); return g; }).layout(chain(200));
+        await new SwitchingElk(js, server(5000), { engine: 'auto' }, async (port, g) => { sent.push(port); return g; }).layout(longEdges(300));
 
+        expect(estimateElkLayout(longEdges(300)).elkjsMs).toBeGreaterThan(AUTO_ELKJS_BUDGET_MS);
         expect(sent).toEqual([5000]);
         expect(js.calls).toBe(0);
+    });
+
+    it('chooses by what the graph costs, not by its size', async () => {
+        // Two graphs of as many nodes and edges: one a chain, one whose edges skip most of its layers.
+        const long = longEdges(300);
+        const short = chain(300);
+        for (let i = 0; short.edges!.length < long.edges!.length; i++) {
+            short.edges!.push({ id: `s${i}`, sources: [`n${i % 299}`], targets: [`n${(i % 299) + 1}`] });
+        }
+        expect(elkGraphSize(short)).toEqual(elkGraphSize(long));
+        expect(estimateElkLayout(long).elkjsMs).toBeGreaterThan(estimateElkLayout(short).elkjsMs * 10);
+    });
+
+    it('says what it estimated beside what the layout took', async () => {
+        const said: string[] = [];
+        const log = vi.spyOn(console, 'log').mockImplementation(line => void said.push(String(line)));
+        try {
+            await new SwitchingElk(elkjs(), server(5000), { engine: 'auto' }, async g => g).layout(chain(20));
+            await new SwitchingElk(elkjs(), server(5000), { engine: 'elk-server' }, async (_port, g) => g).layout(chain(20));
+        } finally {
+            log.mockRestore();
+        }
+        expect(said[0]).toMatch(/^\[dialogram layout\] elkjs: 20 nodes, 19 edges in \d+ ms \(estimated \d+ ms\)$/);
+        expect(said[1]).toMatch(/^\[dialogram layout\] ELK server: 20 nodes, 19 edges in \d+ ms \(estimated \d+ ms, elkjs \d+ ms\)$/);
     });
 
     it('keeps a graph on elkjs that asks for an algorithm the server has not, at any depth', async () => {
@@ -239,7 +276,7 @@ describe('the engine a graph goes to', () => {
         expect(java.starts).toBe(0);
     });
 
-    it('falls back to elkjs when the server cannot start or fails', async () => {
+    it('falls back to elkjs when the server cannot start or fails, for a graph elkjs finishes in time', async () => {
         const noServer = elkjs();
         await new SwitchingElk(noServer, server(undefined), { engine: 'elk-server' }).layout(chain(3));
         const failing = elkjs();
@@ -247,6 +284,35 @@ describe('the engine a graph goes to', () => {
 
         expect(noServer.calls).toBe(1);
         expect(failing.calls).toBe(1);
+    });
+
+    it('refuses a layout the server did not answer and elkjs would not finish within the same time', async () => {
+        const js = elkjs();
+        const graph = longEdges(300);
+        const estimated = estimateElkLayout(graph).elkjsMs;
+        const timedOut = async (): Promise<ElkNode> => { throw new Error('the ELK server took longer than 100 ms'); };
+        const refused = new SwitchingElk(js, server(5000), { engine: 'auto', timeoutMs: 100 }, timedOut).layout(graph);
+
+        await expect(refused).rejects.toBeInstanceOf(LayoutRefusedError);
+        await expect(refused).rejects.toMatchObject({ estimateMs: estimated });
+        await expect(refused).rejects.toThrow(/^Not laid out: the ELK server took longer than 100 ms, and elkjs would take about .+ for 300 nodes, \d+ edges, with every diagram waiting\.$/);
+        expect(js.calls).toBe(0);
+    });
+
+    it('leaves the same graph to elkjs when elkjs is estimated to finish within the time the server had', async () => {
+        const js = elkjs();
+        const graph = longEdges(300);
+        const failing = async (): Promise<ElkNode> => { throw new Error('the ELK server closed the connection'); };
+        await new SwitchingElk(js, server(5000), { engine: 'auto', timeoutMs: estimateElkLayout(graph).elkjsMs }, failing).layout(graph);
+
+        expect(js.calls).toBe(1);
+    });
+
+    it('never refuses a graph when there is no server to ask: elkjs is all there is', async () => {
+        const js = elkjs();
+        await new SwitchingElk(js, server(undefined), { engine: 'auto', timeoutMs: 1 }).layout(longEdges(300));
+
+        expect(js.calls).toBe(1);
     });
 });
 
@@ -265,6 +331,50 @@ describe('the ELK factory a diagram server gets', () => {
         expect(sharedElkServerProcess(options)).toBe(sharedElkServerProcess({ ...options }));
         expect(sharedElkServerProcess(options)).not.toBe(sharedElkServerProcess({ ...options, javaOpts: '-Xmx4g' }));
         disposeElkServers();
+    });
+});
+
+describe('a layout that was refused', () => {
+    /** A chain of three tasks, as the layout engine reads a diagram. */
+    function diagram(): { modelState: any; positions: () => Array<{ x: number; y: number } | undefined> } {
+        const nodes = Array.from({ length: 3 }, (_, i) => ({
+            id: `node:n${i}`, kind: 'task', label: `n${i}`, scope: 'root',
+            ports: [{ id: `p:n${i}:in`, name: 'in', direction: 'in' }, { id: `p:n${i}:out`, name: 'out', direction: 'out' }]
+        }));
+        const edges = nodes.slice(1).map((_, i) => ({ id: `e${i}`, from: `p:n${i}:out`, to: `p:n${i + 1}:in`, scope: 'root' }));
+        const root: any = convertToGModelRoot(new GraphGModelSource().transform({ version: '1', graph: { id: 'wf:chain', nodes, edges } } as any) as any);
+        const byId = new Map<string, any>();
+        const index = (e: any): void => { byId.set(e.id, e); (e.children ?? []).forEach(index); };
+        index(root);
+        const taskNodes = [...byId.values()].filter(e => e.type?.startsWith?.('node'));
+        return {
+            modelState: { root, index: { get: (id: string) => byId.get(id), findByClass: (id: string) => byId.get(id) } },
+            positions: () => taskNodes.map(e => (e.position ? { ...e.position } : undefined))
+        };
+    }
+
+    it('is told on the status line of the diagram, moves nothing, and fails the layout', async () => {
+        const { modelState, positions } = diagram();
+        const before = positions();
+        const refusing: any = { layout: async () => { throw new LayoutRefusedError('Not laid out: the ELK server took longer than 100 ms.', 900_000); }, terminateWorker: () => undefined };
+        const dispatched: any[] = [];
+        const dispatcher: any = { dispatch: async (action: any) => void dispatched.push(action) };
+        const engine = new WorkflowElkLayoutEngine(() => refusing, new DefaultElementFilter(), new WorkflowLayoutConfigurator(), modelState, dispatcher);
+
+        await expect(engine.layout()).rejects.toBeInstanceOf(LayoutRefusedError);
+
+        expect(dispatched).toEqual([{ kind: 'status', severity: 'ERROR', message: 'Not laid out: the ELK server took longer than 100 ms.' }]);
+        expect(positions()).toEqual(before);
+    });
+
+    it('says nothing on the status line for a layout that failed otherwise', async () => {
+        const { modelState } = diagram();
+        const failing: any = { layout: async () => { throw new Error('elk went wrong'); }, terminateWorker: () => undefined };
+        const dispatched: any[] = [];
+        const engine = new WorkflowElkLayoutEngine(() => failing, new DefaultElementFilter(), new WorkflowLayoutConfigurator(), modelState, { dispatch: async (action: any) => void dispatched.push(action) } as any);
+
+        await expect(engine.layout()).rejects.toThrow('elk went wrong');
+        expect(dispatched).toEqual([]);
     });
 });
 
