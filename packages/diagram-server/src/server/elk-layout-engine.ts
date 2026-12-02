@@ -267,7 +267,7 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
             // status line, since the result looks nothing like a usual layout.
             if (tier === 'fast' && this.actionDispatcher) {
                 const message = `${size.nodes} nodes: laid out roughly. Run Layout for the full layout.`;
-                void Promise.resolve(this.actionDispatcher.dispatch(StatusAction.create(message, { severity: 'INFO', timeout: 10000 })))
+                void Promise.resolve(this.actionDispatcher.dispatch(StatusAction.create(message, { severity: 'WARNING', timeout: 10000 })))
                     .catch(e => console.warn('[cal-elk] layout status not shown:', e));
             }
             return root;

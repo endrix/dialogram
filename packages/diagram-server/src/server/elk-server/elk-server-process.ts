@@ -24,8 +24,11 @@
  *
  * A layout that ran past its time is the same to the server: nobody waits
  * for it, and the server stays on it, a core and a heap of a gigabyte for
- * minutes on a graph of thousands of nodes. It cannot be told to stop, so it
- * is retired too, and ended once it has nothing else to answer.
+ * minutes on a graph of thousands of nodes. It cannot be told to stop. A
+ * server that had a minute or more for a layout ({@link ELK_SERVER_STUCK_MS})
+ * is retired too, and ended once it has nothing else to answer. One that was
+ * given less is left to finish: a short timeout is a person's wish to see
+ * elkjs sooner, and a JVM that is ended at every layout never gets warm.
  */
 import * as cp from 'node:child_process';
 import * as fs from 'node:fs';
@@ -33,6 +36,12 @@ import * as net from 'node:net';
 import * as path from 'node:path';
 import { ElkServerTimeoutError } from './elk-server-client';
 import type { ElkServerOptions } from './elk-server-options';
+
+/**
+ * The time after which a server that has not answered a layout is taken to
+ * be on it for long, and is ended when that layout times out.
+ */
+export const ELK_SERVER_STUCK_MS = 60_000;
 
 /** How long a starting server has to say it is listening. */
 export const ELK_SERVER_START_TIMEOUT_MS = 15_000;
@@ -79,10 +88,30 @@ interface StartedServer {
     asked: number;
     /** How many of them it said overflowed the stack, which it will never answer. */
     overflowed: number;
+    /** The layouts that timed out, which it is still on with nobody waiting. */
+    abandoned: number;
     /** No longer the server new layouts go to. */
     retired: boolean;
     /** Ended because the layouts that overflowed were all it had left. */
     endedForStack: boolean;
+}
+
+/**
+ * What a JVM that ended as it started said of it, for the reason. The line
+ * that names an exception is the one, wherever it stands: the last line is a
+ * frame of the stack as often as not. A JVM that names none (an option it
+ * does not know, a heap it cannot reserve) says it in its first two lines.
+ * That the server needs Java 17 is added when that is what the error says.
+ */
+function whyItEnded(said: string): string {
+    const lines = said
+        .split('\n')
+        .map(line => line.trim())
+        .filter(Boolean);
+    const named = lines.find(line => /\b[\w.$]+(Error|Exception)\b:/.test(line));
+    const why = (named ?? lines.slice(0, 2).join(' ')).slice(0, 200);
+    const tooOld = /UnsupportedClassVersionError/.test(said) ? '; it needs Java 17 or later' : '';
+    return `${why ? ` (${why})` : ''}${tooOld}`;
 }
 
 export type SpawnFunction = (command: string, args: string[], options: cp.SpawnOptions) => cp.ChildProcess;
@@ -145,9 +174,13 @@ export class ElkServerProcess {
             // by its timeout say, is taken for the one that overflowed.
             if (server.overflowed > 0) {
                 server.overflowed--;
-            } else if (error instanceof ElkServerTimeoutError && !server.retired) {
-                console.warn('[dialogram layout] the ELK server is still on the layout that timed out; the next layout starts another server');
-                this.retire(server);
+            } else if (error instanceof ElkServerTimeoutError) {
+                // Still on it: an overflow it says later is this layout's, not one of those still waited for.
+                server.abandoned++;
+                if (error.timeoutMs >= ELK_SERVER_STUCK_MS && !server.retired) {
+                    console.warn('[dialogram layout] the ELK server is still on the layout that timed out; the next layout starts another server');
+                    this.retire(server);
+                }
             }
             throw error;
         } finally {
@@ -182,7 +215,12 @@ export class ElkServerProcess {
             server.child.kill('SIGKILL');
         } else if (STACK_OVERFLOW_LINE.test(line)) {
             console.error('[dialogram layout] the ELK server ran out of stack on a layout; the next layout starts another server');
-            server.overflowed++;
+            if (server.abandoned > 0) {
+                // The layout nobody waits for any more: no layout still asked is ended for it.
+                server.abandoned--;
+            } else {
+                server.overflowed++;
+            }
             this.retire(server);
             this.endWhenDone(server);
         }
@@ -230,7 +268,7 @@ export class ElkServerProcess {
             return this.failed(`could not run ${this.javaPath()}: ${String(error)}`);
         }
         this.child = child;
-        const server: StartedServer = { child, asked: 0, overflowed: 0, retired: false, endedForStack: false };
+        const server: StartedServer = { child, asked: 0, overflowed: 0, abandoned: 0, retired: false, endedForStack: false };
         child.on('exit', () => {
             for (const [port, started] of this.servers) {
                 if (started === server) {
@@ -258,7 +296,7 @@ export class ElkServerProcess {
         // that is slow to start, and a refused layout says which it was.
         let notRun: Error | undefined;
         let ended: string | undefined;
-        let lastLine = '';
+        let said = '';
         child.once('error', error => {
             notRun = error;
         });
@@ -266,15 +304,19 @@ export class ElkServerProcess {
             ended = signal ? `was ended by ${signal}` : `exited with code ${code}`;
         });
         child.stderr?.on('data', data => {
-            lastLine = String(data).trim().split('\n').pop()?.trim().slice(0, 200) || lastLine;
+            said = (said + String(data)).slice(-8192);
         });
         const listening = await this.waitForListening(child);
         if (listening === undefined) {
+            if (ended) {
+                // The exit can come before the last words on the error stream are read.
+                await new Promise(resolve => setImmediate(resolve));
+            }
             // Read before the process is stopped: stopping it is an exit too.
             const reason = notRun
                 ? `the ELK server could not be run with ${this.javaPath()} (${notRun.message}; is Java 17 or later installed?)`
                 : ended
-                  ? `the ELK server ${ended} as it started${lastLine ? ` (${lastLine})` : ''}; it needs Java 17 or later`
+                  ? `the ELK server ${ended} as it started${whyItEnded(said)}`
                   : `the ELK server did not start within ${this.startTimeoutMs} ms (is Java 17 or later installed?)`;
             this.stop();
             return this.failed(reason);

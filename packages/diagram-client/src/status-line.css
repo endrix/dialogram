@@ -9,14 +9,18 @@
    pointer that finds it. What is said here is why a layout was not run, or
    that it was run roughly: nobody looks for that under an icon, and in the
    top left corner the icon lies under other controls. So a status that has
-   words is a line at the bottom left of the canvas, in the look of the
-   loading pill, and a status that has none is not drawn. */
+   words is a line at the bottom left of the canvas, over the crumbs (one row
+   of them, at the same left edge), in the look of the loading pill.
+
+   Only a warning or an error is a line. GLSP says its own progress in the
+   same place ("Model loading in progress", "Validate Model..."), which the
+   loading indicator already tells better: those are not drawn at all. */
 .sprotty-status {
     position: fixed;
     top: auto;
     right: auto;
-    left: 14px;
-    bottom: calc(var(--workflow-wf-nav-height, 0px) + 16px);
+    left: 12px;
+    bottom: calc(var(--workflow-wf-nav-height, 0px) + 44px);
     z-index: 1001;
     display: flex;
     align-items: flex-start;
@@ -35,8 +39,24 @@
     line-height: 1.4;
 }
 
-.sprotty-status:has(> .sprotty-status-message:empty) {
+.sprotty-status:has(> .sprotty-status-message:empty),
+.sprotty-status:not(:has(> .sprotty-status-message:is(.warning, .error, .fatal))) {
     display: none;
+}
+
+/* The chat card has the bottom of the canvas, at its middle and as wide as
+   half of it or more. With the card shown the line is at the top left, under
+   the row of buttons there and under the bar of a stale graph. */
+body:has(.workflow-chat-panel.visible) .sprotty-status {
+    top: calc(var(--wf-stale-bar-height, 0px) + 52px);
+    bottom: auto;
+}
+
+/* With the property panel open the line starts where the crumbs do, clear of
+   the panel. */
+body.workflow-properties-visible .sprotty-status {
+    left: calc(var(--workflow-property-panel-width, 0px) + 10px);
+    max-width: min(640px, calc(100vw - var(--workflow-property-panel-width, 0px) - 120px));
 }
 
 /* An open outline panel takes the bottom right, beside its button and up to
@@ -70,15 +90,10 @@ body:has(.workflow-hierarchy-outline:not([hidden])) .sprotty-status {
     color: var(--vscode-editorWarning-foreground, #cca700);
 }
 
-.sprotty-status .info {
-    color: var(--vscode-editorInfo-foreground, #3794ff);
-}
-
 /* The words are read in the text colour: the icon carries the severity. */
 .sprotty-status .sprotty-status-message.fatal,
 .sprotty-status .sprotty-status-message.error,
-.sprotty-status .sprotty-status-message.warning,
-.sprotty-status .sprotty-status-message.info {
+.sprotty-status .sprotty-status-message.warning {
     color: var(--vscode-foreground, #cccccc);
 }
 

@@ -21,7 +21,7 @@ import ElkConstructor from 'elkjs/lib/elk.bundled.js';
 import type { ELK, ElkNode } from 'elkjs';
 import { DefaultElementFilter } from '@eclipse-glsp/layout-elk';
 import { ElkServerTimeoutError, FRAME_HEADER_BYTES, FRAME_MAGIC, encodeFrame, layoutOnServer } from '../src/server/elk-server/elk-server-client';
-import { ELK_SERVER_OUT_OF_STACK, ELK_SERVER_STACK, ElkServerProcess, jvmArguments, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
+import { ELK_SERVER_OUT_OF_STACK, ELK_SERVER_STACK, ELK_SERVER_STUCK_MS, ElkServerProcess, jvmArguments, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
 import {
     AUTO_ELKJS_BUDGET_MS,
     ELKJS_BUDGET_MS,
@@ -298,6 +298,36 @@ describe('the ELK server process', () => {
             }
         });
 
+        it('leaves a server that had less than a minute for the layout: a short timeout is a wish for elkjs, and a JVM ended at every layout never gets warm', async () => {
+            const { process, children } = started();
+            const port = (await process.ensureStarted())!;
+            expect(ELK_SERVER_STUCK_MS).toBe(60_000);
+
+            await expect(process.during(port, () => Promise.reject(new ElkServerTimeoutError(5000)))).rejects.toBeInstanceOf(ElkServerTimeoutError);
+            expect(children[0].killed).toBe(false);
+            expect(await process.ensureStarted()).toBe(port);
+            process.dispose();
+        });
+
+        it('does not end a layout still asked for when the one that timed out overflows later', async () => {
+            const { process, children } = started();
+            const port = (await process.ensureStarted())!;
+            const other = inFlight(children[0]);
+            const answered = process.during(port, other.layout);
+            await expect(process.during(port, () => Promise.reject(new ElkServerTimeoutError(5000)))).rejects.toBeInstanceOf(ElkServerTimeoutError);
+
+            // The server is still on the layout that timed out, and now says it overflowed.
+            children[0].stderr.write(OVERFLOW);
+            await settle();
+            expect(children[0].killed).toBe(false);
+
+            other.answer();
+            await expect(answered).resolves.toBe('laid out');
+            // Retired by the overflow, and with nothing left to answer.
+            expect(children[0].killed).toBe(true);
+            process.dispose();
+        });
+
         it('keeps a server whose layout failed otherwise: only one still at work is ended', async () => {
             const { process, children } = started();
             const port = (await process.ensureStarted())!;
@@ -392,6 +422,32 @@ describe('the ELK server process', () => {
         expect(process.failure).toBe(
             'the ELK server exited with code 1 as it started (java.lang.UnsupportedClassVersionError: class file version 61.0); it needs Java 17 or later'
         );
+    });
+
+    it('names the exception of a JVM that ends as it starts, not the frame under it, and Java 17 only where that is the reason', async () => {
+        const ending = (said: string) => (): ChildProcess => {
+            const child = fakeChild(undefined);
+            setTimeout(() => {
+                // The exit comes first, the words after it.
+                (child as any).exitCode = 1;
+                child.emit('exit', 1, null);
+                child.stderr!.write(said);
+            }, 5);
+            return child;
+        };
+        const java8 = new ElkServerProcess(
+            { jar },
+            ending('Exception in thread "main" java.lang.UnsupportedClassVersionError: Main has been compiled by a more recent version\n\tat java.lang.ClassLoader.defineClass1(Native Method)\n'),
+            60_000
+        );
+        expect(await java8.ensureStarted()).toBeUndefined();
+        expect(java8.failure).toBe(
+            'the ELK server exited with code 1 as it started (Exception in thread "main" java.lang.UnsupportedClassVersionError: Main has been compiled by a more recent version); it needs Java 17 or later'
+        );
+
+        const option = new ElkServerProcess({ jar }, ending('Unrecognized option: -Xfoo\nError: Could not create the Java Virtual Machine.\nError: A fatal exception has occurred. Program will exit.\n'), 60_000);
+        expect(await option.ensureStarted()).toBeUndefined();
+        expect(option.failure).toBe('the ELK server exited with code 1 as it started (Unrecognized option: -Xfoo Error: Could not create the Java Virtual Machine.)');
     });
 
     it('has no failure to tell once a server runs', async () => {

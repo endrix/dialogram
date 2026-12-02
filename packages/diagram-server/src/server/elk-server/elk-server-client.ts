@@ -66,7 +66,10 @@ export function layoutOnServer(port: number, graph: ElkNode, timeoutMs: number):
                 resolve(result!);
             }
         };
-        const timer = setTimeout(() => finish(new ElkServerTimeoutError(timeoutMs)), timeoutMs);
+        // A host kept busy (by an elkjs layout of another diagram, say) runs
+        // this timer before it reads an answer that arrived meanwhile: the
+        // answer is read first, and only a server that has none timed out.
+        const timer = setTimeout(() => setImmediate(() => finish(new ElkServerTimeoutError(timeoutMs))), timeoutMs);
 
         const chunks: Buffer[] = [];
         let received = 0;

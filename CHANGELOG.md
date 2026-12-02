@@ -45,8 +45,8 @@ platform API version.
   not to take is refused by them, and the log gives their estimate beside
   the time a layout took. One set prices every layout of the product, so a
   product that lays out with the presets of the platform names none, and is
-  priced as before. Rates that are not four numbers for each engine are said
-  in the log and left out.
+  priced as before. Rates that are not four numbers for each engine, one of
+  them above zero, are said in the log and left out.
 
 - **A `ram` flow symbol.** The flow symbols (`FlowSymbols`, the dataflow
   pictograms a product draws a node as) have a 29th kind, `ram`, in the
@@ -179,24 +179,34 @@ platform API version.
   its probe, so the server is asked once. A server that cannot start says
   what it failed on (`ElkServerProcess.failure`): a `java` that is not there
   could not be run, with the error of the system, and one that ends at once
-  (a Java before 17) exited, with its last line, where both were reported as
-  a server slow to start.
+  (a Java before 17, an option it does not know) exited, with the line that
+  names the error, where both were reported as a server slow to start. A
+  graph of another algorithm than layered has no estimate, and is not
+  refused by this rule.
 
 - **A server a layout timed out on is ended.** A layout that ran past its
   time cannot be taken back from the ELK server, which stayed on it with
   nobody waiting: a core and a gigabyte of heap, for minutes on a graph of
-  thousands of nodes, while the next layouts queued behind it. Such a server
-  is retired, as one that overflowed its stack is. It answers what else it
-  was asked and is then ended, and the next layout starts another.
+  thousands of nodes, while the next layouts queued behind it. A server that
+  had a minute or more for the layout (`ELK_SERVER_STUCK_MS`) is retired, as
+  one that overflowed its stack is. It answers what else it was asked and is
+  then ended, and the next layout starts another. With a shorter timeout the
+  server is left to finish, so that a JVM is not ended at every layout. An
+  answer that arrived while the host was busy is read before the timeout is
+  called.
 
 - **The status line is read without the pointer.** What the server says of
   a diagram (a `StatusAction`: a layout that was refused, one that was run
   roughly) was an icon in the top left corner, under the controls of a
-  product, with its words shown only under the pointer. It is now a line at
-  the bottom left of the canvas, in the look of the loading pill, with the
-  words in it, and nothing when there are none. It keeps to the left of an
-  open outline panel. The rules are `status-line.css`, which a product with
-  a stylesheet of its own imports alone.
+  product, with its words shown only under the pointer. A warning or an
+  error is now a line at the bottom left of the canvas, over the crumbs, in
+  the look of the loading pill, with the words in it. It keeps clear of the
+  property panel and of an open outline panel, goes to the top left while
+  the chat card is shown, and a fit keeps the drawing clear of it. GLSP's
+  own progress in the same place ("Model loading in progress") is not
+  drawn: the loading indicator tells it. The note of a rough layout is a
+  warning now, so that it is on the line. The rules are `status-line.css`,
+  which a product with a stylesheet of its own imports alone.
 
 - **A layout that fails leaves the diagram as it was.** The layout commands
   clear every edge route before ELK is asked, and Untangled and Free Ports

@@ -33,7 +33,7 @@ const RATE_NAMES = ['msPerSpanUnit', 'msPerSpanUnitSquared', 'msPerNode', 'msPer
 
 /**
  * The rates a profile names, when they can price a layout: both engines, each
- * with its four rates, finite and not negative. A profile reaches the
+ * with its four rates, finite, not negative and not all zero. A profile reaches the
  * platform across the extension API, from code no compiler of ours has seen.
  * Rates with one missing would fail every layout, and one that is not a
  * number would make every estimate one too: no graph would go to the server,
@@ -46,10 +46,12 @@ export function usableRates(rates: unknown): ElkServerOptions['rates'] {
     }
     const usable = ENGINE_NAMES.every(engine => {
         const ofEngine = (rates as Record<string, unknown> | null)?.[engine] as Record<string, unknown> | undefined;
-        return !!ofEngine && RATE_NAMES.every(name => typeof ofEngine[name] === 'number' && Number.isFinite(ofEngine[name]) && (ofEngine[name] as number) >= 0);
+        const numbers = RATE_NAMES.map(name => ofEngine?.[name]);
+        // Rates that are all zero price every graph at nothing: none would go to the server, and none be refused.
+        return numbers.every(rate => typeof rate === 'number' && Number.isFinite(rate) && rate >= 0) && numbers.some(rate => (rate as number) > 0);
     });
     if (!usable) {
-        console.warn('[dialogram layout] the layout rates of the profile (elkServer.rates) are not four numbers for each of elkjs and elk-server: layouts are priced with the rates of the platform');
+        console.warn('[dialogram layout] the layout rates of the profile (elkServer.rates) are not four numbers, one of them above zero, for each of elkjs and elk-server: layouts are priced with the rates of the platform');
         return undefined;
     }
     return rates as ElkServerOptions['rates'];
