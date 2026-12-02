@@ -43,7 +43,10 @@ platform API version.
   after 35 minutes. A product that measured its layout names its rates
   beside its jar. `auto` then chooses the engine by them, a layout elkjs is
   not to take is refused by them, and the log gives their estimate beside
-  the time a layout took. A product that names none is priced as before.
+  the time a layout took. One set prices every layout of the product, so a
+  product that lays out with the presets of the platform names none, and is
+  priced as before. Rates that are not four numbers for each engine are said
+  in the log and left out.
 
 - **A `ram` flow symbol.** The flow symbols (`FlowSymbols`, the dataflow
   pictograms a product draws a node as) have a 29th kind, `ram`, in the
@@ -165,17 +168,19 @@ platform API version.
   went to elkjs and held every diagram, and the host, for many times that:
   one function of 6,172 nodes in mlir-viewer was still on elkjs after 35
   minutes. Whoever was to lay a graph out, elkjs now takes it only when it is
-  estimated to finish within the server's timeout
-  (`<settingsNamespace>.layout.serverTimeoutMs`, 120 s), or within a minute
-  when the timeout is shorter (`elkjsTakeoverMs`). That holds for a server
-  that timed out or failed, for one that is not running (no Java, no jar),
-  and with `layout.engine` set to `elkjs`, where the switch now stands before
-  elkjs too and starts no server. Past the estimate the layout fails with a
-  `LayoutRefusedError`, and the diagram says on its status line that it was
-  not laid out, why the server did not lay it out, and what elkjs would have
-  taken. A Free Ports layout is refused at its probe, so the server is asked
-  once. A `java` that is not there is now reported as one that could not be
-  run, with the error of the system, and not as a server slow to start.
+  estimated to finish within a minute (`ELKJS_BUDGET_MS`), whatever the
+  server's timeout. That holds for a server that timed out or failed, for one
+  that is not running (no Java, no jar), and with `layout.engine` set to
+  `elkjs`, where the switch now stands before elkjs too and starts no server.
+  Past the estimate the layout fails with a `LayoutRefusedError`, and the
+  diagram says on its status line that it was not laid out, why the server
+  did not lay it out, and what elkjs would have taken. A diagram that was
+  never laid out stays so, with that line. A Free Ports layout is refused at
+  its probe, so the server is asked once. A server that cannot start says
+  what it failed on (`ElkServerProcess.failure`): a `java` that is not there
+  could not be run, with the error of the system, and one that ends at once
+  (a Java before 17) exited, with its last line, where both were reported as
+  a server slow to start.
 
 - **A layout that fails leaves the diagram as it was.** The layout commands
   clear every edge route before ELK is asked, and Untangled and Free Ports

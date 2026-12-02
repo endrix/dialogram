@@ -20,7 +20,7 @@ import type { LayoutEngineName, LayoutRates } from '../layout-cost';
 export type LayoutEngineChoice =
     /** The server for a graph elkjs is estimated to be slow on (`layout-cost.ts`), elkjs for the rest, and for what it may take when the server did not lay a graph out. */
     | 'auto'
-    /** elkjs only; the server is never started, and a graph elkjs is not to take (`elkjsTakeoverMs`) is not laid out. */
+    /** elkjs only; the server is never started, and a graph elkjs is not to take (`ELKJS_BUDGET_MS`) is not laid out. */
     | 'elkjs'
     /** The server for every graph, elkjs only when the server did not lay a graph out and elkjs may take it. */
     | 'elk-server';
@@ -34,11 +34,9 @@ export interface ElkServerOptions {
     /** JVM options, split on whitespace (e.g. `-Xmx2g`). The server's threads get a 64 MB stack unless `-Xss` is among them. */
     javaOpts?: string;
     /**
-     * How long one layout may take on the server. It is also what elkjs may
-     * be estimated to take for a layout, and no less than a minute: a layout
-     * the server did not lay out (it timed out, failed, is not running, or
-     * elkjs is the engine chosen) goes to elkjs within that estimate, and is
-     * refused past it. Default 120 s.
+     * How long one layout may take on the server. Past it the layout goes to
+     * elkjs when elkjs is estimated to finish it within a minute
+     * (`ELKJS_BUDGET_MS`), and is refused otherwise. Default 120 s.
      */
     timeoutMs?: number;
     /**
@@ -47,7 +45,10 @@ export interface ElkServerOptions {
      * and what a layout the server did not answer is refused by. For a product
      * that lays out with options of its own and measured them. Without them
      * the rates are those of the preset a graph asks for, which were measured
-     * with the options of the platform.
+     * with the options of the platform. One set prices every layout of the
+     * product, so a product that lays out with the presets of the platform
+     * (the default, the middle and the fast one, Untangled) names none: those
+     * differ by a factor of three and more, and the platform has a set each.
      */
     rates?: Readonly<Record<LayoutEngineName, LayoutRates>>;
 }

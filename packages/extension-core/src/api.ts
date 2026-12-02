@@ -821,9 +821,11 @@ export interface DiagramProfile {
    * `rates` are for a product that lays out with ELK options of its own: what
    * a layout costs on each engine, as it measured them (`LayoutRates` of
    * diagram-server `layout-cost.ts`). `auto` then chooses the engine by them,
-   * and a layout the server did not answer is refused by them. Absent, the
-   * rates are the ones the platform measured with its own options, which a
-   * graph laid out with other options can be far from.
+   * and a layout elkjs is not to take is refused by them. Absent, the rates
+   * are the ones the platform measured with its own options, which a graph
+   * laid out with other options can be far from. One set prices every layout
+   * of the product: a product that lays out with the presets of the platform
+   * names none, since the platform has the rates of each.
    */
   elkServer?: {
     jar: string;

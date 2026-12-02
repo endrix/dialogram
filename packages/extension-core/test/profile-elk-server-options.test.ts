@@ -8,7 +8,7 @@
  * the new one is not set, and only then.
  */
 import * as path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
     DEFAULT_ELK_SERVER_JAVA_OPTS,
     composeElkServerOptions,
@@ -61,6 +61,25 @@ describe('composeElkServerOptions', () => {
 
         expect(measured?.rates).toBe(rates);
         expect(platform).not.toHaveProperty('rates');
+    });
+
+    it('leaves out rates that cannot price a layout, and says so: an engine missing, a rate that is no number', () => {
+        const elkjs = { msPerSpanUnit: 1.4, msPerSpanUnitSquared: 0, msPerNode: 0, msPerNodeSquared: 0.02 };
+        const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        try {
+            const compose = (rates: unknown): unknown =>
+                composeElkServerOptions({ elkServer: { jar: '/abs/elk.jar', rates: rates as never } }, '/ext', settings({}), setIn({}));
+
+            expect(compose({ elkjs })).not.toHaveProperty('rates');
+            expect(compose({ elkjs, 'elk-server': { ...elkjs, msPerNode: Number.NaN } })).not.toHaveProperty('rates');
+            expect(compose({ elkjs, 'elk-server': { ...elkjs, msPerNode: -1 } })).not.toHaveProperty('rates');
+            expect(compose({ elkjs, 'elk-server': { msPerSpanUnit: 1 } })).not.toHaveProperty('rates');
+            expect(compose(null)).not.toHaveProperty('rates');
+            expect(warned).toHaveBeenCalledTimes(5);
+            expect(String(warned.mock.calls[0][0])).toContain('elkServer.rates');
+        } finally {
+            warned.mockRestore();
+        }
     });
 });
 

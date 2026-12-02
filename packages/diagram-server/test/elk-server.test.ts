@@ -24,11 +24,10 @@ import { FRAME_HEADER_BYTES, FRAME_MAGIC, encodeFrame, layoutOnServer } from '..
 import { ELK_SERVER_OUT_OF_STACK, ELK_SERVER_STACK, ElkServerProcess, jvmArguments, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
 import {
     AUTO_ELKJS_BUDGET_MS,
-    ELKJS_TAKEOVER_BUDGET_MS,
+    ELKJS_BUDGET_MS,
     LayoutRefusedError,
     SwitchingElk,
     elkGraphSize,
-    elkjsTakeoverMs,
     goesToServer,
     serverCanLayOut
 } from '../src/server/elk-server/switching-elk';
@@ -320,7 +319,27 @@ describe('the ELK server process', () => {
         const process = new ElkServerProcess({ jar, javaPath: '/opt/none/java' }, missing, 60_000);
 
         expect(await process.ensureStarted()).toBeUndefined();
-        expect(process.failure).toBe('the ELK server could not be run with /opt/none/java (spawn /opt/none/java ENOENT)');
+        expect(process.failure).toBe('the ELK server could not be run with /opt/none/java (spawn /opt/none/java ENOENT; is Java 17 or later installed?)');
+    });
+
+    it('says a java that ends as it starts did so, with its last word, not that the server was slow to start', async () => {
+        const tooOld = (): ChildProcess => {
+            const child = fakeChild(undefined);
+            setTimeout(() => {
+                child.stderr!.write('Error: LinkageError occurred while loading main class\n\tjava.lang.UnsupportedClassVersionError: class file version 61.0\n');
+                setTimeout(() => {
+                    (child as any).exitCode = 1;
+                    child.emit('exit', 1, null);
+                }, 5);
+            }, 5);
+            return child;
+        };
+        const process = new ElkServerProcess({ jar }, tooOld, 60_000);
+
+        expect(await process.ensureStarted()).toBeUndefined();
+        expect(process.failure).toBe(
+            'the ELK server exited with code 1 as it started (java.lang.UnsupportedClassVersionError: class file version 61.0); it needs Java 17 or later'
+        );
     });
 
     it('has no failure to tell once a server runs', async () => {
@@ -472,7 +491,7 @@ describe('the engine a graph goes to', () => {
         expect(failing.calls).toBe(1);
     });
 
-    it('refuses a layout the server did not answer and elkjs would not finish within the same time', async () => {
+    it('refuses a layout the server did not answer and elkjs would not finish within the minute', async () => {
         const js = elkjs();
         const graph = longEdges(300);
         const estimated = estimateElkLayout(graph).elkjsMs;
@@ -485,25 +504,26 @@ describe('the engine a graph goes to', () => {
         expect(js.calls).toBe(0);
     });
 
-    it('leaves the same graph to elkjs when elkjs is estimated to finish within the time the server had', async () => {
+    it('refuses it whatever the timeout of the server: a long one is no leave for elkjs to hold the host as long', async () => {
         const js = elkjs();
         const graph = longEdges(300);
         const failing = async (): Promise<ElkNode> => { throw new Error('the ELK server closed the connection'); };
-        await new SwitchingElk(js, server(5000), { engine: 'auto', timeoutMs: estimateElkLayout(graph).elkjsMs }, failing).layout(graph);
+        // The server had ten times what elkjs is estimated to need.
+        const refused = new SwitchingElk(js, server(5000), { engine: 'auto', timeoutMs: 10 * estimateElkLayout(graph).elkjsMs }, failing).layout(graph);
 
-        expect(js.calls).toBe(1);
+        await expect(refused).rejects.toBeInstanceOf(LayoutRefusedError);
+        expect(js.calls).toBe(0);
     });
 
     it('does not refuse by a short timeout a graph elkjs lays out within the minute', async () => {
-        expect(elkjsTakeoverMs(5000)).toBe(ELKJS_TAKEOVER_BUDGET_MS);
-        expect(elkjsTakeoverMs(120_000)).toBe(120_000);
+        expect(ELKJS_BUDGET_MS).toBe(60_000);
 
         // The server is to hand over after 100 ms, and elkjs needs seconds.
         const js = elkjs();
         const graph = longEdges(60);
         const estimated = estimateElkLayout(graph).elkjsMs;
         expect(estimated).toBeGreaterThan(100);
-        expect(estimated).toBeLessThan(ELKJS_TAKEOVER_BUDGET_MS);
+        expect(estimated).toBeLessThan(ELKJS_BUDGET_MS);
         const timedOut = async (): Promise<ElkNode> => { throw new Error('the ELK server took longer than 100 ms'); };
         await new SwitchingElk(js, server(5000), { engine: 'elk-server', timeoutMs: 100 }, timedOut).layout(graph);
 
@@ -530,7 +550,7 @@ describe('the engine a graph goes to', () => {
 
         it('refuses by them a layout the server did not answer, which the rates of the platform leave to elkjs', async () => {
             const graph = chain(100);
-            expect(estimateElkLayout(graph).elkjsMs).toBeLessThan(ELKJS_TAKEOVER_BUDGET_MS);
+            expect(estimateElkLayout(graph).elkjsMs).toBeLessThan(ELKJS_BUDGET_MS);
             const timedOut = async (): Promise<ElkNode> => { throw new Error('the ELK server took longer than 100 ms'); };
 
             const byPlatform = elkjs();
@@ -559,12 +579,12 @@ describe('the engine a graph goes to', () => {
     describe('with no server to lay a graph out', () => {
         it('refuses the graph elkjs is not to take, and says why there is no server', async () => {
             const js = elkjs();
-            const noJava = { ...server(undefined), failure: 'the ELK server could not be run with java (spawn java ENOENT)' };
+            const noJava = { ...server(undefined), failure: 'the ELK server could not be run with java (spawn java ENOENT; is Java 17 or later installed?)' };
             const refused = new SwitchingElk(js, noJava, { engine: 'auto' }).layout(longEdges(300));
 
             await expect(refused).rejects.toBeInstanceOf(LayoutRefusedError);
             await expect(refused).rejects.toThrow(
-                /^Not laid out: the ELK server could not be run with java \(spawn java ENOENT\), and elkjs would take about .+ for 300 nodes, \d+ edges, with every diagram waiting\.$/
+                /^Not laid out: the ELK server could not be run with java \(spawn java ENOENT; is Java 17 or later installed\?\), and elkjs would take about .+ for 300 nodes, \d+ edges, with every diagram waiting\.$/
             );
             expect(js.calls).toBe(0);
         });
@@ -583,6 +603,12 @@ describe('the engine a graph goes to', () => {
 
             expect(js.calls).toBe(1);
         });
+    });
+
+    it('does not blame a choice of elkjs nobody made, for options that name no engine it knows', async () => {
+        const refused = new SwitchingElk(elkjs(), server(5000), { engine: undefined as never }, async g => g).layout(longEdges(300));
+
+        await expect(refused).rejects.toThrow(/^Not laid out: the ELK server was not asked, and elkjs would take about /);
     });
 
     describe('with elkjs chosen', () => {

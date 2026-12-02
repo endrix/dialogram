@@ -14,11 +14,10 @@ export * from './elk-server-options';
 export { ELK_SERVER_OUT_OF_STACK, ELK_SERVER_STACK, ElkServerProcess, jvmArguments } from './elk-server-process';
 export {
     AUTO_ELKJS_BUDGET_MS,
-    ELKJS_TAKEOVER_BUDGET_MS,
+    ELKJS_BUDGET_MS,
     LayoutRefusedError,
     SwitchingElk,
     elkGraphSize,
-    elkjsTakeoverMs,
     goesToServer,
     serverCanLayOut
 } from './switching-elk';

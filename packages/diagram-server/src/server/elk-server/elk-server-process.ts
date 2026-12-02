@@ -6,9 +6,11 @@
  * `ELK_SERVER_PORT` (it has no flag for it), so a free one is picked here, and
  * the process is ready once it prints that it is listening. A process that
  * dies, or runs out of heap (it keeps running, broken, so it is killed), is
- * started again by the next layout that asks for it; until then layouts go to
- * elkjs. Nothing waits on a server that cannot start: no Java, no jar, or no
- * "listening" within the start timeout, and the layout goes to elkjs.
+ * started again by the next layout that asks for it. Nothing waits on a
+ * server that cannot start: no Java, no jar, or no "listening" within the
+ * start timeout. Without a server elkjs takes the layouts it may
+ * (`ELKJS_BUDGET_MS`), and the others are refused with what the start failed
+ * on ({@link ElkServerProcess.failure}).
  *
  * A layout that overflows the stack of its thread is the other failure the
  * server does not answer: it catches the error, logs it and leaves the
@@ -170,7 +172,7 @@ export class ElkServerProcess {
         }
     }
 
-    /** Stop the process for good; later layouts go to elkjs. */
+    /** Stop the process for good; later layouts find no server. */
     dispose(): void {
         this.disposed = true;
         this.stop();
@@ -235,19 +237,31 @@ export class ElkServerProcess {
             }
         });
 
-        // A `java` that is not there is an error of the spawn, not a server that is slow to start.
+        // A `java` that is not there is an error of the spawn, and one that is
+        // too old ends at once with its reason on stderr: neither is a server
+        // that is slow to start, and a refused layout says which it was.
         let notRun: Error | undefined;
+        let ended: string | undefined;
+        let lastLine = '';
         child.once('error', error => {
             notRun = error;
         });
+        child.once('exit', (code, signal) => {
+            ended = signal ? `was ended by ${signal}` : `exited with code ${code}`;
+        });
+        child.stderr?.on('data', data => {
+            lastLine = String(data).trim().split('\n').pop()?.trim().slice(0, 200) || lastLine;
+        });
         const listening = await this.waitForListening(child);
         if (listening === undefined) {
+            // Read before the process is stopped: stopping it is an exit too.
+            const reason = notRun
+                ? `the ELK server could not be run with ${this.javaPath()} (${notRun.message}; is Java 17 or later installed?)`
+                : ended
+                  ? `the ELK server ${ended} as it started${lastLine ? ` (${lastLine})` : ''}; it needs Java 17 or later`
+                  : `the ELK server did not start within ${this.startTimeoutMs} ms (is Java 17 or later installed?)`;
             this.stop();
-            return this.failed(
-                notRun
-                    ? `the ELK server could not be run with ${this.javaPath()} (${notRun.message})`
-                    : `the ELK server did not start within ${this.startTimeoutMs} ms (is Java 17 or later installed?)`
-            );
+            return this.failed(reason);
         }
         this.port = listening;
         this.servers.set(listening, server);
