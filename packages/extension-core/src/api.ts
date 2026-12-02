@@ -253,6 +253,16 @@ export interface DiagramChatConfig {
    * opencode.
    */
   acpConnector?: AcpConnectorConfig;
+  /**
+   * When the chat's agent processes start. `on-demand` (the default): at the
+   * chat's first use (a message sent, a chat made or opened, Diagnose
+   * Connection), not when an editor opens; once the profile's last editor
+   * has closed and no turn runs, they end after a short grace, and the next
+   * use starts them again, its chats loaded again. `eager`: when an editor's
+   * chat panel opens, kept until the window closes, as before this option.
+   * A Dialogram older than it ignores it and starts eagerly.
+   */
+  agentStart?: "on-demand" | "eager";
 }
 
 /**

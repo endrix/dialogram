@@ -254,7 +254,8 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
   private currentModel = '';
   /** True when the session is in a reverted state (shows the redo banner). */
   private reverted = false;
-  private connection: 'unknown' | 'connected' | 'disconnected' = 'unknown';
+  /** `notStarted`: the host starts the agent at the chat's first use, not before. */
+  private connection: 'unknown' | 'connected' | 'disconnected' | 'notStarted' = 'unknown';
   private connectionReason = '';
   /** The ACP connector the chat is (or was) connected to, as the host names it. */
   private connectionAgent = '';
@@ -758,7 +759,9 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
         break;
 
       case 'chat.connectionStatus':
-        if (!data?.connected && data?.connecting) {
+        if (!data?.connected && data?.notStarted) {
+          this.setNotStarted();
+        } else if (!data?.connected && data?.connecting) {
           this.setConnecting();
         } else {
           this.setConnectionStatus(!!data?.connected, data?.reason, data?.agent, data?.images);
@@ -1203,6 +1206,21 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
     this.disconnectedRow = undefined;
     // The old agent's model is none of the new one's.
     this.currentModel = '';
+    this.update();
+  }
+
+  /** The agent starts at the chat's first use: "Not started", a state and
+   *  not a fault, so no row in the timeline; the next status is news. */
+  private setNotStarted(): void {
+    this.receivedStatus = true;
+    if (this.statusHandshakeTimer !== null) {
+      clearTimeout(this.statusHandshakeTimer);
+      this.statusHandshakeTimer = null;
+    }
+    this.connection = 'notStarted';
+    this.connectionReason = '';
+    this.agentTakesImages = undefined;
+    this.lastStatusKey = '';
     this.update();
   }
 
@@ -1957,13 +1975,17 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
           ? this.handOver
             ? `In the CLI · ${this.handOver.agent}`
             : 'Disconnected'
-          : 'Connecting…';
+          : status === 'notStarted'
+            ? 'Not started'
+            : 'Connecting…';
     const statusTitle =
       status === 'disconnected' && this.connectionReason
         ? `${agent || 'agent'}: ${this.connectionReason}`
         : status === 'connected' && agent
           ? `Connected to the ${agent} ACP connector`
-          : 'agent connection';
+          : status === 'notStarted'
+            ? 'The agent starts when a message is sent, or a chat is made or opened'
+            : 'agent connection';
     return html`
       <header class="chat-topbar">
         <span class="chat-title">

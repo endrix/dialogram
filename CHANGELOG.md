@@ -91,6 +91,21 @@ platform API version.
   reader last left it, in any diagram of the product (kept in the webview's
   storage under `<settingsNamespace>.palette`, as the view options'
   headings are).
+- **The chat's agent starts when the chat is first used.** Each editor's
+  chat panel started its profile's agent at its handshake, whether or not
+  the chat was used: a product with two profiles kept two agents (an ACP
+  process and its server each, some 400 MB together) from its first editors
+  on, until the window closed. The agent now starts at the chat's first use:
+  a message sent, a chat made or opened from the list, a chat deleted (so
+  the agent's copy goes too), Diagnose Connection. Until then the panel
+  reads "Not started", and the first use shows "Connecting…". Once the
+  profile's last editor has closed and no turn has run for 30 s, the agent
+  is stopped; the next use starts it again, and each chat is loaded into it
+  again when it is next opened or written to, as after a reload. An editor
+  opened within the 30 s keeps it. A change of the connector setting starts
+  no agent before the first use. `DiagramChatConfig.agentStart: 'eager'`
+  (the toolkit's `chat.agentStart`) keeps the start at the handshake, and the
+  agent until the window closes.
 
 ### Fixed
 

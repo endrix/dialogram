@@ -350,15 +350,32 @@ describe('unified runtime absorbed features', () => {
         ).resolves.toBeUndefined();
     });
 
-    it('chat.ready posts an immediate connection status before connecting', async () => {
-        const { runtime, posts, acp } = makeRuntime({});
+    it('chat.ready posts an immediate connection status before connecting (eager start)', async () => {
+        const { runtime, posts, acp } = makeRuntime({ agentStart: 'eager' });
         // Simulate a not-yet-connected agent so the immediate status reflects the
         // pre-connect (disconnected) reality the panel must see instantly.
         acp.isClientConnected = () => false;
+        let postedBeforeStart = -1;
+        acp.start = async () => {
+            postedBeforeStart = posts.length;
+        };
         await runtime.handleMessage('file:///ws/wf.py', { type: 'chat.ready', data: {} });
         const status = posts.filter(p => p.payload.type === 'chat.connectionStatus');
         expect(status.length).toBeGreaterThanOrEqual(1);
         expect(status[0].payload.data).toEqual(expect.objectContaining({ connected: false }));
+        // Posted, and then the agent started.
+        expect(posts.indexOf(status[0])).toBeLessThan(postedBeforeStart);
+    });
+
+    it('chat.ready answers at once that the agent is not started, and starts none (on-demand start)', async () => {
+        const { runtime, posts, acp } = makeRuntime({});
+        acp.isClientConnected = () => false;
+        const start = vi.fn(async () => undefined);
+        acp.start = start;
+        await runtime.handleMessage('file:///ws/wf.py', { type: 'chat.ready', data: {} });
+        const status = posts.filter(p => p.payload.type === 'chat.connectionStatus');
+        expect(status.map(s => s.payload.data)).toEqual([expect.objectContaining({ connected: false, notStarted: true })]);
+        expect(start).not.toHaveBeenCalled();
     });
 });
 
@@ -408,12 +425,13 @@ describe('new-session input box (single source of truth + duplicate guard)', () 
     });
 });
 
+// The handshake starts the agent where the profile asks for an eager start.
 describe('connect watchdog (30 s dialog on stuck connection)', () => {
     it('shows a warning dialog when still disconnected 30 s after the handshake', async () => {
         vi.useFakeTimers();
         const warn = vi.spyOn(vscode.window, 'showWarningMessage').mockResolvedValue(undefined as any);
         try {
-            const { runtime } = makeRuntime({});
+            const { runtime } = makeRuntime({ agentStart: 'eager' });
             const acp = (runtime as any).acp;
             acp.isClientConnected = () => false;
             acp.start = () => new Promise(() => undefined); // spawn hangs forever
@@ -435,7 +453,7 @@ describe('connect watchdog (30 s dialog on stuck connection)', () => {
         vi.useFakeTimers();
         const warn = vi.spyOn(vscode.window, 'showWarningMessage').mockResolvedValue(undefined as any);
         try {
-            const { runtime } = makeRuntime({});
+            const { runtime } = makeRuntime({ agentStart: 'eager' });
             const acp = (runtime as any).acp;
             acp.isClientConnected = () => false;
             acp.start = async () => undefined; // spawn succeeds immediately
@@ -455,7 +473,7 @@ describe('connect watchdog (30 s dialog on stuck connection)', () => {
         vi.useFakeTimers();
         const warn = vi.spyOn(vscode.window, 'showWarningMessage').mockResolvedValue(undefined as any);
         try {
-            const { runtime } = makeRuntime({});
+            const { runtime } = makeRuntime({ agentStart: 'eager' });
             const acp = (runtime as any).acp;
             acp.isClientConnected = () => false;
             acp.start = () => new Promise(() => undefined);

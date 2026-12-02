@@ -201,6 +201,9 @@
 .chat-status.status-disconnected .chat-status-dot {
   background: var(--vscode-testing-iconFailed, #f14c4c);
 }
+.chat-status.status-notStarted .chat-status-dot {
+  background: var(--chat-muted);
+}
 
 /* ── Message area: fixed-height drawer that slides open ── */
 .chat-scroll {

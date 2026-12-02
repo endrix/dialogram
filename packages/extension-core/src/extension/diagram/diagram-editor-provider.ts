@@ -186,6 +186,13 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
     private readonly registerEditorEmitter = new vscode.EventEmitter<{ uri: string; clientId: string }>();
     readonly onDidRegisterEditor: vscode.Event<{ uri: string; clientId: string }> = this.registerEditorEmitter.event;
 
+    /** How many diagram editors are open, told each time one opens or closes: the chat gives its agent back with none. */
+    private readonly openEditorsEmitter = new vscode.EventEmitter<number>();
+    readonly onDidChangeOpenEditors: vscode.Event<number> = this.openEditorsEmitter.event;
+    get openEditorCount(): number {
+        return this.editors.size;
+    }
+
     /** Injected live-overlay signature source (the run driver). The provider drives
      *  live-execution glow purely off the signatures this source publishes; the
      *  file read + out-dir resolution now live in the driver. */
@@ -283,7 +290,7 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
     ) {
         super(glspVscodeConnector);
 
-        extensionContext.subscriptions.push(this.registerEditorEmitter);
+        extensionContext.subscriptions.push(this.registerEditorEmitter, this.openEditorsEmitter);
 
         // Listen for document changes for live preview (debounced)
         extensionContext.subscriptions.push(
@@ -373,11 +380,15 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
                 this.stopLiveOverlayWatch(canonicalDocumentUri);
                 this.tellProfile('onEditorClosed', document.uri.toString());
             }
+            if (gone) {
+                this.openEditorsEmitter.fire(this.editors.size);
+            }
         });
 
         if (first) {
             this.tellProfile('onEditorOpened', document.uri.toString());
         }
+        this.openEditorsEmitter.fire(this.editors.size);
 
         const webview = webviewPanel.webview;
 

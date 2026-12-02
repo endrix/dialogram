@@ -424,6 +424,8 @@ export interface SidecarProfileInput {
          * context before the question is read.
          */
         sourceContext?: 'embed' | 'reference';
+        /** When the chat's agent starts: `on-demand` (the default) or `eager` (`DiagramChatConfig.agentStart`). */
+        agentStart?: 'on-demand' | 'eager';
     };
 
     // Diagram source-file watch globs (default derived from the source extensions).
@@ -947,7 +949,8 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             // read. Without it the chat keeps its opencode default.
             acpConnector: input.acpConnectorSettingKey && input.acpConnectorFiles
                 ? { settingKey: input.acpConnectorSettingKey, files: input.acpConnectorFiles }
-                : undefined
+                : undefined,
+            agentStart: input.chat.agentStart
         },
         runDriver,
         statusSource: input.statusSource ? createCliStatusSource(input.statusSource, runtimeConfig) : undefined,
