@@ -13,9 +13,11 @@
  * A symbol is defined along its flow: `f` runs from the input edge (0) to the
  * output edge (F), `c` across it (0 to C). Inputs sit on the `f = 0` edge,
  * outputs on the `f = F` edge, and a side pin (a mux's select, a branch's
- * condition, a control merge's index) halfway along the `c = C` edge. Down the
- * page `f` is y, so the side pins are on the right. Across to the right `f` is
- * x, and they are at the bottom. Text stays upright either way.
+ * condition, a control merge's index) halfway along the `c = C` edge. A symbol
+ * with several side pins (the signals that stop a stand-in, the unit a share
+ * serves) spreads them along that edge. Down the page `f` is y, so the side
+ * pins are on the right. Across to the right `f` is x, and they are at the
+ * bottom. Text stays upright either way.
  *
  * Every symbol fills one frame (`FRAME` along and across), so they stand the
  * same size in a diagram. A choice (a mux, a merge, a select) and the branch
@@ -39,11 +41,16 @@ export type FlowSymbolKind =
     | 'end' | 'instance'
     | 'bundle' | 'unbundle'
     | 'load' | 'store' | 'memory' | 'load-store-queue' | 'ram'
-    | 'operator' | 'compare' | 'width' | 'not';
+    | 'operator' | 'compare' | 'width' | 'not'
+    | 'first' | 'priority' | 'race' | 'share'
+    | 'tap' | 'stand-in' | 'stall'
+    | 'dead-buffer'
+    | 'no-ready' | 'valid-merge'
+    | 'speculator' | 'spec-save' | 'spec-commit' | 'spec-save-commit' | 'spec-branch' | 'spec-tag';
 
 /** A family of symbols, drawn in one tint. */
 export type FlowSymbolFamily =
-    | 'storage' | 'split' | 'choice' | 'branch' | 'token' | 'constant' | 'memory' | 'arith' | 'bundle' | 'terminal';
+    | 'storage' | 'split' | 'choice' | 'branch' | 'token' | 'constant' | 'memory' | 'arith' | 'bundle' | 'terminal' | 'spec';
 
 /** What a producer says about a node drawn as a flow symbol. */
 export interface FlowDepiction {
@@ -59,10 +66,18 @@ export interface FlowDepiction {
     slots?: number;
     /** Which signals a buffer registers: `dv` (data and valid), `r` (ready), `dvr`, or `none` (transparent). */
     cut?: string;
-    /** A width change's way: `widen`, `narrow` or `convert`. */
+    /**
+     * A width change's way: `widen`, `narrow` or `convert`. A tap that says so
+     * when the token is first offered, not when it passes: `at-valid`.
+     */
     variant?: string;
     /** A width change's result type. */
     to?: string;
+    /**
+     * How many pins form a group: the flags of a race (its last operands),
+     * the operands of the unit a share serves.
+     */
+    group?: number;
 }
 
 export type FlowPortSide = 'NORTH' | 'SOUTH' | 'EAST' | 'WEST';
@@ -137,7 +152,12 @@ export namespace FlowSymbols {
         end: 'terminal', instance: 'terminal',
         bundle: 'bundle', unbundle: 'bundle',
         load: 'memory', store: 'memory', memory: 'memory', 'load-store-queue': 'memory', ram: 'memory',
-        operator: 'arith', compare: 'arith', width: 'arith', not: 'arith'
+        operator: 'arith', compare: 'arith', width: 'arith', not: 'arith',
+        first: 'choice', priority: 'choice', race: 'choice', share: 'choice',
+        tap: 'branch', 'stand-in': 'branch', stall: 'branch',
+        'dead-buffer': 'storage',
+        'no-ready': 'bundle', 'valid-merge': 'bundle',
+        speculator: 'spec', 'spec-save': 'spec', 'spec-commit': 'spec', 'spec-save-commit': 'spec', 'spec-branch': 'spec', 'spec-tag': 'spec'
     };
 
     export const KINDS: readonly FlowSymbolKind[] = Object.keys(FAMILY) as FlowSymbolKind[];
@@ -153,14 +173,40 @@ export namespace FlowSymbols {
         end: [0, ANY, 0, 0], instance: [0, ANY, 0, ANY],
         bundle: [1, ANY, 1, ANY], unbundle: [1, ANY, 1, ANY],
         load: [2, 2, 2, 2], store: [2, 2, 2, 2], memory: [0, ANY, 0, ANY], 'load-store-queue': [0, ANY, 0, ANY], ram: [0, 0, 1, 1],
-        operator: [1, 2, 1, 1], compare: [2, 2, 1, 1], width: [1, 1, 1, 1], not: [1, 1, 1, 1]
+        operator: [1, 2, 1, 1], compare: [2, 2, 1, 1], width: [1, 1, 1, 1], not: [1, 1, 1, 1],
+        first: [1, ANY, 1, 1], priority: [2, 2, 1, 1], race: [1, ANY, 1, 1], share: [2, ANY, 2, ANY],
+        tap: [1, 1, 2, 2], 'stand-in': [2, ANY, 1, 1], stall: [1, 1, 1, 1],
+        'dead-buffer': [1, 1, 0, 0],
+        'no-ready': [1, 1, 1, 1], 'valid-merge': [2, 2, 2, 2],
+        speculator: [2, 2, 4, 4], 'spec-save': [2, 2, 1, 1], 'spec-commit': [2, 2, 1, 1], 'spec-save-commit': [3, 3, 1, 1],
+        'spec-branch': [2, 2, 2, 2], 'spec-tag': [1, 1, 1, 1]
     };
+
+    /**
+     * The operations a share serves and the operands each gives: `n` of `k`.
+     * A share takes the `k` operands of each operation and then the result of
+     * the unit they share, and gives a result to each operation and then the
+     * `k` operands it chose for the unit. Undefined when the counts are not
+     * such, or when the depiction does not say `k` (its `group`).
+     */
+    function shared(d: FlowDepiction, operands: number, results: number): { n: number; k: number } | undefined {
+        const k = d.group;
+        if (typeof k !== 'number' || !Number.isInteger(k) || k < 1) {
+            return undefined;
+        }
+        const n = results - k;
+        return n >= 1 && n * k + 1 === operands ? { n, k } : undefined;
+    }
 
     export function isKind(value: unknown): value is FlowSymbolKind {
         return typeof value === 'string' && Object.prototype.hasOwnProperty.call(FAMILY, value);
     }
 
-    /** Whether a kind draws this many operands and results. */
+    /**
+     * Whether a kind draws this many operands and results. A share needs more
+     * than that: its counts must also follow from its `group`, which `spec`
+     * checks.
+     */
     export function fits(kind: FlowSymbolKind, operands: number, results: number): boolean {
         const [inMin, inMax, outMin, outMax] = COUNTS[kind];
         return operands >= inMin && operands <= inMax && results >= outMin && results <= outMax;
@@ -175,6 +221,9 @@ export namespace FlowSymbols {
     export function spec(depiction: FlowDepiction, operands: number, results: number, direction: FlowDirection): FlowSymbolSpec | undefined {
         const kind = depiction.symbol;
         if (!isKind(kind) || !fits(kind, operands, results)) {
+            return undefined;
+        }
+        if (kind === 'share' && !shared(depiction, operands, results)) {
             return undefined;
         }
         const down = direction !== 'RIGHT';
@@ -239,9 +288,10 @@ export namespace FlowSymbols {
         ring(f: number, c: number, r: number): void;
         arrow(f1: number, c1: number, f2: number, c2: number): void;
         glyph(f: number, c: number, text: string, size: number, mark?: string): void;
+        letter(f: number, c: number, text: string, size: number): void;
         value(f: number, c: number, text: string, size?: number): void;
         label(f: number, c: number, text: string, size?: number): void;
-        tiny(f: number, c: number, text: string): void;
+        tiny(f: number, c: number, text: string, anchor?: 'middle' | 'start'): void;
     }
 
     const P = PIN_PITCH;
@@ -252,6 +302,13 @@ export namespace FlowSymbols {
     const across = (n: number, min: number): number => Math.max(min, 2 * M + (Math.max(n, 1) - 1) * P);
     /** Where pin `i` of a row of `n` sits across a symbol `C` wide, `pitch` apart. */
     const at = (i: number, n: number, C: number, pitch = P): number => C / 2 + (i - (n - 1) / 2) * pitch;
+    /**
+     * How far along `n` pins on the side need, each at least `clear` from the
+     * ends of the body, and at least one frame.
+     */
+    const alongSide = (n: number, clear = 3): number => Math.max(FRAME, 2 * (S + clear) + (Math.max(n, 1) - 1) * P);
+    /** Where side pin `j` of `n` sits along a symbol `F` long. */
+    const sideAt = (j: number, n: number, F: number): number => F / 2 + (j - (n - 1) / 2) * P;
     /** The pitch of a row of `n` pins spread over the wide edge of a choice `C` across. */
     const spread = (n: number, C: number): number => Math.max(P, C / (n + 1));
     /** About how wide a text is drawn. */
@@ -417,7 +474,8 @@ export namespace FlowSymbols {
                     }
                 };
             }
-            case 'branch': {
+            case 'branch':
+            case 'spec-branch': {
                 const C = across(2, CHOICE_ACROSS), F = CHOICE_ALONG, narrow = C * 0.24;
                 const out = (k: number): number => at(k, 2, C, spread(2, C));
                 const edge = (f: number): number => C - narrow + ((narrow - 1) * (f - S)) / (F - 2 * S);
@@ -429,8 +487,15 @@ export namespace FlowSymbols {
                     draw: g => {
                         stubs(g, pins, F);
                         g.poly([[S, narrow], [F - S, 1], [F - S, C - 1], [S, C - narrow]], 'flow-body');
-                        g.tiny(F - S - 4.5, out(0), 'T');
-                        g.tiny(F - S - 4.5, out(1), 'F');
+                        if (kind === 'spec-branch') {
+                            // A token that is a guess leaves on the first
+                            // output, one that is not on the second.
+                            g.ring(F - S - 5, out(0), 2.6);
+                            g.dot(F - S - 5, out(1), 2.6);
+                        } else {
+                            g.tiny(F - S - 4.5, out(0), 'T');
+                            g.tiny(F - S - 4.5, out(1), 'F');
+                        }
                         g.line(condF, edge(condF), condF, C);
                         g.dot(condF, edge(condF), 2.8);
                     }
@@ -665,6 +730,300 @@ export namespace FlowSymbols {
                     }
                 };
             }
+            case 'first':
+            case 'race': {
+                // A decision among its inputs, in a rounded block that says
+                // which by its letter. The flags of a race, its last inputs,
+                // end in a dot as a condition does.
+                const C = across(ins, FRAME), F = FRAME;
+                // The dots of a race stand clear of the rounded corners.
+                const half = Math.max(10, ((ins - 1) * P) / 2 + (kind === 'race' ? 6 : 4));
+                // A group that is no count of these operands draws no flag.
+                const flags = kind === 'race' && typeof d.group === 'number' && Number.isInteger(d.group) && d.group >= 0 && d.group <= ins
+                    ? d.group : 0;
+                return {
+                    F, C, pins: [...inputRow(ins, C), result(0, F, C / 2)],
+                    draw: g => {
+                        for (let k = 0; k < ins; k++) {
+                            g.line(0, at(k, ins, C), S, at(k, ins, C));
+                        }
+                        g.line(F - S, C / 2, F, C / 2);
+                        g.rect(S, C / 2 - half, F - S, C / 2 + half, 'round', 'flow-body');
+                        for (let k = ins - flags; k < ins; k++) {
+                            g.dot(S, at(k, ins, C), 2.4);
+                        }
+                        g.letter(F / 2, C / 2, kind === 'first' ? 'F' : 'R', 13);
+                    }
+                };
+            }
+            case 'priority': {
+                // The rounded block of a decision, with a P. Its two inputs
+                // are told apart by name at the edge, beside their pins: under
+                // them down the page, after them to the right. The names take
+                // a row of the block, so it is a little longer than a frame
+                // and the letter keeps its size.
+                const C = across(2, FRAME), F = FRAME + 4, half = 13;
+                const names = ['hi', 'lo'];
+                return {
+                    F, C, pins: [...inputRow(2, C), result(0, F, C / 2)],
+                    draw: g => {
+                        for (let k = 0; k < 2; k++) {
+                            g.line(0, at(k, 2, C), S, at(k, 2, C));
+                        }
+                        g.line(F - S, C / 2, F, C / 2);
+                        g.rect(S, C / 2 - half, F - S, C / 2 + half, 'round', 'flow-body');
+                        for (let k = 0; k < 2; k++) {
+                            if (down) {
+                                g.tiny(S + 4.8, at(k, 2, C), names[k]);
+                            } else {
+                                g.tiny(S + 2.4, at(k, 2, C), names[k], 'start');
+                            }
+                        }
+                        g.letter(S + 16.4, C / 2, 'P', 13);
+                    }
+                };
+            }
+            case 'share': {
+                // The operands of each operation narrow to the one unit they
+                // share, which hangs off the side at the waist, and its result
+                // widens back to them: a mux over a branch.
+                const { n, k } = shared(d, ins, outs)!;
+                const inputs = n * k;
+                // A band at each end, as wide as the body, holds the numbers of
+                // the operations. The unit hangs off the slopes between the
+                // bands, so no number meets a slope or a pin of the unit.
+                const band = 9;
+                const C = across(Math.max(inputs, 2), CHOICE_ACROSS), F = Math.max(56, 2 * (S + band + 3) + k * P);
+                const waist = C * 0.15;
+                const inC = (i: number): number => at(i, inputs, C, spread(inputs, C));
+                // An operation's result leaves under the middle of its operands.
+                const opC = (i: number): number => (inC(i * k) + inC(i * k + k - 1)) / 2;
+                // The far edge of the body at f.
+                const slope = F / 2 - S - band;
+                const edge = (f: number): number => C / 2 + waist + (C / 2 - 1 - waist) * Math.min(1, Math.abs(f - F / 2) / slope);
+                const pins: PinAt[] = [];
+                for (let i = 0; i < inputs; i++) {
+                    pins.push(operand(i, 0, inC(i)));
+                }
+                pins.push(operand(inputs, sideAt(k, k + 1, F), C, true));
+                for (let i = 0; i < n; i++) {
+                    pins.push(result(i, F, opC(i)));
+                }
+                for (let j = 0; j < k; j++) {
+                    pins.push(result(n + j, sideAt(j, k + 1, F), C, true));
+                }
+                return {
+                    F, C, pins,
+                    draw: g => {
+                        stubs(g, pins, F);
+                        g.poly([
+                            [S, 1], [S + band, 1], [F / 2, C / 2 - waist], [F - S - band, 1], [F - S, 1],
+                            [F - S, C - 1], [F - S - band, C - 1], [F / 2, C / 2 + waist], [S + band, C - 1], [S, C - 1]
+                        ], 'flow-body');
+                        for (let i = 0; i < n; i++) {
+                            g.tiny(S + band / 2, opC(i), String(i));
+                            g.tiny(F - S - band / 2, opC(i), String(i));
+                        }
+                        // To the unit through a ring, back from it through a dot.
+                        for (let j = 0; j <= k; j++) {
+                            const f = sideAt(j, k + 1, F);
+                            g.line(f, edge(f), f, C);
+                            if (j < k) {
+                                g.ring(f, edge(f), 2.6);
+                            } else {
+                                g.dot(f, edge(f), 2.6);
+                            }
+                        }
+                    }
+                };
+            }
+            case 'tap': {
+                // A pass that says on its side when a token has passed. One
+                // that says it when the token is first offered taps the base.
+                const C = FRAME, F = FRAME;
+                const tapF = d.variant === 'at-valid' ? S + 3 : F / 2;
+                const edge = (f: number): number => C / 2 + 10 * (1 - (f - S) / (F - 2 * S));
+                return {
+                    F, C, pins: [operand(0, 0, C / 2), result(0, F, C / 2), result(1, tapF, C, true)],
+                    draw: g => {
+                        g.line(0, C / 2, S, C / 2);
+                        g.poly([[S, C / 2 - 10], [F - S, C / 2], [S, C / 2 + 10]], 'flow-body');
+                        g.line(F - S, C / 2, F, C / 2);
+                        g.line(tapF, edge(tapF), tapF, C);
+                        g.ring(tapF, edge(tapF), 2.6);
+                    }
+                };
+            }
+            case 'stand-in': {
+                // A pass that answers zero for a producer that was stopped:
+                // the signals that stop it come in on the side. One ends in a
+                // dot on the body. Several meet on a rail beside it, which
+                // ends in that same dot.
+                const kills = ins - 1;
+                const C = FRAME, F = alongSide(kills);
+                // The triangle is a frame long however many signals there are.
+                const tip = FRAME - S, mid = FRAME / 2, rail = C - 3;
+                const edge = (f: number): number => C / 2 + 10 * (1 - (f - S) / (tip - S));
+                const pins = [
+                    operand(0, 0, C / 2),
+                    ...Array.from({ length: kills }, (_, j) => operand(1 + j, sideAt(j, kills, F), C, true)),
+                    result(0, F, C / 2)
+                ];
+                return {
+                    F, C, pins,
+                    draw: g => {
+                        g.line(0, C / 2, S, C / 2);
+                        g.poly([[S, C / 2 - 10], [tip, C / 2], [S, C / 2 + 10]], 'flow-body');
+                        g.line(tip, C / 2, F, C / 2);
+                        if (kills === 1) {
+                            g.line(mid, edge(mid), mid, C);
+                        } else {
+                            // Several signals meet on a rail beside the body,
+                            // and the rail stops the pass where one would.
+                            for (let j = 0; j < kills; j++) {
+                                g.line(sideAt(j, kills, F), rail, sideAt(j, kills, F), C);
+                            }
+                            g.line(sideAt(0, kills, F), rail, sideAt(kills - 1, kills, F), rail);
+                            g.line(mid, edge(mid), mid, rail);
+                        }
+                        g.dot(mid, edge(mid), 2.4);
+                        g.value(S + 5, C / 2, '0', 8);
+                    }
+                };
+            }
+            case 'stall': {
+                // A wire that holds a token back at random: a die on the wire.
+                const C = FRAME, F = FRAME;
+                return {
+                    F, C, pins: [operand(0, 0, C / 2), result(0, F, C / 2)],
+                    draw: g => {
+                        g.line(0, C / 2, S + 1, C / 2);
+                        g.line(F - S - 1, C / 2, F, C / 2);
+                        g.rect(S + 1, C / 2 - 9, F - S - 1, C / 2 + 9, 'round', 'flow-body');
+                        for (const [df, dc] of [[0, 0], [-4.6, -4.6], [4.6, 4.6], [-4.6, 4.6], [4.6, -4.6]]) {
+                            g.dot(F / 2 + df, C / 2 + dc, 1.6);
+                        }
+                    }
+                };
+            }
+            case 'dead-buffer': {
+                // A buffer with nothing after it: it keeps the one token it
+                // takes and takes no other.
+                const C = FRAME, F = FRAME, c0 = C / 2 - 9, c1 = C / 2 + 9;
+                return {
+                    F, C, pins: [operand(0, 0, C / 2)],
+                    draw: g => {
+                        g.line(0, C / 2, S, C / 2);
+                        g.rect(S, c0, F - S, c1, 'square', 'flow-body');
+                        g.line(S + 4, c0 + 3.5, F - S - 4, c1 - 3.5);
+                        g.line(S + 4, c1 - 3.5, F - S - 4, c0 + 3.5);
+                    }
+                };
+            }
+            case 'no-ready': {
+                // A channel whose ready goes no further back: it comes off the
+                // channel at the output and ends on a bar.
+                const C = FRAME, F = FRAME, back = C / 2 + 9, stop = F / 2 - 5;
+                return {
+                    F, C, pins: [operand(0, 0, C / 2), result(0, F, C / 2)],
+                    draw: g => {
+                        g.line(0, C / 2, F, C / 2, 'flow-channel');
+                        g.line(F - 6, C / 2, F - 6, back);
+                        g.arrow(F - 6, back, stop + 3, back);
+                        g.bar(stop - 1.4, back - 5, stop + 1.4, back + 5);
+                    }
+                };
+            }
+            case 'valid-merge': {
+                // Two channels side by side: the valid of the first is the
+                // valid of both.
+                const C = across(2, FRAME), F = FRAME, first = at(0, 2, C), second = at(1, 2, C);
+                return {
+                    F, C, pins: [operand(0, 0, first), operand(1, 0, second), result(0, F, first), result(1, F, second)],
+                    draw: g => {
+                        g.line(0, first, F, first, 'flow-channel');
+                        g.line(0, second, F, second, 'flow-channel');
+                        g.arrow(F / 2, first, F / 2, second - 3.6);
+                        g.dot(F / 2, first, 3.2);
+                    }
+                };
+            }
+            case 'speculator': {
+                // The unit that guesses: it gives a token before the real one
+                // has come, and tells the units around it on its side whether
+                // the guess held.
+                const C = across(2, FRAME), F = alongSide(3, 5), c0 = C / 2 - 11, c1 = C / 2 + 11;
+                const pins = [
+                    ...inputRow(2, C),
+                    result(0, F, C / 2),
+                    ...Array.from({ length: 3 }, (_, j) => result(1 + j, sideAt(j, 3, F), C, true))
+                ];
+                return {
+                    F, C, pins,
+                    draw: g => {
+                        stubs(g, pins, F);
+                        g.rect(S, c0, F - S, c1, 'square', 'flow-body');
+                        for (let j = 0; j < 3; j++) {
+                            g.line(sideAt(j, 3, F), c1, sideAt(j, 3, F), C);
+                            g.ring(sideAt(j, 3, F), c1, 2.4);
+                        }
+                        g.ring(F / 2, C / 2, 6.5);
+                        g.glyph(F / 2, C / 2, '?', 8.5);
+                    }
+                };
+            }
+            case 'spec-save':
+            case 'spec-commit':
+            case 'spec-save-commit': {
+                // A token that is a guess is a ring, one that is not a dot. A
+                // commit makes the one of the other. A save keeps a copy, in a
+                // slot. A save and commit keeps both sorts.
+                const ctrls = ins - 1;
+                const C = FRAME, F = alongSide(ctrls, 5), c0 = C / 2 - 11, c1 = C / 2 + 11;
+                const pins = [
+                    operand(0, 0, C / 2),
+                    ...Array.from({ length: ctrls }, (_, j) => operand(1 + j, sideAt(j, ctrls, F), C, true)),
+                    result(0, F, C / 2)
+                ];
+                return {
+                    F, C, pins,
+                    draw: g => {
+                        stubs(g, pins, F);
+                        g.rect(S, c0, F - S, c1, 'square', 'flow-body');
+                        for (let j = 0; j < ctrls; j++) {
+                            g.line(sideAt(j, ctrls, F), c1, sideAt(j, ctrls, F), C);
+                            g.dot(sideAt(j, ctrls, F), c1, 2.4);
+                        }
+                        if (kind === 'spec-commit') {
+                            g.line(S + 5, C / 2, F - S - 5, C / 2);
+                            g.ring(S + 5.5, C / 2, 3);
+                            g.dot(F - S - 5.5, C / 2, 3);
+                        } else if (kind === 'spec-save') {
+                            g.rect(F / 2 - 5.5, C / 2 - 5.5, F / 2 + 5.5, C / 2 + 5.5, 'square', 'flow-line', 'flow-thin');
+                            g.dot(F / 2, C / 2, 3);
+                        } else {
+                            g.rect(F / 2 - 5.5, C / 2 - 9, F / 2 + 5.5, C / 2 + 9, 'square', 'flow-line', 'flow-thin');
+                            g.ring(F / 2, C / 2 - 4, 2.8);
+                            g.dot(F / 2, C / 2 + 4, 2.8);
+                        }
+                    }
+                };
+            }
+            case 'spec-tag': {
+                // The channel gets the bit that says whether a token is a
+                // guess, and its tokens are marked as none: it widens, as a
+                // width change does, around a dot.
+                const C = FRAME, F = FRAME;
+                return {
+                    F, C, pins: [operand(0, 0, C / 2), result(0, F, C / 2)],
+                    draw: g => {
+                        g.line(0, C / 2, S - 2, C / 2);
+                        g.line(F - S + 2, C / 2, F, C / 2);
+                        g.poly([[S - 2, 9], [F - S + 2, 3], [F - S + 2, C - 3], [S - 2, C - 9]], 'flow-body');
+                        g.dot(F / 2, C / 2, 3);
+                    }
+                };
+            }
             case 'operator': {
                 const glyph = textOf(d.glyph, '?');
                 const n = ins, C = across(n, FRAME), F = FRAME, R = 12;
@@ -761,6 +1120,12 @@ export namespace FlowSymbols {
             ring: (f, c, r) => g.circle(f, c, r, 'flow-ring'),
             arrow: (f1, c1, f2, c2) => {
                 g.line(f1, c1, f2, c2);
+                if (f1 === f2) {
+                    // Across the flow, from one channel to the one beside it.
+                    const over = Math.sign(c2 - c1);
+                    g.poly([[f2, c2 + over * 1.5], [f2 - 3, c2 - over * 3.5], [f2 + 3, c2 - over * 3.5]], 'flow-fill');
+                    return;
+                }
                 const way = Math.sign(f2 - f1);
                 g.poly([[f2 + way * 1.5, c2], [f2 - way * 3.5, c2 - 3], [f2 - way * 3.5, c2 + 3]], 'flow-fill');
             },
@@ -781,9 +1146,10 @@ export namespace FlowSymbols {
                     text(x + (size * 0.3 + 1.6) * k, y + (size * 0.3 + 1.4) * k, mark, 6.5 * k, 'start', 'detail', 'flow-mark');
                 }
             },
+            letter: (f, c, value, size) => text(X(f, c), Y(f, c), value, size * SCALE, 'middle', 'name', 'flow-glyph', 'flow-italic'),
             value: (f, c, value, size = 10) => text(X(f, c), Y(f, c), value, size * SCALE, 'middle', 'name', 'flow-value'),
             label: (f, c, value, size = 10) => text(X(f, c), Y(f, c), value, size * SCALE, 'middle', 'name', 'flow-label'),
-            tiny: (f, c, value) => text(X(f, c), Y(f, c), value, 6.5 * SCALE, 'middle', 'detail', 'flow-tiny')
+            tiny: (f, c, value, anchor = 'middle') => text(X(f, c), Y(f, c), value, 6.5 * SCALE, anchor, 'detail', 'flow-tiny')
         };
         return g;
     }

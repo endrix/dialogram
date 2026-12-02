@@ -17,8 +17,15 @@ const COUNTS: Record<FlowSymbolKind, [number, number]> = {
     end: [4, 0], instance: [2, 2],
     bundle: [2, 1], unbundle: [1, 2],
     load: [2, 2], store: [2, 2], memory: [4, 2], 'load-store-queue': [5, 3], ram: [0, 1],
-    operator: [2, 1], compare: [2, 1], width: [1, 1], not: [1, 1]
+    operator: [2, 1], compare: [2, 1], width: [1, 1], not: [1, 1],
+    first: [3, 1], priority: [2, 1], race: [3, 1], share: [5, 4],
+    tap: [1, 2], 'stand-in': [3, 1], stall: [1, 1],
+    'dead-buffer': [1, 0],
+    'no-ready': [1, 1], 'valid-merge': [2, 2],
+    speculator: [2, 4], 'spec-save': [2, 1], 'spec-commit': [2, 1], 'spec-save-commit': [3, 1], 'spec-branch': [2, 2], 'spec-tag': [1, 1]
 };
+/** What a kind needs said to be drawn with those counts: a race two flags, a share two operations of two operands. */
+const FIELDS: Partial<Record<FlowSymbolKind, Record<string, unknown>>> = { race: { group: 2 }, share: { group: 2 } };
 const DIRECTIONS: FlowDirection[] = ['DOWN', 'RIGHT'];
 /** Kinds whose text widens them across the flow: not drawn the same turned over. */
 const TEXT_ROOM = new Set<FlowSymbolKind>(['constant', 'end', 'instance', 'memory', 'load-store-queue', 'ram', 'width']);
@@ -26,10 +33,18 @@ const TEXT_ROOM = new Set<FlowSymbolKind>(['constant', 'end', 'instance', 'memor
 /** The frames in pixels: every symbol's, and a choice's, larger. */
 const FRAME = FlowSymbols.FRAME * FlowSymbols.SCALE;
 const CHOICE = { along: FlowSymbols.CHOICE_ALONG * FlowSymbols.SCALE, across: FlowSymbols.CHOICE_ACROSS * FlowSymbols.SCALE };
-const CHOICES = new Set<FlowSymbolKind>(['mux', 'merge', 'control-merge', 'select', 'branch']);
+const CHOICES = new Set<FlowSymbolKind>(['mux', 'merge', 'control-merge', 'select', 'branch', 'spec-branch']);
+/** The pins each kind has on its side edge, in the order it gives them. */
+const SIDE: Partial<Record<FlowSymbolKind, string[]>> = {
+    mux: ['operand 0'], select: ['operand 0'], branch: ['operand 0'], 'control-merge': ['result 1'],
+    'spec-branch': ['operand 0'], tap: ['result 1'], 'stand-in': ['operand 1', 'operand 2'],
+    share: ['operand 4', 'result 2', 'result 3'],
+    speculator: ['result 1', 'result 2', 'result 3'],
+    'spec-save': ['operand 1'], 'spec-commit': ['operand 1'], 'spec-save-commit': ['operand 1', 'operand 2']
+};
 
 const spec = (kind: FlowSymbolKind, direction: FlowDirection, extra: Record<string, unknown> = {}) =>
-    FlowSymbols.spec({ symbol: kind, ...extra }, COUNTS[kind][0], COUNTS[kind][1], direction)!;
+    FlowSymbols.spec({ symbol: kind, ...FIELDS[kind], ...extra }, COUNTS[kind][0], COUNTS[kind][1], direction)!;
 
 function pointsOf(s: FlowShape): Array<[number, number]> {
     switch (s.shape) {
@@ -49,7 +64,7 @@ function pointsOf(s: FlowShape): Array<[number, number]> {
 
 describe('flow symbols', () => {
     it('list every kind, each in a family', () => {
-        expect(FlowSymbols.KINDS).toHaveLength(29);
+        expect(FlowSymbols.KINDS).toHaveLength(45);
         expect(Object.keys(COUNTS).sort()).toEqual([...FlowSymbols.KINDS].sort());
     });
 
@@ -140,9 +155,14 @@ describe('flow symbols', () => {
         // Up to two pins a row, and the shortest text.
         const few: Partial<Record<FlowSymbolKind, [number, number]>> = {
             fork: [1, 2], 'lazy-fork': [1, 2], join: [2, 1], blocker: [2, 1], mux: [3, 1], select: [3, 1], merge: [2, 1],
-            end: [2, 0], instance: [2, 2]
+            end: [2, 0], instance: [2, 2], first: [2, 1], race: [2, 1], 'stand-in': [2, 1]
         };
-        const grown = new Set<FlowSymbolKind>(['memory', 'load-store-queue', 'ram', 'instance', 'end']);
+        // A share is a mux over a branch, a speculator and a save and commit
+        // have more pins on the side than one frame holds, and a priority
+        // names its inputs in a row of its block.
+        const grown = new Set<FlowSymbolKind>([
+            'memory', 'load-store-queue', 'ram', 'instance', 'end', 'share', 'speculator', 'spec-save-commit', 'priority'
+        ]);
         for (const kind of FlowSymbols.KINDS) {
             if (grown.has(kind)) continue;
             const [ins, outs] = few[kind] ?? COUNTS[kind];
@@ -160,7 +180,7 @@ describe('flow symbols', () => {
     });
 
     it('bring the select, the condition and the index in halfway along the side', () => {
-        for (const kind of ['mux', 'select', 'control-merge', 'branch'] as FlowSymbolKind[]) {
+        for (const kind of ['mux', 'select', 'control-merge', 'branch', 'spec-branch', 'tap', 'spec-save', 'spec-commit'] as FlowSymbolKind[]) {
             for (const direction of DIRECTIONS) {
                 const s = spec(kind, direction);
                 const side = s.pins.find(p => p.onSide)!;
@@ -174,11 +194,312 @@ describe('flow symbols', () => {
         const sides = (kind: FlowSymbolKind, direction: FlowDirection) =>
             spec(kind, direction).pins.filter(p => p.onSide).map(p => `${p.of} ${p.index} ${p.side}`);
         for (const kind of FlowSymbols.KINDS) {
-            const expected = kind === 'mux' || kind === 'select' || kind === 'branch' ? 'operand 0'
-                : kind === 'control-merge' ? 'result 1' : undefined;
-            expect(sides(kind, 'DOWN'), kind).toEqual(expected ? [`${expected} EAST`] : []);
-            expect(sides(kind, 'RIGHT'), kind).toEqual(expected ? [`${expected} SOUTH`] : []);
+            const expected = SIDE[kind] ?? [];
+            expect(sides(kind, 'DOWN'), kind).toEqual(expected.map(p => `${p} EAST`));
+            expect(sides(kind, 'RIGHT'), kind).toEqual(expected.map(p => `${p} SOUTH`));
         }
+    });
+
+    it('spread several pins along the side, in their order, clear of the ends', () => {
+        for (const kind of ['stand-in', 'share', 'speculator', 'spec-save-commit'] as FlowSymbolKind[]) {
+            const s = spec(kind, 'DOWN');
+            const along = s.pins.filter(p => p.onSide).map(p => p.y);
+            expect(along.length, kind).toBeGreaterThan(1);
+            expect([...along].sort((a, b) => a - b), kind).toEqual(kind === 'share' ? [along[1], along[2], along[0]] : along);
+            expect(Math.min(...along), kind).toBeGreaterThanOrEqual(FlowSymbols.PIN_MARGIN * FlowSymbols.SCALE);
+            expect(Math.max(...along), kind).toBeLessThanOrEqual(s.height - FlowSymbols.PIN_MARGIN * FlowSymbols.SCALE);
+            for (let k = 1; k < along.length; k++) {
+                const sorted = [...along].sort((a, b) => a - b);
+                expect(sorted[k] - sorted[k - 1], kind).toBeCloseTo(FlowSymbols.PIN_PITCH * FlowSymbols.SCALE);
+            }
+        }
+    });
+
+    it('draw a first, a priority and a race as a rounded block with its letter in italics', () => {
+        const letterOf = (kind: FlowSymbolKind) => spec(kind, 'DOWN').shapes.find(t => t.shape === 'text' && t.classes.includes('flow-italic'));
+        expect(letterOf('first')).toMatchObject({ text: 'F', level: 'name' });
+        expect(letterOf('priority')).toMatchObject({ text: 'P', level: 'name' });
+        expect(letterOf('race')).toMatchObject({ text: 'R', level: 'name' });
+        for (const kind of ['first', 'priority', 'race'] as FlowSymbolKind[]) {
+            for (const direction of DIRECTIONS) {
+                const s = spec(kind, direction);
+                expect(s.family).toBe('choice');
+                const body = s.shapes.find(t => t.shape === 'rect' && t.classes.includes('flow-body')) as Extract<FlowShape, { shape: 'rect' }>;
+                expect(body.rx, `${kind} ${direction}`).toBe(5 * FlowSymbols.SCALE);
+                // Every input on the input edge, the one output on the output edge.
+                expect(s.pins.filter(p => p.onSide), `${kind} ${direction}`).toHaveLength(0);
+                expect(s.pins.filter(p => p.of === 'result'), `${kind} ${direction}`).toHaveLength(1);
+            }
+        }
+        const marks = (kind: FlowSymbolKind, cls: string, extra = {}) => spec(kind, 'DOWN', extra).shapes.filter(t => t.classes.includes(cls)).length;
+        // The flags of a race, its last inputs, end in a dot. A first has none.
+        expect(marks('race', 'flow-dot')).toBe(2);
+        expect(marks('race', 'flow-dot', { group: 0 })).toBe(0);
+        // Every input of a race may be a flag. A group that is no count of
+        // its inputs draws none, as a producer that sent no group would.
+        expect(marks('race', 'flow-dot', { group: 3 })).toBe(3);
+        expect(marks('race', 'flow-dot', { group: 9 })).toBe(0);
+        expect(marks('race', 'flow-dot', { group: 1.5 })).toBe(0);
+        expect(marks('race', 'flow-dot', { group: -1 })).toBe(0);
+        expect(marks('race', 'flow-dot', { group: 'x' })).toBe(0);
+        expect(marks('first', 'flow-dot')).toBe(0);
+        // The dots sit on the input edge of the block, at the last two pins.
+        const race = spec('race', 'DOWN');
+        const dots = race.shapes.filter(t => t.shape === 'circle' && t.classes.includes('flow-dot')) as Array<Extract<FlowShape, { shape: 'circle' }>>;
+        expect(dots.map(c => c.cx)).toEqual(race.pins.filter(p => p.of === 'operand' && p.index > 0).map(p => p.x));
+        // A first widens across its flow for its inputs and keeps its length.
+        expect(FlowSymbols.spec({ symbol: 'first' }, 5, 1, 'DOWN')!.width).toBeGreaterThan(FRAME);
+        expect(FlowSymbols.spec({ symbol: 'first' }, 5, 1, 'DOWN')!.height).toBe(FRAME);
+    });
+
+    it('name the inputs of a priority at the edge, beside their pins', () => {
+        type Text = Extract<FlowShape, { shape: 'text' }>;
+        const namesOf = (direction: FlowDirection) => spec('priority', direction).shapes
+            .filter(t => t.shape === 'text' && t.classes.includes('flow-tiny')) as Text[];
+        const bodyOf = (direction: FlowDirection) => spec('priority', direction).shapes
+            .find(t => t.shape === 'rect' && t.classes.includes('flow-body')) as Extract<FlowShape, { shape: 'rect' }>;
+        // Down the page each name is centred under its pin, in a row below the input edge.
+        const down = spec('priority', 'DOWN');
+        expect(namesOf('DOWN').map(t => `${t.text} ${t.anchor} ${t.level}`)).toEqual(['hi middle detail', 'lo middle detail']);
+        expect(namesOf('DOWN').map(t => t.x)).toEqual([0, 1].map(k => down.pins.find(p => p.of === 'operand' && p.index === k)!.x));
+        expect(namesOf('DOWN')[0].y).toBe(namesOf('DOWN')[1].y);
+        // To the right each name starts inside the input edge, level with its pin.
+        const right = spec('priority', 'RIGHT');
+        expect(namesOf('RIGHT').map(t => `${t.text} ${t.anchor}`)).toEqual(['hi start', 'lo start']);
+        expect(namesOf('RIGHT').map(t => t.y)).toEqual([0, 1].map(k => right.pins.find(p => p.of === 'operand' && p.index === k)!.y));
+        expect(namesOf('RIGHT')[0].x).toBe(namesOf('RIGHT')[1].x);
+        expect(namesOf('RIGHT')[0].x).toBeGreaterThan(bodyOf('RIGHT').x);
+        // The letter stands clear of the names, at the size a first draws its own.
+        const letter = (direction: FlowDirection) => spec('priority', direction).shapes.find(t => t.shape === 'text' && t.classes.includes('flow-italic')) as Text;
+        expect(letter('DOWN').size).toBe((spec('first', 'DOWN').shapes.find(t => t.shape === 'text') as Text).size);
+        expect(letter('DOWN').y - letter('DOWN').size / 2).toBeGreaterThan(namesOf('DOWN')[0].y + namesOf('DOWN')[0].size / 2);
+        const nameEnd = namesOf('RIGHT')[0].x + 2 * namesOf('RIGHT')[0].size * 0.56;
+        expect(letter('RIGHT').x - letter('RIGHT').size * 0.3).toBeGreaterThan(nameEnd);
+        // The names take a row of the block: it is longer than a frame, and no wider.
+        expect([down.width, down.height]).toEqual([FRAME, FRAME + 4 * FlowSymbols.SCALE]);
+        expect([right.width, right.height]).toEqual([FRAME + 4 * FlowSymbols.SCALE, FRAME]);
+        // No bar and no arrow: the names alone tell the inputs apart.
+        expect(down.shapes.filter(t => t.classes.includes('flow-bar') || t.classes.includes('flow-fill'))).toHaveLength(0);
+    });
+
+    it('draw a tap and a stand-in as a pass with its signal on the side', () => {
+        type Circle = Extract<FlowShape, { shape: 'circle' }>;
+        const triangle = (kind: FlowSymbolKind, direction: FlowDirection, extra = {}) =>
+            spec(kind, direction, extra).shapes.filter(t => t.shape === 'polygon' && t.classes.includes('flow-body'));
+        for (const direction of DIRECTIONS) {
+            const [side, along] = direction === 'DOWN' ? ['EAST', 'y'] as const : ['SOUTH', 'x'] as const;
+            // A tap gives its second result on the side, through a ring.
+            const tap = spec('tap', direction);
+            expect(tap.family).toBe('branch');
+            expect(triangle('tap', direction)).toHaveLength(1);
+            expect(tap.pins.filter(p => p.onSide).map(p => `${p.of} ${p.index} ${p.side}`)).toEqual([`result 1 ${side}`]);
+            expect(tap.shapes.filter(t => t.classes.includes('flow-ring'))).toHaveLength(1);
+            expect(tap.shapes.filter(t => t.classes.includes('flow-dot'))).toHaveLength(0);
+            // One that says so when the token is first offered taps the base, nearer the input.
+            const early = spec('tap', direction, { variant: 'at-valid' });
+            expect(early.pins.find(p => p.onSide)![along]).toBeLessThan(tap.pins.find(p => p.onSide)![along]);
+            expect([early.width, early.height]).toEqual([tap.width, tap.height]);
+            // A stand-in takes what stops it on the side and answers 0. The
+            // triangle and the dot on it are the same however many signals
+            // stop it: the body does not stretch, and no dot lands on its tip.
+            const one = FlowSymbols.spec({ symbol: 'stand-in' }, 2, 1, direction)!;
+            const bodyOf = (s: typeof one) => s.shapes.find(t => t.shape === 'polygon' && t.classes.includes('flow-body')) as Extract<FlowShape, { shape: 'polygon' }>;
+            const dotsOf = (s: typeof one) => s.shapes.filter(t => t.classes.includes('flow-dot')) as Circle[];
+            const linesOf = (s: typeof one) => s.shapes.filter(t => t.shape === 'line') as Array<Extract<FlowShape, { shape: 'line' }>>;
+            // The one signal runs straight from its pin to the dot.
+            expect(dotsOf(one)[0][direction === 'DOWN' ? 'cy' : 'cx']).toBe(one.pins.find(p => p.onSide)![along]);
+            for (const kills of [1, 2, 3, 6]) {
+                const s = FlowSymbols.spec({ symbol: 'stand-in' }, 1 + kills, 1, direction)!;
+                expect(s.pins.filter(p => p.onSide).map(p => `${p.of} ${p.index} ${p.side}`), `${kills}`)
+                    .toEqual(Array.from({ length: kills }, (_, j) => `operand ${1 + j} ${side}`));
+                expect(s.shapes.filter(t => t.shape === 'text').map(t => (t as { text: string }).text)).toEqual(['0']);
+                expect(bodyOf(s).points, `${kills}`).toBe(bodyOf(one).points);
+                expect(dotsOf(s).map(c => [c.cx, c.cy, c.r]), `${kills}`).toEqual(dotsOf(one).map(c => [c.cx, c.cy, c.r]));
+                if (kills > 1) {
+                    // Every signal runs from its pin to the rail, which spans them all.
+                    const across = direction === 'DOWN' ? 'x' : 'y';
+                    const on = s.pins.filter(p => p.onSide);
+                    const rails = linesOf(s).filter(l => l[`${across}1`] === l[`${across}2`] && l[`${across}1`] < on[0][across] &&
+                        Math.min(l[`${along}1`], l[`${along}2`]) === on[0][along] && Math.max(l[`${along}1`], l[`${along}2`]) === on[kills - 1][along]);
+                    expect(rails, `${kills}`).toHaveLength(1);
+                    const rail = rails[0][`${across}1`];
+                    for (const p of on) {
+                        expect(linesOf(s).some(l => l[`${along}1`] === p[along] && l[`${along}2`] === p[along] &&
+                            Math.min(l[`${across}1`], l[`${across}2`]) === rail && Math.max(l[`${across}1`], l[`${across}2`]) === p[across]), `${kills} ${p.index}`).toBe(true);
+                    }
+                    // The rail stands clear of the body.
+                    const far = Math.max(...bodyOf(s).points.split(' ').map(pt => Number(pt.split(',')[direction === 'DOWN' ? 0 : 1])));
+                    expect(rail, `${kills}`).toBeGreaterThan(far);
+                }
+            }
+            // Three of them need more than one frame along the flow.
+            const three = FlowSymbols.spec({ symbol: 'stand-in' }, 4, 1, direction)!;
+            expect(direction === 'DOWN' ? three.height : three.width).toBeGreaterThan(FRAME);
+            expect(direction === 'DOWN' ? three.width : three.height).toBe(FRAME);
+        }
+        expect(FlowSymbols.spec({ symbol: 'stand-in' }, 1, 1, 'DOWN')).toBeUndefined();
+        expect(FlowSymbols.spec({ symbol: 'tap' }, 1, 1, 'DOWN')).toBeUndefined();
+    });
+
+    it('draw a stall as a die on the wire and a dead buffer as a buffer crossed out', () => {
+        for (const direction of DIRECTIONS) {
+            const stall = spec('stall', direction);
+            expect(stall.shapes.filter(t => t.classes.includes('flow-dot'))).toHaveLength(5);
+            const die = stall.shapes.find(t => t.shape === 'rect') as Extract<FlowShape, { shape: 'rect' }>;
+            expect(die.width).toBe(die.height);
+            expect(die.rx).toBe(5 * FlowSymbols.SCALE);
+            expect(stall.pins.map(p => p.of)).toEqual(['operand', 'result']);
+            // A dead buffer has the body of a buffer, an input and no output.
+            const dead = spec('dead-buffer', direction);
+            const buffer = spec('buffer', direction);
+            const bodyOf = (s: typeof dead) => s.shapes.find(t => t.shape === 'rect' && t.classes.includes('flow-body'));
+            expect(dead.family).toBe('storage');
+            expect(bodyOf(dead)).toEqual(bodyOf(buffer));
+            expect(dead.pins.map(p => `${p.of} ${p.index}`)).toEqual(['operand 0']);
+            // The stub in and the two lines of the cross.
+            expect(dead.shapes.filter(t => t.shape === 'line')).toHaveLength(3);
+        }
+        expect(FlowSymbols.spec({ symbol: 'dead-buffer' }, 1, 1, 'DOWN')).toBeUndefined();
+    });
+
+    it('draw a channel wide where its ready is stopped or its valid is shared', () => {
+        type Line = Extract<FlowShape, { shape: 'line' }>;
+        for (const direction of DIRECTIONS) {
+            for (const kind of ['no-ready', 'valid-merge'] as FlowSymbolKind[]) {
+                const s = spec(kind, direction);
+                expect(s.family, kind).toBe('bundle');
+                expect(s.shapes.filter(t => t.classes.includes('flow-body')), kind).toHaveLength(0);
+                // Each channel runs from its input pin to its output pin.
+                const channels = s.shapes.filter(t => t.shape === 'line' && t.classes.includes('flow-channel')) as Line[];
+                const ins = s.pins.filter(p => p.of === 'operand');
+                const outs = s.pins.filter(p => p.of === 'result');
+                expect(channels, kind).toHaveLength(ins.length);
+                channels.forEach((c, k) => {
+                    expect([c.x1, c.y1], `${kind} ${direction} ${k}`).toEqual([ins[k].x, ins[k].y]);
+                    expect([c.x2, c.y2], `${kind} ${direction} ${k}`).toEqual([outs[k].x, outs[k].y]);
+                });
+                // One arrow: the ready that comes back, the valid that goes over.
+                expect(s.shapes.filter(t => t.classes.includes('flow-fill')), kind).toHaveLength(1);
+            }
+            // The ready ends on a bar. The valid leaves the first channel at a dot.
+            expect(spec('no-ready', direction).shapes.filter(t => t.classes.includes('flow-bar'))).toHaveLength(1);
+            expect(spec('valid-merge', direction).shapes.filter(t => t.classes.includes('flow-dot'))).toHaveLength(1);
+            const merge = spec('valid-merge', direction);
+            const dot = merge.shapes.find(t => t.classes.includes('flow-dot')) as Extract<FlowShape, { shape: 'circle' }>;
+            const first = merge.pins.find(p => p.of === 'operand' && p.index === 0)!;
+            expect(direction === 'DOWN' ? dot.cx : dot.cy).toBe(direction === 'DOWN' ? first.x : first.y);
+        }
+    });
+
+    it('place the pins of a share from the operands its unit takes', () => {
+        // Two operations of two operands: four operands and the result of the
+        // unit come in, a result for each operation and two operands for the unit go out.
+        const pinsOf = (group: unknown, ins: number, outs: number) => FlowSymbols.spec({ symbol: 'share', group } as never, ins, outs, 'DOWN');
+        const s = pinsOf(2, 5, 4)!;
+        const at = (of: string, index: number) => s.pins.find(p => p.of === of && p.index === index)!;
+        expect([0, 1, 2, 3].map(k => at('operand', k).side)).toEqual(['NORTH', 'NORTH', 'NORTH', 'NORTH']);
+        expect([0, 1].map(k => at('result', k).side)).toEqual(['SOUTH', 'SOUTH']);
+        // The result of an operation leaves under the middle of its operands.
+        expect(at('result', 0).x).toBeCloseTo((at('operand', 0).x + at('operand', 1).x) / 2);
+        expect(at('result', 1).x).toBeCloseTo((at('operand', 2).x + at('operand', 3).x) / 2);
+        // The unit hangs off the side: its operands leave first, its result comes back after them.
+        expect([at('result', 2), at('result', 3), at('operand', 4)].every(p => p.onSide)).toBe(true);
+        expect(at('result', 2).y).toBeLessThan(at('result', 3).y);
+        expect(at('result', 3).y).toBeLessThan(at('operand', 4).y);
+        // Three operations of one operand, and one operation of one.
+        expect(pinsOf(1, 4, 4)!.pins.filter(p => p.onSide)).toHaveLength(2);
+        expect(pinsOf(1, 2, 2)!.pins.filter(p => p.onSide)).toHaveLength(2);
+        // The same pins to the right, turned over.
+        const right = FlowSymbols.spec({ symbol: 'share', group: 2 }, 5, 4, 'RIGHT')!;
+        for (const p of s.pins) {
+            const q = right.pins.find(r => r.of === p.of && r.index === p.index)!;
+            expect([q.x, q.y, q.onSide], `${p.of} ${p.index}`).toEqual([p.y, p.x, p.onSide]);
+        }
+        // A ring where an operand leaves for the unit, a dot where its result comes back.
+        expect(s.shapes.filter(t => t.classes.includes('flow-ring'))).toHaveLength(2);
+        expect(s.shapes.filter(t => t.classes.includes('flow-dot'))).toHaveLength(1);
+        // Each operation is numbered where its operands come in and where its result leaves.
+        expect(s.shapes.filter(t => t.shape === 'text').map(t => (t as { text: string }).text)).toEqual(['0', '0', '1', '1']);
+        // Counts that are not n × k + 1 in and n + k out, or no group, draw no symbol.
+        expect(pinsOf(2, 6, 4)).toBeUndefined();
+        expect(pinsOf(3, 5, 4)).toBeUndefined();
+        expect(pinsOf(undefined, 5, 4)).toBeUndefined();
+        expect(pinsOf(1.5, 5, 4)).toBeUndefined();
+        expect(pinsOf('2', 5, 4)).toBeUndefined();
+    });
+
+    it('keep the numbers of a share clear of its outline and of the pins of its unit', () => {
+        type Text = Extract<FlowShape, { shape: 'text' }>;
+        type Circle = Extract<FlowShape, { shape: 'circle' }>;
+        // About how far a digit reaches from its middle, and the room it keeps.
+        const reach = (t: Text): number => t.size * 0.5;
+        for (const [group, n] of [[1, 1], [1, 5], [2, 3], [2, 4], [3, 2], [3, 3], [4, 2]]) {
+            for (const direction of DIRECTIONS) {
+                const s = FlowSymbols.spec({ symbol: 'share', group }, n * group + 1, n + group, direction)!;
+                const where = `${n} of ${group} ${direction}`;
+                const texts = s.shapes.filter(t => t.shape === 'text') as Text[];
+                const marks = s.shapes.filter(t => t.shape === 'circle') as Circle[];
+                const body = s.shapes.find(t => t.shape === 'polygon' && t.classes.includes('flow-body')) as Extract<FlowShape, { shape: 'polygon' }>;
+                const points = body.points.split(' ').map(pt => pt.split(',').map(Number));
+                expect(texts.map(t => t.text), where).toEqual(Array.from({ length: n }, (_, i) => [String(i), String(i)]).flat());
+                expect(marks, where).toHaveLength(group + 1);
+                for (const t of texts) {
+                    // No ring and no dot of the unit touches a number.
+                    for (const m of marks) {
+                        expect(Math.hypot(m.cx - t.x, m.cy - t.y), `${where} ${t.text}`).toBeGreaterThan(m.r + reach(t));
+                    }
+                    // No slope of the outline cuts a number: where the
+                    // outline crosses the line the number stands on, it is
+                    // further out than the number reaches.
+                    const along = direction === 'DOWN' ? 1 : 0, across = 1 - along;
+                    const at = [t.x, t.y];
+                    const crossings: number[] = [];
+                    points.forEach((a, i) => {
+                        const b = points[(i + 1) % points.length];
+                        if ((a[along] - at[along]) * (b[along] - at[along]) < 0) {
+                            crossings.push(a[across] + ((b[across] - a[across]) * (at[along] - a[along])) / (b[along] - a[along]));
+                        }
+                    });
+                    expect(crossings, `${where} ${t.text}`).toHaveLength(2);
+                    expect(Math.min(...crossings) + reach(t), `${where} ${t.text}`).toBeLessThan(at[across]);
+                    expect(Math.max(...crossings) - reach(t), `${where} ${t.text}`).toBeGreaterThan(at[across]);
+                }
+            }
+        }
+    });
+
+    it('draw a token that is a guess as a ring and one that is not as a dot, in every unit of a speculation', () => {
+        const count = (kind: FlowSymbolKind, cls: string) => spec(kind, 'DOWN').shapes.filter(t => t.shape === 'circle' && t.classes.includes(cls)).length;
+        for (const kind of ['speculator', 'spec-save', 'spec-commit', 'spec-save-commit', 'spec-branch', 'spec-tag'] as FlowSymbolKind[]) {
+            expect(spec(kind, 'DOWN').family, kind).toBe('spec');
+        }
+        // A commit makes a dot of a ring. Its other dot is where the control comes in.
+        expect([count('spec-commit', 'flow-ring'), count('spec-commit', 'flow-dot')]).toEqual([1, 2]);
+        // A save keeps a dot, a save and commit a ring and a dot, each in a slot.
+        expect([count('spec-save', 'flow-ring'), count('spec-save', 'flow-dot')]).toEqual([0, 2]);
+        expect([count('spec-save-commit', 'flow-ring'), count('spec-save-commit', 'flow-dot')]).toEqual([1, 3]);
+        // A speculator gives a token that is a guess: a ring around a question mark,
+        // and a ring where each of its three answers leaves the side.
+        expect(count('speculator', 'flow-ring')).toBe(4);
+        expect(spec('speculator', 'DOWN').shapes.filter(t => t.shape === 'text').map(t => (t as { text: string }).text)).toEqual(['?']);
+        // A tag marks the tokens it passes as none: a dot, in the shape of a width change that widens.
+        expect([count('spec-tag', 'flow-ring'), count('spec-tag', 'flow-dot')]).toEqual([0, 1]);
+        const quad = (kind: FlowSymbolKind, extra = {}) => (spec(kind, 'DOWN', extra).shapes.find(t => t.shape === 'polygon') as { points: string }).points;
+        expect(quad('spec-tag')).toBe(quad('width', { variant: 'widen', to: '' }));
+        // The control of a save and of a commit comes in on the side, and the two of a save and commit.
+        for (const direction of DIRECTIONS) {
+            const side = direction === 'DOWN' ? 'EAST' : 'SOUTH';
+            expect(spec('spec-save', direction).pins.filter(p => p.onSide).map(p => `${p.of} ${p.index} ${p.side}`)).toEqual([`operand 1 ${side}`]);
+            expect(spec('spec-commit', direction).pins.filter(p => p.onSide).map(p => `${p.of} ${p.index} ${p.side}`)).toEqual([`operand 1 ${side}`]);
+            expect(spec('spec-save-commit', direction).pins.filter(p => p.onSide).map(p => `${p.of} ${p.index} ${p.side}`))
+                .toEqual([`operand 1 ${side}`, `operand 2 ${side}`]);
+            expect(spec('speculator', direction).pins.filter(p => p.onSide).map(p => `${p.of} ${p.index} ${p.side}`))
+                .toEqual([1, 2, 3].map(k => `result ${k} ${side}`));
+        }
+        // A speculating branch sends the ring one way and the dot the other, where a branch writes T and F.
+        expect(spec('spec-branch', 'DOWN').shapes.filter(t => t.shape === 'text')).toHaveLength(0);
+        expect([count('spec-branch', 'flow-ring'), count('spec-branch', 'flow-dot')]).toEqual([1, 2]);
+        expect(spec('branch', 'DOWN').shapes.filter(t => t.shape === 'text').map(t => (t as { text: string }).text)).toEqual(['T', 'F']);
     });
 
     it('draw a flow to the right as the flow down the page turned over', () => {
@@ -358,7 +679,7 @@ describe('flow symbols', () => {
     });
 
     it('draw no symbol for an unknown kind or for counts it cannot draw', () => {
-        expect(FlowSymbols.spec({ symbol: 'race' }, 2, 1, 'DOWN')).toBeUndefined();
+        expect(FlowSymbols.spec({ symbol: 'no-such-kind' }, 2, 1, 'DOWN')).toBeUndefined();
         expect(FlowSymbols.spec({ symbol: 'toString' }, 0, 0, 'DOWN')).toBeUndefined();
         expect(FlowSymbols.spec({ symbol: 'mux' }, 1, 1, 'DOWN')).toBeUndefined();
         expect(FlowSymbols.spec({ symbol: 'select' }, 2, 1, 'DOWN')).toBeUndefined();

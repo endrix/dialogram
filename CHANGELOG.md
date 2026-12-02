@@ -15,6 +15,41 @@ platform API version.
   The ram is drawn as the stack of a load, longer, with its shape (`text`)
   after it, and it says `ram` when no shape is given. A product on an older
   platform gets no spec for the kind and draws its node as before.
+- **Sixteen more flow symbols**, which makes 45 kinds. A product that names
+  none of them draws as before, and no drawing of the 29 kinds changes.
+  - Decisions, in the choice family: `first`, `priority` and `race` are a
+    rounded block with an italic F, P or R. A priority names its inputs `hi`
+    and `lo` at the edge beside their pins, in a block a little longer than a
+    frame. The flags of a race, its last operands, end in a dot as a
+    condition does. `share` is a mux over a branch, for a unit that several
+    operations take turns on: the unit hangs off the side at the waist. Each
+    operation is numbered in a band at either end, clear of the slopes and of
+    the pins of the unit.
+  - A pass that does one more thing, in the branch family: `tap` gives a
+    second result out of its side when a token passes (`variant: 'at-valid'`
+    taps the base, for one that says so when the token is first offered),
+    `stand-in` takes what stops it on the side and answers 0, and `stall` is
+    a die on the wire, for one that holds a token back at random. Several
+    signals that stop a stand-in meet on a rail beside it, which ends in the
+    dot one signal would.
+  - `dead-buffer`, in the storage family: a buffer crossed out, with an input
+    and no output.
+  - Channels, in the bundle family: `no-ready` draws a channel wide with its
+    ready coming back to a bar, and `valid-merge` two channels with the valid
+    of the first going over to the second.
+  - Speculation, a family of its own, `spec`: `speculator`, `spec-save`,
+    `spec-commit`, `spec-save-commit`, `spec-branch` and `spec-tag`. A token
+    that is a guess is a ring and one that is not a dot. The family is purple
+    (`flow-spec` in `flow-symbols.css`), the chart colour that forks and joins
+    have and show on no body.
+  - `FlowDepiction.group` is new: the flags of a race, and the operands of
+    the unit a share serves. A share needs it, since its pins follow from it
+    (`n` operations of `group` operands give `n × group + 1` operands and
+    `n + group` results), and gets no spec without it or with other counts.
+    A race whose `group` is no count of its operands draws no flag.
+  - A symbol with several pins on its side spreads them along it, a pin pitch
+    apart: the signals that stop a stand-in, the unit of a share, the three
+    answers of a speculator, the two controls of a save and commit.
 - **Find in the diagram.** The palette's loupe opens a box at the top of
   the palette that finds nodes in the model, not in the drawing, so a node
   off screen or too small to be drawn at the zoom is found too. It matches a

@@ -23,7 +23,7 @@ const css = readFileSync(path.join(here, '../src/flow-symbols.css'), 'utf8');
 /** A count each kind draws, the least it takes but one result for a fork. */
 function counts(kind: string): [number, number] {
     for (let ins = 0; ins < 6; ins++) {
-        for (let outs = 0; outs < 4; outs++) {
+        for (let outs = 0; outs < 6; outs++) {
             if (FlowSymbols.fits(kind as never, ins, outs)) {
                 return [ins, outs];
             }
@@ -37,7 +37,8 @@ describe('flow symbol views', () => {
         for (const kind of FlowSymbols.KINDS) {
             for (const direction of ['DOWN', 'RIGHT'] as FlowDirection[]) {
                 const [ins, outs] = counts(kind);
-                const spec = FlowSymbols.spec({ symbol: kind, glyph: '+', text: 'x' }, ins, outs, direction)!;
+                // A share says how many operands its unit takes: one, for two operations.
+                const spec = FlowSymbols.spec({ symbol: kind, glyph: '+', text: 'x', group: 1 }, ins, outs, direction)!;
                 const g = renderFlowSymbol(spec) as unknown as Drawn;
                 expect(g.tag).toBe('g');
                 expect(g.props.class).toMatchObject({ 'flow-symbol': true, [`flow-${spec.family}`]: true, [`flow-kind-${kind}`]: true });
@@ -72,9 +73,10 @@ describe('flow symbol views', () => {
         }
     });
 
-    it('tint the six families from the theme chart colours', () => {
+    it('tint the seven families from the theme chart colours', () => {
         const tinted = [...css.matchAll(/\.flow-symbol\.flow-([a-z]+) \{ --flow-body: color-mix\(in srgb, var\(--vscode-charts-([a-z]+)\)/g)]
             .map(m => `${m[1]} ${m[2]}`);
-        expect(tinted).toEqual(['storage green', 'split purple', 'choice blue', 'branch yellow', 'memory red', 'constant orange']);
+        // Speculation shares purple with the forks and the joins, which have no body to tint.
+        expect(tinted).toEqual(['storage green', 'split purple', 'choice blue', 'branch yellow', 'memory red', 'constant orange', 'spec purple']);
     });
 });
