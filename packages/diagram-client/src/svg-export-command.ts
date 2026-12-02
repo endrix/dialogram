@@ -84,11 +84,30 @@ export function setSvgExportViews(next: SvgExportViews): void {
     const structure = next.structure;
     const hidden = Array.isArray(next.hiddenBelowZoom) ? next.hiddenBelowZoom : [];
     views = {
-        structure: structure && typeof structure.leaveOut === 'string' && structure.leaveOut.trim() && typeof structure.what === 'string' && structure.what.trim()
+        structure: structure && isSelector(structure.leaveOut) && typeof structure.what === 'string' && structure.what.trim()
             ? { leaveOut: structure.leaveOut, what: structure.what }
             : undefined,
         hiddenBelowZoom: hidden.filter(each => typeof each?.what === 'string' && each.what.trim() !== '' && typeof each.zoom === 'number' && Number.isFinite(each.zoom) && each.zoom > 0)
     };
+}
+
+/**
+ * A selector the browser can match: one it cannot would fail every structure
+ * export. Without a page to ask (a test), any text that is not blank.
+ */
+function isSelector(value: unknown): value is string {
+    if (typeof value !== 'string' || !value.trim()) {
+        return false;
+    }
+    if (typeof document === 'undefined' || typeof document.createDocumentFragment !== 'function') {
+        return true;
+    }
+    try {
+        document.createDocumentFragment().querySelector(value);
+        return true;
+    } catch {
+        return false;
+    }
 }
 
 /** What the structure leaves out: the product's, else the stock views' ports. */
@@ -106,25 +125,43 @@ export interface SvgExportContext {
     container?: () => HTMLElement | null;
 }
 
-/** Each diagram's, by its dispatcher: a page may hold two (a diff's panes). */
-const contexts = new WeakMap<IActionDispatcher, SvgExportContext>();
-/** The last diagram recorded: the one the extension's command and the palette's button export. */
-let lastContext: SvgExportContext | undefined;
+/** The diagrams recorded, the last one last: a page may hold two (a diff's panes). */
+let recorded: SvgExportContext[] = [];
 
-/** Recorded by `SvgExportStartup` once the diagram's container exists; undefined forgets the last. */
+/**
+ * Recorded by `SvgExportStartup` once the diagram's container exists, again
+ * for a dispatcher already recorded. Undefined forgets them all.
+ */
 export function setSvgExportContext(next: SvgExportContext | undefined): void {
-    if (next) {
-        contexts.set(next.dispatcher, next);
-    }
-    lastContext = next;
+    recorded = next ? [...recorded.filter(each => each.dispatcher !== next.dispatcher), next] : [];
 }
 
-/** The diagram an export is of: the one `dispatcher` belongs to, else the last recorded. */
-function contextFor(dispatcher: IActionDispatcher | undefined): SvgExportContext | undefined {
-    if (!dispatcher) {
-        return lastContext;
+/** Whether the diagram is still on the page: a disposed one is no export's. */
+function isLive(context: SvgExportContext): boolean {
+    if (!context.container) {
+        return true;
     }
-    return contexts.get(dispatcher) ?? { dispatcher, root: () => undefined };
+    return context.container()?.isConnected !== false;
+}
+
+/**
+ * The diagram an export is of: the one `dispatcher` belongs to, else the one
+ * whose element holds `from` (the button pressed), else the last recorded
+ * that is still on the page. A dispatcher never recorded gets a context of
+ * its own, with no root: its view is not moved, as it could not be put back.
+ */
+function contextFor(dispatcher: IActionDispatcher | undefined, from?: Element | null): SvgExportContext | undefined {
+    recorded = recorded.filter(isLive);
+    if (dispatcher) {
+        return recorded.find(each => each.dispatcher === dispatcher) ?? { dispatcher, root: () => undefined };
+    }
+    if (from) {
+        const holding = recorded.find(each => each.container?.()?.contains(from));
+        if (holding) {
+            return holding;
+        }
+    }
+    return recorded[recorded.length - 1];
 }
 
 /** The model's root, or undefined where there is none yet. */
@@ -219,7 +256,7 @@ function currentZoom(context: SvgExportContext | undefined): number | undefined 
     if (typeof zoom === 'number' && Number.isFinite(zoom) && zoom > 0) {
         return zoom;
     }
-    const scale = renderedDiagram()?.graph.getCTM?.()?.a;
+    const scale = renderedDiagram(context?.container?.() ?? undefined)?.graph.getCTM?.()?.a;
     return typeof scale === 'number' && Number.isFinite(scale) && scale > 0 ? scale : undefined;
 }
 
@@ -266,9 +303,22 @@ function nextRender(): Promise<void> {
  * left of the view or above it is culled however large the canvas is, so the
  * whole drawing is fitted into the grown canvas, at 1:1 or less. The view the
  * reader had, its scroll and zoom, and the canvas measured afresh (the window
- * may have been resized meanwhile) are put back, whatever `run` did.
+ * may have been resized meanwhile) are put back, whatever `run` did. Where
+ * the view is not known it is not fitted, as it could not be put back.
+ *
+ * One at a time: a second export started meanwhile waits for the first to
+ * put the view back, or it would take the grown canvas for the reader's.
  */
-export async function drawingEverything<T>(run: () => T, context: SvgExportContext | undefined = lastContext): Promise<T> {
+export function drawingEverything<T>(run: () => T, context: SvgExportContext | undefined = contextFor(undefined)): Promise<T> {
+    const next = drawing.then(() => drawEverything(run, context));
+    drawing = next.then(() => undefined, () => undefined);
+    return next;
+}
+
+/** The full-detail export in progress, which the next one waits for. */
+let drawing: Promise<void> = Promise.resolve();
+
+async function drawEverything<T>(run: () => T, context: SvgExportContext | undefined): Promise<T> {
     const dispatcher = context?.dispatcher;
     const root = rootOf(context);
     const viewport = root && root.scroll && typeof root.zoom === 'number'
@@ -287,7 +337,9 @@ export async function drawingEverything<T>(run: () => T, context: SvgExportConte
     try {
         if (dispatcher) {
             await dispatcher.dispatch(InitializeCanvasBoundsAction.create({ x: 0, y: 0, width: EXPORT_CANVAS_PX, height: EXPORT_CANVAS_PX }));
-            await dispatcher.dispatch(FitToScreenAction.create([], { padding: 0, maxZoom: 1, animate: false }));
+            if (viewport) {
+                await dispatcher.dispatch(FitToScreenAction.create([], { padding: 0, maxZoom: 1, animate: false }));
+            }
         }
         await nextRender();
         return run();
@@ -324,10 +376,12 @@ export interface SvgExportTarget {
     label?: string;
     /**
      * The dispatcher of the diagram the element is in, for a page that holds
-     * more than one: that diagram is the one redrawn. The last diagram shown
-     * when absent.
+     * more than one: that diagram is the one redrawn. When absent, the
+     * diagram that holds `from`, else the last diagram shown.
      */
     dispatcher?: IActionDispatcher;
+    /** The element the export was asked from (the palette's button), which picks the diagram. */
+    from?: Element | null;
 }
 
 /**
@@ -336,20 +390,21 @@ export interface SvgExportTarget {
  * question; a failure is posted for the host to say.
  */
 export async function exportSvg(target: SvgExportTarget = {}): Promise<void> {
-    const context = contextFor(target.dispatcher);
-    const detail = await askExportDetail(currentZoom(context));
-    if (!detail) {
-        return;
-    }
+    const context = contextFor(target.dispatcher, target.from);
+    const within = context?.container?.() ?? null;
     const element = target.element;
-    const find = element ? () => element(context?.container?.() ?? null) : () => renderedDiagram()?.graph;
+    const find = element ? () => element(within) : () => renderedDiagram(within ?? undefined)?.graph;
     const label = target.label ?? diagramLabel();
-    const extract = (): ExtractedSvg | undefined => {
-        const element = find();
-        return element ? extractSvg(element, label, extractOptions(detail)) : undefined;
-    };
     let extracted: ExtractedSvg | undefined;
     try {
+        const detail = await askExportDetail(currentZoom(context));
+        if (!detail) {
+            return;
+        }
+        const extract = (): ExtractedSvg | undefined => {
+            const found = find();
+            return found ? extractSvg(found, label, extractOptions(detail)) : undefined;
+        };
         extracted = detail === 'full' ? await drawingEverything(extract, context) : extract();
     } catch (error) {
         VscodeUi.instance.post({ type: SVG_EXTRACT_FAILED, payload: { reason: error instanceof Error ? error.message : String(error) } });
@@ -384,9 +439,9 @@ export const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
  * else the SVG, at the detail the reader picks. Resolves once the message to
  * the extension is posted, or the reader has escaped the question.
  */
-export async function exportDiagram(host: DiagramSurfaceHost | undefined = mountedSurfaceHost()): Promise<void> {
+export async function exportDiagram(host: DiagramSurfaceHost | undefined = mountedSurfaceHost(), from?: Element | null): Promise<void> {
     if (!host?.exportsImage()) {
-        await exportSvg();
+        await exportSvg({ from });
         return;
     }
     let bytes: Uint8Array | undefined;

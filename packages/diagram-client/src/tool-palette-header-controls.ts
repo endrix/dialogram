@@ -305,7 +305,7 @@ function patchHeaderTools(headerTools: HTMLElement): void {
         const icon = createHeaderIcon('export');
         icon.classList.add('cal-export-svg');
         icon.onclick = () => {
-            void exportDiagram();
+            void exportDiagram(undefined, icon);
             icon.focus();
         };
         headerTools.appendChild(icon);

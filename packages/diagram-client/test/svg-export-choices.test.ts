@@ -12,14 +12,21 @@ const state = vi.hoisted(() => ({
     asked: [] as any[],
     extracted: [] as Array<{ element: unknown; label: string; options: unknown; everything: boolean; dispatched: number }>,
     dispatched: [] as any[],
-    throwOnExtract: false
+    throwOnExtract: false,
+    throwOnAsk: false
 }));
 
 vi.mock('../src/vscode-ui', () => ({
     VscodeUi: {
         instance: {
             post: (message: unknown) => { state.posted.push(message); return true; },
-            quickPick: async (options: unknown) => { state.asked.push(options); return state.pick; },
+            quickPick: async (options: unknown) => {
+                if (state.throwOnAsk) {
+                    throw new Error('VS Code API not available in webview');
+                }
+                state.asked.push(options);
+                return state.pick;
+            },
             onMessage: () => () => undefined
         }
     }
@@ -61,6 +68,7 @@ beforeEach(() => {
     state.dispatched.length = 0;
     state.pick = 'full';
     state.throwOnExtract = false;
+    state.throwOnAsk = false;
     setSvgExportViews({});
     vi.stubGlobal('document', { querySelector: (selector: string) => (selector === '.sprotty' ? container : null) });
     vi.stubGlobal('requestAnimationFrame', (callback: () => void) => setTimeout(callback, 0));
@@ -111,6 +119,17 @@ describe('the choices', () => {
         setSvgExportViews({ structure: { leaveOut: '  ', what: 'nothing' }, hiddenBelowZoom: [{ what: 'ports', zoom: -1 }, { what: '', zoom: 0.4 }, { what: 'rows', zoom: Number.NaN }] as any });
         expect(extractOptions('structure').leaveOut).toBe(STOCK_STRUCTURE.leaveOut);
         expect(detailOf(0.2, 'displayed')).toContain('no details (drawn from 80%), names (drawn from 50%).');
+    });
+
+    it('keep the stock structure for a selector the browser cannot match', () => {
+        vi.stubGlobal('document', {
+            querySelector: () => null,
+            createDocumentFragment: () => ({ querySelector: (selector: string) => { if (selector.includes(',,')) throw new SyntaxError(selector); return null; } })
+        });
+        setSvgExportViews({ structure: { leaveOut: '.mlir-port,,', what: 'ports' } });
+        expect(extractOptions('structure').leaveOut).toBe(STOCK_STRUCTURE.leaveOut);
+        setSvgExportViews({ structure: { leaveOut: '.mlir-port, foreignObject', what: 'ports and body tables' } });
+        expect(extractOptions('structure').leaveOut).toBe('.mlir-port, foreignObject');
     });
 });
 
@@ -205,6 +224,67 @@ describe('the export', () => {
         expect(grown).toBe(`${EXPORT_CANVAS_PX}px`);
         expect(own.style.width).toBe('');
         expect(second[3].newCanvasBounds).toEqual({ x: 400, y: 0, width: 400, height: 600 });
+    });
+
+    it('exports the diagram that holds the button pressed', async () => {
+        const first: any[] = [];
+        const second: any[] = [];
+        const button = {};
+        const pane = (x: number, holds: unknown) => ({
+            style: { width: '', height: '', overflow: '' },
+            isConnected: true,
+            contains: (element: unknown) => element === holds,
+            getBoundingClientRect: () => ({ x, y: 0, width: 400, height: 600 })
+        });
+        const one = pane(0, button);
+        setSvgExportContext({ dispatcher: { dispatch: async (a: unknown) => { first.push(a); } } as any, root: () => ({ id: 'one', scroll: { x: 0, y: 0 }, zoom: 1 }), container: () => one as any });
+        setSvgExportContext({ dispatcher: { dispatch: async (a: unknown) => { second.push(a); } } as any, root: () => ({ id: 'two', scroll: { x: 0, y: 0 }, zoom: 1 }), container: () => pane(400, undefined) as any });
+        let lookedIn: unknown;
+        await exportSvg({ from: button as any, element: within => { lookedIn = within; return {} as any; } });
+        expect(lookedIn).toBe(one);
+        expect(first.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'fit', 'viewport', 'initializeCanvasBounds']);
+        expect(second).toEqual([]);
+    });
+
+    it('forgets a diagram no longer on the page', async () => {
+        const gone: any[] = [];
+        setSvgExportContext({
+            dispatcher: { dispatch: async (a: unknown) => { gone.push(a); } } as any,
+            root: () => ({ id: 'gone', scroll: { x: 0, y: 0 }, zoom: 1 }),
+            container: () => ({ isConnected: false }) as any
+        });
+        await exportSvg();
+        expect(gone).toEqual([]);
+        expect(state.dispatched.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'fit', 'viewport', 'initializeCanvasBounds']);
+    });
+
+    it('does not fit a view it could not put back', async () => {
+        const unknown: any[] = [];
+        await exportSvg({ dispatcher: { dispatch: async (a: unknown) => { unknown.push(a); } } as any });
+        expect(unknown.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'initializeCanvasBounds']);
+        expect(state.extracted[0].everything).toBe(true);
+    });
+
+    it('draws one full export at a time, so the second puts back the view the reader had', async () => {
+        const widths: string[] = [];
+        const both = Promise.all([
+            exportSvg({ element: () => { widths.push(container.style.width); return {} as any; } }),
+            exportSvg({ element: () => { widths.push(container.style.width); return {} as any; } })
+        ]);
+        await both;
+        const one = ['initializeCanvasBounds', 'fit', 'viewport', 'initializeCanvasBounds'];
+        expect(state.dispatched.map(a => a.kind)).toEqual([...one, ...one]);
+        expect(state.dispatched[6].newViewport).toEqual({ scroll: { x: 120, y: -40 }, zoom: 0.43 });
+        expect(widths).toEqual([`${EXPORT_CANVAS_PX}px`, `${EXPORT_CANVAS_PX}px`]);
+        expect(container.style).toEqual({ width: '', height: '', overflow: '' });
+        expect(drawsEverything()).toBe(false);
+    });
+
+    it('says why when the question cannot be asked', async () => {
+        state.throwOnAsk = true;
+        await exportSvg();
+        expect(state.posted).toEqual([{ type: 'dialogram.svg.failed', payload: { reason: 'VS Code API not available in webview' } }]);
+        expect(state.dispatched).toEqual([]);
     });
 
     it('still draws everything without a dispatcher, with the element grown', async () => {
