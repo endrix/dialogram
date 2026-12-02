@@ -66,7 +66,10 @@ export interface FlowDepiction {
     slots?: number;
     /** Which signals a buffer registers: `dv` (data and valid), `r` (ready), `dvr`, or `none` (transparent). */
     cut?: string;
-    /** A width change's way: `widen`, `narrow` or `convert`. */
+    /**
+     * A width change's way: `widen`, `narrow` or `convert`. A tap that says so
+     * when the token is first offered, not when it passes: `at-valid`.
+     */
     variant?: string;
     /** A width change's result type. */
     to?: string;
@@ -284,7 +287,7 @@ export namespace FlowSymbols {
         letter(f: number, c: number, text: string, size: number): void;
         value(f: number, c: number, text: string, size?: number): void;
         label(f: number, c: number, text: string, size?: number): void;
-        tiny(f: number, c: number, text: string): void;
+        tiny(f: number, c: number, text: string, anchor?: 'middle' | 'start'): void;
     }
 
     const P = PIN_PITCH;
@@ -724,47 +727,54 @@ export namespace FlowSymbols {
                 };
             }
             case 'first':
-            case 'priority':
             case 'race': {
                 // A decision among its inputs, in a rounded block that says
-                // which by its letter. A priority waits for its first input,
-                // drawn thick as the wire a blocker waits for. The flags of a
-                // race, its last inputs, end in a dot as a condition does.
+                // which by its letter. The flags of a race, its last inputs,
+                // end in a dot as a condition does.
                 const C = across(ins, FRAME), F = FRAME;
                 // The dots of a race stand clear of the rounded corners.
                 const half = Math.max(10, ((ins - 1) * P) / 2 + (kind === 'race' ? 6 : 4));
                 const flags = kind === 'race' && typeof d.group === 'number' && Number.isFinite(d.group)
                     ? Math.min(ins, Math.max(0, Math.floor(d.group))) : 0;
-                // Design sheet: `labels` and `arrow` (a priority) and `nest` (a
-                // race) are variants to choose from, and go once one is chosen.
-                const labels = kind === 'priority' && d.variant === 'labels';
                 return {
                     F, C, pins: [...inputRow(ins, C), result(0, F, C / 2)],
                     draw: g => {
                         for (let k = 0; k < ins; k++) {
-                            g.line(0, at(k, ins, C), S, at(k, ins, C), ...(kind === 'priority' && k === 0 && !labels ? ['flow-thick'] : []));
+                            g.line(0, at(k, ins, C), S, at(k, ins, C));
                         }
                         g.line(F - S, C / 2, F, C / 2);
                         g.rect(S, C / 2 - half, F - S, C / 2 + half, 'round', 'flow-body');
-                        if (kind === 'priority' && !labels) {
-                            if (d.variant === 'arrow') {
-                                g.poly([[S + 1.5, at(0, ins, C)], [S - 3.5, at(0, ins, C) - 3], [S - 3.5, at(0, ins, C) + 3]], 'flow-fill');
-                            } else {
-                                // The bar of a join: this input is waited for.
-                                g.bar(S - 2.6, at(0, ins, C) - 3.6, S, at(0, ins, C) + 3.6);
-                            }
-                        }
-                        if (kind === 'race' && d.variant === 'nest') {
-                            g.rect(S + 2.5, C / 2 - half + 2.5, F - S - 2.5, C / 2 + half - 2.5, 'round', 'flow-line', 'flow-thin');
-                        }
                         for (let k = ins - flags; k < ins; k++) {
                             g.dot(S, at(k, ins, C), 2.4);
                         }
-                        if (labels) {
-                            g.tiny(S + 3.6, at(0, ins, C), 'hi');
-                            g.tiny(S + 3.6, at(1, ins, C), 'lo');
+                        g.letter(F / 2, C / 2, kind === 'first' ? 'F' : 'R', 13);
+                    }
+                };
+            }
+            case 'priority': {
+                // The rounded block of a decision, with a P. Its two inputs
+                // are told apart by name at the edge, beside their pins: under
+                // them down the page, after them to the right. The names take
+                // a row of the block, so it is a little longer than a frame
+                // and the letter keeps its size.
+                const C = across(2, FRAME), F = FRAME + 4, half = 13;
+                const names = ['hi', 'lo'];
+                return {
+                    F, C, pins: [...inputRow(2, C), result(0, F, C / 2)],
+                    draw: g => {
+                        for (let k = 0; k < 2; k++) {
+                            g.line(0, at(k, 2, C), S, at(k, 2, C));
                         }
-                        g.letter(labels ? F / 2 + 2.5 : F / 2, C / 2, kind === 'first' ? 'F' : kind === 'priority' ? 'P' : 'R', labels ? 11 : 13);
+                        g.line(F - S, C / 2, F, C / 2);
+                        g.rect(S, C / 2 - half, F - S, C / 2 + half, 'round', 'flow-body');
+                        for (let k = 0; k < 2; k++) {
+                            if (down) {
+                                g.tiny(S + 4.8, at(k, 2, C), names[k]);
+                            } else {
+                                g.tiny(S + 2.4, at(k, 2, C), names[k], 'start');
+                            }
+                        }
+                        g.letter(S + 16.4, C / 2, 'P', 13);
                     }
                 };
             }
@@ -860,17 +870,6 @@ export namespace FlowSymbols {
             case 'stall': {
                 // A wire that holds a token back at random: a die on the wire.
                 const C = FRAME, F = FRAME;
-                if (d.variant === 'dashed') {
-                    // Design sheet: a variant to choose from, a pass drawn dashed.
-                    return {
-                        F, C, pins: [operand(0, 0, C / 2), result(0, F, C / 2)],
-                        draw: g => {
-                            g.line(0, C / 2, S, C / 2);
-                            g.poly([[S, C / 2 - 10], [F - S, C / 2], [S, C / 2 + 10]], 'flow-body', 'flow-dashed');
-                            g.line(F - S, C / 2, F, C / 2);
-                        }
-                    };
-                }
                 return {
                     F, C, pins: [operand(0, 0, C / 2), result(0, F, C / 2)],
                     draw: g => {
@@ -1126,7 +1125,7 @@ export namespace FlowSymbols {
             letter: (f, c, value, size) => text(X(f, c), Y(f, c), value, size * SCALE, 'middle', 'name', 'flow-glyph', 'flow-italic'),
             value: (f, c, value, size = 10) => text(X(f, c), Y(f, c), value, size * SCALE, 'middle', 'name', 'flow-value'),
             label: (f, c, value, size = 10) => text(X(f, c), Y(f, c), value, size * SCALE, 'middle', 'name', 'flow-label'),
-            tiny: (f, c, value) => text(X(f, c), Y(f, c), value, 6.5 * SCALE, 'middle', 'detail', 'flow-tiny')
+            tiny: (f, c, value, anchor = 'middle') => text(X(f, c), Y(f, c), value, 6.5 * SCALE, anchor, 'detail', 'flow-tiny')
         };
         return g;
     }
