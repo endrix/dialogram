@@ -28,6 +28,7 @@ import { drawInSourceOrder, givenPortOrders, gportSide, onePortOrderPerDefinitio
 import { FAST_LAYOUT_OPTIONS, countLayoutElements, layoutTierFor, type LayoutGraphSize, type LayoutTier } from './layout-configurator';
 import { isRowsLayout } from '../model/group-edges';
 import { joinPinToPinEdges, splitPinToPinEdges } from './pin-to-pin-edges';
+import { LayoutRefusedError } from './elk-server/switching-elk';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -219,6 +220,12 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
                 try {
                     await this.orderPortsAgainstCrossings(root, tier);
                 } catch (e) {
+                    // A probe the engines refused is the layout refused: the
+                    // layout after it would ask the server for the same graph
+                    // and wait its timeout a second time.
+                    if (e instanceof LayoutRefusedError) {
+                        throw e;
+                    }
                     console.warn('[cal-elk] port ordering skipped:', e);
                 }
             } else if (this.portsInSourceOrder(root)) {
@@ -265,7 +272,37 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
             }
             return root;
         };
-        return run();
+        // A layout that fails leaves the diagram as it was. Before ELK is
+        // asked, the ports may have been put in another order (Free Ports, or
+        // back in the source's): they go back where they were. A layout the
+        // engines refused is told where the reader looks, once for the probe,
+        // the layout and the band of pinned groups alike. The log is not it.
+        const ports = this.portPlaces(root);
+        return run().catch(error => {
+            for (const [port, position] of ports) {
+                port.position = position;
+            }
+            if (error instanceof LayoutRefusedError && this.actionDispatcher) {
+                void Promise.resolve(this.actionDispatcher.dispatch(StatusAction.create(error.message, { severity: 'ERROR' })))
+                    .catch(e => console.warn('[cal-elk] layout status not shown:', e));
+            }
+            throw error;
+        });
+    }
+
+    /** Where every port of the diagram is drawn on its node. */
+    private portPlaces(root: GGraph): Array<[GPort, GPort['position']]> {
+        const places: Array<[GPort, GPort['position']]> = [];
+        const visit = (element: GModelElement): void => {
+            if (element instanceof GPort) {
+                places.push([element, element.position ? { ...element.position } : element.position]);
+            }
+            for (const child of element.children ?? []) {
+                visit(child);
+            }
+        };
+        visit(root);
+        return places;
     }
 
     /**

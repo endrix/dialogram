@@ -60,7 +60,7 @@ import {
     WorkflowRerouteEdgesAvoidOverlapsOperationHandler,
     WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND
 } from '../operations/reroute-edges-avoid-overlaps-handler';
-import { clearAllEdgeRoutingPoints } from '../routing/clear-edge-routes';
+import { layoutFromClearedRoutes } from '../routing/clear-edge-routes';
 import { releaseBoundaryNodeConstraints, restoreNodeLayoutOptions, runBoundaryFlowLayout } from '../operations/boundary-flow-layout';
 import { perfNow } from './graph-load-perf';
 import { type FreshNode, type NodeLink, type PlacedNode, placeBesideNeighbours, routeCrosses } from './incremental-placement';
@@ -1631,8 +1631,8 @@ export class WorkflowLayoutOperationHandler extends OperationHandler {
 
         // When a user triggers a manual auto-layout, we want ELK to fully recompute edge routing.
         // Existing routing points (from previous ELK runs or manual routing) can otherwise
-        // constrain routing and lead to stale/unstable layouts.
-        clearAllEdgeRoutingPoints(this.modelState.root);
+        // constrain routing and lead to stale/unstable layouts. They are cleared for the
+        // layout below, and put back when it does not run (layoutFromClearedRoutes).
 
         // What makes this the COMPACT layout rather than a second boundary-flow
         // one: the network's input and output pills are released from their
@@ -1645,7 +1645,7 @@ export class WorkflowLayoutOperationHandler extends OperationHandler {
         // not to one layout run, so the boundary-flow layout still gets them.
         const previousBoundaryOptions = releaseBoundaryNodeConstraints(this.modelState.root);
         try {
-            await this.layoutEngine?.layout(operation);
+            await layoutFromClearedRoutes(this.modelState.root, async () => this.layoutEngine?.layout(operation));
         } finally {
             restoreNodeLayoutOptions(this.modelState.root, previousBoundaryOptions);
         }

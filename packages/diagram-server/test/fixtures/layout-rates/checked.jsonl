@@ -1,0 +1,7 @@
+{"file":"picorv32.source.json","nodes":290,"edges":1111,"preset":"middle","passNodes":795,"cost":1739,"elkjsMs":2193,"elkjsEstimate":1503,"serverMs":1007,"serverEstimate":402}
+{"file":"picorv32.synth.json","nodes":1225,"edges":2093,"preset":"fast","passNodes":1225,"cost":6078,"elkjsMs":2340,"elkjsEstimate":2408,"serverMs":1015,"serverEstimate":550}
+{"file":"picorv32_axi_adapter.source.json","nodes":40,"edges":110,"preset":"default","passNodes":101,"cost":151,"elkjsMs":229,"elkjsEstimate":228,"serverMs":144,"serverEstimate":145}
+{"file":"picorv32_axi_adapter.synth.json","nodes":76,"edges":87,"preset":"default","passNodes":76,"cost":211,"elkjsMs":1119,"elkjsEstimate":578,"serverMs":239,"serverEstimate":139}
+{"file":"picorv32_pcpi_div.synth.json","nodes":128,"edges":188,"preset":"default","passNodes":128,"cost":670,"elkjsMs":4308,"elkjsEstimate":4081,"serverMs":582,"serverEstimate":507}
+{"file":"picorv32_pcpi_fast_mul.synth.json","nodes":55,"edges":75,"preset":"default","passNodes":55,"cost":199,"elkjsMs":344,"elkjsEstimate":528,"serverMs":78,"serverEstimate":106}
+{"file":"picorv32_pcpi_mul.synth.json","nodes":196,"edges":292,"preset":"middle","passNodes":196,"cost":638,"elkjsMs":322,"elkjsEstimate":462,"serverMs":118,"serverEstimate":110}
