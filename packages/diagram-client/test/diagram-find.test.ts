@@ -527,6 +527,13 @@ describe('the palette', () => {
         far.tools.revealFound('a');
         expect(far.dispatched[1]).toMatchObject({ kind: 'fit', elementIds: ['a'], maxZoom: 1, padding: 40 });
     });
+
+    it('fits a hit below the zoom a product reads its matches at', () => {
+        const { tools, dispatched } = palette([], 0.6);
+        tools.findReadableZoom = (): number => 0.8;
+        tools.revealFound('a');
+        expect(dispatched[1]).toMatchObject({ kind: 'fit', elementIds: ['a'] });
+    });
 });
 
 describe('the stylesheet', () => {

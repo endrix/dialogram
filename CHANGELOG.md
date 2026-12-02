@@ -21,7 +21,8 @@ platform API version.
   a scope of that name), and a node's `wf:searchDetail` tells like matches
   apart. A click, or Enter for the first row, selects the hit and centres
   it, at the zoom shown where names are drawn there, else fitted no closer
-  than 1:1. In a palette that lists tools the same text filters the tools,
+  than 1:1 (a product whose matches are read in the detail of a node says
+  that zoom, `ViewToolPalette.findReadableZoom`). In a palette that lists tools the same text filters the tools,
   as GLSP's field did. The box is `DiagramFindPanel`, its search
   `findMatches`, and its styles `diagram-find.css`.
 - **A failed build keeps the diagram.** A file that built before and fails

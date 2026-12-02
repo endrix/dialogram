@@ -209,14 +209,23 @@ export class ViewToolPalette extends ToolPalette {
         }
     }
 
+    /**
+     * The zoom from which a hit can be read where it is: the one names are
+     * drawn from. A product whose matches are read in the detail of a node
+     * (a value in a row of its body) says the zoom its detail is drawn from.
+     */
+    protected findReadableZoom(): number {
+        return NAME_ZOOM;
+    }
+
     /** Select a hit and bring it in sight, where it can be read. */
     private revealFound(id: string): void {
         void this.actionDispatcher.dispatch(SelectAction.create({ selectedElementsIDs: [id], deselectedElementsIDs: true }));
         const zoom = (this.editorContext?.modelRoot as unknown as { zoom?: unknown } | undefined)?.zoom;
-        // Centred at the zoom shown when names are drawn there, so that going
-        // through the matches does not zoom at every click. Below it, a
-        // centred hit is a box without a name: it is fitted instead.
-        void this.actionDispatcher.dispatch(typeof zoom === 'number' && zoom >= NAME_ZOOM
+        // Centred at the zoom shown when the hit can be read there, so that
+        // going through the matches does not zoom at every click. Below it,
+        // a centred hit is a box without its text: it is fitted instead.
+        void this.actionDispatcher.dispatch(typeof zoom === 'number' && zoom >= this.findReadableZoom()
             ? CenterAction.create([id], { animate: true, retainZoom: true })
             : FitToScreenAction.create([id], { padding: FIND_FIT_PADDING, maxZoom: FIND_FIT_MAX_ZOOM, animate: true }));
     }
