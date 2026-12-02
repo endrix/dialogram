@@ -528,6 +528,21 @@ export namespace WorkflowDiagramMetadata {
      */
     export const READ_ONLY_VIEW = 'wf:readOnlyView';
     /**
+     * On the root: the graph shown is the last one the file built, kept
+     * because the latest build failed. Its value is when that graph was
+     * drawn, in epoch ms. The client dims the graph under a red bar that
+     * names the error (`STALE_ERROR`), and the view is read-only while it
+     * lasts: an edit would be made to a file the graph no longer matches.
+     * The next build that succeeds draws without it, which clears the bar.
+     */
+    export const STALE_SINCE = 'wf:staleSince';
+    /**
+     * On the root of a stale graph (`STALE_SINCE`): the first error of the
+     * build that failed, as `{ message, file?, line?, column? }` (one-based
+     * line and column). The bar offers to go to its line.
+     */
+    export const STALE_ERROR = 'wf:staleError';
+    /**
      * On the root of a read-only view: what the reader can still edit in it,
      * as the producer said (`graph.meta.edits`). `transition`: the
      * transitions of its automaton, drawn from a state to a state with the

@@ -8,6 +8,19 @@ platform API version.
 
 ### Added
 
+- **A failed build keeps the diagram.** A file that built before and fails
+  to build now (a syntax error typed halfway) keeps the graph it last built
+  for the same view, dimmed under a red bar: the first error of the build
+  (`file:line:col: message`), the time the diagram shown was drawn, and "Go
+  to line N", which shows the error in the text beside the diagram. The
+  graph can still be selected, traced and opened, and is read-only while it
+  lasts. The next build that succeeds takes the bar and the dimming away. A
+  file that never built shows its failure as before. A model source marks a
+  failure with `GraphDocument.failed` (the toolkit's failure document does);
+  the root carries `wf:staleSince` and `wf:staleError`. The bar and the card
+  of a file that built nothing to draw are `GraphStatusView`, bound in the
+  base module for every product, with their own `graph-status.css`. A plain
+  open of a file takes `beside: true` in its show options.
 - **A reveal that selects a whole range.** `ctx.revealRange` (a profile's
   `onWebviewMessage` hook) takes an `endLine` and an `endColumn`, and selects
   from the start to the end: a double click on an operation selects all of

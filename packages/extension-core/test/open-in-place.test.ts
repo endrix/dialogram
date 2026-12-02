@@ -92,6 +92,16 @@ describe('an open, through the window’s own tabs', () => {
         expect(plainOpenOptions(uri('/w/cpu.py'), { jsonOpenerOptions: 'not json' })).toEqual({ viewColumn: 2 });
     });
 
+    it('shows the file beside the diagram when asked to, in the group that has it if one does', () => {
+        // "Go to line N" over a stale graph: the diagram stays in sight.
+        const beside = JSON.stringify({ selection: { start: { line: 4, character: 0 }, end: { line: 4, character: 0 } }, beside: true });
+        tabs(text('/w/cpu.py'));
+        expect(plainOpenOptions(uri('/w/cpu.py'), { jsonOpenerOptions: beside }).viewColumn).toBe(2);
+        expect(plainOpenOptions(uri('/w/absent.py'), { jsonOpenerOptions: beside }).viewColumn).toBe(vscode.ViewColumn.Beside);
+        // A column the diagram named is taken as it is.
+        expect(plainOpenOptions(uri('/w/absent.py'), { jsonOpenerOptions: JSON.stringify({ beside: true, viewColumn: 3 }) }).viewColumn).toBe(3);
+    });
+
     it('takes options sent as args as GLSP did, the JSON over them', () => {
         tabs(text('/w/cpu.py'));
         const selection = { start: { line: 3, character: 0 }, end: { line: 3, character: 0 } };

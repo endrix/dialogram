@@ -141,6 +141,8 @@ export type PyGraphDocument = {
     errors?: Array<{ message?: string; file?: string; line?: number; column?: number }>;
     hierarchy?: unknown;
     viewOptions?: unknown;
+    /** The last graph that built, kept while the file fails to (`GraphDocument.stale`). */
+    stale?: { since: number; error?: { message: string; file?: string; line?: number; column?: number } };
 };
 
 export type GModelElement = {
@@ -1674,6 +1676,20 @@ export class GraphGModelSource {
                 graphArgs[WorkflowDiagramMetadata.TRANSITION_LABELS] = labels.map(({ id, label, description }) =>
                     ({ id, label, ...(typeof description === 'string' && description.trim() !== '' ? { description: description.trim() } : {}) }));
             }
+        }
+        // The last graph that built, kept while the file fails to build
+        // (stale-graph.ts): read-only while it lasts, as an edit would be made
+        // to a file it no longer matches, with what the client's bar says.
+        const stale = doc.stale as { since?: unknown; error?: { message?: unknown } } | undefined;
+        if (stale && typeof stale.since === 'number' && Number.isFinite(stale.since)) {
+            graphArgs[WorkflowDiagramMetadata.STALE_SINCE] = stale.since;
+            if (stale.error && typeof stale.error.message === 'string' && stale.error.message.trim() !== '') {
+                graphArgs[WorkflowDiagramMetadata.STALE_ERROR] = stale.error;
+            }
+            graphArgs[WorkflowDiagramMetadata.READ_ONLY_VIEW] = true;
+            delete graphArgs[WorkflowDiagramMetadata.VIEW_EDITS];
+            delete graphArgs[WorkflowDiagramMetadata.VIEW_CREATES];
+            delete graphArgs[WorkflowDiagramMetadata.TRANSITION_LABELS];
         }
         if (doc.partial) {
             graphArgs['wf:partial'] = true;

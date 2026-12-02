@@ -496,6 +496,9 @@ export class SidecarModelSource implements DiagramModelSource {
         return {
             version: '1',
             partial: true,
+            // The build failed: a file that built before keeps that graph
+            // instead of this one (the storage's stale-graph.ts).
+            failed: true,
             errors: [{ message: normalizedMessage, file: filePath }],
             graph: {
                 id: `wf:${fallbackGraphName}`,

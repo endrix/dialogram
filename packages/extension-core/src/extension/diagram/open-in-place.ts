@@ -154,6 +154,9 @@ function isViewColumn(value: unknown): value is vscode.ViewColumn {
  * args, then the JSON in `SHOW_OPTIONS_ARG` over them, as GLSP read them) at
  * the line asked for, in that group. What is malformed is left out: a range
  * `vscode.Range` would throw on, a column VS Code has no group for.
+ *
+ * `beside: true` keeps the diagram in sight, as `revealRange` does: the file
+ * is shown in another group where it is open there, else in the group beside.
  */
 export function plainOpenOptions(uri: vscode.Uri, args: Record<string, unknown> | undefined): vscode.TextDocumentShowOptions {
     const sent: Record<string, unknown> = { ...(args ?? {}), ...(parseShowOptionsArg(args) ?? {}) };
@@ -163,5 +166,8 @@ export function plainOpenOptions(uri: vscode.Uri, args: Record<string, unknown> 
         ...(typeof sent.preserveFocus === 'boolean' ? { preserveFocus: sent.preserveFocus } : {}),
         ...(isSerializedRange(sent.selection) ? { selection: serializedRangeToVscodeRange(sent.selection) } : {})
     };
+    if (sent.beside === true && options.viewColumn === undefined) {
+        return { ...options, viewColumn: openColumnFor(uri, 'text') ?? vscode.ViewColumn.Beside };
+    }
     return inPlace(uri, 'text', options);
 }

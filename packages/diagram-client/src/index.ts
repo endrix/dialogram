@@ -58,6 +58,11 @@ export { workflowFeaturesModule } from './stock-features.module';
 // wait the webview itself starts (an action that makes the server lay the
 // diagram out again), ended by the next model unless the host speaks for it.
 export { installLoadingIndicator, LoadingIndicatorModelListener, loadingProgress } from './loading-indicator';
+// What the diagram says of a graph that is not the file's: the red bar over a
+// graph kept from the last build, the card of a file that built nothing. The
+// base module binds it; a product with a container of its own imports
+// `./graph-status.css` (diagram-client.css @imports it).
+export { GraphStatusView, STALE_GRAPH_CLASS, staleGraphOf, type StaleGraphState } from './graph-status';
 
 // ── Stock integrated chat panel (reuse/extend the shipped chat UI) ──────────
 // Paired with `./chat-panel.css` (import that stylesheet directly for the panel styles).

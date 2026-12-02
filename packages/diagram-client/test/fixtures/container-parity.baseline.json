@@ -162,6 +162,11 @@
         "service": "Symbol(stub.MouseListener)"
     },
     {
+        "impl": "GraphStatusView",
+        "op": "bindAsService",
+        "service": "Symbol(stub.IGModelRootListener)"
+    },
+    {
         "impl": "LibavoidEdgeRouter",
         "op": "bindAsService",
         "service": "Symbol(stub.IEdgeRouter)"

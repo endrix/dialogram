@@ -5,11 +5,7 @@ import { NavigateToExternalTargetAction, RequestModelAction } from '@eclipse-gls
 import { inject, injectable } from 'inversify';
 import { VscodeUi } from './vscode-ui';
 import { clientBehavior, commandId, queueTraceVisibleStorageKey } from './profile';
-import {
-    computeGraphLoadIssueOverlayState,
-    type GraphLoadError,
-    type GraphLoadIssueOverlayState
-} from './graph-load-issue-overlay';
+import { type GraphLoadError } from './graph-load-issue-overlay';
 
 const OPEN_DIAGRAM_ARG = 'cal:openDiagram';
 const NETWORK_NAME_ARG = 'cal:networkName';
@@ -119,7 +115,6 @@ type RenderMeta = {
      */
     graphIsTruncated: boolean;
     parentWorkflows: ParentWorkflowOption[];
-    renderableNodeCount: number;
     runtimeProfile?: string;
     selected: string;
     selectedRunId?: string;
@@ -244,7 +239,6 @@ export function stepperResumeRequest(
 export class WorkflowNavigationUi {
     private breadcrumbEl?: HTMLDivElement;
     private graphWarningEl?: HTMLDivElement;
-    private centerIssueEl?: HTMLDivElement;
     private fabStackEl?: HTMLDivElement;
     private debugRowEl?: HTMLDivElement;
     private debugFabEl?: HTMLButtonElement;
@@ -355,7 +349,6 @@ export class WorkflowNavigationUi {
         const graphErrors = this.parseGraphLoadErrors(args['wf:errors']);
         const graphIsTruncated = args['wf:partial'] === true;
         const isPartialGraph = graphIsTruncated || graphErrors.length > 0;
-        const renderableNodeCount = this.countRenderableNodes(root);
         const parentWorkflows = this.parseParentWorkflowOptions(args['wf:parentWorkflows'], sourceUri);
         const selected = args['wf:selectedWorkflow'] ?? args['cal:networkName'];
         const selectedRunId = typeof args['wf:selectedRunId'] === 'string' && args['wf:selectedRunId'].trim() !== ''
@@ -425,7 +418,6 @@ export class WorkflowNavigationUi {
             isPartialGraph,
             graphIsTruncated,
             parentWorkflows,
-            renderableNodeCount,
             runtimeProfile,
             selected,
             selectedRunId,
@@ -523,17 +515,10 @@ export class WorkflowNavigationUi {
         // floating button stack (bottom-right, above the chat FAB).
         this.renderFabs(sourceUri, stack, meta);
 
-        // Partial-graph warning is a small floating chip (top-center).
+        // Partial-graph warning is a small floating chip (top-center). The
+        // card of a graph with nothing to draw is the platform's, for every
+        // product (graph-status.ts).
         this.renderGraphWarning(meta);
-
-        this.renderCenterIssueOverlay(
-            computeGraphLoadIssueOverlayState({
-                isPartialGraph: meta.isPartialGraph,
-                graphErrors: meta.graphErrors,
-                renderableNodeCount: meta.renderableNodeCount
-            }),
-            meta.graphErrors
-        );
     }
 
     /**
@@ -650,53 +635,6 @@ export class WorkflowNavigationUi {
         }
         this.breadcrumbEl.replaceChildren(this.buildBreadcrumbEl(sourceUri, stack, selectedRunId));
         this.breadcrumbEl.hidden = false;
-    }
-
-    private renderCenterIssueOverlay(
-        issue: GraphLoadIssueOverlayState | undefined,
-        graphErrors: GraphLoadError[]
-    ): void {
-        if (!issue) {
-            if (this.centerIssueEl) {
-                this.centerIssueEl.remove();
-                this.centerIssueEl = undefined;
-            }
-            return;
-        }
-
-        if (!this.centerIssueEl) {
-            const overlay = document.createElement('div');
-            overlay.className = 'workflow-center-issue-overlay';
-            overlay.id = 'workflow-center-issue-overlay';
-            document.body.appendChild(overlay);
-            this.centerIssueEl = overlay;
-        }
-
-        const card = document.createElement('div');
-        card.className = 'workflow-center-issue-card';
-        if (graphErrors.length > 0) {
-            card.title = graphErrors.map(error => this.describeGraphLoadError(error)).join('\n');
-        }
-
-        const title = document.createElement('div');
-        title.className = 'workflow-center-issue-title';
-        title.textContent = issue.title;
-
-        const body = document.createElement('div');
-        body.className = 'workflow-center-issue-body';
-        body.textContent = issue.message;
-
-        card.appendChild(title);
-        card.appendChild(body);
-
-        if (issue.hint) {
-            const hint = document.createElement('div');
-            hint.className = 'workflow-center-issue-hint';
-            hint.textContent = issue.hint;
-            card.appendChild(hint);
-        }
-
-        this.centerIssueEl.replaceChildren(card);
     }
 
     private requestModel(
@@ -1082,33 +1020,6 @@ export class WorkflowNavigationUi {
             }
         }
         return out;
-    }
-
-    private countRenderableNodes(root: unknown): number {
-        const stack: unknown[] = Array.isArray((root as any)?.children)
-            ? [...((root as any).children as unknown[])]
-            : [];
-        let count = 0;
-
-        while (stack.length > 0) {
-            const current = stack.pop() as any;
-            if (!current || typeof current !== 'object') {
-                continue;
-            }
-
-            const type = typeof current.type === 'string' ? current.type : '';
-            if (type.startsWith('node')) {
-                count += 1;
-            }
-
-            if (Array.isArray(current.children)) {
-                for (const child of current.children) {
-                    stack.push(child);
-                }
-            }
-        }
-
-        return count;
     }
 
     private parseGraphLoadErrors(raw: unknown): GraphLoadError[] {

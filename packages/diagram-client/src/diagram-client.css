@@ -18,6 +18,7 @@
 @import './zoom-detail.css';
 @import './flow-symbols.css';
 @import './selection-links.css';
+@import './graph-status.css';
 @import './floating-buttons.css';
 @import './hierarchy-outline.css';
 
@@ -95,53 +96,6 @@
 
 .workflow-graph-warning[hidden] {
     display: none;
-}
-
-.workflow-center-issue-overlay {
-    position: fixed;
-    inset: 0;
-    z-index: 980;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 24px;
-    pointer-events: none;
-}
-
-.workflow-center-issue-card {
-    width: min(760px, 86vw);
-    max-height: 68vh;
-    overflow: hidden;
-    border-radius: 10px;
-    border: 1px solid color-mix(in srgb, var(--vscode-inputValidation-errorBorder, #f14c4c) 70%, transparent);
-    background: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 92%, transparent);
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
-    color: var(--vscode-foreground);
-    padding: 14px 16px;
-}
-
-.workflow-center-issue-title {
-    font-family: var(--vscode-font-family);
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--vscode-inputValidation-errorForeground, var(--vscode-editorError-foreground, #f14c4c));
-}
-
-.workflow-center-issue-body {
-    margin-top: 8px;
-    font-family: var(--vscode-font-family);
-    font-size: 12px;
-    line-height: 1.45;
-    color: var(--vscode-foreground);
-    white-space: pre-wrap;
-}
-
-.workflow-center-issue-hint {
-    margin-top: 10px;
-    font-family: var(--vscode-font-family);
-    font-size: 11px;
-    line-height: 1.4;
-    color: var(--vscode-descriptionForeground, var(--vscode-foreground));
 }
 
 .workflow-wf-breadcrumbs {
