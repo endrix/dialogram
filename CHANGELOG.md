@@ -8,6 +8,13 @@ platform API version.
 
 ### Added
 
+- **A `ram` flow symbol.** The flow symbols (`FlowSymbols`, the dataflow
+  pictograms a product draws a node as) have a 29th kind, `ram`, in the
+  memory family: a memory itself, with no operand and one result. `memory`
+  stays the interface that the loads and the stores of a memory go through.
+  The ram is drawn as the stack of a load, longer, with its shape (`text`)
+  after it, and it says `ram` when no shape is given. A product on an older
+  platform gets no spec for the kind and draws its node as before.
 - **Find in the diagram.** The palette's loupe opens a box at the top of
   the palette that finds nodes in the model, not in the drawing, so a node
   off screen or too small to be drawn at the zoom is found too. It matches a
@@ -94,6 +101,10 @@ platform API version.
 
 ### Fixed
 
+- **A flow symbol whose text is not a string.** A depiction's `text`,
+  `glyph`, `mark` or `to` that is not a string (a number from a producer's
+  JSON), or is empty, counts as one not given. A number in `text` used to
+  size the symbol and place its pins at NaN, and one in `to` threw.
 - **"Beside" never opens over the diagram.** A reveal or an open with
   `beside: true` from a diagram whose group also held the text in a tab
   behind it opened the text in that group, over the diagram, since

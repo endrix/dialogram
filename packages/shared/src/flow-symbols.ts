@@ -259,6 +259,12 @@ export namespace FlowSymbols {
     const round = (v: number): number => Math.round(v * 100) / 100;
     /** A text past `max` characters, cut short with an ellipsis: a long value widens its node no further. */
     const cut = (text: string, max: number): string => (text.length > max ? text.slice(0, max - 1) + '…' : text);
+    /**
+     * A text of a depiction, or `fallback` when the producer gave none. A
+     * producer may send anything, and a value that is not a string, or an
+     * empty one, counts as none: its length would size the symbol.
+     */
+    const textOf = (value: unknown, fallback: string): string => (typeof value === 'string' && value.length > 0 ? value : fallback);
 
     const operand = (index: number, f: number, c: number, onSide = false, back = false): PinAt => ({ of: 'operand', index, onSide, back, f, c });
     const result = (index: number, f: number, c: number, onSide = false, back = false): PinAt => ({ of: 'result', index, onSide, back, f, c });
@@ -465,7 +471,7 @@ export namespace FlowSymbols {
             case 'constant': {
                 // One with no trigger (an input) is a plain value, drawn dashed.
                 const plain = ins === 0;
-                const value = cut(d.text ?? '?', 10);
+                const value = cut(textOf(d.text, '?'), 10);
                 const text = textWidth(value, 10, true);
                 const f0 = plain ? 2 : S;
                 // The value runs across a flow that runs down (the tag spans
@@ -501,7 +507,7 @@ export namespace FlowSymbols {
                 };
             }
             case 'instance': {
-                const label = cut(d.text ?? 'instance', 24);
+                const label = cut(textOf(d.text, 'instance'), 24);
                 const n = Math.max(ins, outs, 1);
                 // Across to the right the double sides stand beside the name and take its room.
                 const base = room(textWidth(label, 10) + (down ? 22 : 32), FRAME, across(n, FRAME));
@@ -604,7 +610,7 @@ export namespace FlowSymbols {
             case 'load-store-queue': {
                 const queue = kind === 'load-store-queue';
                 const n = Math.max(ins, outs, 2);
-                const label = cut(d.text ?? 'mem', 16);
+                const label = cut(textOf(d.text, 'mem'), 16);
                 // Across to the right the name runs between the faint lines (and the
                 // queue's band) and needs their room too.
                 const base = room(textWidth(label, 9, true) + (down ? 18 : 28 + (queue ? 7 : 0)), queue ? 44 : 36, across(n, 44));
@@ -632,13 +638,16 @@ export namespace FlowSymbols {
             case 'ram': {
                 // The memory itself, behind the interface that its loads and
                 // stores go through. It is drawn as the stack of a load and of
-                // a store, alone and larger, with its shape after it. It has no
+                // a store, alone and longer, with its shape after it. It has no
                 // input, so the body starts at the edge, as the body of a plain
                 // constant does.
-                const label = cut(d.text ?? 'ram', 16);
+                const label = cut(textOf(d.text, 'ram'), 16);
                 const text = textWidth(label, 9, true);
-                const f0 = 2, stackAt = f0 + 4, stackEnd = stackAt + 6;
-                const F = down ? 36 : Math.max(36, text + 28);
+                const f0 = 2, stackAt = f0 + 3, stackEnd = stackAt + 6;
+                // Down the page the stack and the shape under it fill the one
+                // frame. To the right the shape stands beside the stack and
+                // takes its room along the flow.
+                const F = down ? FRAME : Math.max(FRAME, text + 28);
                 const C = down ? Math.max(FRAME, text + 12) : FRAME;
                 // A word is at most twice as long as in a load.
                 const half = Math.min(C / 2 - 5, 14);
@@ -655,7 +664,7 @@ export namespace FlowSymbols {
                 };
             }
             case 'operator': {
-                const glyph = d.glyph ?? '?';
+                const glyph = textOf(d.glyph, '?');
                 const n = ins, C = across(n, FRAME), F = FRAME, R = 12;
                 const pins = [...inputRow(n, C), result(0, F, C / 2)];
                 return {
@@ -668,12 +677,12 @@ export namespace FlowSymbols {
                         }
                         g.line(F / 2 + R, C / 2, F, C / 2);
                         g.circle(F / 2, C / 2, R, 'flow-body');
-                        g.glyph(F / 2, C / 2, glyph, glyph.length > 1 ? 8.5 : 15, d.mark);
+                        g.glyph(F / 2, C / 2, glyph, glyph.length > 1 ? 8.5 : 15, textOf(d.mark, ''));
                     }
                 };
             }
             case 'compare': {
-                const glyph = d.glyph ?? '?';
+                const glyph = textOf(d.glyph, '?');
                 const C = across(2, FRAME), F = FRAME, rf = 12, rc = 13.5;
                 const pins = [...inputRow(2, C), result(0, F, C / 2)];
                 return {
@@ -686,12 +695,12 @@ export namespace FlowSymbols {
                         }
                         g.line(F / 2 + rf, C / 2, F, C / 2);
                         g.poly([[F / 2 - rf, C / 2], [F / 2, C / 2 - rc], [F / 2 + rf, C / 2], [F / 2, C / 2 + rc]], 'flow-body');
-                        g.glyph(F / 2, C / 2, glyph, glyph.length > 1 ? 8 : 13, d.mark);
+                        g.glyph(F / 2, C / 2, glyph, glyph.length > 1 ? 8 : 13, textOf(d.mark, ''));
                     }
                 };
             }
             case 'width': {
-                const to = cut((d.to ?? '').replace(/[<>]/g, ''), 8);
+                const to = cut(textOf(d.to, '').replace(/[<>]/g, ''), 8);
                 // The type sits halfway along, where the slanted sides take 6 of
                 // each side's room.
                 const base = room(textWidth(to, 8, true) + 14, FRAME, FRAME);
