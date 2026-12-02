@@ -300,6 +300,37 @@ function optionOf(graph: ElkNode, name: string): string | undefined {
 }
 
 /**
+ * How a container lays its nodes out: in layers, which is what is costed, by
+ * another algorithm (a force, a tree, a box of rows), or not at all, its nodes
+ * staying where they are.
+ */
+function layoutOf(container: ElkNode): 'layered' | 'other' | 'none' {
+    const algorithm = optionOf(container, 'algorithm');
+    if (algorithm === undefined || /(^|\.)layered$/.test(algorithm)) {
+        return 'layered';
+    }
+    return /(^|\.)fixed$/.test(algorithm) ? 'none' : 'other';
+}
+
+/**
+ * The nodes of an ELK graph that another algorithm than the layered one lays
+ * out. The estimate has no rate for them: it says how many there are, and its
+ * reader decides by that ({@link LayoutEstimate.unpriced}).
+ */
+export function unpricedNodesOfElkGraph(graph: ElkNode): number {
+    let unpriced = 0;
+    const visit = (container: ElkNode): void => {
+        const children = container.children ?? [];
+        if (children.length > 0 && layoutOf(container) === 'other') {
+            unpriced += children.length;
+        }
+        children.forEach(visit);
+    };
+    visit(graph);
+    return unpriced;
+}
+
+/**
  * The passes of an ELK graph: one for each node that holds nodes, with the
  * edges between two of them. An edge is found wherever the graph declares it,
  * and an end on a port is an end on the port's node.
@@ -311,7 +342,8 @@ function optionOf(graph: ElkNode, name: string): string | undefined {
  * with no port to carry it is left out.
  *
  * A container that asks for another algorithm than the layered one (nodes
- * placed where they are, a box of rows) is no layered pass, and is not costed.
+ * placed where they are, a box of rows) is no layered pass, and is not costed
+ * ({@link unpricedNodesOfElkGraph}).
  */
 export function passesOfElkGraph(graph: ElkNode): LayoutPass[] {
     interface Place {
@@ -332,8 +364,7 @@ export function passesOfElkGraph(graph: ElkNode): LayoutPass[] {
         if (children.length === 0) {
             return;
         }
-        const algorithm = optionOf(container, 'algorithm');
-        if (algorithm === undefined || /(^|\.)layered$/.test(algorithm)) {
+        if (layoutOf(container) === 'layered') {
             const pass = passes.length;
             passes.push({ nodes: children.length, edges: [] });
             children.forEach((child, at) => {
@@ -379,17 +410,31 @@ export function passesOfElkGraph(graph: ElkNode): LayoutPass[] {
 }
 
 /**
- * The preset an ELK graph is laid out with, read off the options that carry
- * the cost (`layout-configurator.ts`): no crossing minimisation is the fast
- * preset, network-simplex placement the default one, and anything else lays
- * out at the pace of the middle preset. Read off the graph, not off its size,
- * so a graph laid out with a product's own options is costed by what it asks.
+ * The option sets a layout is priced by: the three presets of the
+ * configurator, and `untangled`, which is the default preset with the
+ * placement the Untangled and Free Ports layouts ask for
+ * (`UNTANGLED_ELK_OPTIONS`).
  */
-export function presetOfElkGraph(graph: ElkNode): LayoutTier {
+export type LayoutPreset = LayoutTier | 'untangled';
+
+/**
+ * The preset an ELK graph is laid out with, read off the options that carry
+ * the cost (`layout-configurator.ts`). No crossing minimisation is the fast
+ * preset and network-simplex placement the default one. Of the rest, a graph
+ * that keeps the order of its model is the `untangled` one, which takes about
+ * three times the middle preset, and anything else lays out at the pace of the
+ * middle preset. Read off the graph, not off its size, so that a layout that
+ * sets its own options is costed by what it asks for.
+ */
+export function presetOfElkGraph(graph: ElkNode): LayoutPreset {
     if (optionOf(graph, 'layered.crossingMinimization.strategy') === 'NONE') {
         return 'fast';
     }
-    return optionOf(graph, 'layered.nodePlacement.strategy') === 'NETWORK_SIMPLEX' ? 'default' : 'middle';
+    if (optionOf(graph, 'layered.nodePlacement.strategy') === 'NETWORK_SIMPLEX') {
+        return 'default';
+    }
+    const order = optionOf(graph, 'layered.considerModelOrder.strategy');
+    return order !== undefined && order !== 'NONE' ? 'untangled' : 'middle';
 }
 
 /** What a layout of an ELK graph is estimated to take, on each engine. */
@@ -397,9 +442,14 @@ export interface LayoutEstimate {
     /** The nodes of every pass, and the layers their edges span. */
     nodes: number;
     cost: number;
-    preset: LayoutTier;
+    preset: LayoutPreset;
     elkjsMs: number;
     serverMs: number;
+    /**
+     * The nodes another algorithm than the layered one lays out. They are in
+     * neither time: a graph of them alone is estimated at nothing.
+     */
+    unpriced: number;
 }
 
 /**
@@ -411,7 +461,7 @@ export function estimateElkLayout(
     graph: ElkNode,
     rates: Readonly<Record<LayoutEngineName, LayoutRates>> = LAYOUT_RATES[presetOfElkGraph(graph)]
 ): LayoutEstimate {
-    const estimate: LayoutEstimate = { nodes: 0, cost: 0, preset: presetOfElkGraph(graph), elkjsMs: 0, serverMs: 0 };
+    const estimate: LayoutEstimate = { nodes: 0, cost: 0, preset: presetOfElkGraph(graph), elkjsMs: 0, serverMs: 0, unpriced: unpricedNodesOfElkGraph(graph) };
     for (const pass of passesOfElkGraph(graph)) {
         const costed = costOfPass(pass);
         estimate.nodes += costed.nodes;
@@ -441,28 +491,33 @@ export function formatLayoutMs(ms: number): string {
  *
  * Fitted (`scripts/fit-layout-rates.mjs`) to the layout of 84 generated
  * dataflow networks of 30 to 10,000 nodes, from long narrow ones to ones
- * whose edges skip most of their layers, each laid out by elkjs 0.10.0 and
- * by the shipped server (ELK 0.10.0, Java 25, warm) with the options the
- * platform gives a diagram (`test/layout-rates.measure.test.ts`,
+ * whose edges skip most of their layers, and of the 24 smallest again with
+ * the Untangled options. Each was laid out by elkjs 0.10.0 and by the shipped
+ * server (ELK 0.10.0, Java 25, warm) with the options the platform gives a
+ * diagram (`test/layout-rates.measure.test.ts`,
  * `test/fixtures/layout-rates/measured.jsonl`; Node 22 on a Xeon Gold 6238T
- * at 1.9 GHz, under load). Every graph is within a factor of two of its
- * estimate, on both engines. Some of what was measured, in seconds on elkjs
- * and on the server:
+ * at 1.9 GHz, under load). Every time is within a factor of two of its
+ * estimate, on both engines, but one of 114 ms on the server that is
+ * estimated at 52 ms. Some of what was measured, in seconds on elkjs and on
+ * the server:
  *
- * | preset  | nodes  | short edges | long edges |
- * | ------- | -----: | ----------: | ---------: |
- * | default |     60 |  0.31, 0.11 |  2.2, 0.33 |
- * | default |    150 |  0.71, 0.23 |    21, 2.5 |
- * | middle  |    450 |  0.77, 0.21 |  2.8, 0.39 |
- * | middle  |  1,000 |   1.9, 0.53 |  7.3, 0.94 |
- * | fast    |  3,500 |   6.7, 1.5  |   11, 2.1  |
- * | fast    | 10,000 |  none, none |   46, 7.6  |
+ * | preset    | nodes  | short edges | long edges |
+ * | --------- | -----: | ----------: | ---------: |
+ * | default   |     60 |  0.31, 0.11 |  2.2, 0.33 |
+ * | default   |    150 |  0.71, 0.23 |    21, 2.5 |
+ * | untangled |    150 |  0.57, 0.14 |  2.6, 0.41 |
+ * | middle    |    450 |  0.77, 0.21 |  2.8, 0.39 |
+ * | middle    |  1,000 |   1.9, 0.53 |  7.3, 0.94 |
+ * | fast      |  3,500 |   6.7, 1.5  |   11, 2.1  |
+ * | fast      | 10,000 |  none, none |   46, 7.6  |
  *
  * The default preset is the one whose time the span decides: network-simplex
- * placement grows with the square of the dummy nodes. The fast preset places
- * simply, and its time follows the nodes. At 10,000 nodes elkjs gave no
- * layout of the four deepest of the six graphs, and the server none of the
- * deepest: the stack of each engine ends first, which no rate tells.
+ * placement grows with the square of the dummy nodes. Untangled keeps the
+ * order of the model and places by Brandes and Köpf, at about three times the
+ * middle preset. The fast preset places simply, and its time follows the
+ * nodes. At 10,000 nodes elkjs gave no layout of the four deepest of the six
+ * graphs, and the server none of the deepest: the stack of each engine ends
+ * first, which no rate tells.
  *
  * The rates were then checked on seven graphs they were not fitted to, the
  * modules of a RISC-V core as written and as synthesised, of 40 to 1,225
@@ -472,7 +527,7 @@ export function formatLayoutMs(ms: number): string {
  * A product whose diagrams are laid out with other options measures its own
  * rates and passes them to {@link estimatePassMs}.
  */
-export const LAYOUT_RATES: Readonly<Record<LayoutTier, Readonly<Record<LayoutEngineName, LayoutRates>>>> = {
+export const LAYOUT_RATES: Readonly<Record<LayoutPreset, Readonly<Record<LayoutEngineName, LayoutRates>>>> = {
     default: {
         elkjs: { msPerSpanUnit: 1.2, msPerSpanUnitSquared: 0.0073, msPerNode: 0, msPerNodeSquared: 0 },
         'elk-server': { msPerSpanUnit: 0, msPerSpanUnitSquared: 0.00073, msPerNode: 1.4, msPerNodeSquared: 0 }
@@ -484,5 +539,9 @@ export const LAYOUT_RATES: Readonly<Record<LayoutTier, Readonly<Record<LayoutEng
     fast: {
         elkjs: { msPerSpanUnit: 0.13, msPerSpanUnitSquared: 0, msPerNode: 1.1, msPerNodeSquared: 0.00018 },
         'elk-server': { msPerSpanUnit: 0.013, msPerSpanUnitSquared: 0, msPerNode: 0.36, msPerNodeSquared: 0.00002 }
+    },
+    untangled: {
+        elkjs: { msPerSpanUnit: 1.3, msPerSpanUnitSquared: 0, msPerNode: 1.5, msPerNodeSquared: 0 },
+        'elk-server': { msPerSpanUnit: 0.21, msPerSpanUnitSquared: 0, msPerNode: 0.66, msPerNodeSquared: 0 }
     }
 };

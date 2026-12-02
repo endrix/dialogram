@@ -1,6 +1,6 @@
 import { GPort, LayoutEngine } from '@eclipse-glsp/server';
 import { isBoundaryNodeType, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
-import { clearAllEdgeRoutingPoints } from '../routing/clear-edge-routes';
+import { layoutFromClearedRoutes } from '../routing/clear-edge-routes';
 
 /**
  * Shared boundary-flow layout routine.
@@ -205,9 +205,8 @@ export function restoreNodeLayoutOptions(
  */
 export async function runBoundaryFlowLayout(root: any, layoutEngine: LayoutEngine): Promise<void> {
     const previousLayoutOptionsByNodeId = applyBoundaryFlowLayerConstraints(root, new Set<string>(), false);
-    clearAllEdgeRoutingPoints(root);
     try {
-        await layoutEngine.layout();
+        await layoutFromClearedRoutes(root, async () => layoutEngine.layout());
     } finally {
         // Also when the layout was refused or failed: the constraints are this
         // run's, and left on the nodes they would pin the next layout too.

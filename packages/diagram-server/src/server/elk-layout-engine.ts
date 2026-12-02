@@ -220,6 +220,12 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
                 try {
                     await this.orderPortsAgainstCrossings(root, tier);
                 } catch (e) {
+                    // A probe the engines refused is the layout refused: the
+                    // layout after it would ask the server for the same graph
+                    // and wait its timeout a second time.
+                    if (e instanceof LayoutRefusedError) {
+                        throw e;
+                    }
                     console.warn('[cal-elk] port ordering skipped:', e);
                 }
             } else if (this.portsInSourceOrder(root)) {
@@ -250,18 +256,7 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
 
             // A wire from a frame's pin to another of its pins, laid out inside it.
             const splits = splitPinToPinEdges(elkGraph);
-            let result: ElkNode;
-            try {
-                result = (await (this as any).elk.layout(elkGraph)) as ElkNode;
-            } catch (error) {
-                // A layout the engines could not take leaves the diagram as it
-                // was: say why where the reader looks, the log is not it.
-                if (error instanceof LayoutRefusedError && this.actionDispatcher) {
-                    void Promise.resolve(this.actionDispatcher.dispatch(StatusAction.create(error.message, { severity: 'ERROR' })))
-                        .catch(e => console.warn('[cal-elk] layout status not shown:', e));
-                }
-                throw error;
-            }
+            const result = (await (this as any).elk.layout(elkGraph)) as ElkNode;
             joinPinToPinEdges(result, splits);
             this.applyLayout(result);
             if (pinned.length > 0) {
@@ -277,7 +272,37 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
             }
             return root;
         };
-        return run();
+        // A layout that fails leaves the diagram as it was. Before ELK is
+        // asked, the ports may have been put in another order (Free Ports, or
+        // back in the source's): they go back where they were. A layout the
+        // engines refused is told where the reader looks, once for the probe,
+        // the layout and the band of pinned groups alike. The log is not it.
+        const ports = this.portPlaces(root);
+        return run().catch(error => {
+            for (const [port, position] of ports) {
+                port.position = position;
+            }
+            if (error instanceof LayoutRefusedError && this.actionDispatcher) {
+                void Promise.resolve(this.actionDispatcher.dispatch(StatusAction.create(error.message, { severity: 'ERROR' })))
+                    .catch(e => console.warn('[cal-elk] layout status not shown:', e));
+            }
+            throw error;
+        });
+    }
+
+    /** Where every port of the diagram is drawn on its node. */
+    private portPlaces(root: GGraph): Array<[GPort, GPort['position']]> {
+        const places: Array<[GPort, GPort['position']]> = [];
+        const visit = (element: GModelElement): void => {
+            if (element instanceof GPort) {
+                places.push([element, element.position ? { ...element.position } : element.position]);
+            }
+            for (const child of element.children ?? []) {
+                visit(child);
+            }
+        };
+        visit(root);
+        return places;
     }
 
     /**

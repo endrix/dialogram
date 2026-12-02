@@ -87,7 +87,7 @@ const SUBSETS = Array.from({ length: (1 << TERMS.length) - 1 }, (_, at) => TERMS
 const rounded = rate => (rate === 0 ? 0 : Number(rate.toPrecision(2)));
 
 const table = {};
-for (const preset of ['default', 'middle', 'fast']) {
+for (const preset of ['default', 'middle', 'fast', 'untangled']) {
     for (const [engine, field] of [['elkjs', 'elkjsMs'], ['elk-server', 'serverMs']]) {
         const samples = lines
             .filter(line => line.preset === preset && typeof line[field] === 'number' && line[field] >= floor)

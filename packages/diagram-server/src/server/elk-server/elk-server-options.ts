@@ -33,8 +33,9 @@ export interface ElkServerOptions {
     javaOpts?: string;
     /**
      * How long one layout may take on the server. Past it elkjs takes the
-     * layout over when it is estimated to finish within the same time, and
-     * the layout is refused otherwise. Default 120 s.
+     * layout over when it is estimated to finish within the same time, or
+     * within a minute when the timeout is shorter, and the layout is refused
+     * otherwise. Default 120 s.
      */
     timeoutMs?: number;
 }

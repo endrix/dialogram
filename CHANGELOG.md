@@ -16,11 +16,13 @@ platform API version.
   layer an edge skips is a dummy node to ELK, which is where its time goes).
   The edges of a cycle are turned round as ELK turns them, by its greedy
   order, and a port of a container that an edge of the inside ends on is a
-  node of the pass, as it is to ELK.
+  node of the pass, as it is to ELK. Nodes another algorithm lays out (a
+  force, a tree) are in no estimate, and are counted (`unpriced`).
   `estimatePassMs` turns a pass into milliseconds with the rates of an engine,
   and `estimateElkLayout` does both for the ELK graph about to be laid out,
   with the rates of the preset the graph asks for (`LAYOUT_RATES`: elkjs and
-  the ELK server on the default, middle and fast presets). A product costs
+  the ELK server on the default, middle and fast presets, and on the default
+  one with the options of Untangled and Free Ports). A product costs
   what it has not laid out yet the same way (what opening a collapsed
   container would take): it builds the passes from its own model, says which
   edges only order the layers (`counted: false`) or run against the flow
@@ -28,8 +30,9 @@ platform API version.
   options. The rates of the platform are measured by
   `test/layout-rates.measure.test.ts` and fitted by
   `scripts/fit-layout-rates.mjs`, on 84 generated networks of 30 to 10,000
-  nodes, and checked on seven graphs of a real design. The estimate is good
-  to about a factor of two.
+  nodes and 24 of them again as Untangled lays them out, and checked on
+  seven graphs of a real design. The estimate is good to about a factor of
+  two.
 
 - **A `ram` flow symbol.** The flow symbols (`FlowSymbols`, the dataflow
   pictograms a product draws a node as) have a 29th kind, `ram`, in the
@@ -140,7 +143,9 @@ platform API version.
   with the host waiting, and both stayed on elkjs (the server takes 0.2 s
   and 2.5 s). The engines lay a graph out alike, so the diagram does not
   show which one took it. A diagram elkjs lays out within the second stays
-  on it as before. Every layout logs its estimate beside the time it took
+  on it as before, and a graph another algorithm than the layered one lays
+  out, which the estimate does not cost, still goes to the server past 150
+  nodes. Every layout logs its estimate beside the time it took
   (`[dialogram layout] elkjs: 40 nodes, 110 edges in 229 ms (estimated
   228 ms)`).
 - **A layout the ELK server did not answer is refused when elkjs would not
@@ -151,8 +156,18 @@ platform API version.
   the host, for many times that. Such a layout now fails with a
   `LayoutRefusedError`, and the diagram says on its status line that it was
   not laid out, with the estimate. A graph elkjs is estimated to finish
-  within the timeout still falls back to it, and so does every graph when
-  there is no server to ask (no Java, no jar): elkjs is all there is then.
+  within the timeout still falls back to it, or within a minute when the
+  timeout is shorter (`elkjsTakeoverMs`), and so does every graph when there
+  is no server to ask (no Java, no jar): elkjs is all there is then. A Free
+  Ports layout is refused at its probe, so the server is asked once.
+- **A layout that fails leaves the diagram as it was.** The layout commands
+  clear every edge route before ELK is asked, and Untangled and Free Ports
+  move the ports first. A layout that then failed, for any reason, left the
+  edges as straight lines and the ports in their new order, and the next
+  save kept them. The routes (`layoutFromClearedRoutes`) and the ports are
+  now put back, and the options a layout command sets for its own run are
+  taken off the nodes again in every command (the boundary-flow and
+  serpentine ones left them on).
 
 - **The palette's loupe opens find**, not GLSP's field. That field
   filtered the tools and the lines of the view options, and said "No

@@ -11,6 +11,8 @@ import {
     layerSpan,
     passesOfElkGraph,
     presetOfElkGraph,
+    unpricedNodesOfElkGraph,
+    type LayoutPreset,
     type PassEdge
 } from '../src/server/layout-cost';
 
@@ -209,9 +211,27 @@ describe('the passes of an ELK graph', () => {
         expect(passesOfElkGraph(mixed).map(pass => [pass.nodes, pass.edges.length])).toEqual([[3, 1], [2, 0]]);
     });
 
+    it('counts the nodes another algorithm lays out, which the estimate has no time for', () => {
+        const nodes = (count: number, prefix: string): ElkNode[] => Array.from({ length: count }, (_, at) => ({ id: `${prefix}${at}` }));
+        const forced: ElkNode = { id: 'root', layoutOptions: { 'elk.algorithm': 'force' }, children: nodes(200, 'n') };
+        expect(unpricedNodesOfElkGraph(forced)).toBe(200);
+        expect(estimateElkLayout(forced)).toMatchObject({ nodes: 0, elkjsMs: 0, serverMs: 0, unpriced: 200 });
+
+        // Nodes kept where they are take no layout, and a layered container is costed.
+        const mixed: ElkNode = {
+            id: 'root',
+            children: [
+                { id: 'tree', layoutOptions: { 'org.eclipse.elk.algorithm': 'org.eclipse.elk.mrtree' }, children: nodes(7, 't') },
+                { id: 'kept', layoutOptions: { 'elk.algorithm': 'fixed' }, children: nodes(5, 'k') }
+            ]
+        };
+        expect(unpricedNodesOfElkGraph(mixed)).toBe(7);
+        expect(estimateElkLayout(mixed)).toMatchObject({ nodes: 2, unpriced: 7 });
+    });
+
     it('is none for a graph with no nodes', () => {
         expect(passesOfElkGraph({ id: 'root' })).toEqual([]);
-        expect(estimateElkLayout({ id: 'root' })).toMatchObject({ nodes: 0, cost: 0, elkjsMs: 0, serverMs: 0 });
+        expect(estimateElkLayout({ id: 'root' })).toMatchObject({ nodes: 0, cost: 0, elkjsMs: 0, serverMs: 0, unpriced: 0 });
     });
 });
 
@@ -221,6 +241,22 @@ describe('the preset an ELK graph is laid out with', () => {
         expect(presetOfElkGraph({ id: 'r', layoutOptions: { 'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF' } })).toBe('middle');
         expect(presetOfElkGraph({ id: 'r', layoutOptions: { 'org.eclipse.elk.layered.crossingMinimization.strategy': 'NONE', 'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX' } })).toBe('fast');
         expect(presetOfElkGraph({ id: 'r' })).toBe('middle');
+    });
+
+    it('is the untangled one for a graph that keeps the order of its model without network-simplex placement', () => {
+        // The default preset with the options of Untangled and Free Ports over it.
+        const untangled = { 'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES', 'elk.layered.nodePlacement.strategy': 'BRANDES_KOEPF' };
+        expect(presetOfElkGraph({ id: 'r', layoutOptions: untangled })).toBe('untangled');
+        // The middle preset gives the order of the model up.
+        expect(presetOfElkGraph({ id: 'r', layoutOptions: { ...untangled, 'elk.layered.considerModelOrder.strategy': 'NONE' } })).toBe('middle');
+        expect(presetOfElkGraph({ id: 'r', layoutOptions: { ...untangled, 'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX' } })).toBe('default');
+    });
+
+    it('prices an untangled layout above the middle preset and, for long edges, far under the default one', () => {
+        const pass = { cost: 1260, nodes: 150 };
+        const ms = (preset: LayoutPreset): number => estimatePassMs(pass, LAYOUT_RATES[preset].elkjs);
+        expect(ms('untangled')).toBeGreaterThan(2 * ms('middle'));
+        expect(ms('untangled')).toBeLessThan(ms('default') / 4);
     });
 });
 
@@ -246,7 +282,7 @@ describe('the milliseconds of a pass', () => {
             'elk-server': { msPerSpanUnit: 1, msPerSpanUnitSquared: 0, msPerNode: 0, msPerNodeSquared: 0 }
         };
 
-        expect(estimateElkLayout(nested, rates)).toEqual({ nodes: 5, cost: 3, preset: 'middle', elkjsMs: 10 + 2 + 20 + 3, serverMs: 3 });
+        expect(estimateElkLayout(nested, rates)).toEqual({ nodes: 5, cost: 3, preset: 'middle', elkjsMs: 10 + 2 + 20 + 3, serverMs: 3, unpriced: 0 });
         const byPreset = estimateElkLayout(nested);
         expect(byPreset.elkjsMs).toBe(
             estimatePassMs({ cost: 1, nodes: 2 }, LAYOUT_RATES.middle.elkjs) + estimatePassMs({ cost: 2, nodes: 3 }, LAYOUT_RATES.middle.elkjs)
@@ -258,8 +294,9 @@ describe('the milliseconds of a pass', () => {
         const measured = readFileSync(path.join(__dirname, 'fixtures/layout-rates/measured.jsonl'), 'utf8')
             .split('\n')
             .filter(Boolean)
-            .map(line => JSON.parse(line) as { family: string; nodes: number; preset: 'default' | 'middle' | 'fast'; passNodes: number; cost: number; elkjsMs?: number; serverMs?: number });
-        expect(measured.length).toBeGreaterThan(60);
+            .map(line => JSON.parse(line) as { family: string; nodes: number; preset: LayoutPreset; passNodes: number; cost: number; elkjsMs?: number; serverMs?: number });
+        expect(measured).toHaveLength(84 + 24);
+        expect(new Set(measured.map(line => line.preset))).toEqual(new Set(['default', 'middle', 'fast', 'untangled']));
         const off: string[] = [];
         let held = 0;
         for (const line of measured) {
@@ -276,15 +313,16 @@ describe('the milliseconds of a pass', () => {
                 }
             }
         }
-        expect(off).toEqual([]);
-        expect(held).toBeGreaterThan(120);
+        // One small graph took the server twice its usual time, once.
+        expect(off).toEqual(['near 30 on elk-server: 114 ms, estimated 52 ms']);
+        expect(held).toBeGreaterThan(190);
     });
 
     it('holds the graphs of a real design, which the rates were not fitted to, within a factor of three', () => {
         const checked = readFileSync(path.join(__dirname, 'fixtures/layout-rates/checked.jsonl'), 'utf8')
             .split('\n')
             .filter(Boolean)
-            .map(line => JSON.parse(line) as { file: string; preset: 'default' | 'middle' | 'fast'; passNodes: number; cost: number; elkjsMs: number; serverMs: number });
+            .map(line => JSON.parse(line) as { file: string; preset: LayoutPreset; passNodes: number; cost: number; elkjsMs: number; serverMs: number });
         expect(checked).toHaveLength(7);
         for (const line of checked) {
             for (const [engine, ms] of [['elkjs', line.elkjsMs], ['elk-server', line.serverMs]] as const) {

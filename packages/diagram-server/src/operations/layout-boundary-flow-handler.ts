@@ -11,7 +11,7 @@ import {
 } from '@eclipse-glsp/server';
 import { inject, injectable, optional } from 'inversify';
 import { LayoutPersistenceService } from '../services/layout-persistence-service';
-import { clearAllEdgeRoutingPoints } from '../routing/clear-edge-routes';
+import { layoutFromClearedRoutes } from '../routing/clear-edge-routes';
 import { applyBoundaryFlowLayerConstraints, restoreNodeLayoutOptions } from './boundary-flow-layout';
 import {
     WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND,
@@ -80,10 +80,13 @@ export class WorkflowLayoutBoundaryFlowOperationHandler extends OperationHandler
 
         const previousLayoutOptionsByNodeId = applyBoundaryFlowLayerConstraints(this.modelState.root, selectedMovableNodeIds, hasSelection);
 
-        clearAllEdgeRoutingPoints(this.modelState.root);
-        await this.layoutEngine?.layout(LayoutOperation.create(operation.elementIds));
-
-        restoreNodeLayoutOptions(this.modelState.root, previousLayoutOptionsByNodeId);
+        try {
+            await layoutFromClearedRoutes(this.modelState.root, async () => this.layoutEngine?.layout(LayoutOperation.create(operation.elementIds)));
+        } finally {
+            // Also when the layout was refused or failed: the constraints are
+            // this run's, and left on the nodes they would pin the next layout.
+            restoreNodeLayoutOptions(this.modelState.root, previousLayoutOptionsByNodeId);
+        }
 
         if (hasSelection && preNodePositionsById && preEdgeRoutesById) {
             restoreUnselectedLayout(this.modelState.index, this.modelState.root, selectedMovableNodeIds, preNodePositionsById, preEdgeRoutesById);

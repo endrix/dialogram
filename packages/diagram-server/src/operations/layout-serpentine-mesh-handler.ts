@@ -75,9 +75,13 @@ export class WorkflowLayoutSerpentineMeshOperationHandler extends OperationHandl
 
         const previousGraphLayoutOptions = this.applySerpentineMeshPlacement(this.modelState.root, selectedMovableNodeIds, hasSelection);
 
-        await this.layoutEngine?.layout(LayoutOperation.create(operation.elementIds));
-
-        (this.modelState.root as any).layoutOptions = previousGraphLayoutOptions ? { ...previousGraphLayoutOptions } : undefined;
+        try {
+            await this.layoutEngine?.layout(LayoutOperation.create(operation.elementIds));
+        } finally {
+            // Also when the layout was refused or failed: the placement is this
+            // run's, not the graph's.
+            (this.modelState.root as any).layoutOptions = previousGraphLayoutOptions ? { ...previousGraphLayoutOptions } : undefined;
+        }
 
         if (hasSelection && preNodePositionsById && preEdgeRoutesById) {
             restoreUnselectedLayout(this.modelState.index, this.modelState.root, selectedMovableNodeIds, preNodePositionsById, preEdgeRoutesById);

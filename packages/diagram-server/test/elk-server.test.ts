@@ -22,12 +22,23 @@ import type { ELK, ElkNode } from 'elkjs';
 import { DefaultElementFilter } from '@eclipse-glsp/layout-elk';
 import { FRAME_HEADER_BYTES, FRAME_MAGIC, encodeFrame, layoutOnServer } from '../src/server/elk-server/elk-server-client';
 import { ElkServerProcess, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
-import { AUTO_ELKJS_BUDGET_MS, LayoutRefusedError, SwitchingElk, elkGraphSize, goesToServer, serverCanLayOut } from '../src/server/elk-server/switching-elk';
+import {
+    AUTO_ELKJS_BUDGET_MS,
+    ELKJS_TAKEOVER_BUDGET_MS,
+    LayoutRefusedError,
+    SwitchingElk,
+    elkGraphSize,
+    elkjsTakeoverMs,
+    goesToServer,
+    serverCanLayOut
+} from '../src/server/elk-server/switching-elk';
 import { estimateElkLayout } from '../src/server/layout-cost';
 import { createElkFactory, disposeElkServers, sharedElkServerProcess } from '../src/server/elk-server/index';
 import { GraphGModelSource } from '../src/model/graph-gmodel-source';
 import { convertToGModelRoot } from '../src/server/gmodel-convert';
-import { WorkflowElkLayoutEngine } from '../src/server/elk-layout-engine';
+import { PORT_ORDER_DECLARED, PORT_ORDER_FREE, PORT_ORDER_OPTION, WorkflowElkLayoutEngine } from '../src/server/elk-layout-engine';
+import { runBoundaryFlowLayout } from '../src/operations/boundary-flow-layout';
+import { layoutFromClearedRoutes } from '../src/routing/clear-edge-routes';
 import { WorkflowLayoutConfigurator } from '../src/server/layout-configurator';
 import { javaMajor } from './java-version';
 
@@ -212,10 +223,28 @@ describe('the engine a graph goes to', () => {
     });
 
     it('is the server for a graph elkjs is estimated to be slow on, under auto', () => {
-        expect(goesToServer('auto', { elkjsMs: AUTO_ELKJS_BUDGET_MS })).toBe(false);
-        expect(goesToServer('auto', { elkjsMs: AUTO_ELKJS_BUDGET_MS + 1 })).toBe(true);
-        expect(goesToServer('elk-server', { elkjsMs: 0 })).toBe(true);
-        expect(goesToServer('elkjs', { elkjsMs: 3_600_000 })).toBe(false);
+        expect(goesToServer('auto', { elkjsMs: AUTO_ELKJS_BUDGET_MS, unpriced: 0 })).toBe(false);
+        expect(goesToServer('auto', { elkjsMs: AUTO_ELKJS_BUDGET_MS + 1, unpriced: 0 })).toBe(true);
+        expect(goesToServer('elk-server', { elkjsMs: 0, unpriced: 0 })).toBe(true);
+        expect(goesToServer('elkjs', { elkjsMs: 3_600_000, unpriced: 0 })).toBe(false);
+    });
+
+    it('keeps the size rule for nodes the estimate has no time for, laid out by another algorithm', async () => {
+        expect(goesToServer('auto', { elkjsMs: 0, unpriced: 150 })).toBe(false);
+        expect(goesToServer('auto', { elkjsMs: 0, unpriced: 151 })).toBe(true);
+        expect(goesToServer('elkjs', { elkjsMs: 0, unpriced: 5000 })).toBe(false);
+
+        // A graph placed by forces, as the server has the algorithm: estimated at nothing, and large.
+        const forced = (count: number): ElkNode => ({ ...chain(count), layoutOptions: { 'elk.algorithm': 'force' } });
+        const js = elkjs();
+        const sent: ElkNode[] = [];
+        const elk = new SwitchingElk(js, server(5000), { engine: 'auto' }, async (_port, g) => { sent.push(g); return g; });
+        await elk.layout(forced(100));
+        await elk.layout(forced(200));
+
+        expect(estimateElkLayout(forced(200)).elkjsMs).toBe(0);
+        expect(js.calls).toBe(1);
+        expect(sent.map(g => g.children!.length)).toEqual([200]);
     });
 
     it('keeps a small graph on elkjs and never starts the server for it', async () => {
@@ -308,6 +337,22 @@ describe('the engine a graph goes to', () => {
         expect(js.calls).toBe(1);
     });
 
+    it('does not refuse by a short timeout a graph elkjs lays out within the minute', async () => {
+        expect(elkjsTakeoverMs(5000)).toBe(ELKJS_TAKEOVER_BUDGET_MS);
+        expect(elkjsTakeoverMs(120_000)).toBe(120_000);
+
+        // The server is to hand over after 100 ms, and elkjs needs seconds.
+        const js = elkjs();
+        const graph = longEdges(60);
+        const estimated = estimateElkLayout(graph).elkjsMs;
+        expect(estimated).toBeGreaterThan(100);
+        expect(estimated).toBeLessThan(ELKJS_TAKEOVER_BUDGET_MS);
+        const timedOut = async (): Promise<ElkNode> => { throw new Error('the ELK server took longer than 100 ms'); };
+        await new SwitchingElk(js, server(5000), { engine: 'elk-server', timeoutMs: 100 }, timedOut).layout(graph);
+
+        expect(js.calls).toBe(1);
+    });
+
     it('never refuses a graph when there is no server to ask: elkjs is all there is', async () => {
         const js = elkjs();
         await new SwitchingElk(js, server(undefined), { engine: 'auto', timeoutMs: 1 }).layout(longEdges(300));
@@ -335,13 +380,20 @@ describe('the ELK factory a diagram server gets', () => {
 });
 
 describe('a layout that was refused', () => {
-    /** A chain of three tasks, as the layout engine reads a diagram. */
-    function diagram(): { modelState: any; positions: () => Array<{ x: number; y: number } | undefined> } {
+    /** A chain of three tasks, the last reading two values, as the layout engine reads a diagram. */
+    function diagram(): { modelState: any; root: any; byId: Map<string, any>; positions: () => Array<{ x: number; y: number } | undefined> } {
         const nodes = Array.from({ length: 3 }, (_, i) => ({
             id: `node:n${i}`, kind: 'task', label: `n${i}`, scope: 'root',
-            ports: [{ id: `p:n${i}:in`, name: 'in', direction: 'in' }, { id: `p:n${i}:out`, name: 'out', direction: 'out' }]
+            ports: [
+                { id: `p:n${i}:in`, name: 'in', direction: 'in' },
+                ...(i === 2 ? [{ id: `p:n${i}:also`, name: 'also', direction: 'in' }] : []),
+                { id: `p:n${i}:out`, name: 'out', direction: 'out' }
+            ]
         }));
-        const edges = nodes.slice(1).map((_, i) => ({ id: `e${i}`, from: `p:n${i}:out`, to: `p:n${i + 1}:in`, scope: 'root' }));
+        const edges = [
+            ...nodes.slice(1).map((_, i) => ({ id: `e${i}`, from: `p:n${i}:out`, to: `p:n${i + 1}:in`, scope: 'root' })),
+            { id: 'e-also', from: 'p:n0:out', to: 'p:n2:also', scope: 'root' }
+        ];
         const root: any = convertToGModelRoot(new GraphGModelSource().transform({ version: '1', graph: { id: 'wf:chain', nodes, edges } } as any) as any);
         const byId = new Map<string, any>();
         const index = (e: any): void => { byId.set(e.id, e); (e.children ?? []).forEach(index); };
@@ -349,19 +401,25 @@ describe('a layout that was refused', () => {
         const taskNodes = [...byId.values()].filter(e => e.type?.startsWith?.('node'));
         return {
             modelState: { root, index: { get: (id: string) => byId.get(id), findByClass: (id: string) => byId.get(id) } },
+            root,
+            byId,
             positions: () => taskNodes.map(e => (e.position ? { ...e.position } : undefined))
         };
     }
+    const refusal = (): LayoutRefusedError => new LayoutRefusedError('Not laid out: the ELK server took longer than 100 ms.', 900_000);
+    const refusing = (): any => {
+        const elk: any = { calls: 0, layout: async () => { elk.calls++; throw refusal(); }, terminateWorker: () => undefined };
+        return elk;
+    };
+    const engineOf = (elk: any, modelState: any, dispatched: any[] = []): WorkflowElkLayoutEngine =>
+        new WorkflowElkLayoutEngine(() => elk, new DefaultElementFilter(), new WorkflowLayoutConfigurator(), modelState, { dispatch: async (action: any) => void dispatched.push(action) } as any);
 
     it('is told on the status line of the diagram, moves nothing, and fails the layout', async () => {
         const { modelState, positions } = diagram();
         const before = positions();
-        const refusing: any = { layout: async () => { throw new LayoutRefusedError('Not laid out: the ELK server took longer than 100 ms.', 900_000); }, terminateWorker: () => undefined };
         const dispatched: any[] = [];
-        const dispatcher: any = { dispatch: async (action: any) => void dispatched.push(action) };
-        const engine = new WorkflowElkLayoutEngine(() => refusing, new DefaultElementFilter(), new WorkflowLayoutConfigurator(), modelState, dispatcher);
 
-        await expect(engine.layout()).rejects.toBeInstanceOf(LayoutRefusedError);
+        await expect(engineOf(refusing(), modelState, dispatched).layout()).rejects.toBeInstanceOf(LayoutRefusedError);
 
         expect(dispatched).toEqual([{ kind: 'status', severity: 'ERROR', message: 'Not laid out: the ELK server took longer than 100 ms.' }]);
         expect(positions()).toEqual(before);
@@ -371,10 +429,84 @@ describe('a layout that was refused', () => {
         const { modelState } = diagram();
         const failing: any = { layout: async () => { throw new Error('elk went wrong'); }, terminateWorker: () => undefined };
         const dispatched: any[] = [];
-        const engine = new WorkflowElkLayoutEngine(() => failing, new DefaultElementFilter(), new WorkflowLayoutConfigurator(), modelState, { dispatch: async (action: any) => void dispatched.push(action) } as any);
 
-        await expect(engine.layout()).rejects.toThrow('elk went wrong');
+        await expect(engineOf(failing, modelState, dispatched).layout()).rejects.toThrow('elk went wrong');
         expect(dispatched).toEqual([]);
+    });
+
+    it('is refused at the probe of a Free Ports layout: the engines are asked once, and the reader told once', async () => {
+        const { modelState, root } = diagram();
+        root.layoutOptions = { [PORT_ORDER_OPTION]: PORT_ORDER_FREE };
+        const elk = refusing();
+        const dispatched: any[] = [];
+
+        await expect(engineOf(elk, modelState, dispatched).layout()).rejects.toBeInstanceOf(LayoutRefusedError);
+
+        // The layout after the probe would wait the server's timeout a second time.
+        expect(elk.calls).toBe(1);
+        expect(dispatched).toHaveLength(1);
+    });
+
+    it('still lays out when the probe of a Free Ports layout fails otherwise', async () => {
+        const { modelState, root } = diagram();
+        root.layoutOptions = { [PORT_ORDER_OPTION]: PORT_ORDER_FREE };
+        const real = new (ElkConstructor as any)({ algorithms: ['layered'] });
+        let calls = 0;
+        const flaky: any = { layout: async (graph: ElkNode) => { if (calls++ === 0) { throw new Error('probe went wrong'); } return real.layout(graph); }, terminateWorker: () => undefined };
+
+        await engineOf(flaky, modelState).layout();
+        expect(calls).toBe(2);
+    });
+
+    it('leaves the ports where they were drawn, when the layout was to put them back in the order of the source', async () => {
+        const { modelState, root, byId } = diagram();
+        // Drawn in another order than declared, as a Free Ports layout leaves them.
+        const first = byId.get('n2_port_in');
+        const second = byId.get('n2_port_also');
+        [first.position, second.position] = [{ ...second.position }, { ...first.position }];
+        const drawn = [{ ...first.position }, { ...second.position }];
+        expect(drawn[0].y).toBeGreaterThan(drawn[1].y);
+        root.layoutOptions = { [PORT_ORDER_OPTION]: PORT_ORDER_DECLARED };
+
+        await expect(engineOf(refusing(), modelState).layout()).rejects.toBeInstanceOf(LayoutRefusedError);
+        expect([first.position, second.position]).toEqual(drawn);
+
+        // The layout that runs does put them back.
+        await engineOf(new (ElkConstructor as any)({ algorithms: ['layered'] }), modelState).layout();
+        expect(first.position.y).toBeLessThan(second.position.y);
+    });
+
+    it('leaves every edge its route, and no node the constraints of the layout that did not run', async () => {
+        const { modelState, root, byId } = diagram();
+        const routed = byId.get('e0');
+        const manual = byId.get('e1');
+        routed.routingPoints = [{ x: 10, y: 20 }, { x: 30, y: 20 }];
+        manual.routingPoints = [{ x: 50, y: 60 }];
+        manual.args = { ...(manual.args ?? {}), 'cal:manualRoute': true };
+        const optionsBefore = JSON.stringify([...byId.values()].map(e => e.layoutOptions));
+
+        await expect(runBoundaryFlowLayout(root, engineOf(refusing(), modelState))).rejects.toBeInstanceOf(LayoutRefusedError);
+
+        expect(routed.routingPoints).toEqual([{ x: 10, y: 20 }, { x: 30, y: 20 }]);
+        expect(manual.routingPoints).toEqual([{ x: 50, y: 60 }]);
+        expect(manual.args['cal:manualRoute']).toBe(true);
+        expect(byId.get('e-also').routingPoints ?? []).toEqual([]);
+        expect(JSON.stringify([...byId.values()].map(e => e.layoutOptions))).toBe(optionsBefore);
+    });
+
+    it('lets a layout that runs replace the routes it cleared', async () => {
+        const { root, byId } = diagram();
+        const edge = byId.get('e0');
+        edge.routingPoints = [{ x: 10, y: 20 }];
+        edge.args = { ...(edge.args ?? {}), 'cal:manualRoute': true };
+
+        await layoutFromClearedRoutes(root, async () => {
+            expect(edge.routingPoints).toBeUndefined();
+            edge.routingPoints = [{ x: 1, y: 2 }];
+        });
+
+        expect(edge.routingPoints).toEqual([{ x: 1, y: 2 }]);
+        expect(edge.args['cal:manualRoute']).toBeUndefined();
     });
 });
 

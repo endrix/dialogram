@@ -12,6 +12,8 @@
  * milliseconds on each engine. The rates are a least-squares fit of those
  * lines, preset by preset (`scripts/fit-layout-rates.mjs`). The lines the
  * rates in the code were fitted to are `fixtures/layout-rates/measured.jsonl`.
+ * `DIALOGRAM_MEASURE_PRESETS=untangled` measures the graphs of one preset
+ * alone.
  *
  * A graph is a dataflow network of `nodes` nodes, each reading `fanIn` earlier
  * ones on average, no further back than `reach`: a short reach gives a long
@@ -36,6 +38,7 @@ import { DefaultElementFilter } from '@eclipse-glsp/layout-elk';
 import { layoutOnServer } from '../src/server/elk-server/elk-server-client';
 import { ElkServerProcess } from '../src/server/elk-server/elk-server-process';
 import { elkGraphSize } from '../src/server/elk-server/switching-elk';
+import { UNTANGLED_ELK_OPTIONS } from '../src/operations/layout-tuned-handler';
 import { GraphGModelSource } from '../src/model/graph-gmodel-source';
 import { convertToGModelRoot } from '../src/server/gmodel-convert';
 import { WorkflowElkLayoutEngine } from '../src/server/elk-layout-engine';
@@ -47,6 +50,8 @@ const OUT = process.env.DIALOGRAM_MEASURE_LAYOUT;
 const DOCUMENTS = process.env.DIALOGRAM_MEASURE_DOCUMENTS;
 const JAR = path.resolve(__dirname, '../resources/elk-server/elk-server-0.3.0-all.jar');
 /** An engine that took this long on a family is not asked for a larger graph of it. */
+/** `DIALOGRAM_MEASURE_PRESETS=untangled,fast`: the presets to measure, when not all of them. */
+const PRESETS = process.env.DIALOGRAM_MEASURE_PRESETS?.split(',').filter(Boolean);
 const GIVE_UP_MS = Number(process.env.DIALOGRAM_MEASURE_GIVE_UP_MS ?? 150_000);
 
 interface Shape {
@@ -222,10 +227,23 @@ describe.skipIf(!OUT || !!DOCUMENTS)('the pace of elkjs and of the ELK server, p
                 await layoutOnServer(port, copy(warm), 120_000);
             }
             await new (ElkConstructor as any)({ algorithms: ['layered'] }).layout(copy(warm));
-            for (const shape of shapes()) {
-                const input = await elkInputOf(documentOf(shape));
+            const inputs = async function* (): AsyncGenerator<{ shape: Shape & { family: string }; input: ElkNode }> {
+                for (const shape of shapes()) {
+                    const input = await elkInputOf(documentOf(shape));
+                    yield { shape, input };
+                    // A graph of the default preset is also laid out as Untangled
+                    // and Free Ports lay it out: their options over the preset.
+                    if (estimateElkLayout(input).preset === 'default') {
+                        yield { shape, input: { ...input, layoutOptions: { ...input.layoutOptions, ...UNTANGLED_ELK_OPTIONS } } };
+                    }
+                }
+            };
+            for await (const { shape, input } of inputs()) {
                 const size = elkGraphSize(input);
                 const estimate = estimateElkLayout(input);
+                if (PRESETS && !PRESETS.includes(estimate.preset)) {
+                    continue;
+                }
                 const key = `${shape.family} ${estimate.preset}`;
                 let elkjsMs: number | undefined;
                 let serverMs: number | undefined;

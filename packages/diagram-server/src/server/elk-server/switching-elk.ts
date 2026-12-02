@@ -15,13 +15,14 @@
  *
  * A server that is not there (no Java, no jar) leaves every graph to elkjs.
  * One that was asked and did not answer, in time or at all, leaves the graph
- * to elkjs only when elkjs is estimated to finish within the same time. elkjs
- * runs on the extension host's thread: a graph the server could not lay out
- * in two minutes would hold every diagram, and the host, for many times that.
- * Such a layout is refused ({@link LayoutRefusedError}) and the diagram stays
- * as it was.
+ * to elkjs only when elkjs is estimated to finish in the time a layout may
+ * take ({@link elkjsTakeoverMs}). elkjs runs on the extension host's thread: a
+ * graph the server could not lay out in two minutes would hold every diagram,
+ * and the host, for many times that. Such a layout is refused
+ * ({@link LayoutRefusedError}) and the diagram stays as it was.
  */
 import type { ELK, ElkLayoutArguments, ElkNode } from 'elkjs';
+import { LAYOUT_TIER_MIDDLE_NODES } from '../layout-configurator';
 import { estimateElkLayout, formatLayoutMs, type LayoutEstimate } from '../layout-cost';
 import { layoutOnServer } from './elk-server-client';
 import type { ElkServerProcess } from './elk-server-process';
@@ -68,12 +69,38 @@ export function serverCanLayOut(graph: ElkNode): boolean {
  */
 export const AUTO_ELKJS_BUDGET_MS = 1000;
 
-/** Whether a graph goes to the server under this choice, by what elkjs is estimated to take for it. */
-export function goesToServer(engine: ElkServerOptions['engine'], estimate: Pick<LayoutEstimate, 'elkjsMs'>): boolean {
+/**
+ * Whether a graph goes to the server under this choice, by what elkjs is
+ * estimated to take for it.
+ *
+ * The estimate costs layered layouts alone. Nodes another algorithm lays out
+ * (a force, a tree) are in no estimate, so `auto` keeps the rule it had for
+ * them: past the size at which the platform's presets change
+ * (`LAYOUT_TIER_MIDDLE_NODES`), such a graph goes to the server.
+ */
+export function goesToServer(engine: ElkServerOptions['engine'], estimate: Pick<LayoutEstimate, 'elkjsMs' | 'unpriced'>): boolean {
     if (engine === 'elk-server') {
         return true;
     }
-    return engine === 'auto' && estimate.elkjsMs > AUTO_ELKJS_BUDGET_MS;
+    return engine === 'auto' && (estimate.elkjsMs > AUTO_ELKJS_BUDGET_MS || estimate.unpriced > LAYOUT_TIER_MIDDLE_NODES);
+}
+
+/**
+ * What elkjs may take for a layout the server did not answer, whatever the
+ * server's timeout: a minute.
+ */
+export const ELKJS_TAKEOVER_BUDGET_MS = 60_000;
+
+/**
+ * What elkjs may be estimated to take for a layout the server was asked for
+ * and did not answer: the server's timeout, and no less than a minute. The
+ * timeout says how long a layout may take on the server, where nothing waits
+ * on it. A short one (a slow server is to hand over soon) is no reason to
+ * refuse a graph elkjs lays out in ten seconds, and the estimate is good to a
+ * factor of two.
+ */
+export function elkjsTakeoverMs(timeoutMs: number): number {
+    return Math.max(timeoutMs, ELKJS_TAKEOVER_BUDGET_MS);
 }
 
 /**
@@ -118,7 +145,7 @@ export class SwitchingElk implements ELK {
                     return result as LaidOut<T>;
                 } catch (error) {
                     const reason = error instanceof Error ? error.message : String(error);
-                    if (estimate.elkjsMs > timeoutMs) {
+                    if (estimate.elkjsMs > elkjsTakeoverMs(timeoutMs)) {
                         throw new LayoutRefusedError(
                             `Not laid out: ${reason}, and elkjs would take about ${formatLayoutMs(estimate.elkjsMs)} for ${what}, with every diagram waiting.`,
                             estimate.elkjsMs

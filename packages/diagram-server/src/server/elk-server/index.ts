@@ -12,7 +12,16 @@ import { SwitchingElk } from './switching-elk';
 
 export * from './elk-server-options';
 export { ElkServerProcess } from './elk-server-process';
-export { AUTO_ELKJS_BUDGET_MS, LayoutRefusedError, SwitchingElk, elkGraphSize, goesToServer, serverCanLayOut } from './switching-elk';
+export {
+    AUTO_ELKJS_BUDGET_MS,
+    ELKJS_TAKEOVER_BUDGET_MS,
+    LayoutRefusedError,
+    SwitchingElk,
+    elkGraphSize,
+    elkjsTakeoverMs,
+    goesToServer,
+    serverCanLayOut
+} from './switching-elk';
 export { layoutOnServer } from './elk-server-client';
 
 const processes = new Map<string, ElkServerProcess>();
