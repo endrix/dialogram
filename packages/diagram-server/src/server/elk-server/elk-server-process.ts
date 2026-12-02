@@ -13,9 +13,12 @@
  * A layout that overflows the stack of its thread is the other failure the
  * server does not answer: it catches the error, logs it and leaves the
  * request open, so the layout would wait out its whole timeout. The threads
- * get a stack deep graphs fit in ({@link ELK_SERVER_STACK}), and a server
- * that still says it overflowed is killed like one out of heap, which ends
- * the request at once.
+ * get a stack deep graphs fit in ({@link ELK_SERVER_STACK}). A server that
+ * still says a layout overflowed is healthy but for that request, and is
+ * shared by every diagram: it is retired, so the next layout starts another,
+ * answers what else it was asked ({@link ElkServerProcess.during}), and is
+ * ended when the layouts that overflowed are all it has left. Ending it is
+ * what ends them, with the reason ({@link ELK_SERVER_OUT_OF_STACK}).
  */
 import * as cp from 'node:child_process';
 import * as fs from 'node:fs';
@@ -38,10 +41,40 @@ const LISTENING = /listening (?:to|on) [^\s:]*:(\d+)/i;
  */
 export const ELK_SERVER_STACK = '-Xss64m';
 
-/** The JVM's arguments for these options: split on whitespace, with the stack the server needs unless one is named. */
-export function jvmArguments(javaOpts: string | undefined): string[] {
+/**
+ * The JVM's arguments for these options: split on whitespace, with the stack
+ * the server needs unless one is named, in the options or in what the JVM
+ * reads from the environment (an argument would override that one).
+ */
+export function jvmArguments(javaOpts: string | undefined, env: NodeJS.ProcessEnv = process.env): string[] {
     const given = (javaOpts ?? '').split(/\s+/).filter(Boolean);
-    return given.some(option => /^-Xss|^-XX:ThreadStackSize=/.test(option)) ? given : [ELK_SERVER_STACK, ...given];
+    const namesStack = (options: readonly string[]): boolean => options.some(option => /^-Xss|^-XX:ThreadStackSize=/.test(option));
+    const fromEnvironment = `${env.JAVA_TOOL_OPTIONS ?? ''} ${env.JDK_JAVA_OPTIONS ?? ''}`.split(/\s+/);
+    return namesStack(given) || namesStack(fromEnvironment) ? given : [ELK_SERVER_STACK, ...given];
+}
+
+/**
+ * What a layout that overflowed the server's stack fails with. The JVM
+ * options of the settings replace the default ones, heap included, so the
+ * advice names both.
+ */
+export const ELK_SERVER_OUT_OF_STACK =
+    'the ELK server ran out of stack on this layout (the JVM options of the layout settings give its threads more, beside the heap: -Xmx2g -Xss256m)';
+
+/** The line the JVM logs for a stack overflow the server caught, or one a thread died of. */
+const STACK_OVERFLOW_LINE = /^(?:Exception in thread "[^"]*" )?java\.lang\.StackOverflowError\b/;
+
+/** One server the process started. */
+interface StartedServer {
+    child: cp.ChildProcess;
+    /** The layouts it was asked for and has not answered ({@link ElkServerProcess.during}). */
+    asked: number;
+    /** How many of them it said overflowed the stack, which it will never answer. */
+    overflowed: number;
+    /** No longer the server new layouts go to. */
+    retired: boolean;
+    /** Ended because the layouts that overflowed were all it had left. */
+    endedForStack: boolean;
 }
 
 export type SpawnFunction = (command: string, args: string[], options: cp.SpawnOptions) => cp.ChildProcess;
@@ -49,6 +82,8 @@ export type SpawnFunction = (command: string, args: string[], options: cp.SpawnO
 export class ElkServerProcess {
     private child: cp.ChildProcess | undefined;
     private port: number | undefined;
+    /** Every server still running, by its port: the current one, and retired ones answering what they were asked. */
+    private readonly servers = new Map<number, StartedServer>();
     private starting: Promise<number | undefined> | undefined;
     private disposed = false;
     /** Why the last start failed; logged once, not on every layout. */
@@ -78,6 +113,63 @@ export class ElkServerProcess {
         return this.child !== undefined && this.child.exitCode === null && !this.child.killed;
     }
 
+    /**
+     * Runs one layout on the server at `port`, so that the process knows what
+     * that server has still to answer. A server that said a layout overflowed
+     * its stack is ended once the layouts it cannot answer are all it has
+     * left, and those fail with the reason, not with the closed connection.
+     */
+    async during<T>(port: number, layout: () => Promise<T>): Promise<T> {
+        const server = this.servers.get(port);
+        if (!server) {
+            return layout();
+        }
+        server.asked++;
+        try {
+            return await layout();
+        } catch (error) {
+            if (server.endedForStack) {
+                throw new Error(ELK_SERVER_OUT_OF_STACK);
+            }
+            // A layout that fails on a server with an overflow to its name,
+            // by its timeout say, is taken for the one that overflowed.
+            if (server.overflowed > 0) {
+                server.overflowed--;
+            }
+            throw error;
+        } finally {
+            server.asked--;
+            this.endWhenDone(server);
+        }
+    }
+
+    /** Ends a retired server that has nothing left it can answer. */
+    private endWhenDone(server: StartedServer): void {
+        if (!server.retired || server.asked > server.overflowed || server.child.exitCode !== null || server.child.killed) {
+            return;
+        }
+        server.endedForStack = server.overflowed > 0;
+        server.child.kill('SIGKILL');
+    }
+
+    /** What a server says on its error stream, a whole line at a time. */
+    private heard(server: StartedServer, line: string): void {
+        if (/OutOfMemoryError|Java heap space/.test(line)) {
+            // It keeps running, broken: nothing it was asked will be answered.
+            console.error('[dialogram layout] the ELK server ran out of heap; it restarts with the next layout (raise -Xmx in the layout settings)');
+            server.child.kill('SIGKILL');
+        } else if (STACK_OVERFLOW_LINE.test(line)) {
+            console.error('[dialogram layout] the ELK server ran out of stack on a layout; the next layout starts another server');
+            server.overflowed++;
+            server.retired = true;
+            if (this.child === server.child) {
+                this.child = undefined;
+                this.port = undefined;
+            }
+            this.endWhenDone(server);
+        }
+    }
+
     /** Stop the process for good; later layouts go to elkjs. */
     dispose(): void {
         this.disposed = true;
@@ -85,19 +177,22 @@ export class ElkServerProcess {
     }
 
     private stop(): void {
-        const child = this.child;
+        const children = new Set([...(this.child ? [this.child] : []), ...[...this.servers.values()].map(server => server.child)]);
         this.child = undefined;
         this.port = undefined;
-        if (!child || child.exitCode !== null) {
-            return;
-        }
-        child.kill('SIGTERM');
-        const escalate = setTimeout(() => {
-            if (child.exitCode === null) {
-                child.kill('SIGKILL');
+        this.servers.clear();
+        for (const child of children) {
+            if (child.exitCode !== null) {
+                continue;
             }
-        }, 5000);
-        escalate.unref?.();
+            child.kill('SIGTERM');
+            const escalate = setTimeout(() => {
+                if (child.exitCode === null) {
+                    child.kill('SIGKILL');
+                }
+            }, 5000);
+            escalate.unref?.();
+        }
     }
 
     private async start(): Promise<number | undefined> {
@@ -117,22 +212,26 @@ export class ElkServerProcess {
             return this.failed(`could not run ${this.javaPath()}: ${String(error)}`);
         }
         this.child = child;
+        const server: StartedServer = { child, asked: 0, overflowed: 0, retired: false, endedForStack: false };
         child.on('exit', () => {
+            for (const [port, started] of this.servers) {
+                if (started === server) {
+                    this.servers.delete(port);
+                }
+            }
             if (this.child === child) {
                 this.child = undefined;
                 this.port = undefined;
             }
         });
+        // Read by the line: a pipe hands a line over in pieces, and a word in
+        // the middle of one (an id the server quotes) is no error of the JVM.
+        let unfinished = '';
         child.stderr?.on('data', data => {
-            const said = String(data);
-            if (/OutOfMemoryError|Java heap space/.test(said)) {
-                console.error('[dialogram layout] the ELK server ran out of heap; it restarts with the next layout (raise -Xmx in the layout settings)');
-                child.kill('SIGKILL');
-            } else if (/StackOverflowError/.test(said)) {
-                // The server goes on, but the layout that overflowed is never
-                // answered: ending the process ends its request.
-                console.error('[dialogram layout] the ELK server ran out of stack on a layout; it restarts with the next layout (raise -Xss in the layout settings)');
-                child.kill('SIGKILL');
+            const lines = (unfinished + String(data)).split('\n');
+            unfinished = (lines.pop() ?? '').slice(-8192);
+            for (const line of lines) {
+                this.heard(server, line.trim());
             }
         });
 
@@ -142,6 +241,7 @@ export class ElkServerProcess {
             return this.failed(`the ELK server did not start within ${this.startTimeoutMs} ms (is Java 17 or later installed?)`);
         }
         this.port = listening;
+        this.servers.set(listening, server);
         this.lastFailure = undefined;
         console.log(`[dialogram layout] ELK server listening on port ${listening} (pid ${child.pid})`);
         return listening;
