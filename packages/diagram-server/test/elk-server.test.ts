@@ -16,12 +16,12 @@ import { createServer, type Server } from 'node:net';
 import * as path from 'node:path';
 import { PassThrough } from 'node:stream';
 import { gunzipSync, gzipSync } from 'node:zlib';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ElkConstructor from 'elkjs/lib/elk.bundled.js';
 import type { ELK, ElkNode } from 'elkjs';
 import { DefaultElementFilter } from '@eclipse-glsp/layout-elk';
 import { FRAME_HEADER_BYTES, FRAME_MAGIC, encodeFrame, layoutOnServer } from '../src/server/elk-server/elk-server-client';
-import { ElkServerProcess, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
+import { ELK_SERVER_OUT_OF_STACK, ELK_SERVER_STACK, ElkServerProcess, jvmArguments, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
 import {
     AUTO_ELKJS_BUDGET_MS,
     ELKJS_TAKEOVER_BUDGET_MS,
@@ -157,8 +157,133 @@ describe('the ELK server process', () => {
 
         expect(first).toBe(5123);
         expect(second).toBe(5123);
-        expect(spawned).toEqual([['-Xmx1g', '-jar', jar, '--socket']]);
+        expect(spawned).toEqual([[ELK_SERVER_STACK, '-Xmx1g', '-jar', jar, '--socket']]);
         process.dispose();
+    });
+
+    it('gives the threads of the server a deep stack, unless the JVM options or the environment name one', () => {
+        expect(ELK_SERVER_STACK).toBe('-Xss64m');
+        expect(jvmArguments(undefined, {})).toEqual(['-Xss64m']);
+        expect(jvmArguments('  -Xmx2g   -ea ', {})).toEqual(['-Xss64m', '-Xmx2g', '-ea']);
+        expect(jvmArguments('-Xmx2g -Xss8m', {})).toEqual(['-Xmx2g', '-Xss8m']);
+        expect(jvmArguments('-XX:ThreadStackSize=4096', {})).toEqual(['-XX:ThreadStackSize=4096']);
+        // An argument would override what the JVM reads from the environment.
+        expect(jvmArguments('-Xmx2g', { JAVA_TOOL_OPTIONS: '-Dfile.encoding=UTF-8 -Xss512k' })).toEqual(['-Xmx2g']);
+        expect(jvmArguments('-Xmx2g', { JDK_JAVA_OPTIONS: '-XX:ThreadStackSize=2048' })).toEqual(['-Xmx2g']);
+        expect(jvmArguments('-Xmx2g', { JAVA_TOOL_OPTIONS: '-Dfile.encoding=UTF-8' })).toEqual(['-Xss64m', '-Xmx2g']);
+    });
+
+    describe('when the server says a layout overflowed its stack', () => {
+        /** What java.util.logging prints for the error the server caught. */
+        const OVERFLOW = 'SEVERE: [3] Error: null\njava.lang.StackOverflowError\n\tat org.eclipse.elk.alg.common.networksimplex.NetworkSimplex.tightTreeDFS(NetworkSimplex.java:412)\n';
+        const settle = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 10));
+        function started(): { process: ElkServerProcess; children: any[] } {
+            const children: any[] = [];
+            const spawn: SpawnFunction = () => {
+                const child = fakeChild(`ELK Server listening on /127.0.0.1:${5300 + children.length}`);
+                children.push(child);
+                return child;
+            };
+            return { process: new ElkServerProcess({ jar }, spawn), children };
+        }
+        /** A layout in flight on `child`: it ends when told to, or fails when the server is ended. */
+        function inFlight(child: any): { layout: () => Promise<string>; answer: () => void } {
+            let answer: () => void = () => undefined;
+            const layout = (): Promise<string> =>
+                new Promise<string>((resolve, reject) => {
+                    answer = () => resolve('laid out');
+                    child.once('exit', () => reject(new Error('the ELK server closed the connection')));
+                });
+            return { layout, answer: () => answer() };
+        }
+        let said: ReturnType<typeof vi.spyOn>;
+        beforeEach(() => {
+            said = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        });
+        afterEach(() => said.mockRestore());
+
+        it('ends it at once when it was asked nothing else, and the next layout starts another', async () => {
+            const { process, children } = started();
+            expect(await process.ensureStarted()).toBe(5300);
+            children[0].stderr.write(OVERFLOW);
+            await settle();
+
+            expect(children[0].killed).toBe(true);
+            expect(said.mock.calls.map(call => String(call[0])).join('\n')).toMatch(/ran out of stack on a layout/);
+            expect(await process.ensureStarted()).toBe(5301);
+            process.dispose();
+        });
+
+        it('lets it answer the other layouts first, then ends the one that overflowed with the reason', async () => {
+            const { process, children } = started();
+            const port = (await process.ensureStarted())!;
+            const deep = inFlight(children[0]);
+            const other = inFlight(children[0]);
+            const overflowed = process.during(port, deep.layout);
+            const answered = process.during(port, other.layout);
+            const outcome = overflowed.then(() => 'laid out', error => String(error.message));
+            children[0].stderr.write(OVERFLOW);
+            await settle();
+
+            // Still answering the other diagram, and no longer the server new layouts go to.
+            expect(children[0].killed).toBe(false);
+            expect(await process.ensureStarted()).toBe(5301);
+            expect(children[1].killed).toBe(false);
+
+            other.answer();
+            await expect(answered).resolves.toBe('laid out');
+            await expect(outcome).resolves.toBe(ELK_SERVER_OUT_OF_STACK);
+            expect(children[0].killed).toBe(true);
+            expect(children[1].killed).toBe(false);
+            process.dispose();
+            expect(children[1].killed).toBe(true);
+        });
+
+        it('does not end a layout still running because the one that overflowed timed out first', async () => {
+            const { process, children } = started();
+            const port = (await process.ensureStarted())!;
+            const slow = inFlight(children[0]);
+            const answered = process.during(port, slow.layout);
+            const timedOut = process.during(port, () => new Promise<string>((_, reject) => setTimeout(() => reject(new Error('the ELK server took longer than 20 ms')), 20)));
+            const outcome = timedOut.then(() => 'laid out', error => String(error.message));
+            children[0].stderr.write(OVERFLOW);
+
+            await expect(outcome).resolves.toBe('the ELK server took longer than 20 ms');
+            expect(children[0].killed).toBe(false);
+            slow.answer();
+            await expect(answered).resolves.toBe('laid out');
+            // Retired, and with nothing left to answer.
+            expect(children[0].killed).toBe(true);
+            process.dispose();
+        });
+
+        it('hears the line when the pipe hands it over in pieces, and not the word inside another line', async () => {
+            const { process, children } = started();
+            await process.ensureStarted();
+            children[0].stderr.write('WARNING: no layout provider for node StackOverflowErrorHandler (java.lang.StackOverflowError quoted)\n');
+            await settle();
+            expect(children[0].killed).toBe(false);
+
+            children[0].stderr.write('SEVERE: [3] Error: null\njava.lang.StackOverf');
+            await settle();
+            expect(children[0].killed).toBe(false);
+            children[0].stderr.write('lowError\n\tat org.eclipse.elk');
+            await settle();
+            expect(children[0].killed).toBe(true);
+            process.dispose();
+        });
+
+        it('still ends a server out of heap at once, whatever it was asked', async () => {
+            const { process, children } = started();
+            const port = (await process.ensureStarted())!;
+            const asked = inFlight(children[0]);
+            const outcome = process.during(port, asked.layout).then(() => 'laid out', error => String(error.message));
+            children[0].stderr.write('Exception in thread "pool-1-thread-2" java.lang.OutOfMemoryError: Java heap space\n');
+
+            await expect(outcome).resolves.toBe('the ELK server closed the connection');
+            expect(children[0].killed).toBe(true);
+            process.dispose();
+        });
     });
 
     it('starts again after the process died', async () => {
@@ -303,6 +428,16 @@ describe('the engine a graph goes to', () => {
 
         expect(js.calls).toBe(1);
         expect(java.starts).toBe(0);
+    });
+
+    it('asks the server through its process, which knows by it what the server has still to answer', async () => {
+        const through: number[] = [];
+        const tracking = { ...server(5000), during: async <T>(port: number, layout: () => Promise<T>): Promise<T> => { through.push(port); return layout(); } };
+        const sent: ElkNode[] = [];
+        await new SwitchingElk(elkjs(), tracking, { engine: 'elk-server' }, async (_port, g) => { sent.push(g); return g; }).layout(chain(3));
+
+        expect(through).toEqual([5000]);
+        expect(sent).toHaveLength(1);
     });
 
     it('falls back to elkjs when the server cannot start or fails, for a graph elkjs finishes in time', async () => {

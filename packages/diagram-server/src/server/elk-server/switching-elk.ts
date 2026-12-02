@@ -124,7 +124,7 @@ type LaidOut<T extends ElkNode> = Awaited<ReturnType<ELK['layout']>> & Omit<T, '
 export class SwitchingElk implements ELK {
     constructor(
         private readonly elkjs: ELK,
-        private readonly server: Pick<ElkServerProcess, 'ensureStarted'>,
+        private readonly server: Pick<ElkServerProcess, 'ensureStarted'> & Partial<Pick<ElkServerProcess, 'during'>>,
         private readonly options: Pick<ElkServerOptions, 'engine' | 'timeoutMs'>,
         private readonly layoutOnPort: typeof layoutOnServer = layoutOnServer
     ) {}
@@ -140,7 +140,9 @@ export class SwitchingElk implements ELK {
                 const timeoutMs = this.options.timeoutMs ?? DEFAULT_ELK_SERVER_TIMEOUT_MS;
                 try {
                     // The server's layout is written into the graph it was given, as elkjs's is.
-                    const result = await this.layoutOnPort(port, graph, timeoutMs);
+                    // Through the process, which knows by it what its server has still to answer.
+                    const onServer = (): Promise<ElkNode> => this.layoutOnPort(port, graph, timeoutMs);
+                    const result = await (this.server.during ? this.server.during(port, onServer) : onServer());
                     console.log(`[dialogram layout] ELK server: ${what} in ${Date.now() - started} ms (estimated ${estimate.serverMs} ms, elkjs ${estimate.elkjsMs} ms)`);
                     return result as LaidOut<T>;
                 } catch (error) {

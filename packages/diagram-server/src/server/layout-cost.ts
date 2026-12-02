@@ -517,7 +517,9 @@ export function formatLayoutMs(ms: number): string {
  * middle preset. The fast preset places simply, and its time follows the
  * nodes. At 10,000 nodes elkjs gave no layout of the four deepest of the six
  * graphs, and the server none of the deepest: the stack of each engine ends
- * first, which no rate tells.
+ * first, which no rate tells. (The server's threads had a megabyte then. With
+ * the 64 MB they have now, `ELK_SERVER_STACK`, it lays that graph out in five
+ * seconds.)
  *
  * The rates were then checked on seven graphs they were not fitted to, the
  * modules of a RISC-V core as written and as synthesised, of 40 to 1,225
