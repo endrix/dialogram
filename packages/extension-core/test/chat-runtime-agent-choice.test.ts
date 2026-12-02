@@ -26,6 +26,9 @@ function makeRuntime() {
         key: 'test',
         displayName: 'Test',
         settingsSection: 'test.chat',
+        // Started by the panel's handshake: a change of connector moves the
+        // agent that runs (one started on demand: chat-runtime-agent-on-demand).
+        agentStart: 'eager',
         acpAgent: () => choose(),
         acpAgentSetting: 'test.acp.connector',
         watchAcpAgent: (listener: (change: AcpConnectorChange) => void) => {

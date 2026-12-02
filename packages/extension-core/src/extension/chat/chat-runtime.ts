@@ -116,6 +116,12 @@ export interface ChatRuntimeConfig {
   /** The setting naming the chat's connector, for the warning's "Open Settings". */
   acpAgentSetting?: string;
   /**
+   * When the agent starts (`DiagramChatConfig.agentStart`): at the chat's
+   * first use, given back once no editor is open ({@link ChatRuntime.setOpenEditors}),
+   * by default; with a panel's handshake, kept, when `eager`.
+   */
+  agentStart?: "on-demand" | "eager";
+  /**
    * A named connector's `resume` template as a workspace sees it (for a run's
    * agents, which name their connector); undefined (or no hook) falls back to
    * the known connectors'.
@@ -268,6 +274,22 @@ export function agentKey(agent: AcpAgentSpec | undefined): string {
 /** The chosen connector could not be resolved: no agent was spawned, so none is named. */
 class AgentChoiceError extends Error {}
 
+/** The status of an agent that could not be started, as the panels say it. */
+function startFailedStatus(err: unknown, agent: string): ChatPayload {
+  const choice = err instanceof AgentChoiceError;
+  return {
+    type: "chat.connectionStatus",
+    data: { connected: false, reason: choice ? err.message : String(err), ...(choice ? {} : { agent }) },
+  };
+}
+
+/** An agent started on demand, before the chat's first use: a state, not a fault. */
+const NOT_STARTED: ChatPayload = {
+  type: "chat.connectionStatus",
+  // `reason` is for a panel older than `notStarted`, which says it as a disconnect.
+  data: { connected: false, notStarted: true, reason: "the agent starts when the chat is first used" },
+};
+
 export class ChatRuntime {
   private readonly acp = new ACPClientService();
   private readonly sessions: SessionManager;
@@ -358,6 +380,10 @@ export class ChatRuntime {
   private readonly prompted = new Set<string>();
   /** The agent last started: its folder, and the connector it was started as. */
   private startedWith: { cwd: string; agent: AcpAgentSpec | undefined } | undefined;
+  /** How many of the profile's editors are open; unknown until told ({@link setOpenEditors}). */
+  private openEditors: number | undefined;
+  /** Gives the agent back once the grace after the last editor and the last turn has passed. */
+  private releaseTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** A running agent's question, waiting for the panel's `chat.runAnswer`. */
   private readonly pendingRunQuestions = new Map<
@@ -496,6 +522,7 @@ export class ChatRuntime {
    * so a connection that never comes up would otherwise be invisible until
    * the user opens the chat. If opencode is still not connected 30 s after
    * the diagram's handshake, surface one VS Code dialog with escape hatches.
+   * An agent started on demand arms it when its start begins.
    */
   private armConnectWatchdog(): void {
     if (
@@ -553,6 +580,13 @@ export class ChatRuntime {
       const again = takingBack ? this.startedWith : undefined;
       const startIn = again?.cwd ?? cwd;
       let resolved: AcpAgentSpec | undefined;
+      // Started at a use of the chat: its panels say "Connecting…" until it
+      // is up, or why it is not, and the watchdog says one that never comes.
+      const onDemand = !takingBack && !this.eagerStart();
+      if (onDemand) {
+        this.broadcast({ type: "chat.connectionStatus", data: { connected: false, connecting: true } });
+        this.armConnectWatchdog();
+      }
       const starting: Promise<void> = Promise.resolve()
         .then(() => (again ? again.agent : this.config.acpAgent?.(startIn)))
         .catch((err) => {
@@ -574,16 +608,103 @@ export class ChatRuntime {
           this.started = true;
           this.runningAgent = { cwd: startIn, key: agentKey(resolved), name: this.acp.agent };
           this.startedWith = { cwd: startIn, agent: resolved };
+          // Started with no editor open (the diagnosis command): given back too.
+          this.scheduleRelease();
         })
         .catch((err) => {
           if (this.startPromise === starting) {
             this.startPromise = undefined;
+          }
+          if (onDemand) {
+            this.broadcast(startFailedStatus(err, this.acp.agent));
           }
           throw err;
         });
       this.startPromise = starting;
     }
     await this.startPromise;
+  }
+
+  /** Whether the agent starts with a panel's handshake and is kept ({@link ChatRuntimeConfig.agentStart}). */
+  private eagerStart(): boolean {
+    return this.config.agentStart === "eager";
+  }
+
+  /**
+   * How long an agent started on demand is kept once the profile's last
+   * editor has closed and no turn runs: long enough to go from a diagram
+   * closed to the next one opened without a start between, short enough
+   * that its processes' memory comes back soon after.
+   */
+  private static readonly AGENT_RELEASE_GRACE_MS = 30_000;
+
+  /**
+   * How many of the profile's editors are open. With none, an agent started
+   * on demand is stopped once {@link AGENT_RELEASE_GRACE_MS} have passed with
+   * no turn running; the chat's next use starts it again, and its chats are
+   * loaded again into it, as after a reload. An editor opened in the grace
+   * keeps it.
+   */
+  setOpenEditors(count: number): void {
+    this.openEditors = count;
+    if (count > 0) {
+      this.cancelRelease();
+    } else {
+      this.scheduleRelease();
+    }
+  }
+
+  /** The grace begins again: no editor open, an agent started on demand, perhaps a turn just ended. */
+  private scheduleRelease(): void {
+    this.cancelRelease();
+    if (this.eagerStart() || this.openEditors !== 0 || !this.startPromise) {
+      return;
+    }
+    this.releaseTimer = setTimeout(() => {
+      this.releaseTimer = undefined;
+      void this.release().catch((err) => this.output.appendLine(`agent: could not be stopped: ${String(err)}`));
+    }, ChatRuntime.AGENT_RELEASE_GRACE_MS);
+  }
+
+  private cancelRelease(): void {
+    if (this.releaseTimer) {
+      clearTimeout(this.releaseTimer);
+      this.releaseTimer = undefined;
+    }
+  }
+
+  /** Stop the agent: no editor is open, and no turn has run for the grace. */
+  private async release(): Promise<void> {
+    await this.startPromise?.catch(() => undefined);
+    // A return from the agent's CLI, or a change of agent, under way: the
+    // grace begins again once it has ended.
+    const busy = this.returning ?? this.agentSwitch;
+    if (busy) {
+      await busy.catch(() => undefined);
+      this.scheduleRelease();
+      return;
+    }
+    // An editor opened, a turn runs (its end begins the grace again), or the
+    // agent is stopped for its CLI: it is kept.
+    if (this.openEditors !== 0 || !this.started || this.messagesInFlight.size > 0 || this.handOver) {
+      return;
+    }
+    const name = this.acp.agent;
+    this.output.appendLine(
+      `agent: no editor open and no turn running for ${ChatRuntime.AGENT_RELEASE_GRACE_MS / 1000} s: ${name} is stopped; the chat's next use starts it again`,
+    );
+    const ended = this.stopOnPurpose(() => this.acp.stopAndWait());
+    this.started = false;
+    this.startPromise = undefined;
+    this.runningAgent = undefined;
+    // The agent started next holds none of its chats: each is loaded again
+    // at its next use, and its models come with it.
+    this.acp.forgetSessions();
+    this.toLoadAgain.clear();
+    this.loadFailures.clear();
+    if (!(await ended)) {
+      this.output.appendLine(`agent: ${name} had not ended after it was stopped`);
+    }
   }
 
   /** How long the agent's setting and files are left to settle before a change is applied. */
@@ -660,6 +781,12 @@ export class ChatRuntime {
       this.broadcast({ type: "chat.connectionStatus", data: { connected: false, reason: problem } });
       return;
     }
+    if (!running && !this.eagerStart()) {
+      // None runs, and none is started for a setting: the chat's next use
+      // starts the agent it names. A problem said before is gone.
+      this.broadcast(NOT_STARTED);
+      return;
+    }
     let release!: () => void;
     this.agentSwitch = new Promise<void>((resolve) => { release = resolve; });
     let failure: ChatPayload | undefined;
@@ -668,11 +795,7 @@ export class ChatRuntime {
         await this.stopAgentWhenIdle(running.name, problem ? "none that can be spawned" : effectiveAgent(next).name);
       }
       await this.ensureStarted(cwd).catch((err) => {
-        const choice = err instanceof AgentChoiceError;
-        failure = {
-          type: "chat.connectionStatus",
-          data: { connected: false, reason: choice ? err.message : String(err), ...(choice ? {} : { agent: this.acp.agent }) },
-        };
+        failure = startFailedStatus(err, this.acp.agent);
       });
     } finally {
       this.agentSwitch = undefined;
@@ -759,6 +882,8 @@ export class ChatRuntime {
     this.messagesInFlight.delete(token);
     if (this.messagesInFlight.size === 0) {
       for (const resolve of this.idleWaiters.splice(0)) resolve();
+      // The last turn ended: with no editor open, the grace begins now.
+      if (this.openEditors === 0) this.scheduleRelease();
     }
   }
 
@@ -1264,10 +1389,7 @@ export class ChatRuntime {
       const reason = choice ? err.message : String(err);
       const message = choice ? `Could not start the chat agent: ${reason}` : `Could not start the chat agent (${this.acp.agent}): ${reason}`;
       this.output.appendLine(message);
-      this.postToWebview(uri, {
-        type: "chat.connectionStatus",
-        data: { connected: false, reason, ...(choice ? {} : { agent: this.acp.agent }) },
-      });
+      this.postToWebview(uri, startFailedStatus(err, this.acp.agent));
       // The status's own row says the reason: the error ends what waited on
       // the connection (a session asked for) without saying it twice.
       this.postToWebview(uri, { type: "chat.error", data: { message, inStatus: true } });
@@ -1352,16 +1474,27 @@ export class ChatRuntime {
           await this.sendSessions(uri, file);
           return;
         }
+        if (!this.eagerStart() && !this.startPromise && !this.acp.isClientConnected()) {
+          // An editor opened: its panel says the agent is not started, and
+          // nothing is spawned until the chat is used.
+          this.postToWebview(uri, NOT_STARTED);
+          await this.sendSessions(uri, file);
+          return;
+        }
         // Post the current status immediately: the integrated panel's 5 s
-        // handshake must not wait out an opencode spawn.
-        this.postToWebview(uri, {
-          type: "chat.connectionStatus",
-          data: {
-            connected: this.acp.isClientConnected(),
-            agent: this.acp.agent,
-            images: this.acp.takesImages(),
-          },
-        });
+        // handshake must not wait out an opencode spawn. A start on demand
+        // under way (another panel's first use) reads as the others hear it.
+        const connected = this.acp.isClientConnected();
+        this.postToWebview(uri, !connected && this.startPromise && !this.eagerStart()
+          ? { type: "chat.connectionStatus", data: { connected: false, connecting: true } }
+          : {
+            type: "chat.connectionStatus",
+            data: {
+              connected,
+              agent: this.acp.agent,
+              images: this.acp.takesImages(),
+            },
+          });
         this.armConnectWatchdog();
         await this.sendSessions(uri, file);
         // Eagerly connect on panel open so the panel shows Connected
@@ -1428,6 +1561,9 @@ export class ChatRuntime {
         // status → …) and flood the channel. Only `chat.ready` reports.
         if (this.acp.isClientConnected()) {
           await this.sendModels(uri);
+        } else if (!this.eagerStart() && !this.startPromise) {
+          // Not started: the models come with the agent, at the chat's first use.
+          this.postToWebview(uri, { type: "chat.providers", data: { providers: [] } });
         } else {
           await this.connectAndSendModels(uri, cwd);
         }
@@ -1559,6 +1695,10 @@ export class ChatRuntime {
           "Delete",
         );
         if (choice !== "Delete") return;
+        // The agent's copy goes with it: an agent not started yet is started for it.
+        await this.ensureStarted(cwd).catch((err) =>
+          this.output.appendLine(`agent: not started, so the chat stays in it: ${String(err)}`),
+        );
         // Pick the next session to fall back to (most-recent sibling), from
         // the list as it is now: the question may have waited a long time.
         await this.sessions.refresh(file).catch((error) => this.reportStoreError(error, "read"));
@@ -2393,6 +2533,9 @@ export class ChatRuntime {
 
   dispose(): void {
     this.clearConnectWatchdog();
+    this.cancelRelease();
+    // Nor is a give-back scheduled again (one waiting on a return, a turn's end).
+    this.openEditors = undefined;
     this.agentWatch?.dispose();
     if (this.agentChoiceTimer) {
       clearTimeout(this.agentChoiceTimer);

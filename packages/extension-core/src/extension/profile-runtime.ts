@@ -95,6 +95,11 @@ export async function activateProfileRuntime(
     glsp.setRunQuestionHandler((question, uri) => runtime.askRunQuestion(uri, question));
     glsp.setChatTaskHandler(async (task, uri) => runtime.startTask(uri, task));
     glsp.setChatConfirmHandler((confirm, uri) => runtime.confirmInChat(uri, confirm));
+    // With no editor of the profile left, the chat gives its agent back.
+    runtime.setOpenEditors(glsp.editorProvider.openEditorCount);
+    context.subscriptions.push(
+      glsp.editorProvider.onDidChangeOpenEditors((open) => runtime.setOpenEditors(open)),
+    );
     // A diagram's session putting a card or a message to the person (the chat's untangle).
     glsp.setDiagramChatHost({
       canAsk: (uri) => runtime.canAsk(uri),
@@ -184,6 +189,7 @@ export function assembleChatRuntimeConfig(
     acpAgentSetting: chat.acpConnector
       ? `${profile.settingsNamespace}.${chat.acpConnector.settingKey}`
       : undefined,
+    agentStart: chat.agentStart,
     selectionContext: chat.selectionContext,
     // The profile's own tools, plus the platform's: "what can open this file"
     // is a question about the EDITOR, not about any one product's graph, so it

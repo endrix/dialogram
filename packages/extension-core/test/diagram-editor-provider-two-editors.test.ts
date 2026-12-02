@@ -332,6 +332,25 @@ describe('the profile told of a file\'s editors (onEditorOpened, onEditorClosed)
     });
 });
 
+describe('how many editors the profile has open (what the chat gives its agent back by)', () => {
+    it('is told as each opens and closes, whatever its file, down to none', () => {
+        const { provider, open } = makeProvider();
+        const counts: number[] = [];
+        provider.onDidChangeOpenEditors((open: number) => counts.push(open));
+        const first = open(FILE, 'client-0');
+        const second = open(FILE, 'client-1');
+        const other = open(OTHER, 'client-2');
+
+        first.close();
+        other.close();
+        expect(provider.openEditorCount).toBe(1);
+        second.close();
+
+        expect(counts).toEqual([1, 2, 3, 2, 1, 0]);
+        expect(provider.openEditorCount).toBe(0);
+    });
+});
+
 describe('what a product says its diagram is doing (DiagramProfileHandle.loading)', () => {
     it('reaches every editor of the file, as one trimmed line, and its end too', () => {
         const { provider, open } = makeProvider();

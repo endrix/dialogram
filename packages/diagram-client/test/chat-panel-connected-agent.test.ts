@@ -108,3 +108,27 @@ describe('a change of agent in the panel', () => {
         expect((panel as any).models).toEqual([{ id: 'sonnet', name: 'Sonnet' }]);
     });
 });
+
+describe('an agent the host starts at the chat\'s first use', () => {
+    const systemRows = (panel: ChatPanel) =>
+        ((panel as any).timeline as any[]).filter((t) => t.kind === 'message' && t.role === 'system').map((t) => t.content);
+
+    it('reads "Not started", with no row, until the first use starts it', () => {
+        const panel = makePanel();
+        (panel as any).handleIncomingMessage('chat.connectionStatus', {
+            connected: false, notStarted: true, reason: 'the agent starts when the chat is first used'
+        });
+        const before = JSON.stringify((panel as any).topbarTemplate().values);
+        expect(before).toContain('Not started');
+        expect(before).not.toContain('Disconnected');
+        expect(systemRows(panel)).toEqual([]);
+        // The handshake was answered: no "No response from extension host" later.
+        expect((panel as any).receivedStatus).toBe(true);
+
+        (panel as any).handleIncomingMessage('chat.connectionStatus', { connected: false, connecting: true });
+        expect(JSON.stringify((panel as any).topbarTemplate().values)).toContain('Connecting…');
+        (panel as any).handleIncomingMessage('chat.connectionStatus', { connected: true, agent: 'opencode' });
+        expect(JSON.stringify((panel as any).topbarTemplate().values)).toContain('Connected · opencode');
+        expect(systemRows(panel)).toEqual([]);
+    });
+});

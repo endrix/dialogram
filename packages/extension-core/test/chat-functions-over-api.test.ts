@@ -36,7 +36,10 @@ vi.mock('../src/extension/diagram/glsp-activation', () => ({
                 sendNotification: (_type: unknown, _to: unknown, payload: { type: string; data: any }) => { hoisted.sent.push(payload); }
             }
         },
-        editorProvider: { postLoadingToDocument: () => undefined, postToWebview: () => undefined, dispatchToWebview: () => undefined },
+        editorProvider: {
+            postLoadingToDocument: () => undefined, postToWebview: () => undefined, dispatchToWebview: () => undefined,
+            openEditorCount: 1, onDidChangeOpenEditors: () => ({ dispose: () => undefined })
+        },
         executionOverlay: {},
         mcpServerUrl: undefined,
         setRunQuestionHandler: () => undefined,
