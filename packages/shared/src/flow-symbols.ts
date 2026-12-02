@@ -174,7 +174,7 @@ export namespace FlowSymbols {
         bundle: [1, ANY, 1, ANY], unbundle: [1, ANY, 1, ANY],
         load: [2, 2, 2, 2], store: [2, 2, 2, 2], memory: [0, ANY, 0, ANY], 'load-store-queue': [0, ANY, 0, ANY], ram: [0, 0, 1, 1],
         operator: [1, 2, 1, 1], compare: [2, 2, 1, 1], width: [1, 1, 1, 1], not: [1, 1, 1, 1],
-        first: [1, ANY, 1, 1], priority: [2, 2, 1, 1], race: [1, ANY, 1, 1], share: [3, ANY, 3, ANY],
+        first: [1, ANY, 1, 1], priority: [2, 2, 1, 1], race: [1, ANY, 1, 1], share: [2, ANY, 2, ANY],
         tap: [1, 1, 2, 2], 'stand-in': [2, ANY, 1, 1], stall: [1, 1, 1, 1],
         'dead-buffer': [1, 1, 0, 0],
         'no-ready': [1, 1, 1, 1], 'valid-merge': [2, 2, 2, 2],
@@ -202,7 +202,11 @@ export namespace FlowSymbols {
         return typeof value === 'string' && Object.prototype.hasOwnProperty.call(FAMILY, value);
     }
 
-    /** Whether a kind draws this many operands and results. */
+    /**
+     * Whether a kind draws this many operands and results. A share needs more
+     * than that: its counts must also follow from its `group`, which `spec`
+     * checks.
+     */
     export function fits(kind: FlowSymbolKind, operands: number, results: number): boolean {
         const [inMin, inMax, outMin, outMax] = COUNTS[kind];
         return operands >= inMin && operands <= inMax && results >= outMin && results <= outMax;
@@ -734,8 +738,9 @@ export namespace FlowSymbols {
                 const C = across(ins, FRAME), F = FRAME;
                 // The dots of a race stand clear of the rounded corners.
                 const half = Math.max(10, ((ins - 1) * P) / 2 + (kind === 'race' ? 6 : 4));
-                const flags = kind === 'race' && typeof d.group === 'number' && Number.isFinite(d.group)
-                    ? Math.min(ins, Math.max(0, Math.floor(d.group))) : 0;
+                // A group that is no count of these operands draws no flag.
+                const flags = kind === 'race' && typeof d.group === 'number' && Number.isInteger(d.group) && d.group >= 0 && d.group <= ins
+                    ? d.group : 0;
                 return {
                     F, C, pins: [...inputRow(ins, C), result(0, F, C / 2)],
                     draw: g => {
@@ -784,13 +789,18 @@ export namespace FlowSymbols {
                 // widens back to them: a mux over a branch.
                 const { n, k } = shared(d, ins, outs)!;
                 const inputs = n * k;
-                const C = across(Math.max(inputs, 2), CHOICE_ACROSS), F = Math.max(56, 2 * (S + 3) + k * P);
+                // A band at each end, as wide as the body, holds the numbers of
+                // the operations. The unit hangs off the slopes between the
+                // bands, so no number meets a slope or a pin of the unit.
+                const band = 9;
+                const C = across(Math.max(inputs, 2), CHOICE_ACROSS), F = Math.max(56, 2 * (S + band + 3) + k * P);
                 const waist = C * 0.15;
                 const inC = (i: number): number => at(i, inputs, C, spread(inputs, C));
                 // An operation's result leaves under the middle of its operands.
                 const opC = (i: number): number => (inC(i * k) + inC(i * k + k - 1)) / 2;
                 // The far edge of the body at f.
-                const edge = (f: number): number => C / 2 + waist + ((C / 2 - 1 - waist) * Math.abs(f - F / 2)) / (F / 2 - S);
+                const slope = F / 2 - S - band;
+                const edge = (f: number): number => C / 2 + waist + (C / 2 - 1 - waist) * Math.min(1, Math.abs(f - F / 2) / slope);
                 const pins: PinAt[] = [];
                 for (let i = 0; i < inputs; i++) {
                     pins.push(operand(i, 0, inC(i)));
@@ -806,10 +816,13 @@ export namespace FlowSymbols {
                     F, C, pins,
                     draw: g => {
                         stubs(g, pins, F);
-                        g.poly([[S, 1], [F / 2, C / 2 - waist], [F - S, 1], [F - S, C - 1], [F / 2, C / 2 + waist], [S, C - 1]], 'flow-body');
+                        g.poly([
+                            [S, 1], [S + band, 1], [F / 2, C / 2 - waist], [F - S - band, 1], [F - S, 1],
+                            [F - S, C - 1], [F - S - band, C - 1], [F / 2, C / 2 + waist], [S + band, C - 1], [S, C - 1]
+                        ], 'flow-body');
                         for (let i = 0; i < n; i++) {
-                            g.tiny(S + 4.5, opC(i), String(i));
-                            g.tiny(F - S - 4.5, opC(i), String(i));
+                            g.tiny(S + band / 2, opC(i), String(i));
+                            g.tiny(F - S - band / 2, opC(i), String(i));
                         }
                         // To the unit through a ring, back from it through a dot.
                         for (let j = 0; j <= k; j++) {
@@ -843,10 +856,14 @@ export namespace FlowSymbols {
             }
             case 'stand-in': {
                 // A pass that answers zero for a producer that was stopped:
-                // the signals that stop it come in on the side.
+                // the signals that stop it come in on the side. One ends in a
+                // dot on the body. Several meet on a rail beside it, which
+                // ends in that same dot.
                 const kills = ins - 1;
                 const C = FRAME, F = alongSide(kills);
-                const edge = (f: number): number => C / 2 + 10 * (1 - (f - S) / (F - 2 * S));
+                // The triangle is a frame long however many signals there are.
+                const tip = FRAME - S, mid = FRAME / 2, rail = C - 3;
+                const edge = (f: number): number => C / 2 + 10 * (1 - (f - S) / (tip - S));
                 const pins = [
                     operand(0, 0, C / 2),
                     ...Array.from({ length: kills }, (_, j) => operand(1 + j, sideAt(j, kills, F), C, true)),
@@ -856,13 +873,20 @@ export namespace FlowSymbols {
                     F, C, pins,
                     draw: g => {
                         g.line(0, C / 2, S, C / 2);
-                        g.poly([[S, C / 2 - 10], [F - S, C / 2], [S, C / 2 + 10]], 'flow-body');
-                        g.line(F - S, C / 2, F, C / 2);
-                        for (let j = 0; j < kills; j++) {
-                            const f = sideAt(j, kills, F);
-                            g.line(f, edge(f), f, C);
-                            g.dot(f, edge(f), 2.4);
+                        g.poly([[S, C / 2 - 10], [tip, C / 2], [S, C / 2 + 10]], 'flow-body');
+                        g.line(tip, C / 2, F, C / 2);
+                        if (kills === 1) {
+                            g.line(mid, edge(mid), mid, C);
+                        } else {
+                            // Several signals meet on a rail beside the body,
+                            // and the rail stops the pass where one would.
+                            for (let j = 0; j < kills; j++) {
+                                g.line(sideAt(j, kills, F), rail, sideAt(j, kills, F), C);
+                            }
+                            g.line(sideAt(0, kills, F), rail, sideAt(kills - 1, kills, F), rail);
+                            g.line(mid, edge(mid), mid, rail);
                         }
+                        g.dot(mid, edge(mid), 2.4);
                         g.value(S + 5, C / 2, '0', 8);
                     }
                 };

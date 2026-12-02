@@ -235,7 +235,12 @@ describe('flow symbols', () => {
         // The flags of a race, its last inputs, end in a dot. A first has none.
         expect(marks('race', 'flow-dot')).toBe(2);
         expect(marks('race', 'flow-dot', { group: 0 })).toBe(0);
-        expect(marks('race', 'flow-dot', { group: 9 })).toBe(3);
+        // Every input of a race may be a flag. A group that is no count of
+        // its inputs draws none, as a producer that sent no group would.
+        expect(marks('race', 'flow-dot', { group: 3 })).toBe(3);
+        expect(marks('race', 'flow-dot', { group: 9 })).toBe(0);
+        expect(marks('race', 'flow-dot', { group: 1.5 })).toBe(0);
+        expect(marks('race', 'flow-dot', { group: -1 })).toBe(0);
         expect(marks('race', 'flow-dot', { group: 'x' })).toBe(0);
         expect(marks('first', 'flow-dot')).toBe(0);
         // The dots sit on the input edge of the block, at the last two pins.
@@ -294,17 +299,38 @@ describe('flow symbols', () => {
             const early = spec('tap', direction, { variant: 'at-valid' });
             expect(early.pins.find(p => p.onSide)![along]).toBeLessThan(tap.pins.find(p => p.onSide)![along]);
             expect([early.width, early.height]).toEqual([tap.width, tap.height]);
-            // A stand-in takes what stops it on the side, a dot each, and answers 0.
-            for (const kills of [1, 2, 3]) {
+            // A stand-in takes what stops it on the side and answers 0. The
+            // triangle and the dot on it are the same however many signals
+            // stop it: the body does not stretch, and no dot lands on its tip.
+            const one = FlowSymbols.spec({ symbol: 'stand-in' }, 2, 1, direction)!;
+            const bodyOf = (s: typeof one) => s.shapes.find(t => t.shape === 'polygon' && t.classes.includes('flow-body')) as Extract<FlowShape, { shape: 'polygon' }>;
+            const dotsOf = (s: typeof one) => s.shapes.filter(t => t.classes.includes('flow-dot')) as Circle[];
+            const linesOf = (s: typeof one) => s.shapes.filter(t => t.shape === 'line') as Array<Extract<FlowShape, { shape: 'line' }>>;
+            // The one signal runs straight from its pin to the dot.
+            expect(dotsOf(one)[0][direction === 'DOWN' ? 'cy' : 'cx']).toBe(one.pins.find(p => p.onSide)![along]);
+            for (const kills of [1, 2, 3, 6]) {
                 const s = FlowSymbols.spec({ symbol: 'stand-in' }, 1 + kills, 1, direction)!;
                 expect(s.pins.filter(p => p.onSide).map(p => `${p.of} ${p.index} ${p.side}`), `${kills}`)
                     .toEqual(Array.from({ length: kills }, (_, j) => `operand ${1 + j} ${side}`));
-                expect(s.shapes.filter(t => t.classes.includes('flow-dot')), `${kills}`).toHaveLength(kills);
                 expect(s.shapes.filter(t => t.shape === 'text').map(t => (t as { text: string }).text)).toEqual(['0']);
-                const ends = s.shapes.filter(t => t.classes.includes('flow-dot')) as Circle[];
-                const on = s.pins.filter(p => p.onSide);
-                // Each dot is level with its pin.
-                expect(ends.map(c => (direction === 'DOWN' ? c.cy : c.cx))).toEqual(on.map(p => p[along]));
+                expect(bodyOf(s).points, `${kills}`).toBe(bodyOf(one).points);
+                expect(dotsOf(s).map(c => [c.cx, c.cy, c.r]), `${kills}`).toEqual(dotsOf(one).map(c => [c.cx, c.cy, c.r]));
+                if (kills > 1) {
+                    // Every signal runs from its pin to the rail, which spans them all.
+                    const across = direction === 'DOWN' ? 'x' : 'y';
+                    const on = s.pins.filter(p => p.onSide);
+                    const rails = linesOf(s).filter(l => l[`${across}1`] === l[`${across}2`] && l[`${across}1`] < on[0][across] &&
+                        Math.min(l[`${along}1`], l[`${along}2`]) === on[0][along] && Math.max(l[`${along}1`], l[`${along}2`]) === on[kills - 1][along]);
+                    expect(rails, `${kills}`).toHaveLength(1);
+                    const rail = rails[0][`${across}1`];
+                    for (const p of on) {
+                        expect(linesOf(s).some(l => l[`${along}1`] === p[along] && l[`${along}2`] === p[along] &&
+                            Math.min(l[`${across}1`], l[`${across}2`]) === rail && Math.max(l[`${across}1`], l[`${across}2`]) === p[across]), `${kills} ${p.index}`).toBe(true);
+                    }
+                    // The rail stands clear of the body.
+                    const far = Math.max(...bodyOf(s).points.split(' ').map(pt => Number(pt.split(',')[direction === 'DOWN' ? 0 : 1])));
+                    expect(rail, `${kills}`).toBeGreaterThan(far);
+                }
             }
             // Three of them need more than one frame along the flow.
             const three = FlowSymbols.spec({ symbol: 'stand-in' }, 4, 1, direction)!;
@@ -380,8 +406,9 @@ describe('flow symbols', () => {
         expect([at('result', 2), at('result', 3), at('operand', 4)].every(p => p.onSide)).toBe(true);
         expect(at('result', 2).y).toBeLessThan(at('result', 3).y);
         expect(at('result', 3).y).toBeLessThan(at('operand', 4).y);
-        // Three operations of one operand.
+        // Three operations of one operand, and one operation of one.
         expect(pinsOf(1, 4, 4)!.pins.filter(p => p.onSide)).toHaveLength(2);
+        expect(pinsOf(1, 2, 2)!.pins.filter(p => p.onSide)).toHaveLength(2);
         // The same pins to the right, turned over.
         const right = FlowSymbols.spec({ symbol: 'share', group: 2 }, 5, 4, 'RIGHT')!;
         for (const p of s.pins) {
@@ -399,6 +426,46 @@ describe('flow symbols', () => {
         expect(pinsOf(undefined, 5, 4)).toBeUndefined();
         expect(pinsOf(1.5, 5, 4)).toBeUndefined();
         expect(pinsOf('2', 5, 4)).toBeUndefined();
+    });
+
+    it('keep the numbers of a share clear of its outline and of the pins of its unit', () => {
+        type Text = Extract<FlowShape, { shape: 'text' }>;
+        type Circle = Extract<FlowShape, { shape: 'circle' }>;
+        // About how far a digit reaches from its middle, and the room it keeps.
+        const reach = (t: Text): number => t.size * 0.5;
+        for (const [group, n] of [[1, 1], [1, 5], [2, 3], [2, 4], [3, 2], [3, 3], [4, 2]]) {
+            for (const direction of DIRECTIONS) {
+                const s = FlowSymbols.spec({ symbol: 'share', group }, n * group + 1, n + group, direction)!;
+                const where = `${n} of ${group} ${direction}`;
+                const texts = s.shapes.filter(t => t.shape === 'text') as Text[];
+                const marks = s.shapes.filter(t => t.shape === 'circle') as Circle[];
+                const body = s.shapes.find(t => t.shape === 'polygon' && t.classes.includes('flow-body')) as Extract<FlowShape, { shape: 'polygon' }>;
+                const points = body.points.split(' ').map(pt => pt.split(',').map(Number));
+                expect(texts.map(t => t.text), where).toEqual(Array.from({ length: n }, (_, i) => [String(i), String(i)]).flat());
+                expect(marks, where).toHaveLength(group + 1);
+                for (const t of texts) {
+                    // No ring and no dot of the unit touches a number.
+                    for (const m of marks) {
+                        expect(Math.hypot(m.cx - t.x, m.cy - t.y), `${where} ${t.text}`).toBeGreaterThan(m.r + reach(t));
+                    }
+                    // No slope of the outline cuts a number: where the
+                    // outline crosses the line the number stands on, it is
+                    // further out than the number reaches.
+                    const along = direction === 'DOWN' ? 1 : 0, across = 1 - along;
+                    const at = [t.x, t.y];
+                    const crossings: number[] = [];
+                    points.forEach((a, i) => {
+                        const b = points[(i + 1) % points.length];
+                        if ((a[along] - at[along]) * (b[along] - at[along]) < 0) {
+                            crossings.push(a[across] + ((b[across] - a[across]) * (at[along] - a[along])) / (b[along] - a[along]));
+                        }
+                    });
+                    expect(crossings, `${where} ${t.text}`).toHaveLength(2);
+                    expect(Math.min(...crossings) + reach(t), `${where} ${t.text}`).toBeLessThan(at[across]);
+                    expect(Math.max(...crossings) - reach(t), `${where} ${t.text}`).toBeGreaterThan(at[across]);
+                }
+            }
+        }
     });
 
     it('draw a token that is a guess as a ring and one that is not as a dot, in every unit of a speculation', () => {
