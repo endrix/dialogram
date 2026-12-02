@@ -1,0 +1,88 @@
+/**
+ * The status line: what the diagram's server says of the diagram (GLSP's
+ * status overlay, a `StatusAction`). Its own stylesheet, as the loading
+ * indicator has, so a product with a stylesheet of its own imports it alone:
+ * `import '@dialogram/diagram-client/status-line.css'`.
+ * @imported by diagram-client.css, so the stock webview bundle has it.
+ */
+/* GLSP draws an icon in the top left corner and keeps the words for the
+   pointer that finds it. What is said here is why a layout was not run, or
+   that it was run roughly: nobody looks for that under an icon, and in the
+   top left corner the icon lies under other controls. So a status that has
+   words is a line at the bottom left of the canvas, in the look of the
+   loading pill, and a status that has none is not drawn. */
+.sprotty-status {
+    position: fixed;
+    top: auto;
+    right: auto;
+    left: 14px;
+    bottom: calc(var(--workflow-wf-nav-height, 0px) + 16px);
+    z-index: 1001;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    box-sizing: border-box;
+    /* Clear of the buttons at the bottom right, and inside a narrow editor. */
+    max-width: min(640px, calc(100vw - 120px));
+    padding: 6px 12px;
+    border: 1px solid var(--vscode-editorWidget-border, #454545);
+    border-radius: 4px;
+    background: var(--vscode-editorWidget-background, #252526);
+    box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgb(0 0 0 / 35%));
+    color: var(--vscode-foreground, #cccccc);
+    font-family: var(--vscode-font-family, sans-serif);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.sprotty-status:has(> .sprotty-status-message:empty) {
+    display: none;
+}
+
+/* An open outline panel takes the bottom right, beside its button and up to
+   half the editor (hierarchy-outline.css). The line keeps to what is left of
+   it, and wraps. */
+body:has(.workflow-hierarchy-outline:not([hidden])) .sprotty-status {
+    max-width: calc(100vw - 86px - min(380px, 50vw));
+}
+
+.sprotty-status .sprotty-status-message {
+    visibility: visible;
+    min-width: 0;
+    padding-left: 0;
+    /* The words are the reason: they can be selected and copied. */
+    user-select: text;
+    overflow-wrap: anywhere;
+}
+
+/* The icon keeps the line height of the words it stands beside. */
+.sprotty-status > .codicon {
+    flex: none;
+    line-height: 1.4;
+}
+
+.sprotty-status .fatal,
+.sprotty-status .error {
+    color: var(--vscode-editorError-foreground, #f14c4c);
+}
+
+.sprotty-status .warning {
+    color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.sprotty-status .info {
+    color: var(--vscode-editorInfo-foreground, #3794ff);
+}
+
+/* The words are read in the text colour: the icon carries the severity. */
+.sprotty-status .sprotty-status-message.fatal,
+.sprotty-status .sprotty-status-message.error,
+.sprotty-status .sprotty-status-message.warning,
+.sprotty-status .sprotty-status-message.info {
+    color: var(--vscode-foreground, #cccccc);
+}
+
+.sprotty-status:has(> .sprotty-status-message.error),
+.sprotty-status:has(> .sprotty-status-message.fatal) {
+    border-color: var(--vscode-inputValidation-errorBorder, var(--vscode-editorError-foreground, #f14c4c));
+}

@@ -182,6 +182,15 @@ platform API version.
   (a Java before 17) exited, with its last line, where both were reported as
   a server slow to start.
 
+- **The status line is read without the pointer.** What the server says of
+  a diagram (a `StatusAction`: a layout that was refused, one that was run
+  roughly) was an icon in the top left corner, under the controls of a
+  product, with its words shown only under the pointer. It is now a line at
+  the bottom left of the canvas, in the look of the loading pill, with the
+  words in it, and nothing when there are none. It keeps to the left of an
+  open outline panel. The rules are `status-line.css`, which a product with
+  a stylesheet of its own imports alone.
+
 - **A layout that fails leaves the diagram as it was.** The layout commands
   clear every edge route before ELK is asked, and Untangled and Free Ports
   move the ports first. A layout that then failed, for any reason, left the

@@ -1,0 +1,63 @@
+/**
+ * The status line's rules live in their own stylesheet, which a product with
+ * a stylesheet of its own imports alone. diagram-client.css @imports it, so
+ * the stock bundle keeps every rule, and holds none of them itself.
+ *
+ * GLSP hides the words of a status until the pointer is on its icon. A
+ * status is why a layout was not run: the words are shown, and a status
+ * without words is not drawn.
+ */
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import * as path from 'node:path';
+import { describe, it, expect } from 'vitest';
+
+const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../src');
+const read = (file: string) => readFileSync(path.join(SRC, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+
+function statusSelectors(css: string): string[] {
+    return [...css.matchAll(/([^{}]+)\{[^{}]*\}/g)]
+        .map(match => match[1].trim())
+        .filter(selector => selector.includes('.sprotty-status'));
+}
+
+describe('status-line.css', () => {
+    it('shows the words of a status without the pointer, and draws nothing for a status without words', () => {
+        const css = read('status-line.css');
+        expect(css).toMatch(/\.sprotty-status \.sprotty-status-message\s*\{[^}]*visibility:\s*visible/);
+        expect(css).toMatch(/\.sprotty-status:has\(> \.sprotty-status-message:empty\)\s*\{[^}]*display:\s*none/);
+    });
+
+    it('is a line at the bottom left, clear of the top left corner the controls of a product take', () => {
+        const css = read('status-line.css');
+        const line = /\.sprotty-status\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+        expect(line).toMatch(/position:\s*fixed/);
+        expect(line).toMatch(/top:\s*auto/);
+        expect(line).toMatch(/left:\s*14px/);
+        expect(line).toMatch(/bottom:\s*calc\(var\(--workflow-wf-nav-height, 0px\) \+ 16px\)/);
+        expect(line).toMatch(/max-width:/);
+    });
+
+    it('keeps to the left of an open outline panel, which has the bottom right', () => {
+        const css = read('status-line.css');
+        const outline = read('hierarchy-outline.css');
+        // The width and the place the line reckons with are the panel's own.
+        expect(outline).toMatch(/\.workflow-hierarchy-outline\s*\{[^}]*right:\s*60px[^}]*width:\s*min\(380px, 50vw\)/);
+        expect(css).toMatch(
+            /body:has\(\.workflow-hierarchy-outline:not\(\[hidden\]\)\) \.sprotty-status\s*\{[^}]*max-width:\s*calc\(100vw - 86px - min\(380px, 50vw\)\)/
+        );
+    });
+
+    it('takes its colours from the theme alone', () => {
+        const css = read('status-line.css');
+        // A literal colour is a fallback inside var(), or the shadow's.
+        const bare = css.replace(/var\([^()]*(\([^()]*\)[^()]*)*\)/g, '').match(/#[0-9a-f]{3,8}\b/gi) ?? [];
+        expect(bare).toEqual([]);
+    });
+
+    it('is @imported by diagram-client.css, which keeps no status rule of its own', () => {
+        const stock = read('diagram-client.css');
+        expect(stock).toMatch(/@import '\.\/status-line\.css';/);
+        expect(statusSelectors(stock)).toEqual([]);
+    });
+});
