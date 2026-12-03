@@ -54,7 +54,8 @@ describe('a stock node for a product', () => {
         ]);
         expect(ports.map(port => port.children![0].id)).toEqual(['op6:in:0_label', 'op6:in:1_label', 'op6:out:0_label']);
         expect(ports.map(port => (port.children![0].args as any)[WorkflowDiagramMetadata.PORT_ID])).toEqual(ports.map(port => port.id));
-        expect([...portIds.keys()]).toEqual(['op6:in:0', 'op6:in:1', 'op6:out:0']);
+        // In the producer's order.
+        expect([...portIds.keys()]).toEqual(['op6:in:0', 'op6:out:0', 'op6:in:1']);
         // No element keeps the name the graph source gave it.
         expect(all(node).filter(element => element.id.startsWith('arith.addi'))).toEqual([]);
         expect(node.args![WorkflowDiagramMetadata.AST_PATH]).toBe('op6');
@@ -81,12 +82,56 @@ describe('a stock node for a product', () => {
         expect(openable.size!.width).toBeGreaterThanOrEqual(closed.size!.width);
         // What it holds is never drawn: closed, it is one node.
         expect(all(openable).filter(element => element.id.includes('held'))).toEqual([]);
+        // Nor is it said: the node's meta is the one it was given.
+        expect(openable.args![WorkflowDiagramMetadata.NODE_META]).toEqual(addi.meta);
+        expect(stockNode({ ...addi, meta: undefined }, { openable: true }).node.args![WorkflowDiagramMetadata.NODE_META]).toBeUndefined();
+        expect(openable.args!['wf:scope']).toBeUndefined();
     });
 
     it("says what the producer says when the `+` is pointed at, and only on a node that opens", () => {
         const title = 'Open scf.for: 1200 operations inside';
         expect(stockNode(addi, { openable: true, openTitle: title }).node.args![WorkflowDiagramMetadata.NODE_OPEN_TITLE]).toBe(title);
         expect(stockNode(addi, { openTitle: title }).node.args![WorkflowDiagramMetadata.NODE_OPEN_TITLE]).toBeUndefined();
+    });
+});
+
+describe('what the producer gives a stock node', () => {
+    it("puts each port's id on that port whatever order the node draws them in", () => {
+        // A mux draws its select first, whatever order its ports are listed in.
+        const mux: PyGraphNode = {
+            id: 'm1', kind: 'mux', label: 'mux', scope: '',
+            ports: [
+                { id: 'm1:d0', name: 'd0', direction: 'in', pins: ['d0'] },
+                { id: 'm1:d1', name: 'd1', direction: 'in', pins: ['d1'] },
+                { id: 'm1:s', name: 's', direction: 'in', pins: ['s'] },
+                { id: 'm1:y', name: 'y', direction: 'out', pins: ['y'] }
+            ],
+            meta: { symbol: 'mux' }
+        };
+        const ports = stockNode(mux).node.children!.filter(child => child.type.startsWith('port:'));
+        expect(ports.map(port => [port.id, port.args![WorkflowDiagramMetadata.PORT_NAME]])).toEqual(
+            expect.arrayContaining([['m1:d0', 'd0'], ['m1:d1', 'd1'], ['m1:s', 's'], ['m1:y', 'y']]));
+        expect(ports).toHaveLength(4);
+    });
+
+    it('is drawn closed and opens only when asked, whatever its meta holds', () => {
+        const held = { ...addi, meta: { ...addi.meta, inner: { nodes: [{ id: 'x', kind: 'k', label: 'x', scope: '', ports: [] }], edges: [], open: true } } };
+        const plain = stockNode(held, { openTitle: 'Open it' }).node;
+        expect(plain.type).toBe(WorkflowDiagramTypes.NODE_ACTOR);
+        expect(plain.id).toBe('op6');
+        expect(plain.args![WorkflowDiagramMetadata.NODE_OPENABLE] ?? false).toBe(false);
+        expect(plain.args![WorkflowDiagramMetadata.NODE_OPEN_TITLE]).toBeUndefined();
+        expect((plain.args![WorkflowDiagramMetadata.NODE_META] as any).inner).toBeUndefined();
+        const opens = stockNode(held, { openable: true }).node;
+        expect(opens.type).toBe(WorkflowDiagramTypes.NODE_ACTOR);
+        expect(opens.args![WorkflowDiagramMetadata.NODE_OPENABLE]).toBe(true);
+    });
+
+    it('draws a port placed at the top or the bottom on the side of its direction', () => {
+        const { node, portIds } = stockNode({ ...addi, ports: [{ id: 'p:n', name: 'n', direction: 'in', side: 'NORTH' }, { id: 'p:s', name: 's', direction: 'out', side: 'SOUTH' }] });
+        expect(node.children!.filter(child => child.type.startsWith('port:')).map(port => [port.id, port.layoutOptions!['elk.port.side']]))
+            .toEqual([['p:n', 'WEST'], ['p:s', 'EAST']]);
+        expect([...portIds.keys()]).toEqual(['p:n', 'p:s']);
     });
 });
 

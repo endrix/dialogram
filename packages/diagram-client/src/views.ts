@@ -45,7 +45,7 @@ import { captionIsShared, carriedTextOf } from './edge-caption-sharing';
 import { isEdgeHiddenForDrag, isIncidentEdgeInActiveDrag, routeReachesPorts } from './elk-live-drag-router';
 import { isBoundaryNodeType, BoundaryPortGeometry, SymbolGeometry, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, normalizePortSide } from '@dialogram/shared';
 import { renderSymbolBody, symbolPinsOf } from './symbol-views';
-import { NODE_OPEN_TOGGLE_RADIUS_PX, nodeOpenToggle } from './node-open-toggle';
+import { NODE_OPEN_TOGGLE_RADIUS_PX, nodeOpenToggle, openTitleOf } from './node-open-toggle';
 import { nodeLinesHeight, nodeLinesOf, renderNodeLines } from './node-lines';
 import { nodeSummaryOf, renderNodeSummary } from './node-summary';
 import { listRowOf, renderListRow } from './list-row-view';
@@ -952,12 +952,6 @@ export class HeaderCompartmentView extends ShapeView {
         const r = Math.max(0, Math.min(4, width / 2, height / 2));
         return `M 0,${height} V ${r} A ${r},${r} 0 0 1 ${r},0 H ${width - r} A ${r},${r} 0 0 1 ${width},${r} V ${height} Z`;
     }
-}
-
-/** What a node's `+` says when pointed at, where its producer says more than the stock text. */
-function openTitleOf(node: unknown): string | undefined {
-    const title = (node as { args?: Record<string, unknown> } | undefined)?.args?.[WorkflowDiagramMetadata.NODE_OPEN_TITLE];
-    return typeof title === 'string' && title.trim() !== '' ? title : undefined;
 }
 
 type NodeAnnotations = Array<{ name?: string; arguments?: Array<{ name?: string; value?: string }> }>;

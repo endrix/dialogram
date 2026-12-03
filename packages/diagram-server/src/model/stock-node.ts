@@ -12,9 +12,9 @@
  * the product places the node, as it places any.
  */
 import { WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, type NodeFamilySpec } from '@dialogram/shared';
-import { GraphGModelSource, type GModelElement, type GNode, type PyGraphDocument, type PyGraphNode } from './graph-gmodel-source';
+import { GraphGModelSource, type GModelElement, type GNode, type PyGraphDocument, type PyGraphNode, type PyGraphPort } from './graph-gmodel-source';
 import { groupLayoutOptions } from './group-edges';
-import { portSideOf } from './port-bundles';
+import { stablePortNames } from './stable-ids';
 
 export interface StockNodeOptions {
     /** The product's families: a node's `meta.definitionAnnotations` names its own, which colours its header. */
@@ -41,54 +41,72 @@ export interface StockNode {
 /** A stand-in for what an openable node holds: the node is drawn closed, so it is never drawn. */
 const HELD = { id: 'held', kind: 'held', label: '', scope: '', ports: [] };
 
+const SCOPE = 'scope:root';
+
 /**
  * The stock node for `node`, its id and its ports' ids as given. Anything in
  * `meta` the graph source reads is taken as a producer's (`lines`,
- * `definitionAnnotations`, `badges`, `summary`, `headerWrap`); its `scope` is
- * not read. A port's `group` is not read either: each port is drawn as
- * itself, never in a bundle.
+ * `definitionAnnotations`, `badges`, `summary`, `headerWrap`, `symbol`), but
+ * what it holds (`meta.inner`) is not: whether it opens is `openable`, and it
+ * is always drawn closed. Its `scope` is not read. A port's `group` is not
+ * read either, nor a side the stock node has none of (`NORTH`, `SOUTH`):
+ * each port is drawn as itself, an input on the left and an output on the
+ * right unless its `side` says `WEST` or `EAST`.
  */
 export function stockNode(node: PyGraphNode, options: StockNodeOptions = {}): StockNode {
-    const scope = 'scope:root';
-    const meta = options.openable ? { ...(node.meta ?? {}), inner: { nodes: [HELD], edges: [] } } : node.meta;
-    const doc: PyGraphDocument = {
+    const { inner: _inner, ...own } = node.meta ?? {};
+    const ports = node.ports.map(({ group: _group, side, ...port }) =>
+        (side === 'WEST' || side === 'EAST' ? { ...port, side } : port) as PyGraphPort);
+    const given = {
+        ...node,
+        scope: SCOPE,
+        ports,
+        meta: options.openable ? { ...own, inner: { nodes: [HELD], edges: [] } } : own
+    } as PyGraphNode;
+    const doc = {
         version: '1.1',
         graph: {
             id: 'stock-node',
-            nodes: [{ ...node, scope, ports: node.ports.map(({ group: _group, ...port }) => port), ...(meta ? { meta } : {}) }],
+            nodes: [given],
             edges: [],
-            subgraphs: [{ id: scope, kind: 'root', parent: null, controlNodeId: null }]
+            subgraphs: [{ id: SCOPE, kind: 'root', parent: null, controlNodeId: null }]
         }
     } as PyGraphDocument;
-    // The settings and the prefix are the graph's, which is not kept.
+    // The settings and the prefix are the graph's, which is not kept. The
+    // pass costs about 0.12 ms a node, as much as building it in a graph of
+    // thousands does.
     const source = new GraphGModelSource({
         settingsNamespace: '',
         operationPrefix: '',
         nodeFamilies: options.nodeFamilies,
         headerWrap: options.headerWrap
     });
-    const built = (source.transform(doc).graph.children ?? []).find((child): child is GNode => child.type.startsWith('node:'));
-    if (!built) {
+    const drawn = (source.transform(doc).graph.children ?? [])
+        .find((child): child is GNode => child.type.startsWith('node:') && child.args?.[WorkflowDiagramMetadata.GRAPH_NODE_ID] === node.id);
+    if (!drawn) {
         throw new Error(`stockNode: no node was built for ${node.id}`);
     }
-    // The graph source names the node by its label and its ports by their
-    // names: they take the producer's ids, the ports in the order the source
-    // lays them out (inputs, then outputs, as the producer lists each).
-    const renamed = new Map<string, string>([[built.id, node.id]]);
+    // The graph source names the node by its label and each port by its name
+    // (`<node>_port_<name>`, `stablePortNames`): they take the producer's ids,
+    // whatever order the node draws its ports in.
+    const renamed = new Map<string, string>([[drawn.id, node.id]]);
     const portIds = new Map<string, string>();
-    const ports = (built.children ?? []).filter(child => child.type.startsWith('port:'));
-    const sides = [...node.ports.filter(port => portSideOf(port) === 'WEST'), ...node.ports.filter(port => portSideOf(port) === 'EAST')];
-    ports.forEach((port, index) => {
-        const given = sides[index];
-        if (given) {
-            renamed.set(port.id, given.id);
-            portIds.set(given.id, given.id);
-        }
-    });
-    const named = withIds(built, renamed) as GNode;
-    if (options.openable && options.openTitle) {
-        named.args = { ...(named.args ?? {}), [WorkflowDiagramMetadata.NODE_OPEN_TITLE]: options.openTitle };
+    const names = stablePortNames(ports);
+    for (const port of node.ports) {
+        renamed.set(`${drawn.id}_port_${names.get(port.id)!}`, port.id);
+        portIds.set(port.id, port.id);
     }
+    const named = withIds(drawn, renamed) as GNode;
+    // The document's scope and the stand-in for what the node holds are not
+    // the product's: the node's meta is the one it gave, less what it holds,
+    // or none.
+    const { 'wf:scope': _scope, [WorkflowDiagramMetadata.NODE_META]: _meta, ...args } = named.args ?? {};
+    const opens = options.openable === true && args[WorkflowDiagramMetadata.NODE_OPENABLE] === true;
+    named.args = {
+        ...args,
+        ...(node.meta ? { [WorkflowDiagramMetadata.NODE_META]: own } : {}),
+        ...(opens && options.openTitle ? { [WorkflowDiagramMetadata.NODE_OPEN_TITLE]: options.openTitle } : {})
+    };
     return { node: named, portIds };
 }
 

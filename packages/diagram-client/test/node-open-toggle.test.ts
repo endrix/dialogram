@@ -8,8 +8,8 @@ import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { ToggleNodeOpenOperation } from '@dialogram/shared';
-import { NODE_OPEN_TOGGLE_ATTR, NodeOpenToggleMouseListener, nodeOpenToggle, nodeOpenToggleOf } from '../src/node-open-toggle';
+import { ToggleNodeOpenOperation, WorkflowDiagramMetadata } from '@dialogram/shared';
+import { NODE_OPEN_TOGGLE_ATTR, NodeOpenToggleMouseListener, nodeOpenToggle, nodeOpenToggleOf, openTitleOf } from '../src/node-open-toggle';
 
 function pressOn(nodeId: string | undefined, button = 0): MouseEvent & { stopped: boolean } {
     const toggle = nodeId ? { getAttribute: (name: string) => (name === NODE_OPEN_TOGGLE_ATTR ? nodeId : null) } : null;
@@ -51,11 +51,16 @@ describe('the node toggle', () => {
             .find((c: any) => c.tag === 'title').children.join('');
         expect(titleOf()).toBe('Open scf.for: show what it is made of');
         expect(titleOf('Open scf.for: 1200 operations inside')).toBe('Open scf.for: 1200 operations inside');
+        // The node's own text, where it has one that says something.
+        expect(openTitleOf({ args: { [WorkflowDiagramMetadata.NODE_OPEN_TITLE]: 'Open it: slow' } })).toBe('Open it: slow');
+        expect(openTitleOf({ args: { [WorkflowDiagramMetadata.NODE_OPEN_TITLE]: '  ' } })).toBeUndefined();
+        expect(openTitleOf({ args: {} })).toBeUndefined();
+        expect(openTitleOf(undefined)).toBeUndefined();
+        // The header hands it to the toggle it draws.
         const here = path.dirname(fileURLToPath(import.meta.url));
         const views = readFileSync(path.resolve(here, '../src/views.ts'), 'utf8');
-        // The header hands the node's own text (`wf:openTitle`) to the toggle.
-        expect(views).toMatch(/height \/ 2, openTitleOf\(parent\)\)\]/);
-        expect(views).toMatch(/args\?\.\[WorkflowDiagramMetadata\.NODE_OPEN_TITLE\]/);
+        const header = /export class HeaderCompartmentView[\s\S]*?\n}\n/.exec(views)?.[0] ?? '';
+        expect(header).toContain('openTitleOf(parent)');
     });
 
     it('is drawn in an openable node’s header and an open frame’s, and its listener is bound', () => {
