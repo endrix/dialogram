@@ -1462,7 +1462,7 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
     this.update();
   }
 
-  /** Attach a picture of the diagram, as it is drawn, to the next message. */
+  /** Attach a picture of the diagram, all of it where that can be read (diagram-picture.ts), to the next message. */
   private async attachDiagramPicture(): Promise<void> {
     if (this.takingPicture) return;
     this.takingPicture = true;

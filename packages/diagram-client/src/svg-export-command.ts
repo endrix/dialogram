@@ -164,6 +164,16 @@ function contextFor(dispatcher: IActionDispatcher | undefined, from?: Element | 
     return recorded[recorded.length - 1];
 }
 
+/**
+ * The diagram a picture or an export with no target is of: the last one shown
+ * that is still on the page. Asked once by a caller that both redraws a
+ * diagram and copies it, so that the two are of the same one on a page that
+ * holds two.
+ */
+export function shownDiagram(): SvgExportContext | undefined {
+    return contextFor(undefined);
+}
+
 /** The model's root, or undefined where there is none yet. */
 function rootOf(context: SvgExportContext | undefined): ReturnType<SvgExportContext['root']> {
     try {
@@ -301,10 +311,14 @@ function nextRender(): Promise<void> {
  * model set by `InitializeCanvasBoundsAction`, not the element's size): they
  * and the element grow to {@link EXPORT_CANVAS_PX}. And the scroll: what lies
  * left of the view or above it is culled however large the canvas is, so the
- * whole drawing is fitted into the grown canvas, at 1:1 or less. The view the
- * reader had, its scroll and zoom, and the canvas measured afresh (the window
- * may have been resized meanwhile) are put back, whatever `run` did. Where
- * the view is not known it is not fitted, as it could not be put back.
+ * whole drawing is fitted into the grown canvas, at 1:1 or less. The canvas
+ * measured afresh (the window may have been resized meanwhile) and the view
+ * the reader had, its scroll and zoom, are put back, whatever `run` did, and
+ * in that order: sprotty keeps a view within its scroll limits less the width
+ * of the canvas over the zoom, so a view from afar set on the grown canvas
+ * (30000 px at a zoom of 0.2 are 150000 of the diagram, past the limit of
+ * 100000) is moved to where nothing is drawn. Where the view is not known it
+ * is not fitted, as it could not be put back.
  *
  * One at a time: a second export started meanwhile waits for the first to
  * put the view back, or it would take the grown canvas for the reader's.
@@ -317,6 +331,16 @@ export function drawingEverything<T>(run: () => T, context: SvgExportContext | u
 
 /** The full-detail export in progress, which the next one waits for. */
 let drawing: Promise<void> = Promise.resolve();
+
+/**
+ * `run` once no full-detail export is drawing: a copy of what is drawn taken
+ * in the middle of one would be of its grown canvas, not of the reader's view.
+ */
+export function whenNotDrawing<T>(run: () => T): Promise<T> {
+    const next = drawing.then(run);
+    drawing = next.then(() => undefined, () => undefined);
+    return next;
+}
 
 async function drawEverything<T>(run: () => T, context: SvgExportContext | undefined): Promise<T> {
     const dispatcher = context?.dispatcher;
@@ -353,12 +377,14 @@ async function drawEverything<T>(run: () => T, context: SvgExportContext | undef
             container.style.overflow = previous.overflow;
         }
         if (dispatcher) {
-            if (root && viewport) {
-                await dispatcher.dispatch(SetViewportAction.create(root.id, viewport, { animate: false }));
-            }
+            // The canvas first: the view is limited against the canvas it is
+            // set on (see above).
             const measured = container ?? document.querySelector('.sprotty svg') ?? document.documentElement;
             const rect = measured.getBoundingClientRect();
             await dispatcher.dispatch(InitializeCanvasBoundsAction.create({ x: rect.x, y: rect.y, width: rect.width, height: rect.height }));
+            if (root && viewport) {
+                await dispatcher.dispatch(SetViewportAction.create(root.id, viewport, { animate: false }));
+            }
         }
     }
 }

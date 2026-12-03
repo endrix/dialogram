@@ -1,5 +1,5 @@
 /**
- * A picture of the diagram, as it is drawn.
+ * A picture of the diagram.
  *
  * Two readers ask for one. The agent asks through the diagram's MCP tools
  * (`diagram-png`, `diagram-svg`): the GLSP server sends the client a
@@ -10,6 +10,11 @@
  * styles, at 1:1, with all its text, what is off screen drawn for it first;
  * or the surface's own image, where a surface is mounted and offers one.
  *
+ * The whole diagram, where drawing all of it can be afforded ({@link
+ * pictureKind}). A diagram of more elements than {@link
+ * WHOLE_PICTURE_MAX_ELEMENTS} is pictured from what is drawn of it now, which
+ * is what every picture was of before.
+ *
  * GLSP's own exporters draw a hidden copy of the model instead, and load it
  * into an image through a `blob:` URL, which the webview's policy refuses: the
  * agent's every call failed. Here the SVG is loaded through a `data:` URL,
@@ -19,7 +24,15 @@ import { injectable } from 'inversify';
 import type { DiagramExporter, PngExportOptions } from '@eclipse-glsp/client';
 import { extractSvg, renderedDiagram } from './svg-export';
 import { mountedSurfaceHost, type DiagramSurfaceHost } from './diagram-surface-host';
-import { PNG_SIGNATURE, bytesToBase64, diagramLabel, drawingEverything } from './svg-export-command';
+import {
+    PNG_SIGNATURE,
+    bytesToBase64,
+    diagramLabel,
+    drawingEverything,
+    shownDiagram,
+    whenNotDrawing,
+    type SvgExportContext
+} from './svg-export-command';
 
 /**
  * The longer side of a picture nobody gave a size: the diagram at 1:1, scaled
@@ -86,11 +99,12 @@ export function pictureSize(natural: { width: number; height: number }, asked: P
  * its picture would be an empty frame.
  *
  * sprotty draws what meets the canvas only, so this is the part on screen
- * (and within a product's render budget). {@link wholeDiagramSvg} is the
- * picture of the diagram.
+ * (and within a product's render budget). {@link pictureSvg} is the picture
+ * of the diagram. The diagram is looked for `within` the element of one, for
+ * a page that holds two; the first on the page by default.
  */
-export function diagramSvg(): string {
-    const rendered = renderedDiagram();
+export function diagramSvg(within: ParentNode = document): string {
+    const rendered = renderedDiagram(within);
     if (!rendered) {
         throw new Error('The diagram is not drawn yet.');
     }
@@ -106,14 +120,124 @@ export function diagramSvg(): string {
 }
 
 /**
- * The whole diagram as an SVG document: everything is drawn first, what is
- * off screen included, and the view the reader had is put back
- * (`drawingEverything`, as the full-detail export does). A reader who asks
- * for a picture of the diagram, and an agent the more so, means the diagram
- * and not the part the window shows of it.
+ * The most elements of a model (its nodes, ports, labels and edges, at every
+ * depth) a whole picture is drawn of. Drawing them all lifts the render
+ * budget, the copy reads the computed style of each, and the page does
+ * nothing else meanwhile, its canvas empty. Measured in a product on three
+ * designs: 0.3 s for 300 elements, 0.6 to 0.9 s for 1000, and 2.1 to 2.8 s
+ * for 3600. An agent may ask for a picture several times a turn, at moments
+ * the reader does not choose, so the bound is where that passes a second or
+ * so. The export a reader starts has no such bound.
  */
-export function wholeDiagramSvg(): Promise<string> {
-    return drawingEverything(diagramSvg);
+export const WHOLE_PICTURE_MAX_ELEMENTS = 1500;
+
+/** What a picture is of, and why. */
+export type PictureKind =
+    /** The whole diagram, drawn for the picture first: the reader sees part of it, or sees it from afar. */
+    | 'whole'
+    /** The whole diagram, which is what is drawn now: all of it is in the window, at 1:1 or closer. */
+    | 'in-view'
+    /**
+     * What is drawn now: the whole would be too many elements. It is the
+     * part in the window with the edges that cross it, in a frame the size
+     * of the diagram, since an edge is drawn whole. Not a cut to the window.
+     */
+    | 'as-drawn';
+
+/** A model's element, as far as a picture reads it. */
+interface Pictured {
+    bounds?: { x: number; y: number; width: number; height: number };
+    children?: readonly Pictured[];
+}
+
+/** The size of a model: the box around what its root holds, and how many elements it has (counted to `upTo`). */
+export function modelExtent(root: Pictured | undefined, upTo = WHOLE_PICTURE_MAX_ELEMENTS + 1): { box?: { x: number; y: number; width: number; height: number }; elements: number } {
+    let left = Infinity;
+    let top = Infinity;
+    let right = -Infinity;
+    let bottom = -Infinity;
+    for (const child of root?.children ?? []) {
+        const bounds = child.bounds;
+        if (bounds && bounds.width > 0 && bounds.height > 0) {
+            left = Math.min(left, bounds.x);
+            top = Math.min(top, bounds.y);
+            right = Math.max(right, bounds.x + bounds.width);
+            bottom = Math.max(bottom, bounds.y + bounds.height);
+        }
+    }
+    let elements = 0;
+    const pending = [...(root?.children ?? [])];
+    while (pending.length > 0 && elements < upTo) {
+        const element = pending.pop()!;
+        elements++;
+        if (element.children?.length) {
+            pending.push(...element.children);
+        }
+    }
+    return { ...(right > left ? { box: { x: left, y: top, width: right - left, height: bottom - top } } : {}), elements };
+}
+
+/**
+ * What a picture of a diagram is of ({@link PictureKind}).
+ *
+ * - `extent`: the size of its model ({@link modelExtent}); unknown, the
+ *   whole diagram is drawn, as an export would.
+ * - `view`: where the reader looks, and the canvas it is drawn on.
+ *
+ * A render budget leaves things out from afar only: at 1:1 or closer what is
+ * in the window is drawn in full, and with all of the diagram in the window
+ * there is nothing to draw for the picture. That spares the reader the moment
+ * the canvas is empty while everything is drawn and copied.
+ */
+export function pictureKind(
+    extent: { box?: { x: number; y: number; width: number; height: number }; elements: number } | undefined,
+    view: { scroll?: { x: number; y: number }; zoom?: number; canvas?: { width: number; height: number } } | undefined
+): PictureKind {
+    if (!extent) {
+        return 'whole';
+    }
+    if (extent.elements > WHOLE_PICTURE_MAX_ELEMENTS) {
+        return 'as-drawn';
+    }
+    const box = extent.box;
+    const { scroll, zoom, canvas } = view ?? {};
+    if (box && scroll && canvas && typeof zoom === 'number' && zoom >= 1) {
+        const x = (box.x - scroll.x) * zoom;
+        const y = (box.y - scroll.y) * zoom;
+        if (x >= 0 && y >= 0 && x + box.width * zoom <= canvas.width && y + box.height * zoom <= canvas.height) {
+            return 'in-view';
+        }
+    }
+    return 'whole';
+}
+
+/** The model of a diagram, as far as a picture reads it. */
+function modelOf(diagram: SvgExportContext | undefined): (Pictured & { scroll?: { x: number; y: number }; zoom?: number; canvasBounds?: { width: number; height: number } }) | undefined {
+    try {
+        return diagram?.root() as ReturnType<typeof modelOf>;
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * The picture of the diagram, as an SVG document: the whole diagram, with
+ * what is off screen drawn for it first and the view the reader had put back
+ * (`drawingEverything`, as the full-detail export does), or what is drawn
+ * now where the whole would be too much ({@link pictureKind}). A reader who
+ * asks for a picture of the diagram, and an agent the more so, means the
+ * diagram and not the part the window shows of it.
+ *
+ * One diagram is both redrawn and copied: the last one shown, on a page that
+ * holds two.
+ */
+export function pictureSvg(): Promise<string> {
+    const diagram = shownDiagram();
+    const within = diagram?.container?.() ?? document;
+    const copy = (): string => diagramSvg(within);
+    const model = modelOf(diagram);
+    const kind = pictureKind(model ? modelExtent(model) : undefined, model ? { scroll: model.scroll, zoom: model.zoom, canvas: model.canvasBounds } : undefined);
+    return kind === 'whole' ? drawingEverything(copy, diagram) : whenNotDrawing(copy);
 }
 
 /** The size an SVG document says it is (its root's width and height). */
@@ -165,9 +289,9 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } {
 
 /**
  * A picture of the diagram, as a PNG: the surface's image where a surface
- * offers one, else the SVG of the whole diagram, rastered. Of the size asked (see
- * {@link pictureSize}); a surface's image nobody gave a size is as it came,
- * unless it is longer than {@link DEFAULT_MAX_SIDE}.
+ * offers one, else the SVG of the diagram ({@link pictureSvg}), rastered. Of
+ * the size asked (see {@link pictureSize}); a surface's image nobody gave a
+ * size is as it came, unless it is longer than {@link DEFAULT_MAX_SIDE}.
  */
 export async function diagramPng(
     asked: PictureSize = {},
@@ -187,7 +311,7 @@ export async function diagramPng(
         }
         return { data: await rasterize(`data:image/png;base64,${data}`, size), ...size };
     }
-    const svg = await wholeDiagramSvg();
+    const svg = await pictureSvg();
     const size = pictureSize(svgSize(svg), asked);
     const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgAtSize(svg, size))}`;
     return { data: await rasterize(src, size), ...size };
@@ -201,7 +325,8 @@ function sizeOf(value: unknown): number | undefined {
 /**
  * The PNG an MCP `diagram-png` call asks for, through GLSP's export: in place
  * of GLSP's default exporter (base.module.ts). The model GLSP hands over is the
- * hidden copy; the picture is of the diagram as it is drawn.
+ * hidden copy; the picture is of the diagram the reader has, all of it
+ * ({@link pictureSvg}).
  */
 @injectable()
 export class DiagramPngExporter implements DiagramExporter<PngExportOptions & { scale?: number }> {
@@ -218,7 +343,7 @@ export class DiagramPngExporter implements DiagramExporter<PngExportOptions & { 
     }
 }
 
-/** The SVG an MCP `diagram-svg` call asks for: the whole diagram, as the full-detail export saves it. */
+/** The SVG an MCP `diagram-svg` call asks for: the diagram as the full-detail export saves it ({@link pictureSvg}). */
 @injectable()
 export class DiagramSvgExporter implements DiagramExporter {
     readonly format = 'svg';
@@ -226,6 +351,6 @@ export class DiagramSvgExporter implements DiagramExporter {
     readonly encoding = 'text';
 
     async export(): Promise<string> {
-        return wholeDiagramSvg();
+        return pictureSvg();
     }
 }
