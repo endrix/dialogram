@@ -59,8 +59,11 @@ function visibleIfMarked(element: HTMLElement): boolean {
     return element.checkVisibility({ opacityProperty: true, visibilityProperty: true });
 }
 
-/** The overlays shown over `canvas` (in the page's pixels), in the canvas's own pixels. */
-export function overlaysOn(canvas: Rect): Rect[] {
+/**
+ * The overlays shown over `canvas` (in the page's pixels), in the canvas's own
+ * pixels: all of {@link CANVAS_OVERLAYS}, or the ones a caller names of them.
+ */
+export function overlaysOn(canvas: Rect, selectors: readonly string[] = CANVAS_OVERLAYS): Rect[] {
     if (typeof document === 'undefined') {
         return [];
     }
@@ -68,7 +71,7 @@ export function overlaysOn(canvas: Rect): Rect[] {
     const scrollY = window.scrollY ?? 0;
     const area: Rect = { x: 0, y: 0, width: canvas.width, height: canvas.height };
     const covered: Rect[] = [];
-    for (const element of document.querySelectorAll<HTMLElement>(CANVAS_OVERLAYS.join(','))) {
+    for (const element of document.querySelectorAll<HTMLElement>(selectors.join(','))) {
         if (element.closest('.sprotty-hidden') || !visibleIfMarked(element)) {
             continue;
         }
