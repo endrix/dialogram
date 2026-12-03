@@ -6,10 +6,19 @@ import * as path from 'path';
  * (`fir` for `fir.mlir`, `fir.llvm` for `fir.llvm.mlir`), else `diagram`.
  * A product whose diagram has no name of its own would otherwise have
  * every export offered as `diagram.svg`.
+ *
+ * The source is the file the editor was opened on. A view opened in place
+ * of another file's is named after the editor's file unless it has a name
+ * of its own, as a product's navigation gives it.
+ *
+ * Either name is cleaned as the client cleans one (`svgFileName`): no
+ * folder, no character a file system refuses, no leading dot that would
+ * hide the file, at most 80 characters.
  */
 export function exportBaseName(name: unknown, documentUri: string): string {
-    if (typeof name === 'string' && name.length > 0) {
-        return name;
+    const given = typeof name === 'string' ? cleaned(name) : '';
+    if (given.length > 0) {
+        return given;
     }
     let sourcePath = '';
     try {
@@ -17,11 +26,14 @@ export function exportBaseName(name: unknown, documentUri: string): string {
     } catch {
         sourcePath = '';
     }
-    const base = path.posix
-        .parse(sourcePath)
-        .name.replace(/[^\w.-]+/g, '_')
+    const fromSource = cleaned(path.posix.parse(sourcePath).name);
+    return fromSource.length > 0 ? fromSource : 'diagram';
+}
+
+function cleaned(raw: string): string {
+    return raw
+        .replace(/[^\w.-]+/g, '_')
         .replace(/_+/g, '_')
-        .replace(/^_|_$/g, '')
+        .replace(/^[_.]+|_+$/g, '')
         .slice(0, 80);
-    return base.length > 0 ? base : 'diagram';
 }

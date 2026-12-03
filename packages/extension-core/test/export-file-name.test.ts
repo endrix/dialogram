@@ -6,8 +6,13 @@ import { describe, expect, it } from 'vitest';
 import { exportBaseName } from '../src/extension/diagram/export-file-name';
 
 describe('the name an export is offered under', () => {
-    it('is the name the diagram gave', () => {
+    it('is the name the diagram gave, cleaned as a file name', () => {
         expect(exportBaseName('top', 'file:///work/designs/picorv32.v')).toBe('top');
+        // No folder, no character a file system refuses.
+        expect(exportBaseName('pkg/top', 'file:///w/a.v')).toBe('pkg_top');
+        expect(exportBaseName('a:b c', 'file:///w/a.v')).toBe('a_b_c');
+        // Nothing left of it: the source file's name.
+        expect(exportBaseName('///', 'file:///w/fir.mlir')).toBe('fir');
     });
 
     it('is the source file without its extension when the diagram gave none', () => {
@@ -20,5 +25,11 @@ describe('the name an export is offered under', () => {
     it('is `diagram` when neither says anything', () => {
         expect(exportBaseName(undefined, 'not a uri')).toBe('diagram');
         expect(exportBaseName(42, 'file:///')).toBe('diagram');
+    });
+
+    it('is never a hidden file', () => {
+        // A file named by its extension alone is offered under it, without the dot.
+        expect(exportBaseName(undefined, 'file:///ws/.mlir')).toBe('mlir');
+        expect(exportBaseName('.top', 'file:///ws/a.v')).toBe('top');
     });
 });
