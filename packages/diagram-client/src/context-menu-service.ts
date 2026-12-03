@@ -115,10 +115,15 @@ export class WorkflowContextMenuService implements IContextMenuService {
             console.log('[workflow][context-menu] render at', { x, y, labels: menuItems.map(i => i.label) });
         }
 
-        // The menu stays where it was opened. What moves the diagram under it
-        // (a wheel turn, a scroll) or takes the reader elsewhere (a click
+        // The menu stays where it was opened. What the reader does to move
+        // the diagram under it (a wheel turn) or to go elsewhere (a click
         // outside, the window losing the keyboard) closes it: left open, it
         // would name an element it is no longer beside.
+        //
+        // Not a `scroll`: the page scrolls by itself too (a card of a running
+        // agent and the chat keep their last line in sight as text arrives),
+        // and a menu that closed then could not be used while an agent
+        // writes. The wheel is the reader's.
         const outside = (event: Event): boolean => {
             const target = event.target as Node | null;
             return !(target && this.menus.some(menu => menu.contains(target)));
@@ -133,14 +138,17 @@ export class WorkflowContextMenuService implements IContextMenuService {
                 this.dismiss();
             }
         };
-        const onBlur = (): void => this.dismiss();
+        // The reader has left for another part of the window. `onHide` is
+        // not called: it gives the keyboard back to the diagram (GLSP focuses
+        // the element the menu was opened on), which would take it from
+        // where the reader just went.
+        const onBlur = (): void => this.hide();
         const listen = (target: Document | Window, type: string, listener: (event: any) => void, options: AddEventListenerOptions): void => {
             target.addEventListener(type, listener, options);
             this.stopListening.push(() => target.removeEventListener(type, listener, options));
         };
         listen(document, 'mousedown', dismissOutside, { capture: true });
         listen(document, 'wheel', dismissOutside, { capture: true, passive: true });
-        listen(document, 'scroll', dismissOutside, { capture: true, passive: true });
         listen(document, 'keydown', onKeyDown, { capture: true });
         listen(window, 'blur', onBlur, {});
 

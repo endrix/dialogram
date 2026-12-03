@@ -133,18 +133,13 @@ describe('an open menu', () => {
         return menu;
     };
 
-    it('closes when the diagram under it is zoomed or scrolled', () => {
+    it('closes when the wheel moves the diagram under it', () => {
         // The menu stays where it was opened while the wheel moves the
         // diagram: left open, it would name a node it is no longer beside.
         open();
         document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 120 }));
         expect(menus()).toHaveLength(0);
-
-        open();
-        const panel = document.body.appendChild(document.createElement('div'));
-        panel.dispatchEvent(new Event('scroll'));
-        expect(menus()).toHaveLength(0);
-        expect(hidden).toBe(2);
+        expect(hidden).toBe(1);
     });
 
     it('stays open when the wheel turns over the menu itself', () => {
@@ -156,13 +151,26 @@ describe('an open menu', () => {
         expect(hidden).toBe(0);
     });
 
-    it('closes when the window loses the keyboard', () => {
+    it('stays open when something on the page scrolls by itself', () => {
+        // The card of a running agent and the chat keep their last line in
+        // sight as text arrives: a scroll the reader did not make, many
+        // times a second. The menu has to be usable meanwhile.
+        open();
+        const card = document.body.appendChild(document.createElement('div'));
+        card.dispatchEvent(new Event('scroll'));
+        document.dispatchEvent(new Event('scroll'));
+        expect(menus()).toHaveLength(2);
+        expect(hidden).toBe(0);
+    });
+
+    it('closes when the window loses the keyboard, and does not take it back', () => {
         // A click in another editor or in the side bar is not a click in this
-        // document: nothing else would close the menu.
+        // document: nothing else would close the menu. `onHide` gives the
+        // keyboard to the diagram, and the reader has just left it.
         open();
         window.dispatchEvent(new Event('blur'));
         expect(menus()).toHaveLength(0);
-        expect(hidden).toBe(1);
+        expect(hidden).toBe(0);
     });
 
     it('listens to nothing once it is closed', () => {
