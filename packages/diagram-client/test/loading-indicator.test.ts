@@ -16,10 +16,13 @@ import {
     BUSY_DELAY_MS,
     LoadingIndicatorModelListener,
     MODEL_GRACE_MS,
+    PILL_GAP_PX,
+    PILL_TOP_PX,
     applyLoadingUpdate,
     installLoadingIndicator,
     isLoadingVisible,
     loadingProgress,
+    pillPlacement,
     resetLoadingIndicatorForTests
 } from '../src/loading-indicator';
 
@@ -370,6 +373,96 @@ describe('a load once something has been drawn', () => {
         post(overWithModel);
         vi.advanceTimersByTime(BUSY_DELAY_MS);
         expect(isLoadingVisible()).toBe(false);
+    });
+});
+
+describe('the pill and the palette', () => {
+    /** The palette as the mlir-viewer draws it: 263 px wide, 45 px from the right, its toolbar from 35 px down. */
+    const palette = (windowWidth: number, height = 36) => ({ x: windowWidth - 45 - 263, y: 35, width: 263, height });
+    const pill = { width: 240, height: 30 };
+
+    it('stays in the middle of a wide window', () => {
+        expect(pillPlacement(1700, pill, [palette(1700)])).toEqual({ leftBy: 0, top: PILL_TOP_PX });
+        expect(pillPlacement(1700, pill, [])).toEqual({ leftBy: 0, top: PILL_TOP_PX });
+    });
+
+    it('moves left by what it takes to clear the palette, in an editor beside another', () => {
+        // 700 px wide: the middle pill ends at 470, and the palette begins at 392.
+        const placed = pillPlacement(700, pill, [palette(700)]);
+        expect(placed.top).toBe(PILL_TOP_PX);
+        expect(700 / 2 + pill.width / 2 - placed.leftBy).toBe(392 - PILL_GAP_PX);
+    });
+
+    it('goes under the palette where there is no room beside it', () => {
+        // 520 px wide: 212 px are left of the palette, less than the pill.
+        expect(pillPlacement(520, pill, [palette(520)])).toEqual({ leftBy: 0, top: 35 + 36 + PILL_GAP_PX });
+        // Under all of it, its open body too.
+        expect(pillPlacement(520, pill, [palette(520, 260)])).toEqual({ leftBy: 0, top: 35 + 260 + PILL_GAP_PX });
+    });
+
+    it('takes no notice of a palette that is lower down, or of one that is not drawn', () => {
+        expect(pillPlacement(700, pill, [{ x: 392, y: 300, width: 263, height: 36 }])).toEqual({ leftBy: 0, top: PILL_TOP_PX });
+        expect(pillPlacement(700, pill, [{ x: 0, y: 0, width: 0, height: 0 }])).toEqual({ leftBy: 0, top: PILL_TOP_PX });
+    });
+
+    describe('on the page', () => {
+        let windowWidth: number;
+        const boxOf = (element: Element): { x: number; y: number; width: number; height: number } => {
+            if (element.classList.contains('tool-palette')) return palette(windowWidth);
+            if (element.classList.contains('workflow-loading-card')) return { x: 0, y: PILL_TOP_PX, ...pill };
+            if (element.id === 'workflow-loading') return { x: 0, y: 0, width: windowWidth, height: 600 };
+            return { x: 0, y: 0, width: 0, height: 0 };
+        };
+        const card = (): HTMLElement => indicator()!.querySelector<HTMLElement>('.workflow-loading-card')!;
+        const raisePill = (): void => {
+            installLoadingIndicator();
+            model();
+            post(progress('Laying out'));
+            vi.advanceTimersByTime(BUSY_DELAY_MS);
+            expect(isPill()).toBe(true);
+        };
+
+        beforeEach(() => {
+            windowWidth = 700;
+            document.body.appendChild(document.createElement('div')).className = 'tool-palette';
+            vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+                const box = boxOf(this);
+                return { ...box, left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height, toJSON: () => box } as DOMRect;
+            });
+        });
+
+        afterEach(() => {
+            vi.restoreAllMocks();
+            document.querySelector('.tool-palette')?.remove();
+        });
+
+        it('is moved clear of the palette when it is raised', () => {
+            raisePill();
+            // Centred in what the padding leaves: twice the way, on one side.
+            expect(indicator()!.style.paddingRight).toBe(`${2 * (470 - (392 - PILL_GAP_PX))}px`);
+            expect(card().style.marginTop).toBe('');
+        });
+
+        it('follows the window: back to the middle when it is wide, under the palette when it is narrow', () => {
+            raisePill();
+            windowWidth = 1700;
+            window.dispatchEvent(new Event('resize'));
+            expect(indicator()!.style.paddingRight).toBe('');
+            expect(card().style.marginTop).toBe('');
+
+            windowWidth = 520;
+            window.dispatchEvent(new Event('resize'));
+            expect(indicator()!.style.paddingRight).toBe('');
+            expect(card().style.marginTop).toBe(`${35 + 36 + PILL_GAP_PX}px`);
+        });
+
+        it('is left where the stylesheet has it in the middle of the canvas', () => {
+            windowWidth = 520;
+            installLoadingIndicator();
+            expect(isPill()).toBe(false);
+            expect(indicator()!.style.paddingRight).toBe('');
+            expect(card().style.marginTop).toBe('');
+        });
     });
 });
 

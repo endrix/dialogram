@@ -76,6 +76,79 @@ const EMPTY_ROOT_TYPE = 'NONE';
 
 type Mode = 'center' | 'pill';
 
+/** How far from the top of the window the pill is drawn (loading-indicator.css). */
+export const PILL_TOP_PX = 40;
+/** The room kept between the pill and what it keeps clear of. */
+export const PILL_GAP_PX = 8;
+
+/** What the pill keeps clear of: the palette and the button that brings a minimized one back, top right. */
+const PILL_OBSTACLES = '.tool-palette, .minimize-palette-button';
+
+type Box = { x: number; y: number; width: number; height: number };
+
+/**
+ * Where the pill goes so that it does not lie over the palette.
+ *
+ * The pill is in the middle of the window's width, and the palette is at the
+ * top right: in a wide window they are apart. In a narrow one (an editor
+ * beside another) the middle is under the palette's toolbar. The pill then
+ * moves left by what it takes to clear the palette, and where there is no
+ * room for that, down to under it.
+ *
+ * `leftBy` is how far left of the middle the pill goes and `top` how far
+ * from the top of the window. `obstacles` are in the window's pixels.
+ */
+export function pillPlacement(
+    windowWidth: number,
+    pill: { width: number; height: number },
+    obstacles: readonly Box[]
+): { leftBy: number; top: number } {
+    const inTheWay = obstacles.filter(
+        box =>
+            box.width >= 2 &&
+            box.height >= 2 &&
+            box.y < PILL_TOP_PX + pill.height + PILL_GAP_PX &&
+            box.y + box.height > PILL_TOP_PX - PILL_GAP_PX
+    );
+    const right = windowWidth / 2 + pill.width / 2;
+    const limit = Math.min(...inTheWay.map(box => box.x)) - PILL_GAP_PX;
+    if (inTheWay.length === 0 || right <= limit) {
+        return { leftBy: 0, top: PILL_TOP_PX };
+    }
+    if (limit - pill.width >= PILL_GAP_PX) {
+        return { leftBy: right - limit, top: PILL_TOP_PX };
+    }
+    return { leftBy: 0, top: Math.max(...inTheWay.map(box => box.y + box.height)) + PILL_GAP_PX };
+}
+
+/** Put the pill where {@link pillPlacement} says, or back where the stylesheet has it. */
+function placePill(): void {
+    const indicator = typeof document === 'undefined' ? null : document.getElementById(INDICATOR_ID);
+    const card = indicator?.querySelector<HTMLElement>('.workflow-loading-card');
+    if (!indicator || !card) {
+        return;
+    }
+    // Measured where the stylesheet has it: a pill moved earlier is put back first.
+    indicator.style.paddingRight = '';
+    card.style.marginTop = '';
+    if (!visible || !indicator.classList.contains('workflow-loading-pill')) {
+        return;
+    }
+    const pill = card.getBoundingClientRect();
+    const obstacles = [...document.querySelectorAll<HTMLElement>(PILL_OBSTACLES)]
+        .filter(element => !element.closest('.sprotty-hidden'))
+        .map(element => element.getBoundingClientRect());
+    const windowWidth = indicator.getBoundingClientRect().width;
+    const { leftBy, top } = pillPlacement(windowWidth, pill, obstacles);
+    if (leftBy > 0) {
+        // The pill is centred in what the padding leaves: twice the way, on one side.
+        indicator.style.paddingRight = `${2 * leftBy}px`;
+    }
+    if (top !== PILL_TOP_PX) {
+        card.style.marginTop = `${top}px`;
+    }
+}
+
 /** This webview has drawn a model: from here on the indicator keeps out of the way. */
 let drawnOnce = false;
 /** Something is being waited for. */
@@ -171,6 +244,7 @@ function write(message: string, detail: string): void {
         detailLine.textContent = detail;
     }
     announce(detail === '' ? message : `${message}, ${detail}`);
+    placePill();
 }
 
 function show(mode: Mode, message: string, detail: string): void {
@@ -314,6 +388,8 @@ export function installLoadingIndicator(openingMessage = 'Opening the diagram'):
     installed = true;
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('message', onMessage);
+        // A window made narrower puts the middle under the palette.
+        window.addEventListener('resize', placePill);
     }
     if (!drawnOnce && !visible) {
         showProgress(openingMessage, '');
@@ -347,6 +423,7 @@ export class LoadingIndicatorModelListener implements IGModelRootListener {
             // of its way.
             if (visible) {
                 document.getElementById(INDICATOR_ID)?.classList.add('workflow-loading-pill');
+                placePill();
             }
             return;
         }
@@ -378,7 +455,12 @@ function tick(): void {
         return;
     }
     const seconds = Math.floor((Date.now() - startedAt) / 1000);
-    elapsed.textContent = seconds >= CLOCK_FROM_SECONDS ? `${seconds} s` : '';
+    const count = seconds >= CLOCK_FROM_SECONDS ? `${seconds} s` : '';
+    if (elapsed.textContent !== count) {
+        elapsed.textContent = count;
+        // The count makes the pill wider.
+        placePill();
+    }
 }
 
 function stopClock(): void {
@@ -398,6 +480,7 @@ export function resetLoadingIndicatorForTests(): void {
     drawnOnce = false;
     if (installed && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('message', onMessage);
+        window.removeEventListener('resize', placePill);
     }
     installed = false;
     if (announceTimer !== undefined) {
