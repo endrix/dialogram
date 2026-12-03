@@ -259,17 +259,22 @@ export class ElkServerProcess {
         this.port = undefined;
         this.servers.clear();
         for (const child of children) {
-            if (child.exitCode !== null) {
-                continue;
-            }
-            child.kill('SIGTERM');
-            const escalate = setTimeout(() => {
-                if (child.exitCode === null) {
-                    child.kill('SIGKILL');
-                }
-            }, 5000);
-            escalate.unref?.();
+            this.end(child);
         }
+    }
+
+    /** Ends one server: asked to first, and by force when it has not gone in five seconds. */
+    private end(child: cp.ChildProcess): void {
+        if (child.exitCode !== null) {
+            return;
+        }
+        child.kill('SIGTERM');
+        const escalate = setTimeout(() => {
+            if (child.exitCode === null) {
+                child.kill('SIGKILL');
+            }
+        }, 5000);
+        escalate.unref?.();
     }
 
     private async start(): Promise<number | undefined> {
@@ -277,6 +282,11 @@ export class ElkServerProcess {
             return this.failed(`no ELK server jar at ${this.options.jar}`);
         }
         const port = await freePort();
+        // Disposed while the port was looked for: a server started now would
+        // have nobody to end it for as long as this process lives.
+        if (this.disposed) {
+            return undefined;
+        }
         const { args, stdio } = elkServerStart(this.options.jar, this.options.javaOpts);
         let child: cp.ChildProcess;
         try {
@@ -342,7 +352,13 @@ export class ElkServerProcess {
                 : ended
                   ? `the ELK server ${ended} as it started${whyItEnded(said)}`
                   : `the ELK server did not start within ${this.startTimeoutMs} ms (is Java 17 or later installed?)`;
-            this.stop();
+            // Only the server that did not start: one retired before it may
+            // still be answering what it was asked.
+            if (this.child === child) {
+                this.child = undefined;
+                this.port = undefined;
+            }
+            this.end(child);
             return this.failed(reason);
         }
         this.port = listening;

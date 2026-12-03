@@ -11,7 +11,7 @@
 import 'reflect-metadata';
 import { spawn as spawnProcess, spawnSync, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import * as path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -39,7 +39,7 @@ import { PORT_ORDER_DECLARED, PORT_ORDER_FREE, PORT_ORDER_OPTION, WorkflowElkLay
 import { runBoundaryFlowLayout } from '../src/operations/boundary-flow-layout';
 import { layoutFromClearedRoutes } from '../src/routing/clear-edge-routes';
 import { WorkflowLayoutConfigurator } from '../src/server/layout-configurator';
-import { javaMajor } from './java-version';
+import { javaCommand, javaMajor } from './java-version';
 
 const frame = (json: unknown): Buffer => {
     const body = gzipSync(Buffer.from(JSON.stringify(json)));
@@ -165,6 +165,22 @@ describe('the ELK server process', () => {
         process.dispose();
     });
 
+    it('starts no server once it was disposed while the start looked for a port', async () => {
+        const spawned: string[][] = [];
+        const spawn: SpawnFunction = (_command, args) => {
+            spawned.push(args);
+            return fakeChild('ELK Gzip-Framed Server listening on /127.0.0.1:5123');
+        };
+        const process = new ElkServerProcess({ jar }, spawn);
+
+        const starting = process.ensureStarted();
+        process.dispose();
+
+        // A server started after the dispose had nobody to end it.
+        expect(await starting).toBeUndefined();
+        expect(spawned).toEqual([]);
+    });
+
     it('gives the threads of the server a deep stack, unless the JVM options or the environment name one', () => {
         expect(ELK_SERVER_STACK).toBe('-Xss64m');
         expect(jvmArguments(undefined, {})).toEqual(['-Xss64m']);
@@ -241,6 +257,35 @@ describe('the ELK server process', () => {
             expect(children[1].killed).toBe(false);
             process.dispose();
             expect(children[1].killed).toBe(true);
+        });
+
+        it('ends only a server that did not start, and not one retired before it that still answers', async () => {
+            const children: any[] = [];
+            // The first server listens. The one started after it never says so.
+            const spawn: SpawnFunction = () => {
+                const child = fakeChild(children.length === 0 ? 'ELK Server listening on /127.0.0.1:5300' : undefined);
+                children.push(child);
+                return child;
+            };
+            const process = new ElkServerProcess({ jar }, spawn, 30);
+            const port = (await process.ensureStarted())!;
+            const deep = inFlight(children[0]);
+            const other = inFlight(children[0]);
+            const overflowed = process.during(port, deep.layout).then(() => 'laid out', error => String(error.message));
+            const answered = process.during(port, other.layout);
+            children[0].stderr.write(OVERFLOW);
+            await settle();
+
+            // Retired, and still on the other diagram's layout.
+            expect(await process.ensureStarted()).toBeUndefined();
+            expect(children).toHaveLength(2);
+            expect(children[1].killed).toBe(true);
+            expect(children[0].killed).toBe(false);
+
+            other.answer();
+            await expect(answered).resolves.toBe('laid out');
+            await expect(overflowed).resolves.toBe(ELK_SERVER_OUT_OF_STACK);
+            process.dispose();
         });
 
         it('does not end a layout still running because the one that overflowed timed out first', async () => {
@@ -935,21 +980,28 @@ describe.skipIf(javaMajor() < 17 || !existsSync(JAR))('the shipped ELK server', 
         // does, says the server's pid once it listens, and stays.
         const host = spawnProcess(process.execPath, ['-e', `
             const cp = require('node:child_process');
-            const { args, stdio, port } = JSON.parse(process.argv[1]);
-            const child = cp.spawn('java', args, { env: { ...process.env, ELK_SERVER_HOST: '127.0.0.1', ELK_SERVER_PORT: String(port) }, stdio });
+            const { java, args, stdio, port } = JSON.parse(process.argv[1]);
+            const child = cp.spawn(java, args, { env: { ...process.env, ELK_SERVER_HOST: '127.0.0.1', ELK_SERVER_PORT: String(port) }, stdio });
             let said = false;
             child.stderr.on('data', data => {
                 if (!said && /listening/.test(String(data))) { said = true; process.stdout.write('ready ' + child.pid + '\\n'); }
             });
             child.stdout.on('data', () => undefined);
             setInterval(() => undefined, 1000);
-        `, JSON.stringify({ ...elkServerStart(JAR, '-Xmx256m'), port })], { stdio: ['ignore', 'pipe', 'inherit'] });
+        `, JSON.stringify({ java: javaCommand(), ...elkServerStart(JAR, '-Xmx256m'), port })], { stdio: ['ignore', 'pipe', 'inherit'] });
+        // The server is nobody's child once its host is killed. Where nothing
+        // takes such a process over (a container with no init), it stays in
+        // the table as ended and not collected, which is gone all the same.
         const runs = (pid: number): boolean => {
             try {
                 process.kill(pid, 0);
-                return true;
             } catch {
                 return false;
+            }
+            try {
+                return !/^\d+ \(.*\) Z /s.test(readFileSync(`/proc/${pid}/stat`, 'utf8'));
+            } catch {
+                return true;
             }
         };
         let server: number | undefined;

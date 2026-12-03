@@ -52,6 +52,10 @@ public class ElkServerApplication {
             } catch (IOException closed) {
                 // An input that fails is one that is gone.
             }
+            // Said for a host that is still there: one that started the server
+            // through a wrapper which does not pass its input on would see it
+            // end as it started, with no reason.
+            System.err.println("The standard input closed (--end-with-stdin): the process that started the server is gone, the server ends.");
             // No layout under way is worth finishing: nobody is left to read it.
             Runtime.getRuntime().halt(0);
         }, "end-with-stdin");

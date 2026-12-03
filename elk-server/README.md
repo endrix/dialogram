@@ -45,7 +45,9 @@ closes. A socket server hears nothing of the process that started it, and
 one whose host was killed stayed for good, with its heap. The platform starts
 it with a pipe it holds and never writes to, so the input closes when the
 platform's process is gone, however it went. A server ends at once then, and
-finishes no layout: nobody is left to read it.
+finishes no layout: nobody is left to read it. It says on its error stream
+that its input closed, which is what a host reads when a wrapper around
+`java` did not pass the input on and the server ended as it started.
 
 ## Building
 
