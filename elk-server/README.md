@@ -40,6 +40,13 @@ Each connection is framed or not by its first bytes:
 
 `--stdio` serves the legacy form on stdin and stdout.
 
+`--end-with-stdin`, with `--socket`, ends the server when its standard input
+closes. A socket server hears nothing of the process that started it, and
+one whose host was killed stayed for good, with its heap. The platform starts
+it with a pipe it holds and never writes to, so the input closes when the
+platform's process is gone, however it went. A server ends at once then, and
+finishes no layout: nobody is left to read it.
+
 ## Building
 
 ```bash
@@ -49,6 +56,11 @@ cp target/elk-server-0.3.0-all.jar ../packages/diagram-server/resources/elk-serv
 
 Maven 3.9 and a JDK 17. The shade plugin merges every dependency into the one
 jar, keeping each ELK bundle's list of layout providers.
+
+ELK asks for Guava by a range with no upper end, so the pom holds it to one
+version (`guava.version`): without that, a rebuild takes the newest Guava of
+the day, and the jar's libraries move with every build. After a build, the
+resources README's SHA-256 is updated, and the parity test is run.
 
 ## ELK and elkjs
 

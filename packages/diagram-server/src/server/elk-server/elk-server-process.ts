@@ -116,6 +116,27 @@ function whyItEnded(said: string): string {
 
 export type SpawnFunction = (command: string, args: string[], options: cp.SpawnOptions) => cp.ChildProcess;
 
+/**
+ * The server's flag for ending with the process that started it. A socket
+ * server hears nothing of that process, and one whose host was killed stayed
+ * for good, with its heap. With the flag it reads its standard input to the
+ * end, and the end comes when the host is gone, however it went. A jar older
+ * than the flag takes no notice of it.
+ */
+export const ELK_SERVER_ENDS_WITH_HOST = '--end-with-stdin';
+
+/**
+ * How the server is started: its arguments, and its three streams. The
+ * standard input is a pipe this process holds and never writes to, which is
+ * what {@link ELK_SERVER_ENDS_WITH_HOST} reads.
+ */
+export function elkServerStart(jar: string, javaOpts?: string): { args: string[]; stdio: ['pipe', 'pipe', 'pipe'] } {
+    return {
+        args: [...jvmArguments(javaOpts), '-jar', jar, '--socket', ELK_SERVER_ENDS_WITH_HOST],
+        stdio: ['pipe', 'pipe', 'pipe']
+    };
+}
+
 export class ElkServerProcess {
     private child: cp.ChildProcess | undefined;
     private port: number | undefined;
@@ -256,17 +277,20 @@ export class ElkServerProcess {
             return this.failed(`no ELK server jar at ${this.options.jar}`);
         }
         const port = await freePort();
-        const args = [...jvmArguments(this.options.javaOpts), '-jar', this.options.jar, '--socket'];
+        const { args, stdio } = elkServerStart(this.options.jar, this.options.javaOpts);
         let child: cp.ChildProcess;
         try {
             child = this.spawn(this.javaPath(), args, {
                 cwd: path.dirname(this.options.jar),
                 env: { ...process.env, ELK_SERVER_HOST: '127.0.0.1', ELK_SERVER_PORT: String(port) },
-                stdio: ['ignore', 'pipe', 'pipe']
+                stdio
             });
         } catch (error) {
             return this.failed(`could not run ${this.javaPath()}: ${String(error)}`);
         }
+        // Held open and never written to. A server that ended has closed its
+        // end, and that is no error of this process.
+        child.stdin?.on('error', () => undefined);
         this.child = child;
         const server: StartedServer = { child, asked: 0, overflowed: 0, abandoned: 0, retired: false, endedForStack: false };
         child.on('exit', () => {
