@@ -672,6 +672,19 @@ export namespace WorkflowDiagramMetadata {
     /** On the root: the links drawn only while one of their ends is selected
      *  (`SelectionLink[]`, from the edges a producer marks `meta.onSelection`). */
     export const SELECTION_LINKS = 'wf:selectionLinks';
+    /**
+     * On the root: which way the flow of the diagram runs (`FlowDirection`),
+     * `'DOWN'` for one laid out from the top down. Absent, it runs across the
+     * page to the right. The selection trace reads a wire by it: one drawn
+     * back against the flow (to the left, or up) is walked against its arrow.
+     */
+    export const FLOW_DIRECTION = 'wf:flowDirection';
+    /**
+     * On a node or an edge: its part in the selection trace, where it is not
+     * the common one (a `TraceRole`). A node is on a path and passes it on,
+     * and an edge is walked the way it is drawn, unless this says otherwise.
+     */
+    export const TRACE = 'wf:trace';
     /** On a node: the thing it is one drawing of (`meta.sameAs`). Selecting a
      *  node outlines the others that draw the same thing. */
     export const SAME_AS = 'wf:sameAs';
@@ -729,6 +742,43 @@ export namespace WorkflowDiagramMetadata {
      * it is written, which writes the state (`UNWRITTEN_STATE_ID_PREFIX`).
      */
     export const STATE_UNWRITTEN = 'wf:stateUnwritten';
+}
+
+/**
+ * The parts a node or an edge can have in the selection trace
+ * (`WorkflowDiagramMetadata.TRACE`), set by the server that builds the model.
+ */
+export namespace TraceRole {
+    /**
+     * On a node: it is only a frame around what it holds, as a group is. It
+     * is never on a path. An edge cut at it is followed through its ports to
+     * the node on the other side. This holds while the node holds a node:
+     * drawn closed, or empty, it stands for what it would hold and is on a
+     * path as any node, so a server can say it of a kind of node whether or
+     * not one is open.
+     */
+    export const FRAME = 'frame';
+    /**
+     * On a node: a path reaches it and ends there. For what holds a value
+     * from one step to the next (a register, a state variable): what writes
+     * it leads to it, what reads it comes from it, and the two are not one
+     * path through it. An edge into it or out of it is read by its arrow,
+     * wherever the node is drawn: every piece of it across frames, and every
+     * piece that shares a frame port with one of them. Selected, it is traced
+     * as any node, and where what reads it leads back to what writes it the
+     * trace is cut to those two, as on any cycle.
+     */
+    export const STOP = 'stop';
+    /** On an edge: it is read by its arrow, wherever its ends are drawn (a call, a transition). */
+    export const BY_ARROW = 'arrow';
+    /**
+     * On an edge: no path runs along it (an order between two nodes, which
+     * is not a flow from one to the other). It joins the two nodes as the
+     * server wrote it: it is not followed across a frame, so a server does
+     * not cut it at one. Selected, it is drawn with its two ends, as any
+     * edge.
+     */
+    export const OFF = 'off';
 }
 
 /**

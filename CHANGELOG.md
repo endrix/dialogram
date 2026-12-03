@@ -145,8 +145,43 @@ platform API version.
   structure's selector, what they stop drawing below a zoom), and
   `drawsEverything()` is true while a full-detail export draws, for views
   with a render budget of their own. `VscodeUi.quickPick` takes a `title`.
+- **The selection trace reads what a server says of its model**, so a product
+  with a diagram module and element types of its own can use it. On the root,
+  `FLOW_DIRECTION` (`wf:flowDirection`) says the diagram runs `'DOWN'`: a wire
+  drawn back up is then walked against its arrow, as one drawn back to the
+  left is where the root says nothing. On a node or an edge, `TRACE`
+  (`wf:trace`) names its part, a `TraceRole`:
+  - `frame` on a node: it is only a frame around what it holds, as a group
+    is. A path passes through its ports and it is never on one. This holds
+    while the node holds a node: drawn closed, or empty, it is on a path as
+    any node, so a server can say it of a kind of node, open or not.
+  - `stop` on a node: a path reaches it and ends there (a register, a state
+    variable). An edge into or out of it is read by its arrow, every piece of
+    it across frames and every piece that shares a frame port with one of
+    them. Selected, it is traced as any node, and where what reads it leads
+    back to what writes it the trace is cut to those two, as on any cycle.
+  - `arrow` on an edge: it is read by its arrow wherever it is drawn (a call,
+    a transition between nodes of another type than a state).
+  - `off` on an edge: no path runs along it (an order between two nodes).
+    It fades with what is off a path, and selected it is drawn with the two
+    nodes it joins. It is not followed across a frame, so a server does not
+    cut it at one. A selected container leaves the ones it holds as they
+    are, with the rest of what it holds.
+
+  `@dialogram/diagram-client` exports `SelectionTraceListener`,
+  `SelectionTraceFeedbackCommand`, `TraceCss` and the functions that work a
+  trace out, for a module that does not load the base module. A model that
+  says none of this is traced as before, with one exception under Changed.
 
 ### Changed
+
+- **A selected edge that ends at a port on a frame with no edge beyond it has
+  that frame as its end** (`wf-trace-upstream` or `wf-trace-downstream` on the
+  frame). Until now such an edge had no end on that side, and a frame that
+  holds no node faded with the rest. What the frame holds fades as anywhere:
+  the frame is where the edge ends, not a container reached whole. A group's
+  frame has no trace colour of its own, so what shows is that it does not
+  fade.
 
 - **`auto` chooses the layout engine by what a layout is estimated to take**,
   not by 150 nodes or 400 edges. A graph goes to the Java ELK server when

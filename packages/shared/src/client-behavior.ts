@@ -84,7 +84,10 @@ export interface DiagramClientBehavior {
      *  its edge does. A state of an automaton traces one transition each way,
      *  by the transitions' direction: where it is come to from, where it
      *  goes. Beside links drawn on selection, all they keep in sight is left
-     *  as it is. Off by default. */
+     *  as it is. The model says which way the diagram runs (`FLOW_DIRECTION`
+     *  on its root), and what part a node or an edge has in a trace where it
+     *  is not the common one (`TRACE`: a frame, a node a path ends at, an
+     *  edge read by its arrow, an edge no path runs along). Off by default. */
     selectionTrace?: boolean;
     /** Property-panel sections a product does without, each `false` to hide it:
      *  `ports` (the input and output port lists), `annotations` (the raw

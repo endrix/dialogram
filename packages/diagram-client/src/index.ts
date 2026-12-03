@@ -178,6 +178,25 @@ export {
     type DetailLevel
 } from './zoom-detail';
 export { DetailGraphView } from './detail-graph-view';
+// The path through the selection (selection-trace.ts), for a product whose
+// diagram module is its own: it binds the listener as a selection listener
+// and configures the feedback command, as the base module does, and turns the
+// trace on (`clientBehavior.selectionTrace`). Its server says which way the
+// diagram runs (`FLOW_DIRECTION`) and what part a node or an edge of its own
+// types has in a trace (`TRACE`); its stylesheet gives its own views the
+// colours of `TraceCss`.
+export {
+    SelectionTraceFeedbackCommand,
+    SelectionTraceListener,
+    TraceCss,
+    buildTraceGraph,
+    computeTrace,
+    traceClasses,
+    traceClassesOf,
+    type Trace,
+    type TraceElement,
+    type TraceGraph
+} from './selection-trace';
 // A node drawn as a dataflow pictogram (flow-symbols.ts in shared): a product
 // view draws the outline the spec gives, inside its node, and imports the
 // colours (`@dialogram/diagram-client/flow-symbols.css`). The spec is here too,

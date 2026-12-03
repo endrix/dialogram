@@ -10,8 +10,10 @@
  * a layout this is exactly the layout's feedback edges; after a drag it is
  * still what the reader sees, the wires that run back.
  *
- * The same reading as the selection trace's (selection-trace.ts), by the
- * same rule (`standsWhereItsNodeDoes`): a port on a node stands where its
+ * The same reading as the selection trace's (selection-trace.ts) of a
+ * diagram that runs left to right, which is the only way the server lays a
+ * network with marked loops out. By the same rule
+ * (`standsWhereItsNodeDoes`): a port on a node stands where its
  * node does, so that two nodes that overlap across the page (one under the
  * other, or moved by hand) are not told apart by a few pixels of port
  * offset; a port on a group's frame keeps its own place, the frame is wide.
