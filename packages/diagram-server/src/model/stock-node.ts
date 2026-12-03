@@ -73,8 +73,8 @@ export function stockNode(node: PyGraphNode, options: StockNodeOptions = {}): St
         }
     } as PyGraphDocument;
     // The settings and the prefix are the graph's, which is not kept. The
-    // pass costs about 0.12 ms a node, as much as building it in a graph of
-    // thousands does.
+    // pass costs about 60 µs a node, and a batch of nodes in one pass little
+    // less: most of it is the graph source's own work on each node.
     const source = new GraphGModelSource({
         settingsNamespace: '',
         operationPrefix: '',
@@ -88,7 +88,8 @@ export function stockNode(node: PyGraphNode, options: StockNodeOptions = {}): St
     }
     // The graph source names the node by its label and each port by its name
     // (`<node>_port_<name>`, `stablePortNames`): they take the producer's ids,
-    // whatever order the node draws its ports in.
+    // whatever order the node draws its ports in. The node is this pass's own,
+    // so it is renamed where it is.
     const renamed = new Map<string, string>([[drawn.id, node.id]]);
     const portIds = new Map<string, string>();
     const names = stablePortNames(ports);
@@ -96,18 +97,21 @@ export function stockNode(node: PyGraphNode, options: StockNodeOptions = {}): St
         renamed.set(`${drawn.id}_port_${names.get(port.id)!}`, port.id);
         portIds.set(port.id, port.id);
     }
-    const named = withIds(drawn, renamed) as GNode;
+    renameIds(drawn, renamed);
     // The document's scope and the stand-in for what the node holds are not
     // the product's: the node's meta is the one it gave, less what it holds,
     // or none.
-    const { 'wf:scope': _scope, [WorkflowDiagramMetadata.NODE_META]: _meta, ...args } = named.args ?? {};
-    const opens = options.openable === true && args[WorkflowDiagramMetadata.NODE_OPENABLE] === true;
-    named.args = {
-        ...args,
-        ...(node.meta ? { [WorkflowDiagramMetadata.NODE_META]: own } : {}),
-        ...(opens && options.openTitle ? { [WorkflowDiagramMetadata.NODE_OPEN_TITLE]: options.openTitle } : {})
-    };
-    return { node: named, portIds };
+    const args = drawn.args ?? {};
+    delete args['wf:scope'];
+    delete args[WorkflowDiagramMetadata.NODE_META];
+    if (node.meta) {
+        args[WorkflowDiagramMetadata.NODE_META] = own;
+    }
+    if (options.openable === true && args[WorkflowDiagramMetadata.NODE_OPENABLE] === true && options.openTitle) {
+        args[WorkflowDiagramMetadata.NODE_OPEN_TITLE] = options.openTitle;
+    }
+    drawn.args = args;
+    return { node: drawn, portIds };
 }
 
 /**
@@ -141,37 +145,42 @@ export function stockFrame(id: string, title: string, args: Record<string, unkno
 }
 
 /** The args that name an element by its id: the node's path, and a port label's port. */
-const ID_ARGS: ReadonlySet<string> = new Set([WorkflowDiagramMetadata.AST_PATH, WorkflowDiagramMetadata.PORT_ID]);
+const ID_ARGS: readonly string[] = [WorkflowDiagramMetadata.AST_PATH, WorkflowDiagramMetadata.PORT_ID];
 
 /**
- * `element` with every id renamed: the node's and the ports' by `renamed`,
- * the ids made from them (`<port>_label`, `<node>_label_name`) by their
- * start, and the args that name one of them (`ID_ARGS`). The node's name is
- * its id in the graph source, so no other arg is read as one.
+ * Rename every id in `element`, where it is: the node's and the ports' by
+ * `renamed`, the ids made from them (`<port>_label`, `<node>_label_name`) by
+ * their start, and the args that name one of them (`ID_ARGS`). The node's
+ * name is its id in the graph source, so no other arg is read as one.
  */
-function withIds(element: GModelElement, renamed: ReadonlyMap<string, string>): GModelElement {
-    const rename = (id: string): string => {
-        const exact = renamed.get(id);
-        if (exact !== undefined) {
-            return exact;
-        }
-        // The longest id it starts with: a port's id starts with its node's.
-        let best: [string, string] | undefined;
-        for (const [from, to] of renamed) {
-            if (id.startsWith(`${from}_`) && (!best || from.length > best[0].length)) {
-                best = [from, to];
+function renameIds(element: GModelElement, renamed: ReadonlyMap<string, string>): void {
+    element.id = renameId(element.id, renamed);
+    const args = element.args;
+    if (args) {
+        for (const key of ID_ARGS) {
+            const value = args[key];
+            const to = typeof value === 'string' ? renamed.get(value) : undefined;
+            if (to !== undefined) {
+                args[key] = to;
             }
         }
-        return best ? `${best[1]}${id.slice(best[0].length)}` : id;
-    };
-    const args = element.args
-        ? Object.fromEntries(Object.entries(element.args).map(([key, value]) =>
-            [key, ID_ARGS.has(key) && typeof value === 'string' && renamed.has(value) ? renamed.get(value)! : value]))
-        : undefined;
-    return {
-        ...element,
-        id: rename(element.id),
-        ...(args ? { args } : {}),
-        ...(element.children ? { children: element.children.map(child => withIds(child, renamed)) } : {})
-    } as GModelElement;
+    }
+    for (const child of element.children ?? []) {
+        renameIds(child, renamed);
+    }
+}
+
+function renameId(id: string, renamed: ReadonlyMap<string, string>): string {
+    const exact = renamed.get(id);
+    if (exact !== undefined) {
+        return exact;
+    }
+    // The longest id it starts with: a port's id starts with its node's.
+    let best: [string, string] | undefined;
+    for (const [from, to] of renamed) {
+        if (id.startsWith(`${from}_`) && (!best || from.length > best[0].length)) {
+            best = [from, to];
+        }
+    }
+    return best ? `${best[1]}${id.slice(best[0].length)}` : id;
 }
