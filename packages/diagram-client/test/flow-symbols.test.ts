@@ -272,6 +272,10 @@ describe('flow symbols', () => {
             expect(along[1], direction).toBeGreaterThanOrEqual(along[2]);
             expect((across[0] + across[1]) / 2, direction).toBeCloseTo(across[2]);
             expect(across[1], direction).toBeLessThan(across[3]);
+            // It is a cap on the wire: it reaches less than a unit into the
+            // block, and it is shorter than the pitch of two pins.
+            expect(along[1] - along[2], direction).toBeLessThan(FlowSymbols.SCALE);
+            expect(across[1] - across[0], direction).toBeLessThan(across[3] - across[2]);
             // No name is written: the bar alone tells the inputs apart.
             expect(s.shapes.filter(t => t.shape === 'text').map(t => (t as Text).text), direction).toEqual(['P']);
             // The block is the block of a first with two inputs, letter and all.
