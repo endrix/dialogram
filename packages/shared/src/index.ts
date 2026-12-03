@@ -20,6 +20,7 @@ export * from './chat-seams';
 export * from './create-task-type-operation';
 export * from './client-behavior';
 export * from './view-options';
+export * from './whole-drawing';
 export * from './command-ids';
 export * from './chat-tools';
 export * from './chat-images';

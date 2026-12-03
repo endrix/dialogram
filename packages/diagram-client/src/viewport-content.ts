@@ -18,6 +18,7 @@
  * The order is Sprotty's, with the surface's selection beside the graph's:
  * the elements named, else what is selected, else everything there is.
  */
+import { framesWholeDrawing } from '@dialogram/shared';
 import { CenterCommand, limitViewport, type Bounds, type Viewport } from '@eclipse-glsp/client';
 import type { GModelRoot } from '@eclipse-glsp/sprotty';
 import { inject, injectable, optional } from 'inversify';
@@ -82,30 +83,10 @@ interface ContentElement {
     bounds?: Bounds;
 }
 
-/**
- * A Fit or Center that frames the whole drawing, whatever is selected.
- *
- * An action that names no element frames the selection where there is one
- * (`viewportContentBounds`), which is what the palette's Fit is for. Two
- * fits mean the whole drawing: the first view of a view, which a selection
- * can reach first (a product's cursor sync selects as the diagram opens),
- * and the full draw of an export or a picture, which fits everything into
- * the grown canvas so that sprotty draws it. Either frames only the
- * selection without this mark.
- */
-export interface WholeDrawing {
-    wholeDrawing: true;
-}
-
-/** `action`, framing the whole drawing whatever is selected ({@link WholeDrawing}). */
-export function ofWholeDrawing<A extends object>(action: A): A & WholeDrawing {
-    return { ...action, wholeDrawing: true };
-}
-
-/** Whether `action` frames the whole drawing whatever is selected ({@link WholeDrawing}). */
-export function framesWholeDrawing(action: unknown): boolean {
-    return typeof action === 'object' && action !== null && (action as Partial<WholeDrawing>).wholeDrawing === true;
-}
+// A Fit or Center that frames the whole drawing, whatever is selected: the
+// mark is shared with the server, which sends such a fit after a layout
+// preview.
+export { framesWholeDrawing, ofWholeDrawing, type WholeDrawing } from '@dialogram/shared';
 
 /** What frames the content besides the graph: a surface's bounds and selection. */
 export interface SurfaceContent {

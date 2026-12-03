@@ -17,6 +17,7 @@
  * layout changes no node's size, so the bounds the server holds are the
  * client's.
  */
+import { ofWholeDrawing } from '@dialogram/shared';
 import { FitToScreenAction, UpdateModelAction } from '@eclipse-glsp/protocol';
 import { ActionDispatcher, GModelSerializer, ModelState } from '@eclipse-glsp/server';
 import { inject, injectable } from 'inversify';
@@ -70,7 +71,11 @@ export class LayoutPreview {
         }
     }
 
-    /** Draw the diagram on the client as the server holds it, `geometry` put on it first when given, fitted to the view. */
+    /**
+     * Draw the diagram on the client as the server holds it, `geometry` put
+     * on it first when given, fitted to the view: all of it, whatever the
+     * reader had selected, since what is shown is the new layout.
+     */
     async show(geometry?: LayoutGeometry): Promise<void> {
         const root = this.modelState.root;
         if (geometry) {
@@ -79,7 +84,7 @@ export class LayoutPreview {
         root.revision = (root.revision ?? 0) + 1;
         await this.actionDispatcher.dispatchAll([
             UpdateModelAction.create(this.serializer.createSchema(root), { animate: false }),
-            FitToScreenAction.create([], { padding: FIT_PADDING, animate: false })
+            ofWholeDrawing(FitToScreenAction.create([], { padding: FIT_PADDING, animate: false }))
         ]);
     }
 }
