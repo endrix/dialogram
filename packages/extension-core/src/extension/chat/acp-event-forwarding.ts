@@ -21,6 +21,10 @@ export interface AcpEmitterLike {
 export interface AcpEventSinks {
     postToSession(sessionId: string, payload: ChatPayload): void;
     broadcast(payload: ChatPayload): void;
+    /** Where the agent's connection status goes (connected, disconnected),
+     *  when that is further than {@link broadcast}: a status is true for
+     *  every panel, and a permission asked or an error is for one. */
+    agentStatus?(payload: ChatPayload): void;
     /** Invoked AFTER buffered chunks are flushed; the runtime persists the
      *  reply, posts `chat.turnEnd` and refreshes live message ids. */
     onTurnComplete(data: { sessionId: string; text?: string; thinking?: string; model?: string; parts?: TurnPart[] }): void;
@@ -97,11 +101,15 @@ export function attachAcpEventForwarding(acp: AcpEmitterLike, sinks: AcpEventSin
     };
     const onPermissionRequest = (data: any) => sinks.broadcast({ type: 'chat.permissionRequest', data });
     const agentName = () => acp.agent ?? 'agent';
+    const status = (payload: ChatPayload): void => {
+        if (sinks.agentStatus) sinks.agentStatus(payload);
+        else sinks.broadcast(payload);
+    };
     const onConnected = () =>
-        sinks.broadcast({ type: 'chat.connectionStatus', data: { connected: true, agent: agentName(), images: acp.takesImages?.() } });
+        status({ type: 'chat.connectionStatus', data: { connected: true, agent: agentName(), images: acp.takesImages?.() } });
     const onDisconnected = () => {
         if (sinks.disconnectExpected?.()) return;
-        sinks.broadcast({ type: 'chat.connectionStatus', data: { connected: false, reason: `${agentName()} disconnected`, agent: agentName() } });
+        status({ type: 'chat.connectionStatus', data: { connected: false, reason: `${agentName()} disconnected`, agent: agentName() } });
     };
     const onError = (err: any) =>
         sinks.broadcast({ type: 'chat.error', data: { message: err?.message ?? String(err) } });
