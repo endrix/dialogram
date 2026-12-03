@@ -202,6 +202,11 @@ export {
 // colours (`@dialogram/diagram-client/flow-symbols.css`). The spec is here too,
 // for a product whose webview resolves the platform through this package only.
 export { renderFlowSymbol } from './flow-symbol-views';
+// The stock element types, for a product whose server builds stock nodes
+// (`stockNode`) and whose client binds their views beside its own, and the
+// CSS of its node families, for a page that is given none (a pane of its own).
+export { WorkflowDiagramTypes } from '@dialogram/shared';
+export { nodeFamilyCss } from './palette-icons';
 export {
     FlowSymbols,
     type FlowDepiction,
