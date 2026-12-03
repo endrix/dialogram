@@ -29,10 +29,10 @@ import { listAcpConnectors, watchAcpConnectorChoice, workspaceDirFor } from '../
 import { normalizeSourceUriKey } from '@dialogram/diagram-server/server/uri-keys';
 import type { OutOfBandWrite } from '@dialogram/diagram-server/server/out-of-band-writes';
 import { matchesSourceExtension, sourceWatchGlobs } from './source-extensions';
-import { besideColumnFor, inPlace, openColumnFor } from './open-in-place';
+import { besideColumnFor, inPlace } from './open-in-place';
 import type { OutlineHost } from './outline-host';
 import type { ViewOptionsHost } from './view-options-host';
-import { exportBaseName } from './export-file-name';
+import { answerDiagramExport } from './diagram-export-host';
 
 const RUN_ID_ARG = 'wf:runId';
 
@@ -406,53 +406,8 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
                     return;
                 }
 
-                if (message?.type === 'dialogram.ui.quickPick') {
-                    const requestId = message.payload?.requestId as string | undefined;
-                    const items = (message.payload?.items as Array<any> | undefined) ?? [];
-                    const placeHolder = message.payload?.placeHolder as string | undefined;
-                    const title = typeof message.payload?.title === 'string' ? message.payload.title : undefined;
-
-                    const picked = await vscode.window.showQuickPick(
-                        items.map(it => ({
-                            label: String(it.label ?? it.id ?? ''),
-                            description: it.description ? String(it.description) : undefined,
-                            detail: it.detail ? String(it.detail) : undefined,
-                            id: String(it.id ?? it.label ?? '')
-                        })),
-                        { placeHolder, title }
-                    );
-
-                    await webview.postMessage({
-                        type: 'dialogram.ui.response',
-                        payload: { requestId, result: picked?.id }
-                    });
-                    return;
-                }
-
-                if (message?.type === 'dialogram.ui.inputBox') {
-                    const requestId = message.payload?.requestId as string | undefined;
-                    const prompt = message.payload?.prompt as string | undefined;
-                    const value = message.payload?.value as string | undefined;
-                    const placeHolder = message.payload?.placeHolder as string | undefined;
-
-                    const result = await vscode.window.showInputBox({ prompt, value, placeHolder });
-                    await webview.postMessage({
-                        type: 'dialogram.ui.response',
-                        payload: { requestId, result }
-                    });
-                    return;
-                }
-
-                if (message?.type === 'dialogram.svg.extracted') {
-                    await this.saveExtractedSvg(canonicalDocumentUri, message.payload ?? {});
-                    return;
-                }
-
-                // A diagram surface's image (diagram-client svg-export-command.ts):
-                // the reply of the one editor the export command was sent to
-                // (glsp-activation.ts), so one dialog asks where to save it.
-                if (message?.type === 'dialogram.png.extracted') {
-                    await this.saveExtractedPng(canonicalDocumentUri, message.payload ?? {});
+                // The export's question, its file and its failure (diagram-export-host.ts).
+                if (await answerDiagramExport(message, { documentUri: canonicalDocumentUri, post: reply => webview.postMessage(reply) })) {
                     return;
                 }
 
@@ -472,13 +427,6 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
                 // A row of the outline that is the product's was clicked.
                 if (message?.type === OUTLINE_ACTIVATE_MESSAGE) {
                     await this.outlineHost?.onWebviewActivate(message.payload);
-                    return;
-                }
-
-                if (message?.type === 'dialogram.svg.failed') {
-                    const reason = message.payload?.reason as string | undefined;
-                    const format = message.payload?.format === 'PNG' ? 'PNG' : 'SVG';
-                    void vscode.window.showWarningMessage(`Could not export the diagram as ${format}${reason ? `: ${reason}` : '.'}`);
                     return;
                 }
 
@@ -1866,91 +1814,6 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
      * profile handle's `postToWebview` (cursor-sync / graph-era channel). No-op
      * when no panel is registered for the URI.
      */
-    /**
-     * Save the SVG the webview extracted (diagram-client/src/svg-export.ts), as
-     * the mlir-viewer does: VS Code's own dialog, so it lands where the user's
-     * files land and on whatever filesystem the workspace is on, defaulting
-     * beside the file the diagram came from and named after the workflow.
-     */
-    private async saveExtractedSvg(
-        documentUri: string,
-        payload: { svg?: unknown; name?: unknown; elementCount?: unknown }
-    ): Promise<void> {
-        if (typeof payload.svg !== 'string' || payload.svg.length === 0) {
-            return;
-        }
-        const count = typeof payload.elementCount === 'number' ? ` (${payload.elementCount} elements)` : '';
-        await this.saveExport(documentUri, {
-            bytes: Buffer.from(payload.svg, 'utf8'),
-            name: payload.name,
-            format: 'SVG',
-            extension: 'svg',
-            detail: count
-        });
-    }
-
-    /**
-     * Save a diagram surface's image (diagram-client svg-export-command.ts):
-     * base64 PNG bytes, checked to be a PNG, through the same dialog as the
-     * SVG.
-     */
-    private async saveExtractedPng(
-        documentUri: string,
-        payload: { data?: unknown; name?: unknown }
-    ): Promise<void> {
-        if (typeof payload.data !== 'string' || payload.data.length === 0) {
-            return;
-        }
-        const bytes = Buffer.from(payload.data, 'base64');
-        if (bytes.length < 8 || bytes.readUInt32BE(0) !== 0x89504e47) {
-            void vscode.window.showWarningMessage('Could not export the diagram as PNG: the image is not a PNG.');
-            return;
-        }
-        await this.saveExport(documentUri, { bytes, name: payload.name, format: 'PNG', extension: 'png', detail: '' });
-    }
-
-    /** Ask where, write, and offer to open or reveal what was written. */
-    private async saveExport(
-        documentUri: string,
-        file: { bytes: Uint8Array; name: unknown; format: 'SVG' | 'PNG'; extension: string; detail: string }
-    ): Promise<void> {
-        const base = exportBaseName(file.name, documentUri);
-        const source = vscode.Uri.parse(documentUri);
-        const folder = source.scheme === 'file' ? path.dirname(source.fsPath) : undefined;
-        const fileName = `${base}.${file.extension}`;
-
-        const target = await vscode.window.showSaveDialog({
-            title: `Export diagram as ${file.format}`,
-            defaultUri: folder ? vscode.Uri.file(path.join(folder, fileName)) : vscode.Uri.file(fileName),
-            filters: { [`${file.format} image`]: [file.extension] },
-            saveLabel: 'Export'
-        });
-        if (!target) {
-            return;
-        }
-        try {
-            await vscode.workspace.fs.writeFile(target, file.bytes);
-        } catch (error) {
-            void vscode.window.showErrorMessage(
-                `Could not write ${target.fsPath}: ${error instanceof Error ? error.message : String(error)}`
-            );
-            return;
-        }
-        const count = file.detail;
-        const open = 'Open';
-        const reveal = 'Reveal in Explorer';
-        const choice = await vscode.window.showInformationMessage(
-            `Exported ${path.basename(target.fsPath)}${count}.`,
-            open,
-            reveal
-        );
-        if (choice === open) {
-            const column = openColumnFor(target, { default: true });
-            await vscode.commands.executeCommand('vscode.open', ...(column === undefined ? [target] : [target, { viewColumn: column }]));
-        } else if (choice === reveal) {
-            await vscode.commands.executeCommand('revealInExplorer', target);
-        }
-    }
 
     /**
      * What a client's load is doing, to the diagram that is waiting for it
