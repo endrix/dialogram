@@ -32,6 +32,7 @@ import { extractSvg, renderedDiagram, type ExtractOptions, type ExtractedSvg } f
 import { VscodeUi, type VscodeQuickPickItem } from './vscode-ui';
 import { mountedSurfaceHost, type DiagramSurfaceHost } from './diagram-surface-host';
 import { DETAIL_ZOOM, NAME_ZOOM, setDrawsEverything } from './zoom-detail';
+import { ofWholeDrawing } from './viewport-content';
 
 export const SVG_EXTRACT_REQUEST = 'dialogram.svg.extract';
 export const SVG_EXTRACTED = 'dialogram.svg.extracted';
@@ -362,7 +363,10 @@ async function drawEverything<T>(run: () => T, context: SvgExportContext | undef
         if (dispatcher) {
             await dispatcher.dispatch(InitializeCanvasBoundsAction.create({ x: 0, y: 0, width: EXPORT_CANVAS_PX, height: EXPORT_CANVAS_PX }));
             if (viewport) {
-                await dispatcher.dispatch(FitToScreenAction.create([], { padding: 0, maxZoom: 1, animate: false }));
+                // All of it, a selection or none: a fit that names nothing
+                // frames the selection, and what lay further than half the
+                // grown canvas from it would not be drawn.
+                await dispatcher.dispatch(ofWholeDrawing(FitToScreenAction.create([], { padding: 0, maxZoom: 1, animate: false })));
             }
         }
         await nextRender();

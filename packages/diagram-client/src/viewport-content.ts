@@ -18,6 +18,7 @@
  * The order is Sprotty's, with the surface's selection beside the graph's:
  * the elements named, else what is selected, else everything there is.
  */
+import { framesWholeDrawing } from '@dialogram/shared';
 import { CenterCommand, limitViewport, type Bounds, type Viewport } from '@eclipse-glsp/client';
 import type { GModelRoot } from '@eclipse-glsp/sprotty';
 import { inject, injectable, optional } from 'inversify';
@@ -82,6 +83,11 @@ interface ContentElement {
     bounds?: Bounds;
 }
 
+// A Fit or Center that frames the whole drawing, whatever is selected: the
+// mark is shared with the server, which sends such a fit after a layout
+// preview.
+export { framesWholeDrawing, ofWholeDrawing, type WholeDrawing } from '@dialogram/shared';
+
 /** What frames the content besides the graph: a surface's bounds and selection. */
 export interface SurfaceContent {
     bounds?: SurfaceBounds;
@@ -94,13 +100,16 @@ export interface SurfaceContent {
  *
  * @param boundsOf an element's bounds in the root's coordinates (Sprotty's
  *        `boundsInViewport`)
+ * @param selection whether a selection is framed in place of everything
+ *        when no element is named: false for a {@link WholeDrawing}
  */
 export function viewportContentBounds(
     model: { index: { getById(id: string): unknown; all(): Iterable<unknown> | { forEach(f: (e: unknown) => void): void } } },
     elementIds: readonly string[],
     boundsOf: (element: ContentElement) => Bounds,
     drawn: ReadonlySet<string> | undefined,
-    surface: SurfaceContent | undefined
+    surface: SurfaceContent | undefined,
+    selection = true
 ): Bounds | undefined {
     const all: ContentElement[] = [];
     const index = model.index.all();
@@ -122,12 +131,14 @@ export function viewportContentBounds(
         return union(named);
     }
     // What is selected: the graph's, else the surface's.
-    const selected = all.filter(element => hasBounds(element) && element.selected === true);
-    if (selected.length > 0) {
-        return union(selected);
-    }
-    if (isValidBounds(surface?.selectionBounds)) {
-        return surface!.selectionBounds;
+    if (selection) {
+        const selected = all.filter(element => hasBounds(element) && element.selected === true);
+        if (selected.length > 0) {
+            return union(selected);
+        }
+        if (isValidBounds(surface?.selectionBounds)) {
+            return surface!.selectionBounds;
+        }
     }
     // Everything there is, but what the hidden render left out; everything,
     // as Sprotty frames it, when that leaves nothing (a view that draws what
@@ -224,7 +235,8 @@ export class SurfaceAwareCenterCommand extends CenterCommand {
             this.getElementIds() ?? [],
             element => this.boundsInViewport(element as never, (element as { bounds: Bounds }).bounds, model as never),
             this.hiddenRender?.drawn(),
-            this.surfaceHost?.content()
+            this.surfaceHost?.content(),
+            !framesWholeDrawing(this.action)
         );
         const framed = frameBounds(model, bounds, (b, m) => this.getNewViewport(b, m), this.viewerOptions);
         if (framed) {

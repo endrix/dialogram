@@ -3,6 +3,7 @@ import { TYPES, type IActionDispatcher } from '@eclipse-glsp/client';
 import { inject, injectable, optional, postConstruct } from 'inversify';
 import { DiagramSurfaceHost, type ViewportRoot } from './diagram-surface-host';
 import { clientBehavior, fitMaxZoom } from './profile';
+import { ofWholeDrawing } from './viewport-content';
 
 /** The viewport a view was set with, to tell whether the reader has moved it since. */
 type Snapshot = { zoom: number; scroll: { x: number; y: number } };
@@ -20,15 +21,20 @@ function sameViewport(a: Snapshot, b: Snapshot): boolean {
  * that names neither has it fitted no larger than drawn: a drawing that fits
  * at zoom 1 is shown at zoom 1, and a larger one is made smaller until it
  * fits, rather than cut at both sides.
+ *
+ * Of the whole drawing in every case, a selection or none (`ofWholeDrawing`).
+ * A selection can be there first: a product that follows the text cursor
+ * selects as the diagram opens, and a Fit or Center that names nothing
+ * frames the selection alone.
  */
 export function initialViewAction(view: unknown): Action {
     if (view === 'center') {
-        return CenterAction.create([], { animate: false });
+        return ofWholeDrawing(CenterAction.create([], { animate: false }));
     }
     if (view === 'fit') {
-        return FitToScreenAction.create([], { animate: false });
+        return ofWholeDrawing(FitToScreenAction.create([], { animate: false }));
     }
-    return FitToScreenAction.create([], { animate: false, maxZoom: Math.min(1, fitMaxZoom() ?? 1) });
+    return ofWholeDrawing(FitToScreenAction.create([], { animate: false, maxZoom: Math.min(1, fitMaxZoom() ?? 1) }));
 }
 
 /**
