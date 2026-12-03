@@ -124,6 +124,57 @@ describe('a submenu', () => {
     });
 });
 
+describe('an open menu', () => {
+    const open = () => {
+        const menu = service();
+        menu.show(layoutMenu() as any, { x: 10, y: 10 }, () => hidden++);
+        button('Layout').click();
+        expect(menus()).toHaveLength(2);
+        return menu;
+    };
+
+    it('closes when the diagram under it is zoomed or scrolled', () => {
+        // The menu stays where it was opened while the wheel moves the
+        // diagram: left open, it would name a node it is no longer beside.
+        open();
+        document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 120 }));
+        expect(menus()).toHaveLength(0);
+
+        open();
+        const panel = document.body.appendChild(document.createElement('div'));
+        panel.dispatchEvent(new Event('scroll'));
+        expect(menus()).toHaveLength(0);
+        expect(hidden).toBe(2);
+    });
+
+    it('stays open when the wheel turns over the menu itself', () => {
+        // A menu longer than the window scrolls.
+        open();
+        menus()[1].dispatchEvent(new WheelEvent('wheel', { bubbles: true, deltaY: 120 }));
+        menus()[0].dispatchEvent(new Event('scroll'));
+        expect(menus()).toHaveLength(2);
+        expect(hidden).toBe(0);
+    });
+
+    it('closes when the window loses the keyboard', () => {
+        // A click in another editor or in the side bar is not a click in this
+        // document: nothing else would close the menu.
+        open();
+        window.dispatchEvent(new Event('blur'));
+        expect(menus()).toHaveLength(0);
+        expect(hidden).toBe(1);
+    });
+
+    it('listens to nothing once it is closed', () => {
+        const menu = open();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        expect((menu as any).stopListening).toHaveLength(0);
+        window.dispatchEvent(new Event('blur'));
+        document.body.dispatchEvent(new WheelEvent('wheel', { bubbles: true }));
+        expect(hidden).toBe(1);
+    });
+});
+
 describe('a submenu, from review', () => {
     it('gives the keyboard back to its item when the pointer closes it', () => {
         vi.useFakeTimers();
