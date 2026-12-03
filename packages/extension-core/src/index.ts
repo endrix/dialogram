@@ -41,3 +41,8 @@ export {
 } from './extension/diagram/open-diagram-target';
 
 export { ExecutionOverlayRegistry } from './extension/diagram/execution-overlay';
+
+// A diagram export's question, file and failure, answered as a diagram
+// editor answers them: for a product's own panel that draws diagrams with
+// the platform's client.
+export { answerDiagramExport, type DiagramExportHost } from './extension/diagram/diagram-export-host';

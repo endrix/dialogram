@@ -8,6 +8,15 @@ platform API version.
 
 ### Added
 
+- **A product's own panel answers a diagram export**
+  (`answerDiagramExport` and `DiagramExportHost` from
+  `@dialogram/extension-core`). A panel that draws diagrams with the
+  platform's client in a webview of its own (the panes of a diff) passes the
+  webview's messages to it: the export's question is asked, the file saved
+  through VS Code's dialog beside the source, or in the folder the panel
+  names, and a failure said, as in a diagram editor. The editor provider
+  answers through the same function.
+
 - **An estimate of a layered layout, before it runs**
   (`@dialogram/diagram-server/server/layout-cost`). A layout is costed pass
   by pass: a pass is what one container lays out, its nodes and the edges

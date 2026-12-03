@@ -6,6 +6,14 @@
  * extension's command, the palette's button, a product's menu), so it finds
  * them here, by the diagram's dispatcher where a page holds more than one,
  * rather than being handed them.
+ *
+ * Recorded as soon as the dispatcher is ready, and again once the model is
+ * drawn, which makes the diagram the last one shown. A diagram whose host
+ * pushes its model, with a client that answers no request (the panes of a
+ * product's diff), never reaches the second: its load stops before, and an
+ * export asked of its dispatcher copied the first diagram on the page. The
+ * first record does not make the diagram the last one shown: a picture asked
+ * for while a second diagram loads is still of the one drawn.
  */
 import { EditorContextService, TYPES, type IActionDispatcher, type IDiagramStartup } from '@eclipse-glsp/client';
 import { inject, injectable, optional } from 'inversify';
@@ -22,15 +30,32 @@ export class SvgExportStartup implements IDiagramStartup {
     @inject(TYPES.ViewerOptions) @optional()
     protected readonly viewerOptions?: { baseDiv?: string };
 
+    preInitialize(): void {
+        this.record(false);
+    }
+
     postModelInitialization(): void {
-        setSvgExportContext({
-            dispatcher: this.actionDispatcher,
-            root: () => this.editorContext.modelRoot as unknown as { id: string; scroll?: { x: number; y: number }; zoom?: number },
-            // The diagram's own element: a page may draw two.
-            container: () => {
-                const id = this.viewerOptions?.baseDiv;
-                return id && typeof document !== 'undefined' ? document.getElementById(id) : null;
-            }
-        });
+        this.record(true);
+    }
+
+    protected record(shown: boolean): void {
+        const id = this.viewerOptions?.baseDiv;
+        setSvgExportContext(
+            {
+                dispatcher: this.actionDispatcher,
+                // GLSP's getter throws while there is no model yet.
+                root: () => {
+                    try {
+                        return this.editorContext.modelRoot as unknown as { id: string; scroll?: { x: number; y: number }; zoom?: number };
+                    } catch {
+                        return undefined;
+                    }
+                },
+                // The diagram's own element, where it says which: a page may
+                // draw two.
+                ...(id && typeof document !== 'undefined' ? { container: () => document.getElementById(id) } : {})
+            },
+            { shown }
+        );
     }
 }

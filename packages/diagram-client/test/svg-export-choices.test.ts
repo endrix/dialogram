@@ -54,6 +54,7 @@ import {
     exportSvg,
     extractOptions,
     setSvgExportContext,
+    shownDiagram,
     setSvgExportViews
 } from '../src/svg-export-command';
 import { drawsEverything } from '../src/zoom-detail';
@@ -258,6 +259,32 @@ describe('the export', () => {
         expect(lookedIn).toBe(one);
         expect(first.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'fit', 'initializeCanvasBounds', 'viewport']);
         expect(second).toEqual([]);
+    });
+
+    it('takes a diagram not drawn yet for its own export, not for the last one shown', async () => {
+        const drawn: any[] = [];
+        const loading: any[] = [];
+        const drawnPane = { dispatch: async (a: unknown) => { drawn.push(a); } } as any;
+        const loadingPane = { dispatch: async (a: unknown) => { loading.push(a); } } as any;
+        setSvgExportContext({ dispatcher: drawnPane, root: () => ({ id: 'drawn', scroll: { x: 0, y: 0 }, zoom: 1 }) });
+        setSvgExportContext({ dispatcher: loadingPane, root: () => undefined }, { shown: false });
+        expect(shownDiagram()?.dispatcher).toBe(drawnPane);
+        await exportSvg({ dispatcher: loadingPane, element: () => ({}) as any });
+        expect(loading.length).toBeGreaterThan(0);
+        expect(drawn).toEqual([]);
+        // Recorded again once drawn, it is the last one shown.
+        setSvgExportContext({ dispatcher: loadingPane, root: () => undefined }, { shown: false });
+        expect(shownDiagram()?.dispatcher).toBe(drawnPane);
+        setSvgExportContext({ dispatcher: loadingPane, root: () => undefined });
+        expect(shownDiagram()?.dispatcher).toBe(loadingPane);
+    });
+
+    it('forgets a diagram whose element has left the page', () => {
+        const kept = { dispatch: async () => undefined } as any;
+        const removed = { dispatch: async () => undefined } as any;
+        setSvgExportContext({ dispatcher: kept, root: () => undefined });
+        setSvgExportContext({ dispatcher: removed, root: () => undefined, container: () => null });
+        expect(shownDiagram()?.dispatcher).toBe(kept);
     });
 
     it('forgets a diagram no longer on the page', async () => {
