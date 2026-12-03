@@ -58,13 +58,12 @@ platform API version.
 - **Sixteen more flow symbols**, which makes 45 kinds. A product that names
   none of them draws as before, and no drawing of the 29 kinds changes.
   - Decisions, in the choice family: `first`, `priority` and `race` are a
-    rounded block with an italic F, P or R. A priority names its inputs `hi`
-    and `lo` at the edge beside their pins, in a block a little longer than a
-    frame. The flags of a race, its last operands, end in a dot as a
-    condition does. `share` is a mux over a branch, for a unit that several
-    operations take turns on: the unit hangs off the side at the waist. Each
-    operation is numbered in a band at either end, clear of the slopes and of
-    the pins of the unit.
+    rounded block with an italic F, P or R. The input a priority waits for,
+    its first, ends in a bar on the edge of the block. The flags of a race,
+    its last operands, end in a dot as a condition does. `share` is a mux
+    over a branch, for a unit that several operations take turns on: the
+    unit hangs off the side at the waist. Each operation is numbered in a
+    band at either end, clear of the slopes and of the pins of the unit.
   - A pass that does one more thing, in the branch family: `tap` gives a
     second result out of its side when a token passes (`variant: 'at-valid'`
     taps the base, for one that says so when the token is first offered),
