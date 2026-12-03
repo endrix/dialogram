@@ -46,7 +46,9 @@ const FILE = '/w/top.dsl';
 const GRACE_MS = 30_000;
 
 function makeRuntime(config: Record<string, unknown> = {}) {
-    const posts: Array<{ uri: string; payload: ChatPayload }> = [];
+    // What the panels were sent. `every` marks what went to every panel of
+    // the file, and not to the one that spoke last.
+    const posts: Array<{ uri: string; payload: ChatPayload; every?: true }> = [];
     const context = { workspaceState: { get: (_k: string, d?: unknown) => d, update: async () => undefined, keys: () => [] } } as any;
     let changed: ((change: AcpConnectorChange) => void) | undefined;
     const runtime = new ChatRuntime(context, {
@@ -58,7 +60,8 @@ function makeRuntime(config: Record<string, unknown> = {}) {
             return { dispose: () => undefined };
         },
         ...config
-    } as any, (uri, payload) => void posts.push({ uri, payload }));
+    } as any, (uri, payload) => void posts.push({ uri, payload }), undefined,
+    (uri, payload) => void posts.push({ uri, payload, every: true }));
 
     // The harness, faked on the chat's own client: what it spawns, stops,
     // loads and is prompted, in order. A start spawns its two processes (the
@@ -151,7 +154,7 @@ function makeRuntime(config: Record<string, unknown> = {}) {
 }
 
 /** The connection statuses the panels were sent, in order; those of one panel when `uri` is given. */
-const statuses = (posts: Array<{ uri: string; payload: ChatPayload }>, uri?: string) =>
+const statuses = (posts: Array<{ uri: string; payload: ChatPayload; every?: true }>, uri?: string) =>
     posts.filter(p => p.payload.type === 'chat.connectionStatus' && (!uri || p.uri === uri)).map(p => p.payload.data as any);
 
 /** A second editor of the profile. */
@@ -304,9 +307,178 @@ describe('the chat\'s agent, started on demand', () => {
         } finally {
             confirm.mockRestore();
         }
+        await until(() => t.done.includes('delete s7'));
 
         expect(t.done).toEqual(['start', 'delete s7']);
         expect(t.posts.find(p => p.payload.type === 'chat.sessionDeleted')?.payload.data).toEqual(expect.objectContaining({ sessionId: 's7' }));
+    });
+
+    it('does not keep a delete waiting for its start: the chat goes at once, and from the agent when it is up', async () => {
+        const t = makeRuntime();
+        await (t.runtime as any).sessions.store.create({
+            id: 's7', name: 'Kept', workflowFile: FILE, createdAt: 1, updatedAt: 1, mode: 'build', messages: []
+        });
+        await t.ready();
+        // A start that does not settle: the delete waited for it without end.
+        const connect = t.holdStart();
+        const confirm = vi.spyOn(vscode.window, 'showWarningMessage').mockResolvedValue('Delete' as any);
+        const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            await t.runtime.handleMessage(URI, { type: 'chat.deleteSession', data: { sessionId: 's7' } });
+
+            // The delete has answered while the agent is still starting.
+            expect(t.done).toEqual(['start']);
+            expect(t.posts.find(p => p.payload.type === 'chat.sessionDeleted')?.payload.data).toEqual(expect.objectContaining({ sessionId: 's7' }));
+            const listed = t.posts.filter(p => p.payload.type === 'chat.sessions').at(-1)?.payload.data as { sessions: Array<{ id: string }> };
+            expect(listed.sessions.map(session => session.id)).not.toContain('s7');
+            expect(await (t.runtime as any).sessions.store.read(FILE, 's7')).toBeUndefined();
+            // No delete was tried on an agent that is not there.
+            expect(failed).not.toHaveBeenCalled();
+
+            connect();
+            await until(() => t.done.includes('delete s7'));
+            expect(t.done).toEqual(['start', 'delete s7']);
+        } finally {
+            confirm.mockRestore();
+            failed.mockRestore();
+        }
+    });
+
+    it('leaves a deleted chat in an agent that cannot be started, and the output says so', async () => {
+        const t = makeRuntime();
+        await (t.runtime as any).sessions.store.create({
+            id: 's7', name: 'Kept', workflowFile: FILE, createdAt: 1, updatedAt: 1, mode: 'build', messages: []
+        });
+        await t.ready();
+        t.acp.start = async () => {
+            t.done.push('start');
+            throw new Error('the agent is not on the PATH');
+        };
+        const said: string[] = [];
+        (t.runtime as any).output.appendLine = (line: string) => void said.push(line);
+        const confirm = vi.spyOn(vscode.window, 'showWarningMessage').mockResolvedValue('Delete' as any);
+        try {
+            await t.runtime.handleMessage(URI, { type: 'chat.deleteSession', data: { sessionId: 's7' } });
+            await until(() => said.some(line => line.includes('s7')));
+        } finally {
+            confirm.mockRestore();
+        }
+
+        expect(t.done).toEqual(['start']);
+        expect(t.posts.find(p => p.payload.type === 'chat.sessionDeleted')?.payload.data).toEqual(expect.objectContaining({ sessionId: 's7' }));
+        expect(said.find(line => line.includes('s7'))).toContain('stays in it until it is started');
+    });
+
+    it('tells every panel of a file the status of its agent, and answers a panel that asks for itself alone', async () => {
+        const t = makeRuntime();
+        // The handshake of a panel is answered to that panel: "Not started".
+        await t.ready();
+        const handshake = t.posts.length;
+        await t.send('hello');
+
+        // "Connecting…", then connected: every panel of the file hears them,
+        // and not the one that spoke last alone.
+        const since = t.posts.slice(handshake);
+        const heardByEvery = statuses(since.filter(p => p.every));
+        expect(heardByEvery[0]).toEqual({ connected: false, connecting: true });
+        expect(heardByEvery.some(status => status.connected)).toBe(true);
+
+        // A panel that hears it asks for the models and the file's chats.
+        // The answer is its own: no other panel gets it.
+        const before = t.posts.length;
+        const answered: ChatPayload[] = [];
+        await t.runtime.handleMessage(URI, { type: 'chat.getProviders', data: {} }, payload => void answered.push(payload));
+        await t.runtime.handleMessage(URI, { type: 'chat.getSessions', data: {} }, payload => void answered.push(payload));
+        expect(answered.map(payload => payload.type)).toEqual(['chat.providers', 'chat.sessions']);
+        expect((answered[0].data as { providers: unknown[] }).providers).toEqual([{ id: 'model-a', name: 'Model A' }]);
+        expect(t.posts.slice(before)).toEqual([]);
+    });
+
+    it('answers the models of an agent not started, and of one still starting, to the panel that asked', async () => {
+        const t = makeRuntime();
+        await t.ready();
+        const before = t.posts.length;
+        const answered: ChatPayload[] = [];
+        const ask = () => t.runtime.handleMessage(URI, { type: 'chat.getProviders', data: {} }, payload => void answered.push(payload));
+
+        // Not started: no model, and no start for the question.
+        await ask();
+        expect(answered).toEqual([{ type: 'chat.providers', data: { providers: [] } }]);
+        expect(t.done).toEqual([]);
+
+        // Starting: its status when it is up, then its models.
+        const connect = t.holdStart();
+        const sending = t.send('hello');
+        const asking = ask();
+        connect();
+        await Promise.all([sending, asking]);
+        expect(answered.slice(1).map(payload => payload.type)).toEqual(['chat.connectionStatus', 'chat.providers']);
+        expect(t.posts.slice(before).filter(p => p.payload.type === 'chat.providers')).toEqual([]);
+    });
+
+    it('asks one panel of a file for a permission, and tells one of an error', async () => {
+        const t = makeRuntime();
+        await t.ready();
+        await t.send('hello');
+        const before = t.posts.length;
+
+        t.acp.emit('permissionRequest', { id: 'p1', toolCall: { title: 'write' } });
+        t.acp.emit('error', new Error('the agent stumbled'));
+
+        // Asked in every panel of a file, a permission is answered in one,
+        // and the other keeps its card.
+        const raised = t.posts.slice(before);
+        expect(raised.map(p => p.payload.type)).toEqual(['chat.permissionRequest', 'chat.error']);
+        expect(raised.map(p => p.every)).toEqual([undefined, undefined]);
+    });
+
+    it('tells every panel why an agent started with the panel did not start', async () => {
+        const t = makeRuntime({ agentStart: 'eager' });
+        t.acp.start = async () => {
+            t.done.push('start');
+            throw new Error('the agent is not on the PATH');
+        };
+        await t.ready();
+
+        const toEvery = t.posts.filter(p => p.every && p.payload.type === 'chat.connectionStatus').map(p => p.payload.data as { reason?: string });
+        expect(toEvery).toHaveLength(1);
+        expect(toEvery[0].reason).toContain('not on the PATH');
+    });
+
+    it('deletes a chat from the agent at its next start, when the start it was deleted at failed', async () => {
+        const t = makeRuntime();
+        await (t.runtime as any).sessions.store.create({
+            id: 's7', name: 'Kept', workflowFile: FILE, createdAt: 1, updatedAt: 1, mode: 'build', messages: []
+        });
+        await t.ready();
+        const start = t.acp.start;
+        t.acp.start = async () => {
+            t.done.push('start');
+            throw new Error('the agent is not on the PATH');
+        };
+        const said: string[] = [];
+        (t.runtime as any).output.appendLine = (line: string) => void said.push(line);
+        const confirm = vi.spyOn(vscode.window, 'showWarningMessage').mockResolvedValue('Delete' as any);
+        try {
+            await t.runtime.handleMessage(URI, { type: 'chat.deleteSession', data: { sessionId: 's7' } });
+            await until(() => said.some(line => line.includes('s7')));
+        } finally {
+            confirm.mockRestore();
+        }
+        expect(t.done).toEqual(['start']);
+
+        // The agent is there again, and the chat's next use starts it.
+        t.acp.start = start;
+        await t.send('hello');
+        await until(() => t.done.includes('delete s7'));
+
+        expect(t.done.filter(step => step === 'delete s7')).toHaveLength(1);
+        // Once: a later start has nothing left to delete.
+        t.acp.stop();
+        (t.runtime as any).started = false;
+        (t.runtime as any).startPromise = undefined;
+        await t.send('again', 's1');
+        expect(t.done.filter(step => step === 'delete s7')).toHaveLength(1);
     });
 
     it('reads "Connecting…" in an editor opened while it starts, as in the one that started it', async () => {

@@ -295,9 +295,11 @@ export class SessionManager {
   /**
    * Delete a session: its file, then the agent's session. It is forgotten
    * once its file is gone; one whose file could not be removed stays, whole
-   * (the agent's too), the failure is told, and false says so.
+   * (the agent's too), the failure is told, and false says so. With
+   * `inAgent` false the agent's session is left to the caller, who deletes
+   * it once an agent that is not running has been started.
    */
-  async deleteSession(sessionId: string, workflowFile?: string): Promise<boolean> {
+  async deleteSession(sessionId: string, workflowFile?: string, inAgent = true): Promise<boolean> {
     // One this window has not read: removed from the file it was shown for.
     const session = this.sessions.get(sessionId) ?? (workflowFile ? { workflowFile } : undefined);
     if (session) {
@@ -313,6 +315,7 @@ export class SessionManager {
       if (!removed) return false;
       this.forget(sessionId);
     }
+    if (!inAgent) return true;
 
     try {
       await this.acpClient.deleteSession(sessionId);

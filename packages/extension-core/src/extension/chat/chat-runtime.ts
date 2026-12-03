@@ -228,6 +228,9 @@ interface HandOver {
   terminalOpen: boolean;
 }
 
+/** The way back to the panel a message came from, when the transport knows it. */
+type ChatReply = (payload: ChatPayload) => void;
+
 /**
  * What the chat cannot do while its session is open in the agent's CLI:
  * everything that needs the chat's agent, which is stopped for as long.
@@ -371,6 +374,9 @@ export class ChatRuntime {
    * transcript's already: it is not shown a second time.
    */
   private readonly toLoadAgain = new Set<string>();
+  /** Chats deleted here while the agent was not running: its copies of them
+   *  go when it is up ({@link deleteLeftInAgent}). Kept by this host only. */
+  private readonly toDeleteInAgent = new Set<string>();
   /** The loads of {@link toLoadAgain} under way, so that two askers share one. */
   private readonly loadingAgain = new Map<string, Promise<boolean>>();
   /** How many times in a row the agent could not load a session of {@link toLoadAgain}. */
@@ -401,6 +407,13 @@ export class ChatRuntime {
     private readonly postToWebview: ChatMessageSink,
     /** Whether the sink can reach a panel for a URI; absent means "assume so". */
     private readonly canReach?: (uri: string) => boolean,
+    /**
+     * The sink for what is true of the agent and no answer to one panel: its
+     * status, which every panel of a file shows. A file with two editors has
+     * two panels, and the reply sink reaches the one that spoke last.
+     * Absent, the reply sink is used.
+     */
+    private readonly postToEveryPanel: ChatMessageSink = postToWebview,
   ) {
     this.context = context;
     this.registry = new SlashCommandRegistry(config.slashCommands ?? []);
@@ -487,7 +500,8 @@ export class ChatRuntime {
     this.setupMcpProvider();
     this.acpForwardingDisposer = attachAcpEventForwarding(this.acp, {
       postToSession: (sessionId, payload) => this.post(sessionId, payload),
-      broadcast: (payload) => this.broadcast(payload),
+      broadcast: (payload) => this.postToFiles(payload),
+      agentStatus: (payload) => this.broadcast(payload),
       onTurnComplete: ({ sessionId, text, thinking, model, parts }) => {
         this.persistAssistantTurn(sessionId, { text, thinking, model, parts });
         this.post(sessionId, { type: "chat.turnEnd", data: { sessionId } });
@@ -606,6 +620,7 @@ export class ChatRuntime {
             throw new Error(`${this.acp.agent} went away while it started`);
           }
           this.started = true;
+          void this.deleteLeftInAgent();
           this.runningAgent = { cwd: startIn, key: agentKey(resolved), name: this.acp.agent };
           this.startedWith = { cwd: startIn, agent: resolved };
           // Started with no editor open (the diagnosis command): given back too.
@@ -835,6 +850,8 @@ export class ChatRuntime {
     // Nor those a hand-over meant to load again: each is attached, or
     // found missing, as any chat the client does not know.
     this.toLoadAgain.clear();
+    // Nor those deleted here while the old one was not running.
+    this.toDeleteInAgent.clear();
     this.loadFailures.clear();
     this.pendingModel = undefined;
     // The panels say the chat is connecting and offer no model until the new
@@ -1050,9 +1067,29 @@ export class ChatRuntime {
     if (uri) this.postToWebview(uri, payload);
   }
 
+  /** The files the chat is open for, or has a session of. */
+  private chatUris(): Set<string> {
+    return new Set([...this.activeUris, ...this.sessionUri.values()]);
+  }
+
+  /**
+   * To every panel of every file: what is true of the agent whoever asked
+   * (its status, its hand-over to a CLI, its models withdrawn). A file can
+   * be open in two editors, and the panel of the one that had not spoken
+   * last kept "Not started" while the agent ran.
+   */
   private broadcast(payload: ChatPayload): void {
-    const uris = new Set([...this.activeUris, ...this.sessionUri.values()]);
-    for (const uri of uris) this.postToWebview(uri, payload);
+    for (const uri of this.chatUris()) this.postToEveryPanel(uri, payload);
+  }
+
+  /**
+   * To one panel of every file, the one its replies go to: what the agent
+   * raises for whoever works with it (a permission asked, an error, a mode
+   * changed). In every panel of a file a permission would be asked twice,
+   * and answered once.
+   */
+  private postToFiles(payload: ChatPayload): void {
+    for (const uri of this.chatUris()) this.postToWebview(uri, payload);
   }
 
   // --- the session in the agent's own CLI --------------------------------
@@ -1321,7 +1358,7 @@ export class ChatRuntime {
   }
 
   /** Answer a panel that asks, during a hand-over, for what needs the agent. */
-  private refuseWhileHandedOver(uri: string, type: string, data: any): void {
+  private refuseWhileHandedOver(uri: string, type: string, data: any, reply?: ChatReply): void {
     const handOver = this.handOver!;
     if (type === "chat.sendMessage") {
       // As a message that could not be sent: the panel puts it back in its
@@ -1340,23 +1377,35 @@ export class ChatRuntime {
         data: { requestId: data?.requestId },
       });
     }
-    this.postToWebview(uri, this.handOverPayload(handOver));
+    this.answer(uri, reply)(this.handOverPayload(handOver));
   }
 
   // --- webview -> host ---------------------------------------------------
 
-  /** Entry point: the consumer forwards chat payloads here with the URI. */
-  async handleMessage(uri: string, payload: ChatPayload): Promise<void> {
+  /**
+   * Entry point: the consumer forwards chat payloads here with the URI.
+   * `reply` reaches the panel that sent the message, where the transport
+   * can tell (a message that only asks for what its panel is to show): the
+   * answer goes through it. Without it the answer goes where the file's
+   * replies go.
+   */
+  async handleMessage(uri: string, payload: ChatPayload, reply?: ChatReply): Promise<void> {
     this.activeUris.add(uri);
     try {
-      await this.route(uri, payload);
+      await this.route(uri, payload, reply);
     } catch (err) {
       this.output.appendLine(`chat error: ${String(err)}`);
-      this.postToWebview(uri, {
+      this.answer(uri, reply)({
         type: "chat.error",
         data: { message: String(err) },
       });
     }
+  }
+
+  /** Where the answer to a message goes: to the panel that asked when it is
+   *  known, to the one the file's replies go to otherwise. */
+  private answer(uri: string, reply?: ChatReply): ChatReply {
+    return reply ?? ((payload) => this.postToWebview(uri, payload));
   }
 
   /** Push the current diagram selection for a file (also settable via the
@@ -1365,9 +1414,45 @@ export class ChatRuntime {
     this.selectionByFile.set(this.fileFor(uri), selectedNodeIds.map(String));
   }
 
+  /**
+   * Delete a chat's copy in an agent that was not running when the chat was
+   * deleted here. The agent is started for it, as a use of the chat starts
+   * it, and nobody waits. The copy goes when the agent is up
+   * ({@link deleteLeftInAgent}): at this start, or at the next when this
+   * one fails or is cut short (a hand-over to the CLI, no editor left).
+   */
+  private deleteInAgentOnceStarted(sessionId: string, cwd: string): void {
+    this.toDeleteInAgent.add(sessionId);
+    void this.ensureStarted(cwd).catch((err) =>
+      this.output.appendLine(
+        `agent: the deleted chat ${sessionId} stays in it until it is started: ${String(err)}`,
+      ),
+    );
+  }
+
+  /** The agent is up: the chats deleted while it was not go from it too. */
+  private async deleteLeftInAgent(): Promise<void> {
+    const generation = this.agentGeneration;
+    while (this.toDeleteInAgent.size > 0) {
+      const [sessionId] = this.toDeleteInAgent;
+      try {
+        await this.acp.deleteSession(sessionId);
+      } catch (err) {
+        // Gone again before it got there: at its next start.
+        if (generation !== this.agentGeneration || !this.acp.isClientConnected()) return;
+        this.output.appendLine(`agent: the deleted chat ${sessionId} stays in it: ${String(err)}`);
+      }
+      this.toDeleteInAgent.delete(sessionId);
+    }
+  }
+
   /** Start opencode (once per runtime) and report the outcome to the
-   *  requesting panel. Errors surface instead of a silent "Disconnected". */
-  private async connectAndReport(uri: string, cwd: string): Promise<boolean> {
+   *  requesting panel. Errors surface instead of a silent "Disconnected".
+   *  The other panels of the file hear that it is up from the agent's own
+   *  "connected", and why it is not from here: with two editors, both
+   *  waiting on one start, the reason went to one of them twice. */
+  private async connectAndReport(uri: string, cwd: string, reply?: ChatReply): Promise<boolean> {
+    const post = this.answer(uri, reply);
     // Already connected: the immediate `chat.ready` status and the ACP
     // 'connected' event already inform the panel — re-posting here would
     // double the handshake and loop the panel's status-triggered refetch.
@@ -1377,7 +1462,7 @@ export class ChatRuntime {
     try {
       await this.ensureStarted(cwd);
       this.clearConnectWatchdog();
-      this.postToWebview(uri, {
+      post({
         type: "chat.connectionStatus",
         data: { connected: true, agent: this.acp.agent, images: this.acp.takesImages() },
       });
@@ -1389,19 +1474,20 @@ export class ChatRuntime {
       const reason = choice ? err.message : String(err);
       const message = choice ? `Could not start the chat agent: ${reason}` : `Could not start the chat agent (${this.acp.agent}): ${reason}`;
       this.output.appendLine(message);
-      this.postToWebview(uri, startFailedStatus(err, this.acp.agent));
+      if (reply) reply(startFailedStatus(err, this.acp.agent));
+      else this.postToEveryPanel(uri, startFailedStatus(err, this.acp.agent));
       // The status's own row says the reason: the error ends what waited on
       // the connection (a session asked for) without saying it twice.
-      this.postToWebview(uri, { type: "chat.error", data: { message, inStatus: true } });
+      post({ type: "chat.error", data: { message, inStatus: true } });
       return false;
     }
   }
 
   /** Connect, warm the model catalog (needs a probe session), then send the list. */
-  private async connectAndSendModels(uri: string, cwd: string): Promise<void> {
-    if (!(await this.connectAndReport(uri, cwd))) return;
+  private async connectAndSendModels(uri: string, cwd: string, reply?: ChatReply): Promise<void> {
+    if (!(await this.connectAndReport(uri, cwd, reply))) return;
     await this.acp.warmUpModelCatalog().catch(() => undefined);
-    await this.sendModels(uri);
+    await this.sendModels(uri, reply);
   }
 
   /** A diagram surface's selection for the file, or none (`readSurfaceSelection`). */
@@ -1436,7 +1522,7 @@ export class ChatRuntime {
     );
   }
 
-  private async route(uri: string, payload: ChatPayload): Promise<void> {
+  private async route(uri: string, payload: ChatPayload, reply?: ChatReply): Promise<void> {
     const { type, data } = payload;
     const file = this.fileFor(uri);
     const cwd = this.cwdFor(file);
@@ -1453,7 +1539,7 @@ export class ChatRuntime {
     // The session is open in the agent's CLI and the chat's agent stopped:
     // what needs that agent waits for the return, and the panel is told so.
     if (this.handOver && NEEDS_THE_AGENT.has(type)) {
-      this.refuseWhileHandedOver(uri, type, data);
+      this.refuseWhileHandedOver(uri, type, data, reply);
       return;
     }
 
@@ -1509,7 +1595,7 @@ export class ChatRuntime {
         // The panel names the session it shows when it comes back to its
         // window: another window may have gone on with it, or deleted it.
         const shown = typeof data?.shown === "string" ? data.shown : undefined;
-        await this.sendSessions(uri, file);
+        await this.sendSessions(uri, file, reply);
         if (!shown) return;
         // Deleted, not merely unread (a list that failed, a file that cannot
         // be read): only then is the panel told so.
@@ -1560,12 +1646,12 @@ export class ChatRuntime {
         // per request would ping-pong forever (status → getProviders →
         // status → …) and flood the channel. Only `chat.ready` reports.
         if (this.acp.isClientConnected()) {
-          await this.sendModels(uri);
+          await this.sendModels(uri, reply);
         } else if (!this.eagerStart() && !this.startPromise) {
           // Not started: the models come with the agent, at the chat's first use.
-          this.postToWebview(uri, { type: "chat.providers", data: { providers: [] } });
+          this.answer(uri, reply)({ type: "chat.providers", data: { providers: [] } });
         } else {
-          await this.connectAndSendModels(uri, cwd);
+          await this.connectAndSendModels(uri, cwd, reply);
         }
         return;
       case "chat.getCommands": {
@@ -1695,10 +1781,10 @@ export class ChatRuntime {
           "Delete",
         );
         if (choice !== "Delete") return;
-        // The agent's copy goes with it: an agent not started yet is started for it.
-        await this.ensureStarted(cwd).catch((err) =>
-          this.output.appendLine(`agent: not started, so the chat stays in it: ${String(err)}`),
-        );
+        // The agent's copy goes with it. An agent that is not running is
+        // started for that, and the delete does not wait for it: a start
+        // that never settled left the chat listed after "Delete", unsaid.
+        const inAgentLater = !this.acp.isClientConnected();
         // Pick the next session to fall back to (most-recent sibling), from
         // the list as it is now: the question may have waited a long time.
         await this.sessions.refresh(file).catch((error) => this.reportStoreError(error, "read"));
@@ -1707,7 +1793,7 @@ export class ChatRuntime {
           .filter((s) => s.id !== data.sessionId);
         const nextSessionId = siblings[0]?.id;
         this.deletedHere.add(data.sessionId);
-        if (!(await this.sessions.deleteSession(data.sessionId, file))) {
+        if (!(await this.sessions.deleteSession(data.sessionId, file, !inAgentLater))) {
           this.deletedHere.delete(data.sessionId);
           // Its file could not be removed: it stays, and the panel says so.
           this.postToWebview(uri, {
@@ -1719,6 +1805,7 @@ export class ChatRuntime {
         }
         this.sessionUri.delete(data.sessionId);
         this.toLoadAgain.delete(data.sessionId);
+        if (inAgentLater) this.deleteInAgentOnceStarted(data.sessionId, cwd);
         if (nextSessionId) this.sessions.setCurrentSession(nextSessionId);
         this.postToWebview(uri, {
           type: "chat.sessionDeleted",
@@ -2459,7 +2546,7 @@ export class ChatRuntime {
   }
 
   /** The diagram's sessions, read again from the store: another window's show. */
-  private async sendSessions(uri: string, file: string): Promise<void> {
+  private async sendSessions(uri: string, file: string, reply?: ChatReply): Promise<void> {
     try {
       await this.sessions.refresh(file);
     } catch (error) {
@@ -2468,12 +2555,12 @@ export class ChatRuntime {
     const sessions = this.sessions
       .getSessionsForWorkflow(file)
       .map((s) => ({ id: s.id, name: s.name }));
-    this.postToWebview(uri, { type: "chat.sessions", data: { sessions } });
+    this.answer(uri, reply)({ type: "chat.sessions", data: { sessions } });
   }
 
-  private async sendModels(uri: string): Promise<void> {
+  private async sendModels(uri: string, reply?: ChatReply): Promise<void> {
     const providers = await this.acp.listProviders().catch(() => []);
-    this.postToWebview(uri, {
+    this.answer(uri, reply)({
       type: "chat.providers",
       data: { providers },
     });
