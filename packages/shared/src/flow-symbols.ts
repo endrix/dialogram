@@ -731,10 +731,12 @@ export namespace FlowSymbols {
                 };
             }
             case 'first':
+            case 'priority':
             case 'race': {
                 // A decision among its inputs, in a rounded block that says
                 // which by its letter. The flags of a race, its last inputs,
-                // end in a dot as a condition does.
+                // end in a dot as a condition does. The input a priority
+                // waits for, its first, meets the block in a bar.
                 const C = across(ins, FRAME), F = FRAME;
                 // The dots of a race stand clear of the rounded corners.
                 const half = Math.max(10, ((ins - 1) * P) / 2 + (kind === 'race' ? 6 : 4));
@@ -752,34 +754,10 @@ export namespace FlowSymbols {
                         for (let k = ins - flags; k < ins; k++) {
                             g.dot(S, at(k, ins, C), 2.4);
                         }
-                        g.letter(F / 2, C / 2, kind === 'first' ? 'F' : 'R', 13);
-                    }
-                };
-            }
-            case 'priority': {
-                // The rounded block of a decision, with a P. Its two inputs
-                // are told apart by name at the edge, beside their pins: under
-                // them down the page, after them to the right. The names take
-                // a row of the block, so it is a little longer than a frame
-                // and the letter keeps its size.
-                const C = across(2, FRAME), F = FRAME + 4, half = 13;
-                const names = ['hi', 'lo'];
-                return {
-                    F, C, pins: [...inputRow(2, C), result(0, F, C / 2)],
-                    draw: g => {
-                        for (let k = 0; k < 2; k++) {
-                            g.line(0, at(k, 2, C), S, at(k, 2, C));
+                        if (kind === 'priority') {
+                            g.bar(S - 2.6, at(0, ins, C) - 3.4, S + 0.4, at(0, ins, C) + 3.4);
                         }
-                        g.line(F - S, C / 2, F, C / 2);
-                        g.rect(S, C / 2 - half, F - S, C / 2 + half, 'round', 'flow-body');
-                        for (let k = 0; k < 2; k++) {
-                            if (down) {
-                                g.tiny(S + 4.8, at(k, 2, C), names[k]);
-                            } else {
-                                g.tiny(S + 2.4, at(k, 2, C), names[k], 'start');
-                            }
-                        }
-                        g.letter(S + 16.4, C / 2, 'P', 13);
+                        g.letter(F / 2, C / 2, kind === 'first' ? 'F' : kind === 'priority' ? 'P' : 'R', 13);
                     }
                 };
             }
