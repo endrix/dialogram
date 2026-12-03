@@ -152,15 +152,21 @@ platform API version.
   left is where the root says nothing. On a node or an edge, `TRACE`
   (`wf:trace`) names its part, a `TraceRole`:
   - `frame` on a node: it is only a frame around what it holds, as a group
-    is. A path passes through its ports and it is never on one.
+    is. A path passes through its ports and it is never on one. This holds
+    while the node holds a node: drawn closed, or empty, it is on a path as
+    any node, so a server can say it of a kind of node, open or not.
   - `stop` on a node: a path reaches it and ends there (a register, a state
     variable). An edge into or out of it is read by its arrow, every piece of
-    it across frames.
+    it across frames and every piece that shares a frame port with one of
+    them. Selected, it is traced as any node, and where what reads it leads
+    back to what writes it the trace is cut to those two, as on any cycle.
   - `arrow` on an edge: it is read by its arrow wherever it is drawn (a call,
     a transition between nodes of another type than a state).
   - `off` on an edge: no path runs along it (an order between two nodes).
     It fades with what is off a path, and selected it is drawn with the two
-    nodes it joins.
+    nodes it joins. It is not followed across a frame, so a server does not
+    cut it at one. A selected container leaves the ones it holds as they
+    are, with the rest of what it holds.
 
   `@dialogram/diagram-client` exports `SelectionTraceListener`,
   `SelectionTraceFeedbackCommand`, `TraceCss` and the functions that work a

@@ -40,6 +40,13 @@
  * state). And no path runs along an edge that orders two nodes without
  * flowing from one to the other (`OFF`).
  *
+ * A selected `STOP` is traced as any node: all that leads to what writes it,
+ * and all that what reads it leads to. Where what reads it leads back to what
+ * writes it (a counter), that is a cycle as any other, and the trace is cut
+ * to what writes it and what reads it. A node that says it is a `FRAME` is
+ * one while it holds a node: drawn closed, or empty, it stands for what it
+ * would hold and is on a path as any node.
+ *
  * A state of an automaton is always traced to its direct neighbours, by its
  * transitions' own direction: where it can be come to from (upstream) and
  * where it can go (downstream, with a transition that stays in it). Most
@@ -150,6 +157,12 @@ function push<T>(map: Map<string, T[]>, key: string, value: T): void {
     }
 }
 
+/** Whether an element holds a node, however deep under what is not one (a compartment). */
+function holdsNode(element: TraceElement): boolean {
+    return (element.children ?? []).some(child => startsWith(child, 'node')
+        || (!startsWith(child, 'port') && !startsWith(child, 'edge') && holdsNode(child)));
+}
+
 /** Read the ports, edges and nesting of a model. */
 export function buildTraceGraph(root: TraceElement): TraceGraph {
     const graph: TraceGraph = {
@@ -167,7 +180,13 @@ export function buildTraceGraph(root: TraceElement): TraceGraph {
         states: new Set(),
         stops: new Set()
     };
-    /** The nodes that are only a frame around what they hold: a group, and a node whose server says so. */
+    /**
+     * The nodes that are only a frame around what they hold: a group, and a
+     * node whose server says so, while it holds a node. One that holds none
+     * (drawn closed, or empty) stands for what it would hold, and is on a
+     * path as any node: with its ports passed through and nothing beyond
+     * them, no path would ever reach it.
+     */
     const frames = new Set<string>();
     const edges: TraceElement[] = [];
     // Along the flow: across the page, or down it for a diagram that runs down.
@@ -190,7 +209,8 @@ export function buildTraceGraph(root: TraceElement): TraceGraph {
         // along the flow (one beside the other, or moved by hand) would
         // otherwise turn a wire between them by a few pixels of port offset.
         // A port on a frame keeps its own place; a frame is long.
-        // The feedback highlight reads a wire by the same rule.
+        // The feedback highlight (feedback-direction.ts) reads a wire by the
+        // same rule where it is used: across the page, a group for a frame.
         if (startsWith(element, 'port') && node !== undefined && middle.has(node)
             && standsWhereItsNodeDoes(element, frames.has(node))) {
             middle.set(element.id, middle.get(node)!);
@@ -204,7 +224,7 @@ export function buildTraceGraph(root: TraceElement): TraceGraph {
             if (node !== undefined) {
                 graph.containers.add(node);
             }
-            if (element.type === WorkflowDiagramTypes.NODE_GROUP || role === TraceRole.FRAME) {
+            if (element.type === WorkflowDiagramTypes.NODE_GROUP || (role === TraceRole.FRAME && holdsNode(element))) {
                 frames.add(element.id);
             }
             if (role === TraceRole.STOP) {
@@ -277,33 +297,32 @@ export function buildTraceGraph(root: TraceElement): TraceGraph {
 }
 
 /**
- * The pieces of every edge into or out of a node a path ends at: from its
- * ports, through the frame ports an edge is cut at, to the nodes at the other
- * end.
+ * The pieces of every edge into or out of a node a path ends at, through the
+ * frame ports an edge is cut at. Every piece that meets one of them at a
+ * frame port is with them: the pieces of one net are read one way. A piece
+ * drawn back from a port it shares with a write (to a node that reads what
+ * is written) would otherwise be turned there, and that node would be read
+ * as one that writes.
  */
 function piecesAtStops(graph: TraceGraph): Set<string> {
     const pieces = new Set<string>();
-    const follow = (from: string, adjacency: Map<string, Hop[]>): void => {
-        const stack = [from];
-        const seen = new Set<string>();
+    const seen = new Set<string>();
+    for (const stop of graph.stops) {
+        const stack = [...(graph.portsOf.get(stop) ?? [])];
         while (stack.length > 0) {
             const port = stack.pop()!;
             if (seen.has(port)) {
                 continue;
             }
             seen.add(port);
-            for (const next of adjacency.get(port) ?? []) {
-                pieces.add(next.edge);
-                if (graph.passThrough.has(next.port)) {
-                    stack.push(next.port);
+            for (const adjacency of [graph.forward, graph.backward]) {
+                for (const next of adjacency.get(port) ?? []) {
+                    pieces.add(next.edge);
+                    if (graph.passThrough.has(next.port)) {
+                        stack.push(next.port);
+                    }
                 }
             }
-        }
-    };
-    for (const stop of graph.stops) {
-        for (const port of graph.portsOf.get(stop) ?? []) {
-            follow(port, graph.forward);
-            follow(port, graph.backward);
         }
     }
     return pieces;
@@ -443,7 +462,9 @@ function traceNode(graph: TraceGraph, node: string): Trace {
  * An edge, every piece of it across frames, and the nodes at its two ends.
  * An end that leads to no node is the frame its last pin sits on. Such a
  * frame is where the edge ends, not a container reached whole: what it holds
- * fades as anywhere.
+ * fades as anywhere. An edge from one pin of a frame to another of it, with
+ * nothing beyond either, has the frame at both ends, and the frame carries
+ * both classes, as a node does that an edge both leaves and comes back to.
  */
 function traceEdge(graph: TraceGraph, edge: string): Trace {
     const { source, target } = graph.edges.get(edge)!;
@@ -489,14 +510,22 @@ function traceEdge(graph: TraceGraph, edge: string): Trace {
     };
 }
 
-/** An edge no path runs along: itself, and the nodes it joins. */
+/** The node an end of an edge is on: its port's, or itself. */
+function nodeAt(graph: TraceGraph, end: string): string | undefined {
+    return graph.ownerOf.get(end) ?? (graph.parentOf.has(end) ? end : undefined);
+}
+
+/**
+ * An edge no path runs along: itself, and the nodes it joins. It joins two
+ * nodes as its server wrote it, and is not followed across a frame.
+ */
 function traceOffWalk(graph: TraceGraph, edge: string): Trace {
     const { source, target } = graph.offWalk.get(edge)!;
-    const nodeAt = (end: string): Set<string> => {
-        const node = graph.ownerOf.get(end) ?? (graph.parentOf.has(end) ? end : undefined);
+    const at = (end: string): Set<string> => {
+        const node = nodeAt(graph, end);
         return new Set(node === undefined ? [] : [node]);
     };
-    return { focus: new Set([edge]), upstream: nodeAt(source), downstream: nodeAt(target), scope: new Set() };
+    return { focus: new Set([edge]), upstream: at(source), downstream: at(target), scope: new Set() };
 }
 
 /** A container: what feeds it and what it feeds, across its frame; what it holds, as it is. */
@@ -517,6 +546,13 @@ function traceContainer(graph: TraceGraph, container: string): Trace {
     const scope = new Set(held);
     for (const [id, { source, target }] of graph.edges) {
         if (inside.has(graph.ownerOf.get(source)!) && inside.has(graph.ownerOf.get(target)!)) {
+            scope.add(id);
+        }
+    }
+    // The edges it holds that no path runs along are its own as well.
+    for (const [id, { source, target }] of graph.offWalk) {
+        const [from, to] = [nodeAt(graph, source), nodeAt(graph, target)];
+        if (from !== undefined && to !== undefined && inside.has(from) && inside.has(to)) {
             scope.add(id);
         }
     }

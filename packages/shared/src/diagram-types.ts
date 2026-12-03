@@ -752,7 +752,10 @@ export namespace TraceRole {
     /**
      * On a node: it is only a frame around what it holds, as a group is. It
      * is never on a path. An edge cut at it is followed through its ports to
-     * the node on the other side.
+     * the node on the other side. This holds while the node holds a node:
+     * drawn closed, or empty, it stands for what it would hold and is on a
+     * path as any node, so a server can say it of a kind of node whether or
+     * not one is open.
      */
     export const FRAME = 'frame';
     /**
@@ -760,15 +763,20 @@ export namespace TraceRole {
      * from one step to the next (a register, a state variable): what writes
      * it leads to it, what reads it comes from it, and the two are not one
      * path through it. An edge into it or out of it is read by its arrow,
-     * every piece of it across frames, wherever the node is drawn.
+     * wherever the node is drawn: every piece of it across frames, and every
+     * piece that shares a frame port with one of them. Selected, it is traced
+     * as any node, and where what reads it leads back to what writes it the
+     * trace is cut to those two, as on any cycle.
      */
     export const STOP = 'stop';
     /** On an edge: it is read by its arrow, wherever its ends are drawn (a call, a transition). */
     export const BY_ARROW = 'arrow';
     /**
      * On an edge: no path runs along it (an order between two nodes, which
-     * is not a flow from one to the other). Selected, it is drawn with its
-     * two ends, as any edge.
+     * is not a flow from one to the other). It joins the two nodes as the
+     * server wrote it: it is not followed across a frame, so a server does
+     * not cut it at one. Selected, it is drawn with its two ends, as any
+     * edge.
      */
     export const OFF = 'off';
 }
