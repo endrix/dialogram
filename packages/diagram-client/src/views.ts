@@ -938,7 +938,7 @@ export class HeaderCompartmentView extends ShapeView {
             // A node holding a graph of its own: a `+` at the header's start opens it.
             ...((parent as any)?.args?.[WorkflowDiagramMetadata.NODE_OPENABLE] === true
                 ? [nodeOpenToggle(String((parent as any).id), false, String((parent as any).args?.[WorkflowDiagramMetadata.ENTITY_NAME] ?? ''),
-                    6 + NODE_OPEN_TOGGLE_RADIUS_PX, height / 2)]
+                    6 + NODE_OPEN_TOGGLE_RADIUS_PX, height / 2, openTitleOf(parent))]
                 : [])
         );
     }
@@ -952,6 +952,12 @@ export class HeaderCompartmentView extends ShapeView {
         const r = Math.max(0, Math.min(4, width / 2, height / 2));
         return `M 0,${height} V ${r} A ${r},${r} 0 0 1 ${r},0 H ${width - r} A ${r},${r} 0 0 1 ${width},${r} V ${height} Z`;
     }
+}
+
+/** What a node's `+` says when pointed at, where its producer says more than the stock text. */
+function openTitleOf(node: unknown): string | undefined {
+    const title = (node as { args?: Record<string, unknown> } | undefined)?.args?.[WorkflowDiagramMetadata.NODE_OPEN_TITLE];
+    return typeof title === 'string' && title.trim() !== '' ? title : undefined;
 }
 
 type NodeAnnotations = Array<{ name?: string; arguments?: Array<{ name?: string; value?: string }> }>;

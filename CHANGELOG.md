@@ -8,6 +8,15 @@ platform API version.
 
 ### Added
 
+- **The stock node and frame for a product's own server** (`stockNode`,
+  `stockFrame` and `framePin` from `@dialogram/diagram-server`). A product
+  that builds its own model draws a node as every producer's is drawn: the
+  header in its family's colour with the `+` of a node that opens, the
+  ports named on its sides, its lines and its type under it, sized by the
+  graph source itself and under the product's own ids. An open node is the
+  stock frame with its `−` and its pins.
+- **What a node's `+` says when pointed at** (`wf:openTitle`), where the
+  producer has more to say than "Open <name>".
 - **A product's own panel answers a diagram export**
   (`answerDiagramExport` and `DiagramExportHost` from
   `@dialogram/extension-core`). A panel that draws diagrams with the

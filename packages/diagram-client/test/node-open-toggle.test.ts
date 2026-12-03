@@ -46,6 +46,18 @@ describe('the node toggle', () => {
         expect([marks(false), marks(true)]).toEqual([2, 1]);
     });
 
+    it('says what its producer says when pointed at, else that it opens the node', () => {
+        const titleOf = (title?: string) => (nodeOpenToggle('n1', false, 'scf.for', 10, 10, title) as any).children
+            .find((c: any) => c.tag === 'title').children.join('');
+        expect(titleOf()).toBe('Open scf.for: show what it is made of');
+        expect(titleOf('Open scf.for: 1200 operations inside')).toBe('Open scf.for: 1200 operations inside');
+        const here = path.dirname(fileURLToPath(import.meta.url));
+        const views = readFileSync(path.resolve(here, '../src/views.ts'), 'utf8');
+        // The header hands the node's own text (`wf:openTitle`) to the toggle.
+        expect(views).toMatch(/height \/ 2, openTitleOf\(parent\)\)\]/);
+        expect(views).toMatch(/args\?\.\[WorkflowDiagramMetadata\.NODE_OPEN_TITLE\]/);
+    });
+
     it('is drawn in an openable node’s header and an open frame’s, and its listener is bound', () => {
         const here = path.dirname(fileURLToPath(import.meta.url));
         const views = readFileSync(path.resolve(here, '../src/views.ts'), 'utf8');
