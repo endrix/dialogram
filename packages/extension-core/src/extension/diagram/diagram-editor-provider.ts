@@ -32,6 +32,7 @@ import { matchesSourceExtension, sourceWatchGlobs } from './source-extensions';
 import { besideColumnFor, inPlace, openColumnFor } from './open-in-place';
 import type { OutlineHost } from './outline-host';
 import type { ViewOptionsHost } from './view-options-host';
+import { exportBaseName } from './export-file-name';
 
 const RUN_ID_ARG = 'wf:runId';
 
@@ -1913,7 +1914,7 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
         documentUri: string,
         file: { bytes: Uint8Array; name: unknown; format: 'SVG' | 'PNG'; extension: string; detail: string }
     ): Promise<void> {
-        const base = typeof file.name === 'string' && file.name ? file.name : 'diagram';
+        const base = exportBaseName(file.name, documentUri);
         const source = vscode.Uri.parse(documentUri);
         const folder = source.scheme === 'file' ? path.dirname(source.fsPath) : undefined;
         const fileName = `${base}.${file.extension}`;

@@ -166,7 +166,20 @@ describe('the export', () => {
         await exportSvg();
         expect(state.dispatched).toEqual([]);
         expect(state.extracted).toEqual([{ element: graph, label: 'diagram', options: extractOptions('displayed'), everything: false, dispatched: 0 }]);
-        expect(state.posted).toEqual([{ type: 'dialogram.svg.extracted', payload: { svg: '<svg/>', name: 'diagram.svg', elementCount: 3 } }]);
+        // No name of its own: none is posted, and the host names the file after the source.
+        expect(state.posted).toEqual([{ type: 'dialogram.svg.extracted', payload: { svg: '<svg/>', name: undefined, elementCount: 3 } }]);
+    });
+
+    it('posts the name of the diagram where the product gives one', async () => {
+        state.pick = 'displayed';
+        (globalThis as any).__calDiagramContext = { workflowName: 'top' };
+        try {
+            await exportSvg();
+        } finally {
+            delete (globalThis as any).__calDiagramContext;
+        }
+        expect(state.extracted[0].label).toBe('top');
+        expect(state.posted[0].payload.name).toBe('top.svg');
     });
 
     it('draws everything for full detail, copies, and puts the view back', async () => {

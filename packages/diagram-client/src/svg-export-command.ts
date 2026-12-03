@@ -184,14 +184,23 @@ function rootOf(context: SvgExportContext | undefined): ReturnType<SvgExportCont
     }
 }
 
-/** The name the file is offered under: the workflow shown, or the diagram. */
-export function diagramLabel(): string {
+/**
+ * What the diagram shown is called, where the product says so (the workflow
+ * its navigation shows). None otherwise: the host then offers an export under
+ * the name of the diagram's source file.
+ */
+export function diagramName(): string | undefined {
     try {
         const ctx = (globalThis as any).__calDiagramContext as { workflowName?: string } | undefined;
-        return ctx?.workflowName || 'diagram';
+        return ctx?.workflowName || undefined;
     } catch {
-        return 'diagram';
+        return undefined;
     }
+}
+
+/** The name of the diagram, or `diagram`: what a copy of it is called. */
+export function diagramLabel(): string {
+    return diagramName() ?? 'diagram';
 }
 
 const percent = (zoom: number): string => `${Math.round(zoom * 100)}%`;
@@ -424,7 +433,10 @@ export async function exportSvg(target: SvgExportTarget = {}): Promise<void> {
     const within = context?.container?.() ?? null;
     const element = target.element;
     const find = element ? () => element(within) : () => renderedDiagram(within ?? undefined)?.graph;
-    const label = target.label ?? diagramLabel();
+    // A diagram with no name of its own is posted with none, and the host
+    // names the file after the diagram's source.
+    const named = target.label ?? diagramName();
+    const label = named ?? 'diagram';
     let extracted: ExtractedSvg | undefined;
     try {
         const detail = await askExportDetail(currentZoom(context));
@@ -447,7 +459,7 @@ export async function exportSvg(target: SvgExportTarget = {}): Promise<void> {
     }
     VscodeUi.instance.post({
         type: SVG_EXTRACTED,
-        payload: { svg: extracted.svg, name: extracted.name, elementCount: extracted.elementCount }
+        payload: { svg: extracted.svg, name: named === undefined ? undefined : extracted.name, elementCount: extracted.elementCount }
     });
 }
 
@@ -488,7 +500,7 @@ export async function exportDiagram(host: DiagramSurfaceHost | undefined = mount
         VscodeUi.instance.post({ type: SVG_EXTRACT_FAILED, payload: { format: 'PNG', reason: 'The surface gave no PNG image.' } });
         return;
     }
-    VscodeUi.instance.post({ type: PNG_EXTRACTED, payload: { data: bytesToBase64(bytes), name: diagramLabel(), byteLength: bytes.length } });
+    VscodeUi.instance.post({ type: PNG_EXTRACTED, payload: { data: bytesToBase64(bytes), name: diagramName(), byteLength: bytes.length } });
 }
 
 /** Answer the extension's request for an export. Installed once per webview. */
