@@ -230,10 +230,13 @@ export {
 // reader picks full detail, as displayed or the structure, and the host saves
 // the file. A product whose views are not the stock ones says what their
 // structure leaves out and what they stop drawing below a zoom.
+// A product whose webview does not start through the stock starter answers
+// the extension's Export Diagram command with `installSvgExportRequests`.
 export {
     SVG_EXTRACTED,
     SVG_EXTRACT_FAILED,
     exportSvg,
+    installSvgExportRequests,
     setSvgExportViews,
     type ExportDetail,
     type SvgExportTarget,
