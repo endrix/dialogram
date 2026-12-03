@@ -9,9 +9,9 @@
  * own layout engine against the shipped jar, when Java is installed.
  */
 import 'reflect-metadata';
-import { spawnSync, type ChildProcess } from 'node:child_process';
+import { spawn as spawnProcess, spawnSync, type ChildProcess } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
 import * as path from 'node:path';
 import { PassThrough } from 'node:stream';
@@ -21,7 +21,7 @@ import ElkConstructor from 'elkjs/lib/elk.bundled.js';
 import type { ELK, ElkNode } from 'elkjs';
 import { DefaultElementFilter } from '@eclipse-glsp/layout-elk';
 import { ElkServerTimeoutError, FRAME_HEADER_BYTES, FRAME_MAGIC, encodeFrame, layoutOnServer } from '../src/server/elk-server/elk-server-client';
-import { ELK_SERVER_OUT_OF_STACK, ELK_SERVER_STACK, ELK_SERVER_STUCK_MS, ElkServerProcess, jvmArguments, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
+import { ELK_SERVER_ENDS_WITH_HOST, ELK_SERVER_OUT_OF_STACK, ELK_SERVER_STACK, ELK_SERVER_STUCK_MS, ElkServerProcess, elkServerStart, jvmArguments, type SpawnFunction } from '../src/server/elk-server/elk-server-process';
 import {
     AUTO_ELKJS_BUDGET_MS,
     ELKJS_BUDGET_MS,
@@ -39,7 +39,7 @@ import { PORT_ORDER_DECLARED, PORT_ORDER_FREE, PORT_ORDER_OPTION, WorkflowElkLay
 import { runBoundaryFlowLayout } from '../src/operations/boundary-flow-layout';
 import { layoutFromClearedRoutes } from '../src/routing/clear-edge-routes';
 import { WorkflowLayoutConfigurator } from '../src/server/layout-configurator';
-import { javaMajor } from './java-version';
+import { javaCommand, javaMajor } from './java-version';
 
 const frame = (json: unknown): Buffer => {
     const body = gzipSync(Buffer.from(JSON.stringify(json)));
@@ -146,8 +146,10 @@ describe('the ELK server process', () => {
 
     it('starts once, on demand, and answers with the port it says it listens on', async () => {
         const spawned: string[][] = [];
-        const spawn: SpawnFunction = (_command, args) => {
+        const streams: unknown[] = [];
+        const spawn: SpawnFunction = (_command, args, options) => {
             spawned.push(args);
+            streams.push(options.stdio);
             return fakeChild('ELK Gzip-Framed Server listening on /127.0.0.1:5123');
         };
         const process = new ElkServerProcess({ jar, javaOpts: '-Xmx1g' }, spawn);
@@ -156,8 +158,27 @@ describe('the ELK server process', () => {
 
         expect(first).toBe(5123);
         expect(second).toBe(5123);
-        expect(spawned).toEqual([[ELK_SERVER_STACK, '-Xmx1g', '-jar', jar, '--socket']]);
+        expect(spawned).toEqual([[ELK_SERVER_STACK, '-Xmx1g', '-jar', jar, '--socket', ELK_SERVER_ENDS_WITH_HOST]]);
+        // Its standard input is a pipe this process holds: the server ends
+        // when the pipe closes, which is when this process is gone.
+        expect(streams).toEqual([['pipe', 'pipe', 'pipe']]);
         process.dispose();
+    });
+
+    it('starts no server once it was disposed while the start looked for a port', async () => {
+        const spawned: string[][] = [];
+        const spawn: SpawnFunction = (_command, args) => {
+            spawned.push(args);
+            return fakeChild('ELK Gzip-Framed Server listening on /127.0.0.1:5123');
+        };
+        const process = new ElkServerProcess({ jar }, spawn);
+
+        const starting = process.ensureStarted();
+        process.dispose();
+
+        // A server started after the dispose had nobody to end it.
+        expect(await starting).toBeUndefined();
+        expect(spawned).toEqual([]);
     });
 
     it('gives the threads of the server a deep stack, unless the JVM options or the environment name one', () => {
@@ -236,6 +257,35 @@ describe('the ELK server process', () => {
             expect(children[1].killed).toBe(false);
             process.dispose();
             expect(children[1].killed).toBe(true);
+        });
+
+        it('ends only a server that did not start, and not one retired before it that still answers', async () => {
+            const children: any[] = [];
+            // The first server listens. The one started after it never says so.
+            const spawn: SpawnFunction = () => {
+                const child = fakeChild(children.length === 0 ? 'ELK Server listening on /127.0.0.1:5300' : undefined);
+                children.push(child);
+                return child;
+            };
+            const process = new ElkServerProcess({ jar }, spawn, 30);
+            const port = (await process.ensureStarted())!;
+            const deep = inFlight(children[0]);
+            const other = inFlight(children[0]);
+            const overflowed = process.during(port, deep.layout).then(() => 'laid out', error => String(error.message));
+            const answered = process.during(port, other.layout);
+            children[0].stderr.write(OVERFLOW);
+            await settle();
+
+            // Retired, and still on the other diagram's layout.
+            expect(await process.ensureStarted()).toBeUndefined();
+            expect(children).toHaveLength(2);
+            expect(children[1].killed).toBe(true);
+            expect(children[0].killed).toBe(false);
+
+            other.answer();
+            await expect(answered).resolves.toBe('laid out');
+            await expect(overflowed).resolves.toBe(ELK_SERVER_OUT_OF_STACK);
+            process.dispose();
         });
 
         it('does not end a layout still running because the one that overflowed timed out first', async () => {
@@ -914,6 +964,74 @@ describe('a layout that was refused', () => {
 
 const JAR = path.resolve(__dirname, '../resources/elk-server/elk-server-0.3.0-all.jar');
 describe.skipIf(javaMajor() < 17 || !existsSync(JAR))('the shipped ELK server', () => {
+    // A socket server hears nothing of the process that started it. One
+    // whose host was killed (a window that crashed, an extension host ended
+    // by force) stayed for good, with its heap.
+    it('ends when the process that started it is killed, and stays while that one lives', async () => {
+        const port = await new Promise<number>((resolve, reject) => {
+            const probe = createServer();
+            probe.once('error', reject);
+            probe.listen(0, '127.0.0.1', () => {
+                const address = probe.address();
+                probe.close(() => resolve(typeof address === 'object' && address ? address.port : 0));
+            });
+        });
+        // A host of its own, to kill: it starts the server as the platform
+        // does, says the server's pid once it listens, and stays.
+        const host = spawnProcess(process.execPath, ['-e', `
+            const cp = require('node:child_process');
+            const { java, args, stdio, port } = JSON.parse(process.argv[1]);
+            const child = cp.spawn(java, args, { env: { ...process.env, ELK_SERVER_HOST: '127.0.0.1', ELK_SERVER_PORT: String(port) }, stdio });
+            let said = false;
+            child.stderr.on('data', data => {
+                if (!said && /listening/.test(String(data))) { said = true; process.stdout.write('ready ' + child.pid + '\\n'); }
+            });
+            child.stdout.on('data', () => undefined);
+            setInterval(() => undefined, 1000);
+        `, JSON.stringify({ java: javaCommand(), ...elkServerStart(JAR, '-Xmx256m'), port })], { stdio: ['ignore', 'pipe', 'inherit'] });
+        // The server is nobody's child once its host is killed. Where nothing
+        // takes such a process over (a container with no init), it stays in
+        // the table as ended and not collected, which is gone all the same.
+        const runs = (pid: number): boolean => {
+            try {
+                process.kill(pid, 0);
+            } catch {
+                return false;
+            }
+            try {
+                return !/^\d+ \(.*\) Z /s.test(readFileSync(`/proc/${pid}/stat`, 'utf8'));
+            } catch {
+                return true;
+            }
+        };
+        let server: number | undefined;
+        try {
+            server = await new Promise<number>((resolve, reject) => {
+                const late = setTimeout(() => reject(new Error('the server did not start in 30 s')), 30_000);
+                host.stdout!.on('data', data => {
+                    const said = /ready (\d+)/.exec(String(data));
+                    if (said) {
+                        clearTimeout(late);
+                        resolve(Number(said[1]));
+                    }
+                });
+                host.once('exit', code => reject(new Error(`the host ended with ${code} before the server started`)));
+            });
+            await new Promise(resolve => setTimeout(resolve, 500));
+            expect(runs(server)).toBe(true);
+
+            host.kill('SIGKILL');
+
+            const pid = server;
+            await vi.waitFor(() => expect(runs(pid)).toBe(false), { timeout: 10_000, interval: 100 });
+        } finally {
+            host.kill('SIGKILL');
+            if (server !== undefined && runs(server)) {
+                process.kill(server, 'SIGKILL');
+            }
+        }
+    }, 60_000);
+
     it('lays out a diagram through the platform’s layout engine', async () => {
         // Braces in every id, which the server's plain mode would hang on.
         const nodes = Array.from({ length: 12 }, (_, i) => ({

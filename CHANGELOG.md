@@ -277,6 +277,18 @@ platform API version.
   its copy in the agent goes when the agent is up: at the start the delete
   set off, or at the next one when that start failed or was cut short. The
   list of such copies is kept by the running extension host only.
+- **The ELK server ends when the process that started it is gone.** The
+  server is a JVM that listens on a socket, and it heard nothing of its
+  host: one whose host was killed (an extension host that crashed or was
+  ended by force) stayed for good, with its heap of up to several
+  gigabytes. It is now started with `--end-with-stdin` and a pipe the host
+  holds as its standard input (`elkServerStart`,
+  `ELK_SERVER_ENDS_WITH_HOST`), and it ends when that pipe closes. The jar
+  was built again under its name, `elk-server-0.3.0-all.jar`, so a product
+  needs a rebuild and no change. A jar older than the flag ignores it and
+  behaves as before. The pom now holds Guava to the version the jar was
+  first built with: ELK asks for it by an open range, and a rebuild took
+  the newest of the day.
 - **The ELK server lays out deep graphs, and one it cannot is not waited
   for.** ELK's network simplex walks a graph by recursion, and on the
   megabyte a JVM gives a thread a warm server overflowed its stack on a deep

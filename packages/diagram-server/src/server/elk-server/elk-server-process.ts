@@ -116,6 +116,27 @@ function whyItEnded(said: string): string {
 
 export type SpawnFunction = (command: string, args: string[], options: cp.SpawnOptions) => cp.ChildProcess;
 
+/**
+ * The server's flag for ending with the process that started it. A socket
+ * server hears nothing of that process, and one whose host was killed stayed
+ * for good, with its heap. With the flag it reads its standard input to the
+ * end, and the end comes when the host is gone, however it went. A jar older
+ * than the flag takes no notice of it.
+ */
+export const ELK_SERVER_ENDS_WITH_HOST = '--end-with-stdin';
+
+/**
+ * How the server is started: its arguments, and its three streams. The
+ * standard input is a pipe this process holds and never writes to, which is
+ * what {@link ELK_SERVER_ENDS_WITH_HOST} reads.
+ */
+export function elkServerStart(jar: string, javaOpts?: string): { args: string[]; stdio: ['pipe', 'pipe', 'pipe'] } {
+    return {
+        args: [...jvmArguments(javaOpts), '-jar', jar, '--socket', ELK_SERVER_ENDS_WITH_HOST],
+        stdio: ['pipe', 'pipe', 'pipe']
+    };
+}
+
 export class ElkServerProcess {
     private child: cp.ChildProcess | undefined;
     private port: number | undefined;
@@ -238,17 +259,22 @@ export class ElkServerProcess {
         this.port = undefined;
         this.servers.clear();
         for (const child of children) {
-            if (child.exitCode !== null) {
-                continue;
-            }
-            child.kill('SIGTERM');
-            const escalate = setTimeout(() => {
-                if (child.exitCode === null) {
-                    child.kill('SIGKILL');
-                }
-            }, 5000);
-            escalate.unref?.();
+            this.end(child);
         }
+    }
+
+    /** Ends one server: asked to first, and by force when it has not gone in five seconds. */
+    private end(child: cp.ChildProcess): void {
+        if (child.exitCode !== null) {
+            return;
+        }
+        child.kill('SIGTERM');
+        const escalate = setTimeout(() => {
+            if (child.exitCode === null) {
+                child.kill('SIGKILL');
+            }
+        }, 5000);
+        escalate.unref?.();
     }
 
     private async start(): Promise<number | undefined> {
@@ -256,17 +282,25 @@ export class ElkServerProcess {
             return this.failed(`no ELK server jar at ${this.options.jar}`);
         }
         const port = await freePort();
-        const args = [...jvmArguments(this.options.javaOpts), '-jar', this.options.jar, '--socket'];
+        // Disposed while the port was looked for: a server started now would
+        // have nobody to end it for as long as this process lives.
+        if (this.disposed) {
+            return undefined;
+        }
+        const { args, stdio } = elkServerStart(this.options.jar, this.options.javaOpts);
         let child: cp.ChildProcess;
         try {
             child = this.spawn(this.javaPath(), args, {
                 cwd: path.dirname(this.options.jar),
                 env: { ...process.env, ELK_SERVER_HOST: '127.0.0.1', ELK_SERVER_PORT: String(port) },
-                stdio: ['ignore', 'pipe', 'pipe']
+                stdio
             });
         } catch (error) {
             return this.failed(`could not run ${this.javaPath()}: ${String(error)}`);
         }
+        // Held open and never written to. A server that ended has closed its
+        // end, and that is no error of this process.
+        child.stdin?.on('error', () => undefined);
         this.child = child;
         const server: StartedServer = { child, asked: 0, overflowed: 0, abandoned: 0, retired: false, endedForStack: false };
         child.on('exit', () => {
@@ -318,7 +352,13 @@ export class ElkServerProcess {
                 : ended
                   ? `the ELK server ${ended} as it started${whyItEnded(said)}`
                   : `the ELK server did not start within ${this.startTimeoutMs} ms (is Java 17 or later installed?)`;
-            this.stop();
+            // Only the server that did not start: one retired before it may
+            // still be answering what it was asked.
+            if (this.child === child) {
+                this.child = undefined;
+                this.port = undefined;
+            }
+            this.end(child);
             return this.failed(reason);
         }
         this.port = listening;
