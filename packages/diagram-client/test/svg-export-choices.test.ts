@@ -178,7 +178,8 @@ describe('the export', () => {
         expect(state.extracted).toEqual([{ element: node, label: 'main', options: extractOptions('full'), everything: true, dispatched: 2 }]);
         expect(state.dispatched).toEqual([
             { kind: 'initializeCanvasBounds', newCanvasBounds: { x: 0, y: 0, width: EXPORT_CANVAS_PX, height: EXPORT_CANVAS_PX } },
-            { kind: 'fit', elementIds: [], padding: 0, maxZoom: 1, animate: false },
+            // Everything, whatever is selected (viewport-content.ts, `ofWholeDrawing`).
+            { kind: 'fit', elementIds: [], padding: 0, maxZoom: 1, animate: false, wholeDrawing: true },
             { kind: 'initializeCanvasBounds', newCanvasBounds: { x: 0, y: 0, width: 800, height: 600 } },
             { kind: 'viewport', elementId: 'graph', newViewport: { scroll: { x: 120, y: -40 }, zoom: 0.43 }, animate: false }
         ]);

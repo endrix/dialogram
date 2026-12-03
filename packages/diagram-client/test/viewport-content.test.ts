@@ -9,7 +9,7 @@ import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import { CenterAction, FitToScreenAction } from '@eclipse-glsp/protocol';
 import { FitClearOfOverlaysCommand } from '../src/fit-clear-of-overlays';
-import { HiddenRenderRecord, SurfaceAwareCenterCommand, combineBounds, viewportContentBounds } from '../src/viewport-content';
+import { HiddenRenderRecord, SurfaceAwareCenterCommand, combineBounds, framesWholeDrawing, ofWholeDrawing, viewportContentBounds } from '../src/viewport-content';
 import { FIT_MARGIN, largestFreeArea, viewportCentredIn } from '../src/fit-geometry';
 import { createRequire } from 'node:module';
 
@@ -60,8 +60,9 @@ function drew(...ids: string[]): HiddenRenderRecord {
     return record;
 }
 
-function fit(m: any, extra: { hidden?: HiddenRenderRecord; surface?: object; options?: object } = {}): any {
-    const command = new FitClearOfOverlaysCommand(FitToScreenAction.create([], { animate: false }) as never);
+function fit(m: any, extra: { hidden?: HiddenRenderRecord; surface?: object; options?: object; whole?: boolean } = {}): any {
+    const action = FitToScreenAction.create([], { animate: false });
+    const command = new FitClearOfOverlaysCommand((extra.whole ? ofWholeDrawing(action) : action) as never);
     Object.assign(command as any, {
         viewerOptions: extra.options ?? OPTIONS,
         hiddenRender: extra.hidden,
@@ -71,8 +72,9 @@ function fit(m: any, extra: { hidden?: HiddenRenderRecord; surface?: object; opt
     return (command as any).newViewport;
 }
 
-function center(m: any, retainZoom: boolean, extra: { surface?: object } = {}): any {
-    const command = new SurfaceAwareCenterCommand(CenterAction.create([], { animate: false, retainZoom }) as never);
+function center(m: any, retainZoom: boolean, extra: { surface?: object; whole?: boolean } = {}): any {
+    const action = CenterAction.create([], { animate: false, retainZoom });
+    const command = new SurfaceAwareCenterCommand((extra.whole ? ofWholeDrawing(action) : action) as never);
     Object.assign(command as any, {
         viewerOptions: OPTIONS,
         surfaceHost: extra.surface ? { content: () => extra.surface } : undefined
@@ -156,6 +158,44 @@ describe('Fit and Center frame a surface\'s bounds', () => {
     it('frames the elements named, whatever else there is', () => {
         const bounds = viewportContentBounds(model([node, label]), ['node_label'], e => e.bounds!, undefined, { bounds: drawing });
         expect(bounds).toEqual(label.bounds);
+    });
+});
+
+describe('a Fit or Center of the whole drawing', () => {
+    const far = { id: 'far', bounds: { x: 3000, y: 2000, width: 100, height: 50 } };
+    const drawing = { x: 0, y: 0, width: 3100, height: 2050 };
+
+    it('frames everything with a node selected, where a plain one frames the node', () => {
+        const selected = model([{ ...node, selected: true }, far]);
+        expect(fit(selected).zoom).toBeCloseTo(Math.min(fitted(node.bounds).zoom, 20));
+        const whole = fit(selected, { whole: true });
+        expect(whole.zoom).toBeCloseTo(fitted(drawing).zoom);
+        expect(whole.scroll.x).toBeCloseTo(fitted(drawing).scroll.x);
+    });
+
+    it('frames everything with a surface\'s selection too, the surface included', () => {
+        const surface = { bounds: { x: 0, y: 0, width: 6000, height: 1000 }, selectionBounds: { x: 10, y: 10, width: 5, height: 5 } };
+        const whole = fit(model([node]), { surface, whole: true });
+        expect(whole.zoom).toBeCloseTo(fitted({ x: 0, y: 0, width: 6000, height: 1000 }).zoom);
+    });
+
+    it('centres on everything with a node selected', () => {
+        const selected = model([{ ...node, selected: true }, far], { zoom: 1, x: 0, y: 0 });
+        expect(center(selected, true).scroll).toEqual({ x: 50 - 400, y: 25 - 300 });
+        expect(center(selected, true, { whole: true }).scroll).toEqual({ x: 1550 - 400, y: 1025 - 300 });
+    });
+
+    it('still frames the elements it names', () => {
+        const bounds = viewportContentBounds(model([{ ...node, selected: true }, far]), ['far'], e => e.bounds!, undefined, undefined, false);
+        expect(bounds).toEqual(far.bounds);
+    });
+
+    it('is a mark on the action, kept as the action is passed on', () => {
+        const action = ofWholeDrawing(FitToScreenAction.create([], { animate: false, maxZoom: 1 }));
+        expect(action).toEqual({ kind: 'fit', elementIds: [], animate: false, maxZoom: 1, wholeDrawing: true });
+        expect(framesWholeDrawing(JSON.parse(JSON.stringify(action)))).toBe(true);
+        expect(framesWholeDrawing(FitToScreenAction.create([]))).toBe(false);
+        expect(framesWholeDrawing(undefined)).toBe(false);
     });
 });
 

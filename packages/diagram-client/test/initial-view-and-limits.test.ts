@@ -5,6 +5,7 @@
 import 'reflect-metadata';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { InitialViewportService, initialViewAction } from '../src/initial-viewport-service';
+import { framesWholeDrawing } from '../src/viewport-content';
 import { applyViewportLimits, resolveViewportLimits } from '../src/viewport-limits';
 
 type Listener = (root: any) => void;
@@ -58,6 +59,17 @@ describe('the first view', () => {
         const fit = initialViewAction('fit') as { kind: string; maxZoom?: number };
         expect(fit).toMatchObject({ kind: 'fit', animate: false });
         expect(fit.maxZoom).toBeUndefined();
+    });
+
+    it('is of the whole drawing, whatever is selected when it is done', () => {
+        // A product that follows the text cursor (the mlir-viewer) selects
+        // as the diagram opens: a Fit or Center that names nothing would
+        // frame that selection alone.
+        for (const view of [undefined, 'fit', 'center']) {
+            const action = initialViewAction(view);
+            expect(framesWholeDrawing(action), String(view)).toBe(true);
+            expect(action).toMatchObject({ elementIds: [] });
+        }
     });
 
     it('is never larger by default than the profile lets a fit be', () => {

@@ -82,6 +82,31 @@ interface ContentElement {
     bounds?: Bounds;
 }
 
+/**
+ * A Fit or Center that frames the whole drawing, whatever is selected.
+ *
+ * An action that names no element frames the selection where there is one
+ * (`viewportContentBounds`), which is what the palette's Fit is for. Two
+ * fits mean the whole drawing: the first view of a view, which a selection
+ * can reach first (a product's cursor sync selects as the diagram opens),
+ * and the full draw of an export or a picture, which fits everything into
+ * the grown canvas so that sprotty draws it. Either frames only the
+ * selection without this mark.
+ */
+export interface WholeDrawing {
+    wholeDrawing: true;
+}
+
+/** `action`, framing the whole drawing whatever is selected ({@link WholeDrawing}). */
+export function ofWholeDrawing<A extends object>(action: A): A & WholeDrawing {
+    return { ...action, wholeDrawing: true };
+}
+
+/** Whether `action` frames the whole drawing whatever is selected ({@link WholeDrawing}). */
+export function framesWholeDrawing(action: unknown): boolean {
+    return typeof action === 'object' && action !== null && (action as Partial<WholeDrawing>).wholeDrawing === true;
+}
+
 /** What frames the content besides the graph: a surface's bounds and selection. */
 export interface SurfaceContent {
     bounds?: SurfaceBounds;
@@ -94,13 +119,16 @@ export interface SurfaceContent {
  *
  * @param boundsOf an element's bounds in the root's coordinates (Sprotty's
  *        `boundsInViewport`)
+ * @param selection whether a selection is framed in place of everything
+ *        when no element is named: false for a {@link WholeDrawing}
  */
 export function viewportContentBounds(
     model: { index: { getById(id: string): unknown; all(): Iterable<unknown> | { forEach(f: (e: unknown) => void): void } } },
     elementIds: readonly string[],
     boundsOf: (element: ContentElement) => Bounds,
     drawn: ReadonlySet<string> | undefined,
-    surface: SurfaceContent | undefined
+    surface: SurfaceContent | undefined,
+    selection = true
 ): Bounds | undefined {
     const all: ContentElement[] = [];
     const index = model.index.all();
@@ -122,12 +150,14 @@ export function viewportContentBounds(
         return union(named);
     }
     // What is selected: the graph's, else the surface's.
-    const selected = all.filter(element => hasBounds(element) && element.selected === true);
-    if (selected.length > 0) {
-        return union(selected);
-    }
-    if (isValidBounds(surface?.selectionBounds)) {
-        return surface!.selectionBounds;
+    if (selection) {
+        const selected = all.filter(element => hasBounds(element) && element.selected === true);
+        if (selected.length > 0) {
+            return union(selected);
+        }
+        if (isValidBounds(surface?.selectionBounds)) {
+            return surface!.selectionBounds;
+        }
     }
     // Everything there is, but what the hidden render left out; everything,
     // as Sprotty frames it, when that leaves nothing (a view that draws what
@@ -224,7 +254,8 @@ export class SurfaceAwareCenterCommand extends CenterCommand {
             this.getElementIds() ?? [],
             element => this.boundsInViewport(element as never, (element as { bounds: Bounds }).bounds, model as never),
             this.hiddenRender?.drawn(),
-            this.surfaceHost?.content()
+            this.surfaceHost?.content(),
+            !framesWholeDrawing(this.action)
         );
         const framed = frameBounds(model, bounds, (b, m) => this.getNewViewport(b, m), this.viewerOptions);
         if (framed) {

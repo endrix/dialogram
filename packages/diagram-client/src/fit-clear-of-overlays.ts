@@ -15,6 +15,8 @@
  *
  * What the drawing is, is `viewport-content.ts`'s: a surface's bounds join
  * the graph's, and labels no view draws are left out. A fit that names no
+ * element frames the selection where there is one, unless it is marked as
+ * framing the whole drawing (`ofWholeDrawing`). A fit that names no
  * `maxZoom` zooms no further than the profile's `clientBehavior.fitMaxZoom`.
  */
 import { Dimension, FitToScreenCommand, type Bounds, type Viewport } from '@eclipse-glsp/client';
@@ -23,7 +25,7 @@ import { inject, injectable, optional } from 'inversify';
 import { FIT_MARGIN, viewportClearOf } from './fit-geometry';
 import { overlaysOn } from './canvas-overlays';
 import { DiagramSurfaceHost } from './diagram-surface-host';
-import { HiddenRenderRecord, frameBounds, viewportContentBounds } from './viewport-content';
+import { HiddenRenderRecord, frameBounds, framesWholeDrawing, viewportContentBounds } from './viewport-content';
 import { fitMaxZoom } from './profile';
 
 @injectable()
@@ -40,7 +42,8 @@ export class FitClearOfOverlaysCommand extends FitToScreenCommand {
             this.getElementIds() ?? [],
             element => this.boundsInViewport(element as never, (element as { bounds: Bounds }).bounds, model as never),
             this.hiddenRender?.drawn(),
-            this.surfaceHost?.content()
+            this.surfaceHost?.content(),
+            !framesWholeDrawing(this.action)
         );
         const framed = frameBounds(model, bounds, (b, m) => this.getNewViewport(b, m), this.viewerOptions);
         if (framed) {
