@@ -14,7 +14,10 @@ platform API version.
   header in its family's colour with the `+` of a node that opens, the
   ports named on its sides, its lines and its type under it, sized by the
   graph source itself and under the product's own ids. An open node is the
-  stock frame with its `−` and its pins.
+  stock frame with its `−` and its pins. Each port is drawn as itself, an
+  input on the left and an output on the right, as the frame's pins are (no
+  side, group or bus is read), and a kind drawn as something other than a
+  node (a boundary, a state, a branch, a loop) is refused.
 - **What a node's `+` says when pointed at** (`wf:openTitle`), where the
   producer has more to say than "Open <name>".
 - **A product's own panel answers a diagram export**

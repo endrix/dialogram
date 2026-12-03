@@ -127,11 +127,42 @@ describe('what the producer gives a stock node', () => {
         expect(opens.args![WorkflowDiagramMetadata.NODE_OPENABLE]).toBe(true);
     });
 
-    it('draws a port placed at the top or the bottom on the side of its direction', () => {
-        const { node, portIds } = stockNode({ ...addi, ports: [{ id: 'p:n', name: 'n', direction: 'in', side: 'NORTH' }, { id: 'p:s', name: 's', direction: 'out', side: 'SOUTH' }] });
+    it('draws each port on the side of its direction, whatever side it says, as a frame puts its pins', () => {
+        const { node, portIds } = stockNode({ ...addi, ports: [
+            { id: 'p:n', name: 'n', direction: 'in', side: 'NORTH' },
+            { id: 'p:s', name: 's', direction: 'out', side: 'SOUTH' },
+            { id: 'p:w', name: 'w', direction: 'out', side: 'WEST' }
+        ] });
         expect(node.children!.filter(child => child.type.startsWith('port:')).map(port => [port.id, port.layoutOptions!['elk.port.side']]))
-            .toEqual([['p:n', 'WEST'], ['p:s', 'EAST']]);
-        expect([...portIds.keys()]).toEqual(['p:n', 'p:s']);
+            .toEqual([['p:n', 'WEST'], ['p:s', 'EAST'], ['p:w', 'EAST']]);
+        expect([...portIds.keys()]).toEqual(['p:n', 'p:s', 'p:w']);
+    });
+
+    it('draws a bus and its members as ports of their own, each with its id', () => {
+        const { node, portIds } = stockNode({ ...addi, ports: [
+            { id: 'p:bus', name: 'd', direction: 'in', bus: { members: ['d0', 'd1'] } },
+            { id: 'p:d', name: 'd', direction: 'in', busMember: 'd' },
+            { id: 'p:q', name: 'q', direction: 'out' }
+        ] } as PyGraphNode);
+        const ports = node.children!.filter(child => child.type.startsWith('port:'));
+        expect(ports.map(port => port.id).sort()).toEqual(['p:bus', 'p:d', 'p:q']);
+        expect([...portIds.keys()]).toEqual(['p:bus', 'p:d', 'p:q']);
+        expect(all(node).filter(element => element.id.includes('_bus_'))).toEqual([]);
+    });
+
+    it("gives a port's label its port's id, never that of a port of a name like it", () => {
+        const { node } = stockNode({ ...addi, ports: [
+            { id: 'p:x', name: 'x', direction: 'in' },
+            { id: 'p:xl', name: 'x_label', direction: 'in' }
+        ] });
+        const ports = node.children!.filter(child => child.type.startsWith('port:'));
+        expect(ports.map(port => [port.id, port.children![0].id])).toEqual([['p:x', 'p:x_label'], ['p:xl', 'p:xl_label']]);
+    });
+
+    it('refuses a kind the graph source draws as something other than a node', () => {
+        for (const kind of ['wf-input', 'wf-output', 'state', 'group', 'if', 'loop']) {
+            expect(() => stockNode({ ...addi, kind }), kind).toThrow(/is not drawn as a node/);
+        }
     });
 });
 

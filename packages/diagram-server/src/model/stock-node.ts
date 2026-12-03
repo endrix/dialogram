@@ -44,19 +44,28 @@ const HELD = { id: 'held', kind: 'held', label: '', scope: '', ports: [] };
 const SCOPE = 'scope:root';
 
 /**
+ * The kinds the graph source draws as something other than a node: a
+ * boundary of the graph, a state's pill, a frame, a branch or a loop.
+ */
+const NOT_A_NODE: ReadonlySet<string> = new Set(['wf-input', 'wf-output', 'state', 'group', 'if', 'if-else', 'if-then', 'loop', 'loop-body']);
+
+/**
  * The stock node for `node`, its id and its ports' ids as given. Anything in
  * `meta` the graph source reads is taken as a producer's (`lines`,
  * `definitionAnnotations`, `badges`, `summary`, `headerWrap`, `symbol`), but
  * what it holds (`meta.inner`) is not: whether it opens is `openable`, and it
- * is always drawn closed. Its `scope` is not read. A port's `group` is not
- * read either, nor a side the stock node has none of (`NORTH`, `SOUTH`):
- * each port is drawn as itself, an input on the left and an output on the
- * right unless its `side` says `WEST` or `EAST`.
+ * is always drawn closed. Its `scope` is not read. Each port is drawn as
+ * itself, an input on the left and an output on the right, as a frame's pins
+ * are (`framePin`): its `side`, `group`, `bus` and `busMember` are not read.
+ * A kind the graph source draws as something other than a node (a boundary,
+ * a state, a frame, a branch, a loop) is refused.
  */
 export function stockNode(node: PyGraphNode, options: StockNodeOptions = {}): StockNode {
+    if (NOT_A_NODE.has(node.kind)) {
+        throw new Error(`stockNode: a node of kind ${node.kind} is not drawn as a node`);
+    }
     const { inner: _inner, ...own } = node.meta ?? {};
-    const ports = node.ports.map(({ group: _group, side, ...port }) =>
-        (side === 'WEST' || side === 'EAST' ? { ...port, side } : port) as PyGraphPort);
+    const ports = node.ports.map(({ group: _group, side: _side, bus: _bus, busMember: _member, ...port }) => port as PyGraphPort);
     const given = {
         ...node,
         scope: SCOPE,
@@ -91,13 +100,14 @@ export function stockNode(node: PyGraphNode, options: StockNodeOptions = {}): St
     // whatever order the node draws its ports in. The node is this pass's own,
     // so it is renamed where it is.
     const renamed = new Map<string, string>([[drawn.id, node.id]]);
-    const portIds = new Map<string, string>();
     const names = stablePortNames(ports);
     for (const port of node.ports) {
         renamed.set(`${drawn.id}_port_${names.get(port.id)!}`, port.id);
-        portIds.set(port.id, port.id);
     }
     renameIds(drawn, renamed);
+    // The ports drawn, in the producer's order.
+    const drawnPorts = new Set((drawn.children ?? []).filter(child => child.type.startsWith('port:')).map(child => child.id));
+    const portIds = new Map(node.ports.filter(port => drawnPorts.has(port.id)).map(port => [port.id, port.id]));
     // The document's scope and the stand-in for what the node holds are not
     // the product's: the node's meta is the one it gave, less what it holds,
     // or none.
@@ -148,13 +158,19 @@ export function stockFrame(id: string, title: string, args: Record<string, unkno
 const ID_ARGS: readonly string[] = [WorkflowDiagramMetadata.AST_PATH, WorkflowDiagramMetadata.PORT_ID];
 
 /**
- * Rename every id in `element`, where it is: the node's and the ports' by
- * `renamed`, the ids made from them (`<port>_label`, `<node>_label_name`) by
- * their start, and the args that name one of them (`ID_ARGS`). The node's
- * name is its id in the graph source, so no other arg is read as one.
+ * Rename every id in `element`, where it is. The node and its ports take the
+ * producer's ids (`renamed`); an element made from one of them (`<port>_label`,
+ * `<node>_label_name`) takes its id from the nearest of them it is in, so a
+ * port's label is never taken for another port of a name like it (`x_label`).
+ * The args that name the node or a port (`ID_ARGS`) are renamed with them.
+ * The node's name is its id in the graph source, so no other arg is read as
+ * one.
  */
-function renameIds(element: GModelElement, renamed: ReadonlyMap<string, string>): void {
-    element.id = renameId(element.id, renamed);
+function renameIds(element: GModelElement, renamed: ReadonlyMap<string, string>, within?: readonly [string, string]): void {
+    const old = element.id;
+    const own = element.type.startsWith('node:') || element.type.startsWith('port:') ? renamed.get(old) : undefined;
+    element.id = own
+        ?? (within && old.startsWith(`${within[0]}_`) ? `${within[1]}${old.slice(within[0].length)}` : old);
     const args = element.args;
     if (args) {
         for (const key of ID_ARGS) {
@@ -165,22 +181,8 @@ function renameIds(element: GModelElement, renamed: ReadonlyMap<string, string>)
             }
         }
     }
+    const next: readonly [string, string] | undefined = own !== undefined ? [old, own] : within;
     for (const child of element.children ?? []) {
-        renameIds(child, renamed);
+        renameIds(child, renamed, next);
     }
-}
-
-function renameId(id: string, renamed: ReadonlyMap<string, string>): string {
-    const exact = renamed.get(id);
-    if (exact !== undefined) {
-        return exact;
-    }
-    // The longest id it starts with: a port's id starts with its node's.
-    let best: [string, string] | undefined;
-    for (const [from, to] of renamed) {
-        if (id.startsWith(`${from}_`) && (!best || from.length > best[0].length)) {
-            best = [from, to];
-        }
-    }
-    return best ? `${best[1]}${id.slice(best[0].length)}` : id;
 }
