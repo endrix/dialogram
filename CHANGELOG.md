@@ -169,12 +169,13 @@ platform API version.
 
 ### Changed
 
-- **A selected edge that ends at a pin with nothing wired beyond it** (a port
-  of an open node that its inside leaves unused, read from outside, or one
-  nothing outside is wired to, read from inside) **draws the frame the pin
-  sits on as its end**. Until now such an edge had no end on that side. What
-  the frame holds fades as anywhere: the frame is where the edge ends, not a
-  container reached whole.
+- **A selected edge that ends at a port on a frame with no edge beyond it has
+  that frame as its end** (`wf-trace-upstream` or `wf-trace-downstream` on the
+  frame). Until now such an edge had no end on that side, and a frame that
+  holds no node faded with the rest. What the frame holds fades as anywhere:
+  the frame is where the edge ends, not a container reached whole. A group's
+  frame has no trace colour of its own, so what shows is that it does not
+  fade.
 
 - **`auto` chooses the layout engine by what a layout is estimated to take**,
   not by 150 nodes or 400 edges. A graph goes to the Java ELK server when
