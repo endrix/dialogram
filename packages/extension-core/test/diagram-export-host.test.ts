@@ -4,13 +4,29 @@
  * the failure, and nothing for a message of another kind. The editor
  * provider answers through the same function (surface-selection-and-export).
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
 import { answerDiagramExport } from '../src/extension/diagram/diagram-export-host';
 
 const DOC = 'file:///ws/fir.mlir';
 
+/** The mock's members each case replaces, put back after it. */
+const STUBBED = ['showQuickPick', 'showSaveDialog', 'showInformationMessage', 'showWarningMessage'] as const;
+
 describe('a diagram export answered for a panel', () => {
+    let saved: { window: Record<string, unknown>; fs: unknown };
+    beforeEach(() => {
+        const window = vscode.window as any;
+        saved = { window: Object.fromEntries(STUBBED.map(name => [name, window[name]])), fs: (vscode.workspace as any).fs };
+        for (const name of STUBBED) {
+            window[name] = vi.fn(async () => undefined);
+        }
+    });
+    afterEach(() => {
+        Object.assign(vscode.window as any, saved.window);
+        (vscode.workspace as any).fs = saved.fs;
+    });
+
     it('asks the question and posts the answer back', async () => {
         const showQuickPick = vi.fn(async (items: any[]) => items[1]);
         (vscode.window as any).showQuickPick = showQuickPick;
@@ -63,6 +79,13 @@ describe('a diagram export answered for a panel', () => {
         );
         expect(handled).toBe(true);
         expect(showWarningMessage).toHaveBeenCalledWith('Could not export the diagram as SVG: The diagram is not rendered.');
+    });
+
+    it('takes a message with no payload for one with an empty one', async () => {
+        const post = vi.fn();
+        expect(await answerDiagramExport({ type: 'dialogram.svg.extracted', payload: null }, { documentUri: DOC, post })).toBe(true);
+        expect(await answerDiagramExport({ type: 'dialogram.ui.quickPick', payload: null }, { documentUri: DOC, post })).toBe(true);
+        expect(post).toHaveBeenCalledWith({ type: 'dialogram.ui.response', payload: { requestId: undefined, result: undefined } });
     });
 
     it('leaves a message of another kind to the caller', async () => {

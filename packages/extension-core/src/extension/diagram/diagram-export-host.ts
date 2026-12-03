@@ -36,7 +36,8 @@ export interface DiagramExportHost {
  * message this does not know is left to the caller.
  */
 export async function answerDiagramExport(message: unknown, host: DiagramExportHost): Promise<boolean> {
-    const { type, payload = {} } = (message ?? {}) as { type?: unknown; payload?: any };
+    const type = (message as { type?: unknown } | null | undefined)?.type;
+    const payload = (message as { payload?: any } | null | undefined)?.payload ?? {};
     switch (type) {
         case 'dialogram.ui.quickPick': {
             const items = (payload.items as Array<any> | undefined) ?? [];

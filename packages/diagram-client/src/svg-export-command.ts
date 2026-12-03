@@ -123,6 +123,7 @@ function structureOf(): { leaveOut: string; what: string } {
 export interface SvgExportContext {
     dispatcher: IActionDispatcher;
     root: () => { id: string; scroll?: { x: number; y: number }; zoom?: number } | undefined;
+    /** The diagram's own element; null once it has left the page. */
     container?: () => HTMLElement | null;
 }
 
@@ -132,17 +133,31 @@ let recorded: SvgExportContext[] = [];
 /**
  * Recorded by `SvgExportStartup` once the diagram's container exists, again
  * for a dispatcher already recorded. Undefined forgets them all.
+ *
+ * A diagram not drawn yet (`shown: false`) is known by its dispatcher, so an
+ * export asked of it is of it, but is not the last one shown: it goes first,
+ * and only where it is not recorded already.
  */
-export function setSvgExportContext(next: SvgExportContext | undefined): void {
-    recorded = next ? [...recorded.filter(each => each.dispatcher !== next.dispatcher), next] : [];
+export function setSvgExportContext(next: SvgExportContext | undefined, { shown = true }: { shown?: boolean } = {}): void {
+    if (!next) {
+        recorded = [];
+    } else if (shown) {
+        recorded = [...recorded.filter(each => each.dispatcher !== next.dispatcher), next];
+    } else if (!recorded.some(each => each.dispatcher === next.dispatcher)) {
+        recorded = [next, ...recorded];
+    }
 }
 
-/** Whether the diagram is still on the page: a disposed one is no export's. */
+/**
+ * Whether the diagram is still on the page: a disposed one is no export's.
+ * Its element is looked up by id, so a removed one is no element at all.
+ */
 function isLive(context: SvgExportContext): boolean {
     if (!context.container) {
         return true;
     }
-    return context.container()?.isConnected !== false;
+    const element = context.container();
+    return element !== null && element.isConnected !== false;
 }
 
 /**
