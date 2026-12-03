@@ -6,6 +6,12 @@
  * extension's command, the palette's button, a product's menu), so it finds
  * them here, by the diagram's dispatcher where a page holds more than one,
  * rather than being handed them.
+ *
+ * Recorded as soon as the dispatcher is ready, and again once the model is
+ * drawn, which makes the diagram the last one shown. A diagram whose host
+ * pushes its model, with a client that answers no request (the panes of a
+ * product's diff), never reaches the second: its load stops before, and an
+ * export asked of its dispatcher copied the first diagram on the page.
  */
 import { EditorContextService, TYPES, type IActionDispatcher, type IDiagramStartup } from '@eclipse-glsp/client';
 import { inject, injectable, optional } from 'inversify';
@@ -22,7 +28,15 @@ export class SvgExportStartup implements IDiagramStartup {
     @inject(TYPES.ViewerOptions) @optional()
     protected readonly viewerOptions?: { baseDiv?: string };
 
+    preInitialize(): void {
+        this.record();
+    }
+
     postModelInitialization(): void {
+        this.record();
+    }
+
+    protected record(): void {
         setSvgExportContext({
             dispatcher: this.actionDispatcher,
             root: () => this.editorContext.modelRoot as unknown as { id: string; scroll?: { x: number; y: number }; zoom?: number },
