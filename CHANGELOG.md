@@ -145,8 +145,36 @@ platform API version.
   structure's selector, what they stop drawing below a zoom), and
   `drawsEverything()` is true while a full-detail export draws, for views
   with a render budget of their own. `VscodeUi.quickPick` takes a `title`.
+- **The selection trace reads what a server says of its model**, so a product
+  with a diagram module and element types of its own can use it. On the root,
+  `FLOW_DIRECTION` (`wf:flowDirection`) says the diagram runs `'DOWN'`: a wire
+  drawn back up is then walked against its arrow, as one drawn back to the
+  left is where the root says nothing. On a node or an edge, `TRACE`
+  (`wf:trace`) names its part, a `TraceRole`:
+  - `frame` on a node: it is only a frame around what it holds, as a group
+    is. A path passes through its ports and it is never on one.
+  - `stop` on a node: a path reaches it and ends there (a register, a state
+    variable). An edge into or out of it is read by its arrow, every piece of
+    it across frames.
+  - `arrow` on an edge: it is read by its arrow wherever it is drawn (a call,
+    a transition between nodes of another type than a state).
+  - `off` on an edge: no path runs along it (an order between two nodes).
+    It fades with what is off a path, and selected it is drawn with the two
+    nodes it joins.
+
+  `@dialogram/diagram-client` exports `SelectionTraceListener`,
+  `SelectionTraceFeedbackCommand`, `TraceCss` and the functions that work a
+  trace out, for a module that does not load the base module. A model that
+  says none of this is traced as before, with one exception under Changed.
 
 ### Changed
+
+- **A selected edge that ends at a pin with nothing wired beyond it** (a port
+  of an open node that its inside leaves unused, read from outside, or one
+  nothing outside is wired to, read from inside) **draws the frame the pin
+  sits on as its end**. Until now such an edge had no end on that side. What
+  the frame holds fades as anywhere: the frame is where the edge ends, not a
+  container reached whole.
 
 - **`auto` chooses the layout engine by what a layout is estimated to take**,
   not by 150 nodes or 400 edges. A graph goes to the Java ELK server when

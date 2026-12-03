@@ -24,7 +24,7 @@
  */
 import 'reflect-metadata';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { TraceRole, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { splitEdgesAtGroups } from '../../diagram-server/src/model/group-edges';
 import {
     applyTraceClasses,
@@ -400,5 +400,233 @@ describe('the listener', () => {
         instance.selectionChanged(root() as any, []);
         expect(registered[1].dispose).toHaveBeenCalled();
         expect(dispatcher.registerFeedback).toHaveBeenCalledTimes(2);
+    });
+});
+
+/**
+ * What a server says of its model, for a diagram whose nodes and edges are of
+ * its own types: which way it runs, and the part a node or an edge has in a
+ * trace. The nodes here are plain ones on purpose: none of this goes by a type.
+ */
+describe('what the model says of a trace', () => {
+    type Flow = 'DOWN' | 'RIGHT' | undefined;
+
+    /** A node `along` the flow, with two inputs where the flow enters it and two outputs where it leaves. */
+    function at(name: string, along: number, flow: Flow, args?: Record<string, unknown>): El {
+        const down = flow === 'DOWN';
+        const port = (id: string, type: string, across: number, far: boolean): El => ({
+            id: `${name}.${id}`,
+            type,
+            position: down ? { x: across, y: far ? 20 : 0 } : { x: far ? 40 : 0, y: across },
+            size: { width: 4, height: 4 }
+        });
+        return {
+            id: name,
+            type: WorkflowDiagramTypes.NODE_ACTOR,
+            position: down ? { x: 0, y: along } : { x: along, y: 0 },
+            size: { width: 40, height: 20 },
+            children: [
+                port('in', WorkflowDiagramTypes.PORT_INPUT, 5, false),
+                port('out', WorkflowDiagramTypes.PORT_OUTPUT, 5, true),
+                port('in2', WorkflowDiagramTypes.PORT_INPUT, 15, false),
+                port('out2', WorkflowDiagramTypes.PORT_OUTPUT, 15, true)
+            ],
+            ...(args ? { args } : {})
+        };
+    }
+
+    const wire = (id: string, from: string, to: string, args?: Record<string, unknown>): El =>
+        ({ id, type: WorkflowDiagramTypes.EDGE_CONNECTION, sourceId: from, targetId: to, ...(args ? { args } : {}) });
+
+    const flowing = (flow: Flow, ...children: El[]): El => ({
+        id: 'root',
+        type: WorkflowDiagramTypes.GRAPH,
+        children,
+        ...(flow ? { args: { [WorkflowDiagramMetadata.FLOW_DIRECTION]: flow } } : {})
+    });
+
+    const role = (value: string) => ({ [WorkflowDiagramMetadata.TRACE]: value });
+
+    /** The nodes on each side of the selection. */
+    function sides(root: El, ...selected: string[]) {
+        const { graph, result } = trace(root, ...selected);
+        const nodes = (ids: Iterable<string>) => sorted([...ids].filter(id => graph.parentOf.has(id)));
+        return { up: nodes(result.upstream), down: nodes(result.downstream) };
+    }
+
+    describe('which way the diagram runs', () => {
+        /** entry -> header -> body -> latch -> exit, and latch back to header. */
+        const loop = (drawn: Flow, said: Flow) => flowing(said,
+            at('entry', 0, drawn), at('header', 100, drawn), at('body', 200, drawn), at('latch', 300, drawn), at('exit', 400, drawn),
+            wire('e0', 'entry.out', 'header.in'), wire('e1', 'header.out', 'body.in'), wire('e2', 'body.out', 'latch.in'),
+            wire('back', 'latch.out', 'header.in2'), wire('e3', 'latch.out2', 'exit.in'));
+
+        it('reads a diagram that runs down from the top down: a wire drawn back up is walked against its arrow', () => {
+            expect(sides(loop('DOWN', 'DOWN'), 'body')).toEqual({ up: ['entry', 'header'], down: ['exit', 'latch'] });
+            expect(sides(loop('DOWN', 'DOWN'), 'header')).toEqual({ up: ['entry'], down: ['body', 'exit', 'latch'] });
+        });
+
+        it('reads left to right when the model says so, and when it says nothing', () => {
+            for (const said of ['RIGHT', undefined] as Flow[]) {
+                expect(sides(loop('RIGHT', said), 'body'), String(said)).toEqual({ up: ['entry', 'header'], down: ['exit', 'latch'] });
+            }
+        });
+
+        it('does not turn a wire by where it is drawn across the flow', () => {
+            // Drawn down the page and read left to right: every node stands at
+            // the same place across it, no wire is turned, and the loop is a
+            // cycle, cut to the neighbours.
+            expect(sides(loop('DOWN', undefined), 'body')).toEqual({ up: ['header'], down: ['latch'] });
+        });
+    });
+
+    describe('a node that is only a frame', () => {
+        /** a -> [C: b] -> d, the two edges cut at C, which is no group by its type. */
+        const framed = (args?: Record<string, unknown>) => {
+            const inside = at('b', 30, 'DOWN');
+            const frame: El = {
+                id: 'C', type: WorkflowDiagramTypes.NODE_ACTOR, position: { x: 0, y: 100 }, size: { width: 80, height: 100 },
+                children: [
+                    { id: 'C.in', type: WorkflowDiagramTypes.PORT_INPUT, position: { x: 20, y: 0 }, size: { width: 4, height: 4 } },
+                    { id: 'C.out', type: WorkflowDiagramTypes.PORT_OUTPUT, position: { x: 20, y: 96 }, size: { width: 4, height: 4 } },
+                    inside
+                ],
+                ...(args ? { args } : {})
+            };
+            return flowing('DOWN', at('a', 0, 'DOWN'), frame, at('d', 300, 'DOWN'),
+                wire('a-C', 'a.out', 'C.in'), wire('C-b', 'C.in', 'b.in'), wire('b-C', 'b.out', 'C.out'), wire('C-d', 'C.out', 'd.in'));
+        };
+
+        it('is passed through, and is not on the path', () => {
+            expect(sides(framed(role(TraceRole.FRAME)), 'a')).toEqual({ up: [], down: ['b', 'd'] });
+            // Without the word of its server it is a node as any other, on the path.
+            expect(sides(framed(), 'a').down).toContain('C');
+        });
+
+        it('lets a selected piece draw the whole edge and the nodes at its real ends', () => {
+            const { result } = trace(framed(role(TraceRole.FRAME)), 'C-b');
+            expect(sorted(result.focus)).toEqual(['C-b', 'C.in', 'a-C']);
+            expect(sorted(result.upstream)).toEqual(['a']);
+            expect(sorted(result.downstream)).toEqual(['b']);
+        });
+
+        it('selected, draws what feeds it and what it feeds, and leaves what it holds as it is', () => {
+            const { result, classes } = trace(framed(role(TraceRole.FRAME)), 'C');
+            expect(sorted(result.upstream)).toEqual(['a', 'a-C']);
+            expect(sorted(result.downstream)).toEqual(['C-d', 'd']);
+            expect(classes.b).toEqual([TraceCss.SCOPE]);
+        });
+
+        it('keeps the place of its ports: a frame is long, and a piece inside it runs from its edge', () => {
+            // b sits in the upper half of C. Read from C's middle, the piece
+            // from C's input to b would run back up and be turned.
+            expect(sides(framed(role(TraceRole.FRAME)), 'b')).toEqual({ up: ['a'], down: ['d'] });
+        });
+    });
+
+    describe('an edge that ends at a pin with nothing beyond it', () => {
+        /** [F: arg -> b, c] with nothing wired to `arg` from outside F. */
+        const argument = (frame: Partial<El>) => flowing(undefined,
+            { id: 'F', position: { x: 0, y: 0 }, size: { width: 300, height: 100 }, ...frame,
+                children: [
+                    { id: 'F.arg', type: frame.type === WorkflowDiagramTypes.NODE_GROUP ? WorkflowDiagramTypes.PORT_GROUP_BOUNDARY : WorkflowDiagramTypes.PORT_INPUT,
+                        position: { x: 0, y: 20 }, size: { width: 4, height: 4 } },
+                    at('b', 100, undefined), at('c', 200, undefined)
+                ] } as El,
+            wire('arg', 'F.arg', 'b.in'));
+
+        it('ends at the frame the pin sits on, and what the frame holds fades as anywhere', () => {
+            for (const frame of [
+                { type: WorkflowDiagramTypes.NODE_ACTOR, args: role(TraceRole.FRAME) },
+                { type: WorkflowDiagramTypes.NODE_GROUP }
+            ]) {
+                const { result, classes } = trace(argument(frame), 'arg');
+                expect(sorted(result.upstream), frame.type).toEqual(['F']);
+                expect(sorted(result.downstream), frame.type).toEqual(['b']);
+                // F is where the edge ends, not a container reached whole.
+                expect(classes.c, frame.type).toEqual([TraceCss.FADED]);
+            }
+        });
+    });
+
+    describe('a node a path ends at', () => {
+        const cell = role(TraceRole.STOP);
+
+        it('is reached from both sides and passes nothing on', () => {
+            // The cell drawn first; the write comes back into it from the far end.
+            const root = flowing(undefined,
+                at('cell', 0, undefined, cell), at('get', 100, undefined), at('add', 200, undefined), at('set', 300, undefined),
+                wire('read', 'cell.out', 'get.in'), wire('e1', 'get.out', 'add.in'), wire('e2', 'add.out', 'set.in'),
+                wire('write', 'set.out', 'cell.in'));
+            expect(sides(root, 'add')).toEqual({ up: ['cell', 'get'], down: ['cell', 'set'] });
+            // From the cell: what writes it, and what reads it.
+            expect(sides(root, 'cell')).toEqual({ up: ['set'], down: ['get'] });
+        });
+
+        it('without the word of its server passes the path on, and the write drawn back is turned', () => {
+            const root = flowing(undefined,
+                at('cell', 0, undefined), at('get', 100, undefined), at('set', 200, undefined), at('far', 300, undefined),
+                wire('read', 'cell.out', 'get.in'), wire('write', 'set.out', 'cell.in'), wire('on', 'get.out', 'far.in'));
+            expect(sides(root, 'set')).toEqual({ up: ['cell'], down: [] });
+            const stopped = flowing(undefined,
+                at('cell', 0, undefined, cell), at('get', 100, undefined), at('set', 200, undefined), at('far', 300, undefined),
+                wire('read', 'cell.out', 'get.in'), wire('write', 'set.out', 'cell.in'), wire('on', 'get.out', 'far.in'));
+            expect(sides(stopped, 'set')).toEqual({ up: [], down: ['cell'] });
+        });
+
+        it('keeps the arrow of every piece of a write, across the frame it crosses', () => {
+            // The cell sits above the frame, and the frame's output is at its
+            // top, above the write inside it: both pieces run up the page.
+            const root = flowing('DOWN',
+                at('cell', 0, 'DOWN', cell),
+                { id: 'act', type: WorkflowDiagramTypes.NODE_ACTOR, args: role(TraceRole.FRAME),
+                    position: { x: 0, y: 100 }, size: { width: 80, height: 200 },
+                    children: [
+                        { id: 'act.out', type: WorkflowDiagramTypes.PORT_OUTPUT, position: { x: 60, y: 0 }, size: { width: 4, height: 4 } },
+                        at('set', 150, 'DOWN')
+                    ] },
+                wire('w-in', 'set.out', 'act.out'), wire('w-out', 'act.out', 'cell.in'));
+            expect(sides(root, 'set')).toEqual({ up: [], down: ['cell'] });
+            expect(sides(root, 'cell')).toEqual({ up: ['set'], down: [] });
+        });
+    });
+
+    describe('an edge read by its arrow', () => {
+        /** s0 -> s1 -> s2 -> s0, the last drawn back to the left. */
+        const ring = (args?: Record<string, unknown>) => flowing(undefined,
+            at('s0', 0, undefined), at('s1', 100, undefined), at('s2', 200, undefined),
+            wire('t0', 's0.out', 's1.in', args), wire('t1', 's1.out', 's2.in', args), wire('t2', 's2.out', 's0.in', args));
+
+        it('is not turned by where its ends are drawn, so a ring of them is cut to the neighbours', () => {
+            expect(sides(ring(role(TraceRole.BY_ARROW)), 's0')).toEqual({ up: ['s2'], down: ['s1'] });
+            // Wires, read as drawn: s2 -> s0 runs back, and s0 is where the path starts.
+            expect(sides(ring(), 's0')).toEqual({ up: [], down: ['s1', 's2'] });
+        });
+    });
+
+    describe('an edge no path runs along', () => {
+        /** a before b, an order between the two nodes themselves, and a -> c, a wire. */
+        const ordered = (args?: Record<string, unknown>) => flowing(undefined,
+            at('a', 0, undefined), at('b', 100, undefined), at('c', 200, undefined),
+            { id: 'order', type: WorkflowDiagramTypes.EDGE_CONNECTION, sourceId: 'a', targetId: 'b', ...(args ? { args } : {}) },
+            wire('a-c', 'a.out', 'c.in'));
+
+        it('is not walked, and fades with what is off the path', () => {
+            const { classes } = trace(ordered(role(TraceRole.OFF)), 'a');
+            expect(sides(ordered(role(TraceRole.OFF)), 'a')).toEqual({ up: [], down: ['c'] });
+            expect(classes.order).toEqual([TraceCss.FADED]);
+            expect(classes.b).toEqual([TraceCss.FADED]);
+            // An edge between two nodes is a path where its server does not say otherwise.
+            expect(sides(ordered(), 'a')).toEqual({ up: [], down: ['b', 'c'] });
+        });
+
+        it('selected, is drawn with the two nodes it joins', () => {
+            const { result, classes } = trace(ordered(role(TraceRole.OFF)), 'order');
+            expect(sorted(result.focus)).toEqual(['order']);
+            expect(sorted(result.upstream)).toEqual(['a']);
+            expect(sorted(result.downstream)).toEqual(['b']);
+            expect(classes.c).toEqual([TraceCss.FADED]);
+            expect(classes['a-c']).toEqual([TraceCss.FADED]);
+        });
     });
 });
