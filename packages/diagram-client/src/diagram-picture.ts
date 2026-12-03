@@ -5,9 +5,10 @@
  * (`diagram-png`, `diagram-svg`): the GLSP server sends the client a
  * `RequestExportAction`, and the exporters below answer it. The person asks
  * from the chat, to attach the picture to a message (chat-panel-integrated.ts).
- * Both get the diagram on screen, as the export saves it (svg-export.ts): the
- * rendered SVG with its computed styles, at 1:1, with all its text; or the
- * surface's own image, where a surface is mounted and offers one.
+ * Both get the whole diagram, as the full-detail export saves it
+ * (svg-export.ts, svg-export-command.ts): the rendered SVG with its computed
+ * styles, at 1:1, with all its text, what is off screen drawn for it first;
+ * or the surface's own image, where a surface is mounted and offers one.
  *
  * GLSP's own exporters draw a hidden copy of the model instead, and load it
  * into an image through a `blob:` URL, which the webview's policy refuses: the
@@ -18,7 +19,7 @@ import { injectable } from 'inversify';
 import type { DiagramExporter, PngExportOptions } from '@eclipse-glsp/client';
 import { extractSvg, renderedDiagram } from './svg-export';
 import { mountedSurfaceHost, type DiagramSurfaceHost } from './diagram-surface-host';
-import { PNG_SIGNATURE, bytesToBase64, diagramLabel } from './svg-export-command';
+import { PNG_SIGNATURE, bytesToBase64, diagramLabel, drawingEverything } from './svg-export-command';
 
 /**
  * The longer side of a picture nobody gave a size: the diagram at 1:1, scaled
@@ -79,10 +80,14 @@ export function pictureSize(natural: { width: number; height: number }, asked: P
 }
 
 /**
- * The diagram as drawn, as an SVG document; it fails, saying why, when there
- * is none. A window the browser does not draw (minimized, or nowhere on a
- * screen) lays nothing out: its diagram measures nothing, and its picture
- * would be an empty frame.
+ * What is drawn of the diagram now, as an SVG document; it fails, saying why,
+ * when there is none. A window the browser does not draw (minimized, or
+ * nowhere on a screen) lays nothing out: its diagram measures nothing, and
+ * its picture would be an empty frame.
+ *
+ * sprotty draws what meets the canvas only, so this is the part on screen
+ * (and within a product's render budget). {@link wholeDiagramSvg} is the
+ * picture of the diagram.
  */
 export function diagramSvg(): string {
     const rendered = renderedDiagram();
@@ -98,6 +103,17 @@ export function diagramSvg(): string {
         throw new Error('The diagram is not drawn yet.');
     }
     return extracted.svg;
+}
+
+/**
+ * The whole diagram as an SVG document: everything is drawn first, what is
+ * off screen included, and the view the reader had is put back
+ * (`drawingEverything`, as the full-detail export does). A reader who asks
+ * for a picture of the diagram, and an agent the more so, means the diagram
+ * and not the part the window shows of it.
+ */
+export function wholeDiagramSvg(): Promise<string> {
+    return drawingEverything(diagramSvg);
 }
 
 /** The size an SVG document says it is (its root's width and height). */
@@ -149,7 +165,7 @@ export function pngSize(bytes: Uint8Array): { width: number; height: number } {
 
 /**
  * A picture of the diagram, as a PNG: the surface's image where a surface
- * offers one, else the drawn SVG, rastered. Of the size asked (see
+ * offers one, else the SVG of the whole diagram, rastered. Of the size asked (see
  * {@link pictureSize}); a surface's image nobody gave a size is as it came,
  * unless it is longer than {@link DEFAULT_MAX_SIDE}.
  */
@@ -171,7 +187,7 @@ export async function diagramPng(
         }
         return { data: await rasterize(`data:image/png;base64,${data}`, size), ...size };
     }
-    const svg = diagramSvg();
+    const svg = await wholeDiagramSvg();
     const size = pictureSize(svgSize(svg), asked);
     const src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svgAtSize(svg, size))}`;
     return { data: await rasterize(src, size), ...size };
@@ -202,7 +218,7 @@ export class DiagramPngExporter implements DiagramExporter<PngExportOptions & { 
     }
 }
 
-/** The SVG an MCP `diagram-svg` call asks for: the diagram as the export saves it. */
+/** The SVG an MCP `diagram-svg` call asks for: the whole diagram, as the full-detail export saves it. */
 @injectable()
 export class DiagramSvgExporter implements DiagramExporter {
     readonly format = 'svg';
@@ -210,6 +226,6 @@ export class DiagramSvgExporter implements DiagramExporter {
     readonly encoding = 'text';
 
     async export(): Promise<string> {
-        return diagramSvg();
+        return wholeDiagramSvg();
     }
 }

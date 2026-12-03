@@ -2,16 +2,25 @@
 /**
  * A picture of the diagram (diagram-picture.ts), for the MCP `diagram-png`
  * tool and the chat: of the size asked, else the diagram at 1:1 no longer than
- * 2000 px; the drawn SVG rastered from a `data:` URL (the webview refuses
- * `blob:`), or the surface's own image. The exporters GLSP asks answer with it.
+ * 2000 px; the SVG of the whole diagram (what is off screen drawn for it
+ * first) rastered from a `data:` URL (the webview refuses `blob:`), or the
+ * surface's own image. The exporters GLSP asks answer with it.
  */
 import 'reflect-metadata';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-const extracted = vi.hoisted(() => ({ svg: undefined as string | undefined, box: { width: 800, height: 400 } }));
+const extracted = vi.hoisted(() => ({
+    svg: undefined as string | undefined,
+    box: { width: 800, height: 400 },
+    /** Called as the drawn diagram is copied. */
+    onExtract: undefined as (() => void) | undefined
+}));
 vi.mock('../src/svg-export', () => ({
     renderedDiagram: () => (extracted.svg ? { svgRoot: {}, graph: { getBBox: () => extracted.box } } : undefined),
-    extractSvg: () => (extracted.svg ? { svg: extracted.svg, name: 'diagram', elementCount: 3 } : undefined)
+    extractSvg: () => {
+        extracted.onExtract?.();
+        return extracted.svg ? { svg: extracted.svg, name: 'diagram', elementCount: 3 } : undefined;
+    }
 }));
 vi.mock('../src/vscode-ui', async () => (await import('./panel-harness/harness')).vscodeUiModule());
 
@@ -24,8 +33,11 @@ import {
     pictureSize,
     svgAtSize,
     svgSize,
+    wholeDiagramSvg,
     type Rasterize
 } from '../src/diagram-picture';
+import { EXPORT_CANVAS_PX, setSvgExportContext } from '../src/svg-export-command';
+import { drawsEverything } from '../src/zoom-detail';
 
 const SVG = '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="824" height="424" viewBox="-12 -12 824 424"><rect/></svg>\n';
 
@@ -53,7 +65,19 @@ function pngBytes(width: number, height: number): Uint8Array {
 afterEach(() => {
     extracted.svg = undefined;
     extracted.box = { width: 800, height: 400 };
+    extracted.onExtract = undefined;
+    setSvgExportContext(undefined);
 });
+
+/** A diagram looked at from a view of its own; what is dispatched to it is recorded. */
+function shownDiagram(): Array<{ kind: string; [key: string]: unknown }> {
+    const dispatched: Array<{ kind: string; [key: string]: unknown }> = [];
+    setSvgExportContext({
+        dispatcher: { dispatch: async (action: { kind: string }) => { dispatched.push(action); } } as any,
+        root: () => ({ id: 'graph', scroll: { x: 120, y: -40 }, zoom: 0.43 })
+    });
+    return dispatched;
+}
 
 describe('the size of a picture', () => {
     it('is the diagram at 1:1 when nobody asks', () => {
@@ -104,6 +128,46 @@ describe('the SVG drawn', () => {
         extracted.svg = SVG;
         extracted.box = { width: 0, height: 0 };
         expect(() => diagramSvg()).toThrow('Nothing is drawn: the diagram is empty, or its window is not on screen.');
+    });
+});
+
+describe('the whole diagram', () => {
+    it('is drawn before it is copied, what is off screen included, and the view is put back', async () => {
+        // sprotty draws what meets the canvas only: a copy of what is drawn
+        // now is the part the window shows.
+        const dispatched = shownDiagram();
+        extracted.svg = SVG;
+        const during: Array<{ everything: boolean; dispatched: string[] }> = [];
+        extracted.onExtract = () => during.push({ everything: drawsEverything(), dispatched: dispatched.map(action => action.kind) });
+
+        expect(await wholeDiagramSvg()).toBe(SVG);
+        expect(during).toEqual([{ everything: true, dispatched: ['initializeCanvasBounds', 'fit'] }]);
+        expect(dispatched[0]).toEqual({ kind: 'initializeCanvasBounds', newCanvasBounds: { x: 0, y: 0, width: EXPORT_CANVAS_PX, height: EXPORT_CANVAS_PX } });
+        expect(dispatched.slice(2).map(action => action.kind)).toEqual(['viewport', 'initializeCanvasBounds']);
+        expect(dispatched[2].newViewport).toEqual({ scroll: { x: 120, y: -40 }, zoom: 0.43 });
+        expect(drawsEverything()).toBe(false);
+    });
+
+    it('puts the view back when there is no diagram to copy, and says so', async () => {
+        const dispatched = shownDiagram();
+        await expect(wholeDiagramSvg()).rejects.toThrow('The diagram is not drawn yet.');
+        expect(dispatched.map(action => action.kind)).toEqual(['initializeCanvasBounds', 'fit', 'viewport', 'initializeCanvasBounds']);
+        expect(drawsEverything()).toBe(false);
+    });
+
+    it('is what a picture is of, and what the SVG exporter answers', async () => {
+        const dispatched = shownDiagram();
+        extracted.svg = SVG;
+        await diagramPng({}, recordingRaster(), undefined);
+        await new DiagramSvgExporter().export();
+        expect(dispatched.filter(action => action.kind === 'fit')).toHaveLength(2);
+    });
+
+    it('is not drawn for a surface that gives its own image', async () => {
+        const dispatched = shownDiagram();
+        const host = { exportsImage: () => true, exportImage: async () => pngBytes(640, 480) } as any;
+        await diagramPng({}, recordingRaster(), host);
+        expect(dispatched).toEqual([]);
     });
 });
 
