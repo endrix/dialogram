@@ -45,6 +45,7 @@
 import { injectable } from 'inversify';
 import type { GModelRoot, IGModelRootListener } from '@eclipse-glsp/client';
 import { isLoadingMessage, type LoadingUpdate } from '@dialogram/shared';
+import { CANVAS_OVERLAYS, overlaysOn } from './canvas-overlays';
 
 const INDICATOR_ID = 'workflow-loading';
 const ANNOUNCER_ID = 'workflow-loading-announcer';
@@ -75,6 +76,156 @@ const CLOCK_FROM_SECONDS = 2;
 const EMPTY_ROOT_TYPE = 'NONE';
 
 type Mode = 'center' | 'pill';
+
+/** How far from the top of the window the pill is drawn (loading-indicator.css). */
+export const PILL_TOP_PX = 40;
+/** The room kept between the pill and what it keeps clear of. */
+export const PILL_GAP_PX = 8;
+
+/**
+ * What the pill keeps clear of: all that is drawn over the canvas (the
+ * palette and the button that brings a minimized one back, the button at the
+ * top left, the outline, a floating panel, a product's own card), but for the
+ * status line. That one is top-centre too, a row above, and the stylesheet
+ * puts the pill under it.
+ */
+const PILL_OBSTACLES = CANVAS_OVERLAYS.filter(selector => selector !== '.sprotty-status');
+
+type Box = { x: number; y: number; width: number; height: number };
+
+/**
+ * Where the pill goes so that it lies over nothing drawn over the canvas.
+ *
+ * The pill is in the middle of the window's width, near the top, and the
+ * palette is at the top right: in a wide window they are apart. In a narrow
+ * one (an editor beside another) the middle is under the palette's toolbar.
+ * The pill then moves along its row to the free place nearest the middle,
+ * {@link PILL_GAP_PX} from what is beside it. Where the row has no place wide
+ * enough (the palette on one side, the button at the top left or an open
+ * outline on the other), it goes down to the first row that has one, the rows
+ * tried being those just under each obstacle. Where no row has one either, it
+ * stays where the stylesheet has it: over something, and on screen.
+ *
+ * `offset` is how far from the middle the pill goes, left when negative, and
+ * `top` how far from the top of the window. `obstacles` are in the window's
+ * pixels.
+ */
+export function pillPlacement(
+    area: { width: number; height: number },
+    pill: { width: number; height: number },
+    obstacles: readonly Box[]
+): { offset: number; top: number } {
+    const drawn = obstacles.filter(box => box.width >= 2 && box.height >= 2);
+    const middle = (area.width - pill.width) / 2;
+    const rows = [
+        PILL_TOP_PX,
+        ...drawn.map(box => box.y + box.height + PILL_GAP_PX).filter(top => top > PILL_TOP_PX).sort((a, b) => a - b)
+    ];
+    for (const top of rows) {
+        if (top !== PILL_TOP_PX && top + pill.height + PILL_GAP_PX > area.height) {
+            break;
+        }
+        const blocked = drawn
+            .filter(box => box.y < top + pill.height + PILL_GAP_PX && box.y + box.height > top - PILL_GAP_PX)
+            .map(box => ({ from: box.x - PILL_GAP_PX, to: box.x + box.width + PILL_GAP_PX }));
+        const free = (left: number): boolean => blocked.every(each => left + pill.width <= each.from || left >= each.to);
+        const inTheWindow = (left: number): boolean => left >= PILL_GAP_PX && left + pill.width <= area.width - PILL_GAP_PX;
+        const places = [middle, ...blocked.flatMap(each => [each.from - pill.width, each.to]).filter(inTheWindow)]
+            .filter(free)
+            .sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle) || a - b);
+        if (places.length > 0) {
+            return { offset: places[0] - middle, top };
+        }
+    }
+    return { offset: 0, top: PILL_TOP_PX };
+}
+
+/** Whether the pill is away from where the stylesheet has it. */
+let moved = false;
+/** The overlays whose size is watched while the pill is up, and what watches them. */
+let watched: Element[] = [];
+let watcher: ResizeObserver | undefined;
+/** A placement is due at the next frame. */
+let placing = false;
+
+/**
+ * Watch the overlays for a change of size: a palette opened under the pill,
+ * or minimized beside one that had moved for it. One that appears later is
+ * found by the clock ({@link tick}), a second at the most after.
+ */
+function watchObstacles(): void {
+    if (typeof ResizeObserver !== 'function') {
+        return;
+    }
+    const now = [...document.querySelectorAll(PILL_OBSTACLES.join(','))];
+    if (now.length === watched.length && now.every((element, i) => element === watched[i])) {
+        return;
+    }
+    watcher ??= new ResizeObserver(placeSoon);
+    watcher.disconnect();
+    watched = now;
+    watched.forEach(element => watcher!.observe(element));
+}
+
+function unwatchObstacles(): void {
+    watcher?.disconnect();
+    watched = [];
+}
+
+/** Put the pill where {@link pillPlacement} says, or back where the stylesheet has it. */
+function placePill(): void {
+    const indicator = typeof document === 'undefined' ? null : document.getElementById(INDICATOR_ID);
+    const card = indicator?.querySelector<HTMLElement>('.workflow-loading-card');
+    if (!indicator || !card) {
+        return;
+    }
+    const pill = visible && indicator.classList.contains('workflow-loading-pill');
+    if (!pill && !moved) {
+        // In the middle of the canvas, or down: nothing to measure and nothing to undo.
+        return;
+    }
+    // Measured where the stylesheet has it: a pill moved earlier is put back first.
+    indicator.style.paddingLeft = '';
+    indicator.style.paddingRight = '';
+    card.style.marginTop = '';
+    moved = false;
+    if (!pill) {
+        return;
+    }
+    watchObstacles();
+    const area = indicator.getBoundingClientRect();
+    const { offset, top } = pillPlacement(area, card.getBoundingClientRect(), overlaysOn(area, PILL_OBSTACLES));
+    // The pill is centred in what the padding leaves: twice the way, on the side it moves away from.
+    if (offset < 0) {
+        indicator.style.paddingRight = `${-2 * offset}px`;
+    } else if (offset > 0) {
+        indicator.style.paddingLeft = `${2 * offset}px`;
+    }
+    if (top !== PILL_TOP_PX) {
+        card.style.marginTop = `${top}px`;
+    }
+    moved = offset !== 0 || top !== PILL_TOP_PX;
+}
+
+/**
+ * Place the pill at the next frame, once for all that asked since the last:
+ * a host that reports its progress many times a second would otherwise have
+ * the page laid out for each report, while the diagram is being drawn.
+ */
+function placeSoon(): void {
+    if (placing) {
+        return;
+    }
+    if (typeof requestAnimationFrame !== 'function') {
+        placePill();
+        return;
+    }
+    placing = true;
+    requestAnimationFrame(() => {
+        placing = false;
+        placePill();
+    });
+}
 
 /** This webview has drawn a model: from here on the indicator keeps out of the way. */
 let drawnOnce = false;
@@ -179,6 +330,7 @@ function show(mode: Mode, message: string, detail: string): void {
         return;
     }
     cancelPendingShow();
+    const appears = !visible || indicator.classList.contains('workflow-loading-pill') !== (mode === 'pill');
     indicator.classList.toggle('workflow-loading-pill', mode === 'pill');
     if (!visible) {
         visible = true;
@@ -186,6 +338,12 @@ function show(mode: Mode, message: string, detail: string): void {
         startClock();
     }
     write(message, detail);
+    if (appears) {
+        // In its place from the first frame it is seen in.
+        placePill();
+    } else {
+        placeSoon();
+    }
 }
 
 function hide(): void {
@@ -196,6 +354,8 @@ function hide(): void {
     if (indicator) {
         indicator.hidden = true;
     }
+    unwatchObstacles();
+    placePill();
     announce('');
 }
 
@@ -244,6 +404,8 @@ function showProgress(message: string, detail: string): void {
     cancelEnding();
     if (visible) {
         write(message, detail);
+        // Other words, another width.
+        placeSoon();
         return;
     }
     if (!drawnOnce) {
@@ -314,6 +476,8 @@ export function installLoadingIndicator(openingMessage = 'Opening the diagram'):
     installed = true;
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
         window.addEventListener('message', onMessage);
+        // A window made narrower puts the middle under the palette.
+        window.addEventListener('resize', placeSoon);
     }
     if (!drawnOnce && !visible) {
         showProgress(openingMessage, '');
@@ -347,6 +511,7 @@ export class LoadingIndicatorModelListener implements IGModelRootListener {
             // of its way.
             if (visible) {
                 document.getElementById(INDICATOR_ID)?.classList.add('workflow-loading-pill');
+                placePill();
             }
             return;
         }
@@ -378,7 +543,12 @@ function tick(): void {
         return;
     }
     const seconds = Math.floor((Date.now() - startedAt) / 1000);
-    elapsed.textContent = seconds >= CLOCK_FROM_SECONDS ? `${seconds} s` : '';
+    const count = seconds >= CLOCK_FROM_SECONDS ? `${seconds} s` : '';
+    if (elapsed.textContent !== count) {
+        elapsed.textContent = count;
+    }
+    // The count makes the pill wider, and an overlay may have come or gone.
+    placeSoon();
 }
 
 function stopClock(): void {
@@ -398,8 +568,13 @@ export function resetLoadingIndicatorForTests(): void {
     drawnOnce = false;
     if (installed && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
         window.removeEventListener('message', onMessage);
+        window.removeEventListener('resize', placeSoon);
     }
     installed = false;
+    placing = false;
+    moved = false;
+    unwatchObstacles();
+    watcher = undefined;
     if (announceTimer !== undefined) {
         clearTimeout(announceTimer);
         announceTimer = undefined;

@@ -82,8 +82,8 @@ export class WorkflowContextMenuService implements IContextMenuService {
     private owners: Array<HTMLButtonElement | undefined> = [];
     private closeTimer: ReturnType<typeof setTimeout> | undefined;
     private onHide?: () => void;
-    private onDocMouseDown?: (e: MouseEvent) => void;
-    private onDocKeyDown?: (e: KeyboardEvent) => void;
+    /** Takes off what an open menu listens to on the document and the window. */
+    private stopListening: Array<() => void> = [];
 
     show(items: AnyMenuItem[], anchor: Anchor, onHide?: () => void): void {
         const debug = isContextMenuDebugEnabled();
@@ -115,20 +115,42 @@ export class WorkflowContextMenuService implements IContextMenuService {
             console.log('[workflow][context-menu] render at', { x, y, labels: menuItems.map(i => i.label) });
         }
 
-        this.onDocMouseDown = (e: MouseEvent) => {
-            const target = e.target as Node | null;
-            if (target && this.menus.some(menu => menu.contains(target))) {
-                return;
-            }
-            this.dismiss();
+        // The menu stays where it was opened. What the reader does to move
+        // the diagram under it (a wheel turn) or to go elsewhere (a click
+        // outside, the window losing the keyboard) closes it: left open, it
+        // would name an element it is no longer beside.
+        //
+        // Not a `scroll`: the page scrolls by itself too (a card of a running
+        // agent and the chat keep their last line in sight as text arrives),
+        // and a menu that closed then could not be used while an agent
+        // writes. The wheel is the reader's.
+        const outside = (event: Event): boolean => {
+            const target = event.target as Node | null;
+            return !(target && this.menus.some(menu => menu.contains(target)));
         };
-        this.onDocKeyDown = (e: KeyboardEvent) => {
-            if (e.key === 'Escape') {
+        const dismissOutside = (event: Event): void => {
+            if (outside(event)) {
                 this.dismiss();
             }
         };
-        document.addEventListener('mousedown', this.onDocMouseDown, true);
-        document.addEventListener('keydown', this.onDocKeyDown, true);
+        const onKeyDown = (event: KeyboardEvent): void => {
+            if (event.key === 'Escape') {
+                this.dismiss();
+            }
+        };
+        // The reader has left for another part of the window. `onHide` is
+        // not called: it gives the keyboard back to the diagram (GLSP focuses
+        // the element the menu was opened on), which would take it from
+        // where the reader just went.
+        const onBlur = (): void => this.hide();
+        const listen = (target: Document | Window, type: string, listener: (event: any) => void, options: AddEventListenerOptions): void => {
+            target.addEventListener(type, listener, options);
+            this.stopListening.push(() => target.removeEventListener(type, listener, options));
+        };
+        listen(document, 'mousedown', dismissOutside, { capture: true });
+        listen(document, 'wheel', dismissOutside, { capture: true, passive: true });
+        listen(document, 'keydown', onKeyDown, { capture: true });
+        listen(window, 'blur', onBlur, {});
 
         // Focus so Escape works reliably.
         div.focus();
@@ -303,7 +325,7 @@ export class WorkflowContextMenuService implements IContextMenuService {
         }
     }
 
-    /** Closed by the reader: a choice, Escape or a click elsewhere. */
+    /** Closed by the reader: a choice, Escape, a click or a scroll elsewhere, or leaving the window. */
     private dismiss(): void {
         const onHide = this.onHide;
         this.hide();
@@ -319,13 +341,8 @@ export class WorkflowContextMenuService implements IContextMenuService {
         this.cancelClose();
         this.closeFrom(0);
         this.onHide = undefined;
-        if (this.onDocMouseDown) {
-            document.removeEventListener('mousedown', this.onDocMouseDown, true);
-            this.onDocMouseDown = undefined;
-        }
-        if (this.onDocKeyDown) {
-            document.removeEventListener('keydown', this.onDocKeyDown, true);
-            this.onDocKeyDown = undefined;
+        for (const stop of this.stopListening.splice(0)) {
+            stop();
         }
     }
 }

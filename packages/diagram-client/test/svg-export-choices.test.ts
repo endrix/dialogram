@@ -179,8 +179,8 @@ describe('the export', () => {
         expect(state.dispatched).toEqual([
             { kind: 'initializeCanvasBounds', newCanvasBounds: { x: 0, y: 0, width: EXPORT_CANVAS_PX, height: EXPORT_CANVAS_PX } },
             { kind: 'fit', elementIds: [], padding: 0, maxZoom: 1, animate: false },
-            { kind: 'viewport', elementId: 'graph', newViewport: { scroll: { x: 120, y: -40 }, zoom: 0.43 }, animate: false },
-            { kind: 'initializeCanvasBounds', newCanvasBounds: { x: 0, y: 0, width: 800, height: 600 } }
+            { kind: 'initializeCanvasBounds', newCanvasBounds: { x: 0, y: 0, width: 800, height: 600 } },
+            { kind: 'viewport', elementId: 'graph', newViewport: { scroll: { x: 120, y: -40 }, zoom: 0.43 }, animate: false }
         ]);
         expect(drawsEverything()).toBe(false);
         expect(container.style).toEqual({ width: '', height: '', overflow: '' });
@@ -191,7 +191,7 @@ describe('the export', () => {
         state.throwOnExtract = true;
         await exportSvg();
         expect(drawsEverything()).toBe(false);
-        expect(state.dispatched.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'fit', 'viewport', 'initializeCanvasBounds']);
+        expect(state.dispatched.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'fit', 'initializeCanvasBounds', 'viewport']);
         expect(state.posted).toEqual([{ type: 'dialogram.svg.failed', payload: { reason: 'the copy failed' } }]);
     });
 
@@ -214,16 +214,16 @@ describe('the export', () => {
         await exportSvg({ dispatcher: paneOne, element: within => { lookedIn = within; return {} as any; } });
         // Pane one gave no element of its own: looked for in the page.
         expect(lookedIn).toBeNull();
-        expect(first.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'fit', 'viewport', 'initializeCanvasBounds']);
-        expect(first[2].elementId).toBe('one');
+        expect(first.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'fit', 'initializeCanvasBounds', 'viewport']);
+        expect(first[3].elementId).toBe('one');
         expect(second).toEqual([]);
         await exportSvg({ element: within => { grown = own.style.width; lookedIn = within; return {} as any; } });
         expect(lookedIn).toBe(own);
         // Without a dispatcher, the last diagram recorded, in its own element.
-        expect(second.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'fit', 'viewport', 'initializeCanvasBounds']);
+        expect(second.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'fit', 'initializeCanvasBounds', 'viewport']);
         expect(grown).toBe(`${EXPORT_CANVAS_PX}px`);
         expect(own.style.width).toBe('');
-        expect(second[3].newCanvasBounds).toEqual({ x: 400, y: 0, width: 400, height: 600 });
+        expect(second[2].newCanvasBounds).toEqual({ x: 400, y: 0, width: 400, height: 600 });
     });
 
     it('exports the diagram that holds the button pressed', async () => {
@@ -242,7 +242,7 @@ describe('the export', () => {
         let lookedIn: unknown;
         await exportSvg({ from: button as any, element: within => { lookedIn = within; return {} as any; } });
         expect(lookedIn).toBe(one);
-        expect(first.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'fit', 'viewport', 'initializeCanvasBounds']);
+        expect(first.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'fit', 'initializeCanvasBounds', 'viewport']);
         expect(second).toEqual([]);
     });
 
@@ -255,7 +255,7 @@ describe('the export', () => {
         });
         await exportSvg();
         expect(gone).toEqual([]);
-        expect(state.dispatched.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'fit', 'viewport', 'initializeCanvasBounds']);
+        expect(state.dispatched.map(a => a.kind)).toEqual(['initializeCanvasBounds', 'fit', 'initializeCanvasBounds', 'viewport']);
     });
 
     it('does not fit a view it could not put back', async () => {
@@ -265,6 +265,43 @@ describe('the export', () => {
         expect(state.extracted[0].everything).toBe(true);
     });
 
+    it('puts a view from afar back where it was: the canvas first, as sprotty limits a view against the canvas it is set on', async () => {
+        // Seen live: after a full export of a diagram looked at from afar
+        // (zoom 0.21) the window was empty. sprotty keeps the scroll under its
+        // limit of 100000 less the width of the canvas over the zoom, which on
+        // the grown canvas (30000 / 0.21 = 143000) is 43000 left of the diagram.
+        const { limitViewport } = await import('sprotty/lib/features/viewport/model');
+        const { defaultViewerOptions } = await import('sprotty/lib/base/views/viewer-options');
+        const limits = defaultViewerOptions();
+        const reader = { scroll: { x: -64, y: -1432 }, zoom: 0.21 };
+        const model = { id: 'graph', ...reader, canvasBounds: { x: 0, y: 0, width: 1472, height: 877 } };
+        setSvgExportContext({
+            dispatcher: {
+                dispatch: async (action: any) => {
+                    if (action.kind === 'initializeCanvasBounds') {
+                        model.canvasBounds = action.newCanvasBounds;
+                    } else if (action.kind === 'viewport') {
+                        const limited = limitViewport(action.newViewport, model.canvasBounds, limits.horizontalScrollLimits, limits.verticalScrollLimits, limits.zoomLimits);
+                        model.scroll = limited.scroll;
+                        model.zoom = limited.zoom;
+                    } else if (action.kind === 'fit') {
+                        model.scroll = { x: -11667, y: -13900 };
+                        model.zoom = 1;
+                    }
+                }
+            } as any,
+            root: () => model,
+            container: () => container as any
+        });
+        // The limit does move such a view on the grown canvas.
+        const grown = { x: 0, y: 0, width: EXPORT_CANVAS_PX, height: EXPORT_CANVAS_PX };
+        expect(limitViewport(reader, grown, limits.horizontalScrollLimits, limits.verticalScrollLimits, limits.zoomLimits).scroll.x).toBeLessThan(-40000);
+
+        await exportSvg();
+        expect({ scroll: model.scroll, zoom: model.zoom }).toEqual(reader);
+        expect(model.canvasBounds).toEqual({ x: 0, y: 0, width: 800, height: 600 });
+    });
+
     it('draws one full export at a time, so the second puts back the view the reader had', async () => {
         const widths: string[] = [];
         const both = Promise.all([
@@ -272,9 +309,9 @@ describe('the export', () => {
             exportSvg({ element: () => { widths.push(container.style.width); return {} as any; } })
         ]);
         await both;
-        const one = ['initializeCanvasBounds', 'fit', 'viewport', 'initializeCanvasBounds'];
+        const one = ['initializeCanvasBounds', 'fit', 'initializeCanvasBounds', 'viewport'];
         expect(state.dispatched.map(a => a.kind)).toEqual([...one, ...one]);
-        expect(state.dispatched[6].newViewport).toEqual({ scroll: { x: 120, y: -40 }, zoom: 0.43 });
+        expect(state.dispatched[7].newViewport).toEqual({ scroll: { x: 120, y: -40 }, zoom: 0.43 });
         expect(widths).toEqual([`${EXPORT_CANVAS_PX}px`, `${EXPORT_CANVAS_PX}px`]);
         expect(container.style).toEqual({ width: '', height: '', overflow: '' });
         expect(drawsEverything()).toBe(false);

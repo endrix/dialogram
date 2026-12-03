@@ -86,7 +86,10 @@
     flex-direction: row;
     gap: 10px;
     /* Under the row the partial-graph chip is on (top 10px, top-centre too):
-       the view that has errors is the one that is saved and read again. */
+       the view that has errors is the one that is saved and read again.
+       `PILL_TOP_PX` in loading-indicator.ts, which moves the pill clear of
+       what is drawn over the canvas (the palette first) where the window is
+       narrow. */
     margin-top: 40px;
     padding: 6px 12px;
     text-align: left;
