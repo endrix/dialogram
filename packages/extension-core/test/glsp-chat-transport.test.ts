@@ -74,3 +74,53 @@ describe('a chat reply for a file with two editors', () => {
         expect(sent).toEqual([{ to: 'panel-a', type: 'chat.turnEnd' }]);
     });
 });
+
+describe('what is true of the agent, for a file with two editors', () => {
+    it('goes to every panel that has spoken for the file, where a reply goes to the last', () => {
+        const { transport, sent, speak } = makeTransport();
+        speak('panel-a');
+        speak('panel-b');
+
+        transport.sinkToEvery(FILE, { type: 'chat.connectionStatus' });
+        transport.sink(FILE, { type: 'chat.sessions' });
+
+        expect(sent).toEqual([
+            { to: 'panel-a', type: 'chat.connectionStatus' },
+            { to: 'panel-b', type: 'chat.connectionStatus' },
+            { to: 'panel-b', type: 'chat.sessions' }
+        ]);
+    });
+
+    it('goes to each panel once, however often it has spoken', () => {
+        const { transport, sent, speak } = makeTransport();
+        speak('panel-a');
+        speak('panel-b');
+        speak('panel-a');
+
+        transport.sinkToEvery(FILE, { type: 'chat.providers' });
+
+        expect(sent.map(message => message.to).sort()).toEqual(['panel-a', 'panel-b']);
+    });
+
+    it('skips a panel whose editor has closed, and goes nowhere once both have', () => {
+        const { transport, sent, speak, close } = makeTransport();
+        speak('panel-a');
+        speak('panel-b');
+        close('panel-a');
+
+        transport.sinkToEvery(FILE, { type: 'chat.connectionStatus' });
+        expect(sent).toEqual([{ to: 'panel-b', type: 'chat.connectionStatus' }]);
+
+        close('panel-b');
+        transport.sinkToEvery(FILE, { type: 'chat.connectionStatus' });
+        expect(sent).toHaveLength(1);
+    });
+
+    it('goes nowhere for a file no panel has spoken for', () => {
+        const { transport, sent } = makeTransport();
+
+        transport.sinkToEvery('file:///w/unseen.dsl', { type: 'chat.connectionStatus' });
+
+        expect(sent).toEqual([]);
+    });
+});

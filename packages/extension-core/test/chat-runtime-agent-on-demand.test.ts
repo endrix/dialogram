@@ -46,7 +46,9 @@ const FILE = '/w/top.dsl';
 const GRACE_MS = 30_000;
 
 function makeRuntime(config: Record<string, unknown> = {}) {
-    const posts: Array<{ uri: string; payload: ChatPayload }> = [];
+    // What the panels were sent. `every` marks what went to every panel of
+    // the file, and not to the one that spoke last.
+    const posts: Array<{ uri: string; payload: ChatPayload; every?: true }> = [];
     const context = { workspaceState: { get: (_k: string, d?: unknown) => d, update: async () => undefined, keys: () => [] } } as any;
     let changed: ((change: AcpConnectorChange) => void) | undefined;
     const runtime = new ChatRuntime(context, {
@@ -58,7 +60,8 @@ function makeRuntime(config: Record<string, unknown> = {}) {
             return { dispose: () => undefined };
         },
         ...config
-    } as any, (uri, payload) => void posts.push({ uri, payload }));
+    } as any, (uri, payload) => void posts.push({ uri, payload }), undefined,
+    (uri, payload) => void posts.push({ uri, payload, every: true }));
 
     // The harness, faked on the chat's own client: what it spawns, stops,
     // loads and is prompted, in order. A start spawns its two processes (the
@@ -151,7 +154,7 @@ function makeRuntime(config: Record<string, unknown> = {}) {
 }
 
 /** The connection statuses the panels were sent, in order; those of one panel when `uri` is given. */
-const statuses = (posts: Array<{ uri: string; payload: ChatPayload }>, uri?: string) =>
+const statuses = (posts: Array<{ uri: string; payload: ChatPayload; every?: true }>, uri?: string) =>
     posts.filter(p => p.payload.type === 'chat.connectionStatus' && (!uri || p.uri === uri)).map(p => p.payload.data as any);
 
 /** A second editor of the profile. */
@@ -304,9 +307,87 @@ describe('the chat\'s agent, started on demand', () => {
         } finally {
             confirm.mockRestore();
         }
+        await until(() => t.done.includes('delete s7'));
 
         expect(t.done).toEqual(['start', 'delete s7']);
         expect(t.posts.find(p => p.payload.type === 'chat.sessionDeleted')?.payload.data).toEqual(expect.objectContaining({ sessionId: 's7' }));
+    });
+
+    it('does not keep a delete waiting for its start: the chat goes at once, and from the agent when it is up', async () => {
+        const t = makeRuntime();
+        await (t.runtime as any).sessions.store.create({
+            id: 's7', name: 'Kept', workflowFile: FILE, createdAt: 1, updatedAt: 1, mode: 'build', messages: []
+        });
+        await t.ready();
+        // A start that does not settle: the delete waited for it without end.
+        const connect = t.holdStart();
+        const confirm = vi.spyOn(vscode.window, 'showWarningMessage').mockResolvedValue('Delete' as any);
+        const failed = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            await t.runtime.handleMessage(URI, { type: 'chat.deleteSession', data: { sessionId: 's7' } });
+
+            // The delete has answered while the agent is still starting.
+            expect(t.done).toEqual(['start']);
+            expect(t.posts.find(p => p.payload.type === 'chat.sessionDeleted')?.payload.data).toEqual(expect.objectContaining({ sessionId: 's7' }));
+            const listed = t.posts.filter(p => p.payload.type === 'chat.sessions').at(-1)?.payload.data as { sessions: Array<{ id: string }> };
+            expect(listed.sessions.map(session => session.id)).not.toContain('s7');
+            expect(await (t.runtime as any).sessions.store.read(FILE, 's7')).toBeUndefined();
+            // No delete was tried on an agent that is not there.
+            expect(failed).not.toHaveBeenCalled();
+
+            connect();
+            await until(() => t.done.includes('delete s7'));
+            expect(t.done).toEqual(['start', 'delete s7']);
+        } finally {
+            confirm.mockRestore();
+            failed.mockRestore();
+        }
+    });
+
+    it('leaves a deleted chat in an agent that cannot be started, and the output says so', async () => {
+        const t = makeRuntime();
+        await (t.runtime as any).sessions.store.create({
+            id: 's7', name: 'Kept', workflowFile: FILE, createdAt: 1, updatedAt: 1, mode: 'build', messages: []
+        });
+        await t.ready();
+        t.acp.start = async () => {
+            t.done.push('start');
+            throw new Error('the agent is not on the PATH');
+        };
+        const said: string[] = [];
+        (t.runtime as any).output.appendLine = (line: string) => void said.push(line);
+        const confirm = vi.spyOn(vscode.window, 'showWarningMessage').mockResolvedValue('Delete' as any);
+        try {
+            await t.runtime.handleMessage(URI, { type: 'chat.deleteSession', data: { sessionId: 's7' } });
+            await until(() => said.some(line => line.includes('s7')));
+        } finally {
+            confirm.mockRestore();
+        }
+
+        expect(t.done).toEqual(['start']);
+        expect(t.posts.find(p => p.payload.type === 'chat.sessionDeleted')?.payload.data).toEqual(expect.objectContaining({ sessionId: 's7' }));
+        expect(said.find(line => line.includes('s7'))).toContain('stays in it');
+    });
+
+    it('tells every panel of a file what is true of it: its status and its models', async () => {
+        const t = makeRuntime();
+        // The handshake of a panel is answered to that panel: "Not started".
+        await t.ready();
+        const handshake = t.posts.length;
+        await t.send('hello');
+        await t.runtime.handleMessage(URI, { type: 'chat.getProviders', data: {} });
+
+        // "Connecting…", then connected, then the models: every panel of the
+        // file hears them, and not the one that spoke last alone.
+        const since = t.posts.slice(handshake);
+        const toEvery = (type: string) => since.filter(p => p.payload.type === type).map(p => p.every === true);
+        const heardByEvery = statuses(since.filter(p => p.every));
+        expect(heardByEvery[0]).toEqual({ connected: false, connecting: true });
+        expect(heardByEvery.some(status => status.connected)).toBe(true);
+        expect(toEvery('chat.providers').length).toBeGreaterThan(0);
+        expect(toEvery('chat.providers')).not.toContain(false);
+        // A reply stays with the panel that asked.
+        expect(toEvery('chat.sessions')).not.toContain(true);
     });
 
     it('reads "Connecting…" in an editor opened while it starts, as in the one that started it', async () => {

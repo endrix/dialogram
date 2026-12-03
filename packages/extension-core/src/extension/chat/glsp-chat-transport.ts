@@ -26,6 +26,9 @@ const CONNECTOR_RETRY_MAX = 20;
 export interface GlspChatTransport {
     /** Per-URI reply sink handed to the ChatRuntime constructor. */
     sink: ChatMessageSink;
+    /** The sink for what is true of the agent and no answer to one panel (its
+     *  status, its models): every panel that has spoken for the file gets it. */
+    sinkToEvery: ChatMessageSink;
     /** Whether a panel has spoken for `uri` on this connection, i.e. the sink
      *  can reach it: a question posted to nobody would wait for ever. */
     canReach(uri: string): boolean;
@@ -83,34 +86,49 @@ export function createGlspChatTransport(opts: {
     // file can have two diagram editors, each with its panel: a reply goes to
     // the one that spoke last, and to the other once that one has closed. One
     // panel per file was kept, and a reply after its editor closed went to a
-    // webview that was gone, while the editor left open heard nothing.
+    // webview that was gone, while the editor left open heard nothing. What
+    // is true of the agent goes to every one of them (`sinkToEvery`): the
+    // panel that had not spoken last kept "Not started" while the agent ran.
     const participantsByUri = new Map<string, MessageParticipant[]>();
     let messenger: GlspVscodeConnector['messenger'] | undefined;
     let disposed = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
-    /** The panel of `uri` to reply to: the last to speak whose webview is still there. */
-    const participantFor = (uri: string): MessageParticipant | undefined => {
+    /** The panels of `uri` whose webview is still there, the last to speak last. */
+    const participantsFor = (uri: string): MessageParticipant[] => {
         const participants = participantsByUri.get(uri);
         if (!messenger || !participants || participants.length === 0) {
-            return undefined;
+            return [];
         }
         const live = liveWebviewIds(messenger);
         const alive = live ? participants.filter(participant => isLive(participant, live)) : participants;
         if (alive.length === 0) {
             participantsByUri.delete(uri);
-            return undefined;
+            return [];
         }
         if (alive.length !== participants.length) {
             participantsByUri.set(uri, alive);
         }
-        return alive[alive.length - 1];
+        return alive;
+    };
+
+    /** The panel of `uri` to reply to: the last to speak whose webview is still there. */
+    const participantFor = (uri: string): MessageParticipant | undefined => participantsFor(uri).at(-1);
+
+    const send = (participant: MessageParticipant, payload: ChatPayload): void => {
+        messenger?.sendNotification(ChatToClient, participant, { type: payload.type, data: payload.data });
     };
 
     const sink: ChatMessageSink = (uri, payload) => {
         const participant = participantFor(uri);
-        if (messenger && participant) {
-            messenger.sendNotification(ChatToClient, participant, { type: payload.type, data: payload.data });
+        if (participant) {
+            send(participant, payload);
+        }
+    };
+
+    const sinkToEvery: ChatMessageSink = (uri, payload) => {
+        for (const participant of participantsFor(uri)) {
+            send(participant, payload);
         }
     };
 
@@ -150,6 +168,7 @@ export function createGlspChatTransport(opts: {
 
     return {
         sink,
+        sinkToEvery,
         canReach: (uri) => participantFor(uri) !== undefined,
         connect(runtime): void {
             wire(runtime);

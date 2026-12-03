@@ -87,7 +87,7 @@ export async function activateProfileRuntime(
       glsp.mcpServerUrl,
       platformCommands,
     );
-    chatRuntime = new ChatRuntime(context, config, transport.sink, transport.canReach);
+    chatRuntime = new ChatRuntime(context, config, transport.sink, transport.canReach, transport.sinkToEvery);
     transport.connect(chatRuntime);
     // The run driver's human port: a running agent's question goes to the
     // chat panel open on the diagram (the chat is the run's viewer there).

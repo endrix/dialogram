@@ -258,6 +258,18 @@ platform API version.
 
 ### Fixed
 
+- **A second editor of a file follows the chat's agent.** A file open in two
+  editors has two chat panels, and what the host said went to the one that
+  had spoken last. So the other kept "Not started" and no model while the
+  agent ran. The agent's status and its models now go to every panel of the
+  file (`GlspChatTransport.sinkToEvery`, the fifth argument of
+  `ChatRuntime`). A reply still goes to the panel that spoke last.
+- **Deleting a chat does not wait for the agent to start.** With the agent
+  not running, a delete started it first, to delete its copy too, and waited
+  for that start without a limit: one that never settled left the chat
+  listed after "Delete", with nothing said. The chat now goes at once, and
+  its copy in the agent goes when the agent is up. An agent that cannot be
+  started keeps its copy, and the chat's output says so.
 - **The ELK server lays out deep graphs, and one it cannot is not waited
   for.** ELK's network simplex walks a graph by recursion, and on the
   megabyte a JVM gives a thread a warm server overflowed its stack on a deep
