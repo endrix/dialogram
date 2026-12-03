@@ -420,6 +420,12 @@ export namespace WorkflowDiagramMetadata {
     export const NODE_META = 'wf:nodeMeta';
     /** On a node holding a graph of its own: it can be opened in place (node-open.ts). */
     export const NODE_OPENABLE = 'wf:openable';
+    /**
+     * On a node that can be opened: what its `+` says when pointed at, where
+     * the producer has more to say than the stock "Open <name>" (what opening
+     * a dense container costs).
+     */
+    export const NODE_OPEN_TITLE = 'wf:openTitle';
     /** On the frame an open node is drawn as: the node's key, to close it by. */
     export const OPEN_NODE_KEY = 'wf:openNodeKey';
     /**

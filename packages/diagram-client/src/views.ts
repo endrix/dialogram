@@ -45,7 +45,7 @@ import { captionIsShared, carriedTextOf } from './edge-caption-sharing';
 import { isEdgeHiddenForDrag, isIncidentEdgeInActiveDrag, routeReachesPorts } from './elk-live-drag-router';
 import { isBoundaryNodeType, BoundaryPortGeometry, SymbolGeometry, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, normalizePortSide } from '@dialogram/shared';
 import { renderSymbolBody, symbolPinsOf } from './symbol-views';
-import { NODE_OPEN_TOGGLE_RADIUS_PX, nodeOpenToggle } from './node-open-toggle';
+import { NODE_OPEN_TOGGLE_RADIUS_PX, nodeOpenToggle, openTitleOf } from './node-open-toggle';
 import { nodeLinesHeight, nodeLinesOf, renderNodeLines } from './node-lines';
 import { nodeSummaryOf, renderNodeSummary } from './node-summary';
 import { listRowOf, renderListRow } from './list-row-view';
@@ -938,7 +938,7 @@ export class HeaderCompartmentView extends ShapeView {
             // A node holding a graph of its own: a `+` at the header's start opens it.
             ...((parent as any)?.args?.[WorkflowDiagramMetadata.NODE_OPENABLE] === true
                 ? [nodeOpenToggle(String((parent as any).id), false, String((parent as any).args?.[WorkflowDiagramMetadata.ENTITY_NAME] ?? ''),
-                    6 + NODE_OPEN_TOGGLE_RADIUS_PX, height / 2)]
+                    6 + NODE_OPEN_TOGGLE_RADIUS_PX, height / 2, openTitleOf(parent))]
                 : [])
         );
     }

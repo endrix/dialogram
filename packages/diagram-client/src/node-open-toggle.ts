@@ -8,7 +8,7 @@ import { Ranked, svg } from '@eclipse-glsp/client';
 import { Action, GModelElement, MouseListener } from '@eclipse-glsp/sprotty';
 import { inject, injectable, optional } from 'inversify';
 import type { VNode } from 'snabbdom';
-import { ToggleNodeOpenOperation } from '@dialogram/shared';
+import { ToggleNodeOpenOperation, WorkflowDiagramMetadata } from '@dialogram/shared';
 import { pressToggle, toggleTargetOf } from './port-bus-toggle';
 import { ToggleAnchor } from './toggle-anchor';
 
@@ -17,6 +17,12 @@ export const NODE_OPEN_TOGGLE_ATTR = 'data-node-open-toggle';
 
 /** Radius of the toggle's ring. */
 export const NODE_OPEN_TOGGLE_RADIUS_PX = 6;
+
+/** What a node's `+` says when pointed at, where its producer says more than the stock text (`wf:openTitle`). */
+export function openTitleOf(node: unknown): string | undefined {
+    const title = (node as { args?: Record<string, unknown> } | undefined)?.args?.[WorkflowDiagramMetadata.NODE_OPEN_TITLE];
+    return typeof title === 'string' && title.trim() !== '' ? title : undefined;
+}
 
 /** The toggle, centred at (cx, cy): `+` to open, `−` to close; `title` says what it does when the default does not. */
 export function nodeOpenToggle(elementId: string, open: boolean, label: string, cx: number, cy: number, title?: string): VNode {
