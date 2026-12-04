@@ -83,14 +83,18 @@ export function stepsOfState(state: unknown): StateStep[] | undefined {
     return Array.isArray(steps) && steps.length > 0 ? steps as StateStep[] : undefined;
 }
 
-/** A state's box in the diagram's coordinates; one that lists steps has the corners of a pill of a state's height. */
-function boxOf(state: unknown): Box | undefined {
+/**
+ * A state's box in the coordinates of what holds the automaton (the root, or
+ * a product's frame: its transitions are drawn there too); one that lists
+ * steps has the corners of a pill of a state's height.
+ */
+function boxOf(state: unknown, container: unknown): Box | undefined {
     const shaped = state as Shaped | undefined;
     if (!shaped?.position || !shaped.size) {
         return undefined;
     }
     let { x, y } = shaped.position;
-    for (let parent = shaped.parent as Shaped | undefined; parent?.position; parent = parent.parent as Shaped | undefined) {
+    for (let parent = shaped.parent as Shaped | undefined; parent?.position && parent !== container; parent = parent.parent as Shaped | undefined) {
         x += parent.position.x;
         y += parent.position.y;
     }
@@ -136,10 +140,11 @@ interface AutomatonDrawing extends AutomatonGeometry {
 }
 
 /**
- * Worked out once per root and per places of its states: every transition's
- * view asks for its own, and the blocks of labels are placed all together
- * (automaton-geometry.ts in the shared package, which the server lays out
- * with too).
+ * Worked out once per automaton and per places of its states: every
+ * transition's view asks for its own, and the blocks of labels are placed all
+ * together (automaton-geometry.ts in the shared package, which the server
+ * lays out with too). An automaton is what one element holds: the root, or a
+ * frame of a product that draws its automata inside its own nodes.
  */
 const drawings = new WeakMap<object, AutomatonDrawing>();
 
@@ -147,12 +152,12 @@ function isState(element: unknown): boolean {
     return (element as { type?: string } | undefined)?.type === WorkflowDiagramTypes.NODE_STATE;
 }
 
-/** The drawing of the automaton a root holds: each transition's curve, and where its label is. */
+/** The drawing of the automaton `root` holds (the root or a frame): each transition's curve, and where its label is. */
 function automatonDrawing(root: { children?: readonly unknown[] }): AutomatonDrawing {
     const children = root.children ?? [];
     const states = new Map<string, Box>();
     for (const child of children) {
-        const box = isState(child) ? boxOf(child) : undefined;
+        const box = isState(child) ? boxOf(child, root) : undefined;
         if (box) {
             states.set(String((child as { id: string }).id), box);
         }
@@ -177,10 +182,13 @@ function automatonDrawing(root: { children?: readonly unknown[] }): AutomatonDra
     return result;
 }
 
-/** What is drawn of a transition, from where its states are now. */
+/**
+ * What is drawn of a transition, from where its states are now, in the
+ * coordinates of what holds it: the root, or the frame it is drawn in.
+ */
 export function transitionDrawing(edge: SEdgeImpl): TransitionDrawing | undefined {
-    const root = edge.root as unknown as { children?: readonly unknown[] } | undefined;
-    return root ? automatonDrawing(root).transitions.get(edge.id) : undefined;
+    const holder = (edge.parent ?? edge.root) as unknown as { children?: readonly unknown[] } | undefined;
+    return holder ? automatonDrawing(holder).transitions.get(edge.id) : undefined;
 }
 
 /** How far inside a state's outline the second outline of the state it starts in is drawn. */

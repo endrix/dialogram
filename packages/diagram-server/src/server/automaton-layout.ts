@@ -353,3 +353,75 @@ export function automatonDrawingBox(states: readonly PlacedState[], transitions:
     const { boxes, drawn } = automatonGeometryInputs(states, transitions);
     return automatonBounds(boxes, automatonGeometry(boxes, drawn));
 }
+
+/** An ELK to place with: the engine's own, which may send a graph to the ELK server. */
+export interface AutomatonElk {
+    layout(graph: ElkNode): Promise<ElkNode>;
+}
+
+/** A state of the model to place: its place is written on it. */
+export interface StateToPlace extends PlacedState {
+    size: { width: number; height: number };
+}
+
+/** How a placement ended: the spread it took, and how cluttered the drawing is there. */
+export interface AutomatonPlacement {
+    spread: number;
+    clutter: Clutter;
+    /** The transitions drawn, a stub's among them. */
+    transitions: number;
+}
+
+/**
+ * Give the states of an automaton their places (`position`, on each state),
+ * with the margin kept on the top and the left. Its transitions have no
+ * route to make: the client draws them from the states' places, as
+ * automatonGeometry does here to see how cluttered a placement is. It spreads
+ * the states until the drawing is clear enough, or until spreading further
+ * gains nothing; the least cluttered placement wins. A product that draws an
+ * automaton in a frame of its own places it with this, then moves it into
+ * the frame (`automatonDrawingBox` is what the frame holds).
+ */
+export async function placeAutomatonStates(
+    elk: AutomatonElk,
+    states: readonly StateToPlace[],
+    transitions: readonly PlacedTransition[]
+): Promise<AutomatonPlacement | undefined> {
+    if (states.length === 0) {
+        return undefined;
+    }
+    // The drawing's inputs at a placement: the client's, from the same builder that bounds the drawing.
+    const inputsAt = (places: Map<string, { x: number; y: number }>) => automatonGeometryInputs(
+        states.map(state => ({ id: state.id, position: places.get(state.id), size: state.size, args: state.args })),
+        transitions
+    );
+    // Its transitions, which do not hang on where the states are (a stub names where it leads).
+    const { drawn } = inputsAt(new Map(states.map(state => [state.id, { x: 0, y: 0 }])));
+    const placed = states.map(state => ({
+        id: state.id,
+        width: state.size.width,
+        height: state.size.height,
+        initial: state.args?.[WorkflowDiagramMetadata.STATE_INITIAL] === true
+    }));
+    let best: { places: Map<string, { x: number; y: number }>; clutter: Clutter; spread: number } | undefined;
+    for (const spread of AUTOMATON_SPREADS) {
+        const laidOut = await elk.layout(automatonElkGraph(placed, drawn, spread));
+        const places = automatonPlaces(laidOut);
+        const { boxes, drawn: at } = inputsAt(places);
+        const clutter = automatonClutter(boxes, at);
+        if (best !== undefined && !lessCluttered(clutter, best.clutter)) {
+            break;
+        }
+        best = { places, clutter, spread };
+        if (clearEnough(clutter, at.length)) {
+            break;
+        }
+    }
+    for (const state of states) {
+        const place = best!.places.get(state.id);
+        if (place) {
+            state.position = place;
+        }
+    }
+    return { spread: best!.spread, clutter: best!.clutter, transitions: drawn.length };
+}

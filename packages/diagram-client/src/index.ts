@@ -34,6 +34,8 @@
 // ── Stock model + view classes (reuse/extend the stock elements) ──────────────
 export * from './model';
 export * from './views';
+// An automaton's states and transitions, for a product that registers its own views of them.
+export { StateNode, StateNodeView, TransitionEdge, TransitionEdgeView } from './automaton-views';
 
 // ── Composition seam ─────────────────────────────────────────────────────────
 // The container's context menu is drawn by the platform; paired with
@@ -213,7 +215,7 @@ export { renderFlowSymbol } from './flow-symbol-views';
 // The stock element types, for a product whose server builds stock nodes
 // (`stockNode`) and whose client binds their views beside its own, and the
 // CSS of its node families, for a page that is given none (a pane of its own).
-export { WorkflowDiagramTypes } from '@dialogram/shared';
+export { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 export { nodeFamilyCss } from './palette-icons';
 export {
     FlowSymbols,
