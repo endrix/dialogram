@@ -125,6 +125,49 @@ export function estimatePinLabelBox(
     return { width: size.width + slot, height: size.height, slot };
 }
 
+/** What a node whose flow runs down keeps in its body for its ports' names (`NODE_PORT_ROWS`). */
+export interface NodePortRows {
+    /** Under the header: the row of the inputs' names. */
+    top: number;
+    /** Under the lines: the row of the outputs' names, over the bottom edge. */
+    bottom: number;
+}
+
+/** The room `NODE_PORT_ROWS` gives, or none: a node whose ports are on its sides. */
+export function nodePortRowsOf(args: Record<string, unknown> | undefined): NodePortRows {
+    const rows = args?.[WorkflowDiagramMetadata.NODE_PORT_ROWS] as Partial<NodePortRows> | undefined;
+    return {
+        top: typeof rows?.top === 'number' ? rows.top : 0,
+        bottom: typeof rows?.bottom === 'number' ? rows.bottom : 0
+    };
+}
+
+/** The gap between two columns of ports on one edge, and at the ends of the edge. */
+const PORT_COLUMN_GAP_PX = 12;
+
+/**
+ * How wide an edge of a node must be for ports in columns `widths` wide (a
+ * port's name, or its dot): the columns, a gap between two, and the label
+ * padding at each end.
+ */
+export function portColumnsWidth(widths: readonly number[]): number {
+    if (widths.length === 0) {
+        return 0;
+    }
+    return widths.reduce((sum, width) => sum + width, 0) + PORT_COLUMN_GAP_PX * (widths.length - 1)
+        + 2 * WorkflowDiagramConstants.PORT_LABEL_PADDING_PX;
+}
+
+/** The middle of each column of `widths`, the columns centred on an edge `edgeWidth` long. */
+export function portColumnCentres(widths: readonly number[], edgeWidth: number): number[] {
+    let x = (edgeWidth - portColumnsWidth(widths)) / 2 + WorkflowDiagramConstants.PORT_LABEL_PADDING_PX;
+    return widths.map(width => {
+        const centre = x + width / 2;
+        x += width + PORT_COLUMN_GAP_PX;
+        return centre;
+    });
+}
+
 /**
  * How far a port's box sits above its row: a port's box is the row's height
  * (`PORT_HEIGHT_PX`) and sits on it; a taller one (a bus's dot) is centred on

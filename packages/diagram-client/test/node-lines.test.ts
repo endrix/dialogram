@@ -90,10 +90,13 @@ describe('the lines of a node', () => {
     });
 
     it('are drawn by the node view, the family’s mark centred in the body above them', () => {
-        expect(VIEWS).toContain('const openHeight = bodyHeight - nodeLinesHeight(lines);');
+        // At the bottom of the body, or above the outputs' names where the
+        // ports are on the top and the bottom (ports-down.test.ts).
+        expect(VIEWS).toContain('const linesBottom = bodyHeight - portRows.bottom;');
+        expect(VIEWS).toContain('const openHeight = linesBottom - nodeLinesHeight(lines);');
         // Under the header, as tall as the name's lines (header-name-lines.ts).
         expect(VIEWS).toContain('renderNodeCenterIcon(family, width, openHeight, headerH)');
-        expect(VIEWS).toContain('...renderNodeLines(lines, width, bodyHeight)');
+        expect(VIEWS).toContain('...renderNodeLines(lines, width, linesBottom, portRows.bottom === 0)');
     });
 
     it('have a quiet look of their own, for a product to colour by kind', () => {

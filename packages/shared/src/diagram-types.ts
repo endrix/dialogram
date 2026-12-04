@@ -675,6 +675,14 @@ export namespace WorkflowDiagramMetadata {
     /** On a node: what it says, wrapped (`string[]`, from `meta.summary`;
      *  node-summary.ts): a paragraph in its body, a code span in backticks. */
     export const NODE_SUMMARY = 'wf:nodeSummary';
+    /**
+     * On a node whose flow runs down (a product's node, `stockNode` with
+     * `direction: 'DOWN'`): its ports are on its top and bottom edges, and
+     * this is the room their names take in its body (`NodePortRows`), the
+     * inputs' under the header and the outputs' over the bottom edge. What
+     * the node says and its lines are drawn between the two.
+     */
+    export const NODE_PORT_ROWS = 'wf:nodePortRows';
     /** On the root: the links drawn only while one of their ends is selected
      *  (`SelectionLink[]`, from the edges a producer marks `meta.onSelection`). */
     export const SELECTION_LINKS = 'wf:selectionLinks';

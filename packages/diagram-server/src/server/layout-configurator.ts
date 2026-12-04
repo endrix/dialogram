@@ -10,7 +10,7 @@
 import { GGraph, GNode, GEdge, GPort, GLabel, GModelElement } from '@eclipse-glsp/server';
 import { AbstractLayoutConfigurator, LayoutOptions } from '@eclipse-glsp/layout-elk';
 import { injectable } from 'inversify';
-import { WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, normalizePortSide } from '@dialogram/shared';
+import { WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, normalizePortSide, verticalPortSide } from '@dialogram/shared';
 import { groupLayoutOptions } from '../model/group-edges';
 
 /** The margin a boundary node was placed in by its producer, when it was not left to its direction. */
@@ -375,10 +375,12 @@ export class WorkflowLayoutConfigurator extends AbstractLayoutConfigurator {
         // (`cal:portSide`, a bundle's `ready` beside its `valid`); this is the
         // side ELK routes to, so it has to be the one the anchor and the
         // glyph use, or a wire reaches the port from across its own node.
-        // Without one, the direction decides exactly as before.
+        // Without one, the direction decides exactly as before. A port on the
+        // top or the bottom (a node or a frame whose flow runs down) keeps it.
         const args = (port as any).args as Record<string, unknown> | undefined;
         const direction = args?.['cal:portDirection'] as string | undefined;
-        const side = normalizePortSide(args?.[WorkflowDiagramMetadata.PORT_SIDE]) ?? (direction === 'output' ? 'EAST' : 'WEST');
+        const side = verticalPortSide(args?.[WorkflowDiagramMetadata.PORT_SIDE])
+            ?? normalizePortSide(args?.[WorkflowDiagramMetadata.PORT_SIDE]) ?? (direction === 'output' ? 'EAST' : 'WEST');
 
         // A group's boundary port sits centred on the frame line, where the
         // edge crosses it, rather than outside it.

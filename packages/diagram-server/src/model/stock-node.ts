@@ -2,8 +2,9 @@
  * One node of the stock look, for a product whose server builds its own
  * model: the header in its family's colour with the node's name, the `+` of
  * a node that opens, the ports named on its sides (inputs on the left,
- * outputs on the right), its lines, and its type in italics under it, sized
- * as the stock views draw it.
+ * outputs on the right, or on the top and the bottom when the flow runs
+ * down), its lines, and its type in italics under it, sized as the stock
+ * views draw it.
  *
  * It is the graph source's own node (graph-gmodel-source.ts), built from a
  * document that holds that node alone, so a product draws its nodes as every
@@ -29,6 +30,13 @@ export interface StockNodeOptions {
     openable?: boolean;
     /** What the `+` says when pointed at, in place of "Open <name>" (`NODE_OPEN_TITLE`). */
     openTitle?: string;
+    /**
+     * Which way the flow runs where the node is drawn: across to the right
+     * (the default), its inputs on the left and its outputs on the right, or
+     * `'DOWN'`, its inputs on its top edge and its outputs on its bottom
+     * edge, each named in its body (`NODE_PORT_ROWS`).
+     */
+    direction?: 'RIGHT' | 'DOWN';
 }
 
 export interface StockNode {
@@ -56,7 +64,8 @@ const NOT_A_NODE: ReadonlySet<string> = new Set(['wf-input', 'wf-output', 'state
  * what it holds (`meta.inner`) is not: whether it opens is `openable`, and it
  * is always drawn closed. Its `scope` is not read. Each port is drawn as
  * itself, an input on the left and an output on the right, as a frame's pins
- * are (`framePin`): its `side`, `group`, `bus` and `busMember` are not read.
+ * are (`framePin`), or on the top and the bottom (`direction`): its `side`,
+ * `group`, `bus` and `busMember` are not read.
  * A kind the graph source draws as something other than a node (a boundary,
  * a state, a frame, a branch, a loop) is refused.
  */
@@ -91,7 +100,7 @@ export function stockNode(node: PyGraphNode, options: StockNodeOptions = {}): St
         nodeFamilies: options.nodeFamilies,
         headerWrap: options.headerWrap
     });
-    const drawn = (source.transform(doc, { oneNode: true }).graph.children ?? [])
+    const drawn = (source.transform(doc, { oneNode: true, flowDown: options.direction === 'DOWN' }).graph.children ?? [])
         .find((child): child is GNode => child.type.startsWith('node:') && child.args?.[WorkflowDiagramMetadata.GRAPH_NODE_ID] === node.id);
     if (!drawn) {
         throw new Error(`stockNode: no node was built for ${node.id}`);
