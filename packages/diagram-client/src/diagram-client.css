@@ -1053,11 +1053,15 @@ body.vscode-high-contrast-light .node-center-image-light {
     cursor: pointer;
 }
 
+/* The label is what selects a transition: its box takes the pointer itself,
+   in a product whose edges take none (mlir-viewer's draw an open state
+   machine's transitions in a frame). */
 .workflow-edge.transition-edge .transition-label-box {
     fill: var(--vscode-editor-background, #1e1e1e);
     fill-opacity: 0.85;
     stroke: transparent;
     stroke-width: 1px;
+    pointer-events: all;
 }
 
 .workflow-edge.transition-edge.hover .transition-label-box {
