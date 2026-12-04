@@ -104,5 +104,7 @@ describe('the node toggle', () => {
         const barrel = readFileSync(path.resolve(here, '../src/index.ts'), 'utf8');
         expect(barrel).toContain("export { bindNodeOpenToggle, bindToggleAnchor, nodeOpenToggleModule } from './node-open-toggle.module';");
         expect(barrel).toContain("export { NodeOpenToggleMouseListener } from './node-open-toggle';");
+        // And the operation, which a page with no server answers in the client.
+        expect(barrel).toContain("export { ToggleNodeOpenOperation } from '@dialogram/shared';");
     });
 });

@@ -8,7 +8,10 @@ import type { Action } from '@eclipse-glsp/server';
  * its inner nodes; its edges run to the inner pins they reach. Closed, it is
  * the node again. Whether a node is open is how the reader has arranged the
  * diagram, so the server keeps it in the layout file with the open bundles
- * (`portBuses`), under the node's key and the reserved name `OPEN`.
+ * (`portBuses`), under the node's key and the reserved name
+ * `ToggleNodeOpenOperation.OPEN` (`'*'`), or `CLOSED` (`'!'`) for a node its
+ * producer draws open. A product that keeps open nodes itself (mlir-viewer)
+ * answers the operation and keeps them as it likes.
  */
 export namespace ToggleNodeOpenOperation {
     export const KIND = 'dialogram.toggleNodeOpen';
