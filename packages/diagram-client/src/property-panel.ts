@@ -28,6 +28,7 @@ import { AnnotationEditor } from './annotation-editor';
 import { lastPerKey } from './contributions';
 import { NodeSectionContribution, type NodeInfoRow, type NodeSectionContext } from './node-section';
 import { createPropertySection, shortenPath } from './property-section';
+import { readPanelFolds, restorePanelFolds } from './panel-folds';
 import { isReadOnlyView } from './read-only-view';
 import { elementPanelSignature, networkPanelSignature } from './panel-signature';
 import { DiagramSurfaceHost, SURFACE_MOUNTED_EVENT, type SurfaceSelectionCause } from './diagram-surface-host';
@@ -416,7 +417,16 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             return;
         }
 
+        // What the reader opened and folded stays so (panel-folds.ts), and so
+        // does where they had scrolled to.
+        const content = document.getElementById('property-content');
+        const folds = content ? readPanelFolds(content) : undefined;
+        const scrolled = content?.scrollTop ?? 0;
         this.updateContent(element, { requestAgentDiscovery: false });
+        if (content && folds) {
+            restorePanelFolds(content, folds);
+            content.scrollTop = scrolled;
+        }
     }
 
     /**
@@ -572,9 +582,21 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             if (this.chrome.lastSelectedElement?.id === element.id) {
                 this.chrome.lastSelectedElement = element;
             }
+            // The same card drawn again keeps what the reader opened and folded:
+            // the element's, or its node's for a port renamed (the card was its
+            // node's already).
+            const folds = element.id === shown.id || element.id === shown.fallbackId ? readPanelFolds(content) : undefined;
             this.updateContent(element, { requestAgentDiscovery: false });
+            if (folds) {
+                restorePanelFolds(content, folds);
+            }
         } else {
+            // The network's panel drawn again keeps them too.
+            const folds = shown.id === undefined ? readPanelFolds(content) : undefined;
             this.showNoSelection();
+            if (folds) {
+                restorePanelFolds(content, folds);
+            }
         }
         content.scrollTop = scrolled;
         return true;
