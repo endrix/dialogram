@@ -1,6 +1,6 @@
 import type { StorageRuntimeOptions } from '../server/storage-runtime-options';
-import { parseBadgesMeta, parseFactsMeta, parseLinesMeta, parseViewsMeta, type UnitBadge } from '../server/graph-load-request-options';
-import { BoundaryPortGeometry, estimatePinLabelSize, estimateTextSize, headerHeight, headerLines, headerTextWidth, isBoundaryNodeType, summaryHeight, summaryLines, summaryWidth, portLabelSlot, SymbolGeometry, textColumns, WorkflowDiagramCss, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, normalizePortSide, portSide, portColumnCentres, portColumnsWidth, portLabelX, portLabelY, portRowOffset, stateSize, ToggleNodeOpenOperation, transitionLabelWidth, transitionLabelsOf, viewCreatesOf, viewEditsOf, type PortSide, type StateStep, type SelectionLink, type SymbolKind } from '@dialogram/shared';
+import { parseBadgesMeta, parseBodyMeta, parseFactsMeta, parseLinesMeta, parseViewsMeta, type UnitBadge } from '../server/graph-load-request-options';
+import { BoundaryPortGeometry, estimatePinLabelSize, estimateTextSize, headerHeight, headerLines, headerTextWidth, isBoundaryNodeType, summaryHeight, summaryLines, summaryWidth, portLabelSlot, SymbolGeometry, textColumns, WorkflowDiagramCss, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, normalizePortSide, portSide, portColumnCentres, portColumnsWidth, portLabelX, portLabelY, portRowOffset, stateSize, ToggleNodeOpenOperation, transitionLabelWidth, transitionLabelsOf, viewCreatesOf, viewEditsOf, type NodeBody, type PortSide, type StateStep, type SelectionLink, type SymbolKind } from '@dialogram/shared';
 import { normalizeViewOptionGroups, VIEW_OPTIONS_ARG } from '@dialogram/shared';
 import { nodeFamilyName, resolveNodeFamily } from '@dialogram/shared';
 import { isBoundaryNodeKind } from '@dialogram/shared';
@@ -568,7 +568,21 @@ export class GraphGModelSource {
                 const w = labelOf(p).boxWidth;
                 if (w > maxOutputLabelW) maxOutputLabelW = w;
             }
-            const labelRequiredWidth = portW + labelGap + labelPad + maxInputLabelW + centreGap + maxOutputLabelW + labelPad + labelGap + portW;
+            // The lines a producer puts in the node's middle (`meta.body`,
+            // node-body.ts): a column between the inputs' names and the
+            // outputs' (under and over them where the flow runs down), in
+            // the fixed-width font of a node's lines. The node is wider
+            // between its names by them, or taller. A symbol, a frame and a
+            // state have no middle for them.
+            const bodyLines = symbolKind || node.kind === 'if' || node.kind === 'loop' || node.kind === 'state'
+                ? [] : parseBodyMeta(node.meta?.['body']);
+            const bodyWidth = bodyLines.length === 0 ? 0
+                : estimateTextSize('x', WorkflowDiagramConstants.NODE_LINE_FONT_SIZE_PX).width * Math.max(...bodyLines.map(line => textColumns(line.text)));
+            const bodyHeight = bodyLines.length * WorkflowDiagramConstants.NODE_LINE_HEIGHT_PX;
+            const bodyAsk = bodyLines.length === 0 ? 0 : bodyWidth + 2 * WorkflowDiagramConstants.NODE_LINE_PADDING_PX;
+            const inputsInset = portW + labelGap + labelPad + maxInputLabelW;
+            const outputsInset = maxOutputLabelW + labelPad + labelGap + portW;
+            const labelRequiredWidth = inputsInset + Math.max(centreGap, bodyAsk) + outputsInset;
             // The badges share the header with the name, right-aligned, so
             // the node must be wide enough for both or the badges cover the
             // name's tail. Their widths follow the client's drawing: text at
@@ -633,7 +647,7 @@ export class GraphGModelSource {
             const portsWidth = columnWidths
                 ? Math.max(portColumnsWidth(columnWidths[0]), portColumnsWidth(columnWidths[1]))
                 : labelRequiredWidth;
-            const room = Math.max(defaultWidth, portsWidth, linesWidth, summaryAsk) - headerChrome;
+            const room = Math.max(defaultWidth, portsWidth, linesWidth, summaryAsk, bodyAsk) - headerChrome;
             const nodeWrap = node.meta?.['headerWrap'];
             const wraps = typeof nodeWrap === 'boolean' ? nodeWrap : this.storageOptions?.headerWrap !== false;
             const nameLines = wraps && !symbolKind && !framed && node.kind !== 'state'
@@ -661,10 +675,17 @@ export class GraphGModelSource {
             // A node with lines and no ports (a declaration: a variable and
             // its value, a function and its parameters) has no port area to
             // keep: it is its header and its lines. Or its paragraph.
-            const portless = maxPorts === 0 && (lines.length > 0 || summaryAsk > 0) && !framed;
-            const nodeWidth = Math.max(defaultWidth, portsWidth, headerLabelW, linesWidth, summaryAsk);
+            const portless = maxPorts === 0 && (lines.length > 0 || summaryAsk > 0 || bodyLines.length > 0) && !framed;
+            const nodeWidth = Math.max(defaultWidth, portsWidth, headerLabelW, linesWidth, summaryAsk, bodyAsk);
             const summary = summaryText ? summaryLines(summaryText, nodeWidth) : [];
-            const portRows = down ? portNameRows(inputs, outputs, labelOf, summary.length > 0 || linesHeight > 0) : undefined;
+            const portRows = down ? portNameRows(inputs, outputs, labelOf, summary.length > 0 || linesHeight > 0 || bodyLines.length > 0) : undefined;
+            const areaPad = WorkflowDiagramConstants.PORT_AREA_PADDING_PX;
+            // The node without its paragraph, its lines and its type under
+            // it: its header, its ports' rows and its middle.
+            const areaHeight = portRows ? headerH + portRows.top + bodyHeight + portRows.bottom
+                : portless ? headerH + (bodyLines.length > 0 ? bodyHeight + 2 * areaPad : 0)
+                    : bodyLines.length > 0 ? Math.max(minHeight, requiredHeight, headerH + bodyHeight + 2 * areaPad)
+                        : summary.length > 0 ? requiredHeight : Math.max(minHeight, requiredHeight);
             const size = symbolKind
                 ? SymbolGeometry.size(symbolKind, rowInputs.length, outputs.length,
                     symbolKind === 'register' ? SymbolGeometry.registerBodyWidth(pinNameWidth(rowInputs), pinNameWidth(outputs))
@@ -676,9 +697,7 @@ export class GraphGModelSource {
                     // The lines are under what the node is without them, so
                     // its ports and its family's mark keep their room. A
                     // paragraph takes the mark's place, under the ports.
-                    height: (portRows ? headerH + portRows.top + portRows.bottom
-                        : portless ? headerH : summary.length > 0 ? requiredHeight : Math.max(minHeight, requiredHeight))
-                        + summaryHeight(summary.length) + linesHeight + footerReserve
+                    height: areaHeight + summaryHeight(summary.length) + linesHeight + footerReserve
                 };
             // Where each port's column is, on its edge, by its place on it: the columns centred.
             const columnsAt = columnWidths?.map(widths => portColumnCentres(widths, size.width));
@@ -719,6 +738,20 @@ export class GraphGModelSource {
             }
             if (!listRow && summary.length > 0) {
                 gnode.args![WorkflowDiagramMetadata.NODE_SUMMARY] = summary;
+            }
+            if (!listRow && !isState && bodyLines.length > 0) {
+                // Under the inputs' names where the flow runs down; else
+                // centred in the height of the ports' rows, between the names.
+                const nodeBody: NodeBody = portRows
+                    ? { lines: bodyLines, top: headerH + portRows.top, left: 0, right: 0, width: bodyWidth }
+                    : {
+                          lines: bodyLines,
+                          top: headerH + (areaHeight - headerH - bodyHeight) / 2,
+                          left: maxPorts === 0 ? 0 : inputsInset,
+                          right: maxPorts === 0 ? 0 : outputsInset,
+                          width: bodyWidth
+                      };
+                gnode.args![WorkflowDiagramMetadata.NODE_BODY] = nodeBody as any;
             }
             if (isState && node.meta?.['initial'] === true) {
                 gnode.args![WorkflowDiagramMetadata.STATE_INITIAL] = true;

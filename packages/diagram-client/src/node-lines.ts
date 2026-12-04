@@ -22,11 +22,18 @@ const INSET_PX = 1;
 /** The body's corner radius, less the inset. */
 const CORNER_PX = 3;
 
+/** What a line's kind must be to be a class (`node-line-<kind>`), as the server checks it. */
+const CLASS_NAME = /^[a-z][a-z0-9-]*$/;
+
 /** The lines of a node; none for a node without, or with something else in their place. */
 export function nodeLinesOf(node: { args?: Record<string, unknown> }): NodeLine[] {
     const raw = node.args?.[WorkflowDiagramMetadata.NODE_LINES];
+    // A kind is a class of the line's band and text: none that is no class
+    // name (a product's own model is not checked by the server).
     return Array.isArray(raw)
-        ? raw.filter((line): line is NodeLine => !!line && typeof (line as NodeLine).text === 'string')
+        ? raw
+              .filter((line): line is NodeLine => !!line && typeof (line as NodeLine).text === 'string')
+              .map(line => (line.kind === undefined || CLASS_NAME.test(line.kind) ? line : { text: line.text }))
         : [];
 }
 

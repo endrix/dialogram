@@ -8,6 +8,15 @@ platform API version.
 
 ### Added
 
+- **Lines in a node's middle** (`meta.body`): a column centred between the
+  names of its inputs and of its outputs (under the inputs' and over the
+  outputs' where the flow runs down), its lines from its left edge, in the
+  fixed-width font of a node's lines, in the place of the family's mark. The
+  node is wider between its names by the column, and taller when the column
+  has more lines than the node has rows. A long line is broken onto the next
+  after a space or a comma rather than cut, up to `NODE_BODY_MAX_LINES`, the
+  last ending in an ellipsis. A line's kind is the product's to colour
+  (`text.node-body-text.node-body-<kind>`).
 - **The stock node and frame for a product's own server** (`stockNode`,
   `stockFrame` and `framePin` from `@dialogram/diagram-server`). A product
   that builds its own model draws a node as every producer's is drawn: the

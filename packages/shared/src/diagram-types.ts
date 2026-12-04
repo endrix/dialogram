@@ -675,6 +675,10 @@ export namespace WorkflowDiagramMetadata {
     /** On a node: what it says, wrapped (`string[]`, from `meta.summary`;
      *  node-summary.ts): a paragraph in its body, a code span in backticks. */
     export const NODE_SUMMARY = 'wf:nodeSummary';
+    /** On a node: the lines a producer puts in its middle (`NodeBody`, from
+     *  `meta.body`; node-body.ts): a column between the inputs' names and
+     *  the outputs', their text drawn only close in. */
+    export const NODE_BODY = 'wf:nodeBody';
     /**
      * On a node whose flow runs down (a product's node, `stockNode` with
      * `direction: 'DOWN'`): its ports are on its top and bottom edges, and
