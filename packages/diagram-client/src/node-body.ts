@@ -7,8 +7,9 @@
  * The server sizes the node for them and says where the column is
  * (graph-gmodel-source.ts): the node is wider between its names by the
  * column, or taller when the column has more lines than the node has rows.
- * Each line is centred in the room between the names, in the fixed-width
- * font of a node's lines; a line's kind is the product's to colour
+ * The column is centred in the room between the names, its lines starting
+ * at its left edge (a value broken onto several reads as one), in the
+ * fixed-width font of a node's lines; a line's kind is the product's to colour
  * (`node-body-<kind>`). The text is detail (zoom-detail.ts): drawn only close
  * in. The lines take the place of the family's mark.
  */
@@ -36,7 +37,8 @@ export function renderNodeBody(body: NodeBody | undefined, width: number): VNode
         return [];
     }
     const lineHeight = WorkflowDiagramConstants.NODE_LINE_HEIGHT_PX;
-    const centre = body.left + (width - body.left - body.right) / 2;
+    // The column centred in the room between the names, its lines from its left edge.
+    const start = body.left + (width - body.left - body.right - body.width) / 2;
     return body.lines.map((line, index) => svg('text', {
         class: {
             'node-body-text': true,
@@ -44,9 +46,9 @@ export function renderNodeBody(body: NodeBody | undefined, width: number): VNode
             ...(line.kind ? { [`node-body-${line.kind}`]: true } : {})
         },
         attrs: {
-            x: centre,
+            x: start,
             y: body.top + index * lineHeight + lineHeight / 2,
-            'text-anchor': 'middle',
+            'text-anchor': 'start',
             'dominant-baseline': 'central'
         }
     }, line.text));

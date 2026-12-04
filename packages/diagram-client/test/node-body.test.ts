@@ -34,16 +34,18 @@ describe('the lines in the middle of a node', () => {
         expect(nodeBodyOf({})).toBeUndefined();
     });
 
-    it('are a text each, centred between the names, a line apart from the top the server gave', () => {
+    it('are a text each, from the left of a column centred between the names, a line apart from the top the server gave', () => {
         const drawn = renderNodeBody({ lines: [{ text: 'predicate ult', kind: 'attr' }, { text: 'value 0' }], top: 40, left: 30, right: 20, width: 78 }, 210);
 
         expect(drawn).toHaveLength(2);
         const [first, second] = drawn;
         expect(classesOf(first)).toMatchObject({ 'node-body-text': true, 'node-body-attr': true, [ZOOM_TEXT_CLASSES.detail]: true });
         expect(classesOf(second)['node-body-attr']).toBeUndefined();
-        // Centred in the 160 px between 30 px from the left and 20 from the right.
-        expect(attrsOf(first).x).toBe(30 + 160 / 2);
-        expect(attrsOf(first)['text-anchor']).toBe('middle');
+        // A column 78 px wide centred in the 160 px between 30 px from the
+        // left and 20 from the right, every line from its left edge.
+        expect(attrsOf(first).x).toBe(30 + (160 - 78) / 2);
+        expect(attrsOf(second).x).toBe(attrsOf(first).x);
+        expect(attrsOf(first)['text-anchor']).toBe('start');
         expect(attrsOf(first).y).toBe(40 + LINE / 2);
         expect(attrsOf(second).y).toBe(40 + LINE + LINE / 2);
         expect(textOf(first)).toBe('predicate ult');
@@ -55,9 +57,9 @@ describe('the lines in the middle of a node', () => {
         expect(VIEWS).toMatch(/const marked = summary\.length === 0 && !middle;/);
     });
 
-    it('are styled centred in the fixed-width font, with no pointer of their own', () => {
+    it('are styled from the left in the fixed-width font, with no pointer of their own', () => {
         const rule = CSS.match(/\.sprotty text\.node-body-text \{[^}]*\}/)?.[0] ?? '';
-        expect(rule).toContain('text-anchor: middle');
+        expect(rule).toContain('text-anchor: start');
         expect(rule).toContain('--vscode-editor-font-family');
         expect(rule).toContain('pointer-events: none');
     });
