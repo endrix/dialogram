@@ -684,7 +684,7 @@ export class GraphGModelSource {
             // it: its header, its ports' rows and its middle.
             const areaHeight = portRows ? headerH + portRows.top + bodyHeight + portRows.bottom
                 : portless ? headerH + (bodyLines.length > 0 ? bodyHeight + 2 * areaPad : 0)
-                    : bodyLines.length > 0 ? Math.max(requiredHeight, headerH + bodyHeight + 2 * areaPad)
+                    : bodyLines.length > 0 ? Math.max(minHeight, requiredHeight, headerH + bodyHeight + 2 * areaPad)
                         : summary.length > 0 ? requiredHeight : Math.max(minHeight, requiredHeight);
             const size = symbolKind
                 ? SymbolGeometry.size(symbolKind, rowInputs.length, outputs.length,

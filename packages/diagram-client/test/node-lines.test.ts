@@ -32,6 +32,8 @@ describe('the lines of a node', () => {
         expect(nodeLinesOf({ args: { [WorkflowDiagramMetadata.NODE_LINES]: [null, 'x', { kind: 'guard' }, { text: 'kept' }] } })).toEqual([{ text: 'kept' }]);
         expect(nodeLinesOf({ args: { [WorkflowDiagramMetadata.NODE_LINES]: 'x > 3' } })).toEqual([]);
         expect(nodeLinesOf({})).toEqual([]);
+        // A kind that is no class name is dropped, the line kept.
+        expect(nodeLinesOf({ args: { [WorkflowDiagramMetadata.NODE_LINES]: [{ text: 'x', kind: 'a b' }] } })).toEqual([{ text: 'x' }]);
     });
 
     it('are a band and a text each, stacked at the bottom of the body', () => {

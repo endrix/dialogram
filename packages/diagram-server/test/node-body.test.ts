@@ -45,13 +45,15 @@ describe('lines in the middle of a node', () => {
         expect(node.args?.[WorkflowDiagramMetadata.NODE_LINES]).toBeUndefined();
     });
 
-    it('widen the node between its names by the column, not taller while the rows hold it', () => {
+    it('widen the node between its names by the column, as tall while the rows hold it', () => {
         const plain = nodeFor(undefined, io(2, 2));
         const text = 'overflowFlags #arith.overflow<none>';
         const one = nodeFor({ body: [text] }, io(2, 2));
         const body = bodyOf(one)!;
 
-        expect(one.size!.height).toBeLessThanOrEqual(plain.size!.height);
+        // As tall as the same node without, the least a node is included.
+        expect(one.size!.height).toBe(plain.size!.height);
+        expect(nodeFor({ body: ['x'] }, io(1, 1)).size!.height).toBe(nodeFor(undefined, io(1, 1)).size!.height);
         // The room between the names holds the column and its padding.
         expect(one.size!.width - body.left - body.right).toBeGreaterThanOrEqual(COLUMN * text.length + 2 * PAD);
         expect(one.size!.width).toBeGreaterThan(plain.size!.width);
@@ -82,6 +84,13 @@ describe('lines in the middle of a node', () => {
         const cut = bodyOf(nodeFor({ body: many }))!.lines;
         expect(cut).toHaveLength(WorkflowDiagramConstants.NODE_BODY_MAX_LINES);
         expect(cut[cut.length - 1].text).toBe(`attr${WorkflowDiagramConstants.NODE_BODY_MAX_LINES - 1} ${WorkflowDiagramConstants.NODE_BODY_MAX_LINES - 1}…`);
+        // Twelve lines and nothing more to say: no ellipsis for blank padding.
+        const twelve = Array.from({ length: WorkflowDiagramConstants.NODE_BODY_MAX_LINES }, (_, k) => `a${k}`);
+        const padded = bodyOf(nodeFor({ body: [...twelve, '', null, '   '] }))!.lines;
+        expect(padded.map(line => line.text)).toEqual(twelve);
+        // Read up to a bound that would split a character: not through it.
+        const split = bodyOf(nodeFor({ body: [`${'x'.repeat(4 * 12 * 48 - 1)}😀 tail`] }))!.lines;
+        expect(split.map(line => line.text).join('')).not.toMatch(/[\ud800-\udbff](?![\udc00-\udfff])/);
         // A value of a million characters is read no further than drawn.
         const huge = bodyOf(nodeFor({ body: [`value dense<[${'1, '.repeat(400_000)}1]>`] }))!.lines;
         expect(huge).toHaveLength(WorkflowDiagramConstants.NODE_BODY_MAX_LINES);

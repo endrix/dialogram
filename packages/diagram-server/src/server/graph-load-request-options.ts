@@ -294,7 +294,9 @@ export function parseBodyMeta(raw: unknown): NodeLine[] {
         if (typeof text !== 'string') {
             continue;
         }
-        const whole = text.slice(0, bound).replace(NOT_FOR_A_LINE, ' ').replace(/\s+/g, ' ').trim();
+        // Read up to the bound, not through a character the bound would split.
+        const head = text.length > bound ? text.slice(0, bound).replace(/[\ud800-\udbff]$/, '') : text;
+        const whole = head.replace(NOT_FOR_A_LINE, ' ').replace(/\s+/g, ' ').trim();
         if (whole === '') {
             continue;
         }

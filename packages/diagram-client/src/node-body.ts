@@ -10,7 +10,7 @@
  * The column is centred in the room between the names, its lines starting
  * at its left edge (a value broken onto several reads as one), in the
  * fixed-width font of a node's lines; a line's kind is the product's to colour
- * (`node-body-<kind>`). The text is detail (zoom-detail.ts): drawn only close
+ * (`text.node-body-text.node-body-<kind>`). The text is detail (zoom-detail.ts): drawn only close
  * in. The lines take the place of the family's mark.
  */
 import type { VNode } from 'snabbdom';
@@ -18,13 +18,19 @@ import { svg } from '@eclipse-glsp/client';
 import { WorkflowDiagramConstants, WorkflowDiagramMetadata, type NodeBody, type NodeLine } from '@dialogram/shared';
 import { ZOOM_TEXT_CLASSES } from './zoom-detail';
 
+/** What a line's kind must be to be a class (`node-body-<kind>`), as the server checks it. */
+const CLASS_NAME = /^[a-z][a-z0-9-]*$/;
+
 /** The lines in a node's middle and their place; none for a node without. */
 export function nodeBodyOf(node: { args?: Record<string, unknown> }): NodeBody | undefined {
     const raw = node.args?.[WorkflowDiagramMetadata.NODE_BODY] as Partial<NodeBody> | undefined;
     if (!raw || !Array.isArray(raw.lines)) {
         return undefined;
     }
-    const lines = raw.lines.filter((line): line is NodeLine => !!line && typeof (line as NodeLine).text === 'string');
+    // A kind is a class of the line's text: none that is no class name.
+    const lines = raw.lines
+        .filter((line): line is NodeLine => !!line && typeof (line as NodeLine).text === 'string')
+        .map(line => (line.kind === undefined || CLASS_NAME.test(line.kind) ? line : { text: line.text }));
     const at = (value: unknown): number => (typeof value === 'number' && Number.isFinite(value) ? value : 0);
     return lines.length === 0
         ? undefined

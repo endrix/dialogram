@@ -30,6 +30,9 @@ describe('the lines in the middle of a node', () => {
         expect(nodeBodyOf({ args: { [WorkflowDiagramMetadata.NODE_BODY]: { lines: [null, { text: 'kept' }], top: 'x' } } }))
             .toEqual({ lines: [{ text: 'kept' }], top: 0, left: 0, right: 0, width: 0 });
         expect(nodeBodyOf({ args: { [WorkflowDiagramMetadata.NODE_BODY]: { lines: [] } } })).toBeUndefined();
+        // A kind that is no class name is dropped, the line kept.
+        expect(nodeBodyOf({ args: { [WorkflowDiagramMetadata.NODE_BODY]: { lines: [{ text: 'x', kind: 'attr changed' }] } } })!.lines)
+            .toEqual([{ text: 'x' }]);
         expect(nodeBodyOf({ args: { [WorkflowDiagramMetadata.NODE_BODY]: 'value 0' } })).toBeUndefined();
         expect(nodeBodyOf({})).toBeUndefined();
     });
