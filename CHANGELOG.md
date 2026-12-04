@@ -20,6 +20,16 @@ platform API version.
   node (a boundary, a state, a branch, a loop) is refused.
 - **What a node's `+` says when pointed at** (`wf:openTitle`), where the
   producer has more to say than "Open <name>".
+- **A frame and its toggle for a product's own server and client.**
+  `settleFrames`, `isUnwiredPin` and `placeUnwiredPins` from
+  `@dialogram/diagram-server`: a product with a layout engine of its own
+  keeps room in a frame for its pins' names, and places the pins no edge
+  ends on itself, as the stock engine does. `nodeOpenToggleModule` (and
+  `bindNodeOpenToggle`, `bindToggleAnchor`, `NodeOpenToggleMouseListener`)
+  from `@dialogram/diagram-client`: the `+` and `−` of a node that opens in
+  place, and the anchor that keeps it still, for a product that composes
+  its own client without the stock features. The stock features bind the
+  same, once when both are loaded; the bus toggle stays with them.
 - **A product's own panel answers a diagram export**
   (`answerDiagramExport` and `DiagramExportHost` from
   `@dialogram/extension-core`). A panel that draws diagrams with the
