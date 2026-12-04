@@ -10,9 +10,10 @@
  *  2. the user's connectors file, under `$XDG_CONFIG_HOME` (`~/.config`),
  *     adding or overriding;
  *  3. the workspace's connectors file, under the project root (the first
- *     directory up with a `pyproject.toml` or a `.git`), overriding both.
+ *     directory up with a `pyproject.toml` or a `.git`), overriding both,
+ *     when the product names one.
  *
- * The product names the two files ({@link AcpConnectorConfig.files}), since
+ * The product names the files ({@link AcpConnectorConfig.files}), since
  * they are its runtime's. One TOML table per connector: `command` (split as
  * a shell would), `model`, `mode`, `http_api`, `env`.
  */
@@ -26,7 +27,7 @@ import { parseTomlSubset, type TomlTable, type TomlValue } from "./toml-subset.j
 /**
  * A product's declaration on its chat config: the setting, under the
  * profile's settings namespace, naming the chat's connector (user level,
- * workspace override), and the runtime's two connectors files. Empty, or
+ * workspace override), and the runtime's connectors files. Empty, or
  * `opencode`, is the chat's own default.
  */
 export interface AcpConnectorConfig {
@@ -40,7 +41,13 @@ export interface AcpConnectorConfig {
 
 export interface AcpConnectorFiles {
     user: string;
-    workspace: string;
+    /**
+     * Left out (or empty), no workspace file is read, whatever folder the
+     * chat starts in: the connectors are the known ones and the user's file.
+     * For a product that opens files from anywhere, such as a viewer, where a
+     * file's own folder must not be able to bring a connector or replace one.
+     */
+    workspace?: string;
 }
 
 export interface AcpConnectorInfo {
@@ -76,11 +83,13 @@ export const KNOWN_CONNECTORS: Readonly<Record<string, { command: string; httpAp
 };
 
 export interface LoadAcpConnectorsOptions {
-    /** The runtime's two connectors files, relative ({@link AcpConnectorFiles}). */
+    /** The runtime's connectors files, relative ({@link AcpConnectorFiles}). */
     files: AcpConnectorFiles;
     /** Where the workspace file is looked for: the source file's directory. */
     workspaceDir: string;
-    /** Overrides, for tests: the two files resolved, and the PATH to probe. */
+    /** Overrides, for tests: the two files resolved, and the PATH to probe.
+     *  `workspaceFile` stands for the declared workspace file, so it is not
+     *  read when the declaration names none. */
     userFile?: string;
     workspaceFile?: string;
     pathDirs?: string[];
@@ -126,8 +135,8 @@ export function workspaceDirFor(sourcePath: string): string {
 
 /**
  * Every connector a workspace sees: discovered, then the user's file, then
- * the workspace's, later ones overriding earlier ones by name. Throws on a
- * file that does not parse, naming it.
+ * the workspace's when the declaration names one, later ones overriding
+ * earlier ones by name. Throws on a file that does not parse, naming it.
  */
 export function loadAcpConnectors(options: LoadAcpConnectorsOptions): AcpConnectorInfo[] {
     const pathDirs = options.pathDirs ?? defaultPathDirs();
@@ -144,7 +153,9 @@ export function loadAcpConnectors(options: LoadAcpConnectorsOptions): AcpConnect
     for (const [name, table] of readConnectorsFile(userFile)) {
         found.set(name, fromTable(name, table, "user", found.get(name), userFile, pathDirs));
     }
-    const wsFile = options.workspaceFile ?? workspaceConnectorsFile(workspaceRoot(options.workspaceDir), options.files.workspace);
+    const wsFile = options.files.workspace
+        ? options.workspaceFile ?? workspaceConnectorsFile(workspaceRoot(options.workspaceDir), options.files.workspace)
+        : undefined;
     for (const [name, table] of readConnectorsFile(wsFile)) {
         found.set(name, fromTable(name, table, "workspace", found.get(name), wsFile!, pathDirs));
     }
@@ -187,7 +198,8 @@ export type AcpConnectorChange = "setting" | "file";
 /**
  * Call `listener` when what decides the chat's agent may have changed: the
  * setting naming the connector (`<namespace>.<settingKey>`, at any scope), or
- * a connectors file (the user's, or a workspace's), written, made or removed.
+ * a connectors file (the user's, or a workspace's when the declaration names
+ * one), written, made or removed.
  */
 export function watchAcpConnectorChoice(
     settingsNamespace: string,
@@ -206,7 +218,7 @@ export function watchAcpConnectorChoice(
     const watchers = [
         // Outside every workspace folder: watched by its folder and name.
         vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(path.dirname(userFile)), path.basename(userFile))),
-        vscode.workspace.createFileSystemWatcher(`**/${config.files.workspace}`),
+        ...(config.files.workspace ? [vscode.workspace.createFileSystemWatcher(`**/${config.files.workspace}`)] : []),
     ];
     const fileChanged = () => listener("file");
     for (const watcher of watchers) {
@@ -243,7 +255,9 @@ export function resolveChatAgent(name: string, connectors: AcpConnectorInfo[] | 
     const found = connectors.find((c) => c.name === wanted);
     if (!found) {
         const known = connectors.map((c) => c.name).join(", ") || "none";
-        const where = files ? `; declare it in ${userConnectorsFile(files.user)} or the workspace's ${files.workspace}` : "";
+        const where = files
+            ? `; declare it in ${userConnectorsFile(files.user)}${files.workspace ? ` or the workspace's ${files.workspace}` : ""}`
+            : "";
         throw new Error(`ACP connector "${wanted}" is not known (known: ${known})${where}`);
     }
     if (!found.available) {
