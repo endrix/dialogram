@@ -1564,6 +1564,17 @@ body.vscode-high-contrast-light .node-center-image-light {
     pointer-events: none;
 }
 
+/* The lines in a node's middle (`meta.body`, node-body.ts): a column between
+   its inputs' names and its outputs', centred, in the font of a node's lines.
+   The text is `zoom-detail`: drawn only close in. */
+.sprotty text.node-body-text {
+    fill: var(--vscode-descriptionForeground, #8b8b8b);
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 10px;
+    text-anchor: middle;
+    pointer-events: none;
+}
+
 /* What a node says (`meta.summary`, node-summary.ts): a paragraph in its
    body, in the UI font at SUMMARY_FONT_SIZE_PX, a code span in the editor's.
    The text is `zoom-detail`: drawn only close in. */

@@ -227,6 +227,91 @@ export function parseLinesMeta(raw: unknown): NodeLine[] {
     return out;
 }
 
+/**
+ * `text` broken into no more than `limit` lines of at most `max` columns:
+ * after the last space or comma that fits, or, in a word longer than a line,
+ * at the column; `more` when that did not hold all of it. A wide character
+ * takes two columns and is never split. One pass over what is drawn, however
+ * long `text` is.
+ */
+function wrapToColumns(text: string, max: number, limit: number): { lines: string[]; more: boolean } {
+    const lines: string[] = [];
+    let start = 0;
+    while (start < text.length && lines.length < limit) {
+        let columns = 0;
+        let at = start;
+        let lastBreak = -1;
+        while (at < text.length) {
+            const char = String.fromCodePoint(text.codePointAt(at)!);
+            const width = charColumns(char);
+            if (columns + width > max) {
+                break;
+            }
+            columns += width;
+            at += char.length;
+            if (char === ' ' || char === ',') {
+                lastBreak = at;
+            }
+        }
+        const end = at >= text.length ? at : lastBreak > start ? lastBreak : Math.max(at, start + 1);
+        lines.push(text.slice(start, end).trimEnd());
+        start = end;
+        while (text[start] === ' ') {
+            start++;
+        }
+    }
+    return { lines, more: start < text.length };
+}
+
+/**
+ * `meta.body` as the producer wrote it, as `meta.lines` is
+ * (`parseLinesMeta`), but a line too long for a node is broken onto the
+ * next lines rather than cut: the node grows for what the producer put in
+ * its middle. No more than `NODE_BODY_MAX_LINES` lines in all, the last
+ * ending in an ellipsis when there was more: the rest is for the property
+ * panel.
+ */
+export function parseBodyMeta(raw: unknown): NodeLine[] {
+    if (!Array.isArray(raw)) {
+        return [];
+    }
+    const max = WorkflowDiagramConstants.NODE_BODY_MAX_LINES;
+    const room = WorkflowDiagramConstants.NODE_LINE_MAX_CHARS;
+    // What is read of a line: enough for every line a node draws, its spaces
+    // not yet made single.
+    const bound = 4 * max * room;
+    const out: NodeLine[] = [];
+    const cutShort = (): NodeLine[] => {
+        const last = out[out.length - 1];
+        out[out.length - 1] = {
+            ...last,
+            text: textColumns(last.text) < room ? `${last.text}…` : cutToColumns(`${last.text} `, room)
+        };
+        return out;
+    };
+    for (const item of raw) {
+        const text = typeof item === 'string' ? item : (item as { text?: unknown } | null)?.text;
+        if (typeof text !== 'string') {
+            continue;
+        }
+        const whole = text.slice(0, bound).replace(NOT_FOR_A_LINE, ' ').replace(/\s+/g, ' ').trim();
+        if (whole === '') {
+            continue;
+        }
+        if (out.length === max) {
+            return cutShort();
+        }
+        const kind = item && typeof item === 'object' ? (item as { kind?: unknown }).kind : undefined;
+        const classed = typeof kind === 'string' && CLASS_NAME.test(kind) ? { kind } : {};
+        const { lines, more } = wrapToColumns(whole, room, max - out.length);
+        out.push(...lines.map(piece => ({ text: piece, ...classed })));
+        if (more || text.length > bound) {
+            return cutShort();
+        }
+    }
+    return out;
+}
+
 export interface NormalizedGraphLoadError {
     message: string;
     file?: string;

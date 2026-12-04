@@ -637,6 +637,21 @@ export interface NodeLine {
 }
 
 /**
+ * The lines in a node's middle (`meta.body`), where the server put them: a
+ * column `width` wide, its first line's top at `top`, centred between `left`
+ * from the node's left edge and `right` from its right edge (the room its
+ * inputs' and its outputs' names take). A producer gives the lines as it
+ * wants them broken: an operation's attributes, one to a line.
+ */
+export interface NodeBody {
+    lines: NodeLine[];
+    top: number;
+    left: number;
+    right: number;
+    width: number;
+}
+
+/**
  * What the row of a member of a list shows: its name, then its lines (a
  * declaration's type and value, a function's parameters and kind), each in a
  * column the list's rows share, at the place the list gives that column, so

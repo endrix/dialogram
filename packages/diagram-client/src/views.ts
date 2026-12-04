@@ -48,6 +48,7 @@ import { renderSymbolBody, symbolPinsOf } from './symbol-views';
 import { NODE_OPEN_TOGGLE_RADIUS_PX, nodeOpenToggle, openTitleOf } from './node-open-toggle';
 import { nodeLinesHeight, nodeLinesOf, renderNodeLines } from './node-lines';
 import { nodeSummaryOf, renderNodeSummary } from './node-summary';
+import { nodeBodyOf, renderNodeBody } from './node-body';
 import { listRowOf, renderListRow } from './list-row-view';
 import { GROUP_INITIAL_MARK_ROOM_PX, groupInitialMark, isGroupInitial } from './group-initial-mark';
 import { isDrawnBackwards } from './feedback-direction';
@@ -1028,6 +1029,7 @@ function renderEntityNode(
     const { height: bodyHeight, footerLabel } = getNodeBody(node as any, { width, height });
     const lines = nodeLinesOf(node as any);
     const summary = nodeSummaryOf(node as any);
+    const middle = nodeBodyOf(node as any);
     // Where the flow runs down, the rows of the ports' names: the inputs'
     // under the header, the outputs' under the lines.
     const portRows = nodePortRowsOf((node as any).args);
@@ -1035,7 +1037,7 @@ function renderEntityNode(
     // header as tall as the name's lines, or what the node says in its place.
     const linesBottom = bodyHeight - portRows.bottom;
     const openHeight = linesBottom - nodeLinesHeight(lines);
-    const marked = summary.length === 0;
+    const marked = summary.length === 0 && !middle;
     const headerH = nodeHeaderHeight(node as any) + portRows.top;
     // Under a node whose outputs leave from its bottom edge, the type is at
     // its end, clear of the edges that leave from the middle.
@@ -1082,6 +1084,7 @@ function renderEntityNode(
         // node that is its header and its lines has none.
         ...(marked && family?.icon && markFits(openHeight, headerH) ? [renderNodeCenterIcon(family, width, openHeight, headerH)] : []),
         ...(marked && family?.image && markFits(openHeight, headerH) ? renderNodeCenterImage(family, width, openHeight, headerH) : []),
+        ...renderNodeBody(middle, width),
         ...renderNodeSummary(summary, openHeight),
         ...renderNodeLines(lines, width, linesBottom, portRows.bottom === 0),
         ...context.renderChildren(node),
