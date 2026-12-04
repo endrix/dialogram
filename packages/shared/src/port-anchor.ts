@@ -47,6 +47,21 @@ export function normalizePortSide(value: unknown): PortSide | undefined {
 }
 
 /**
+ * `'NORTH'` or `'SOUTH'` from a producer's value in either case, for a port
+ * on the top or the bottom edge of a node whose flow runs down (`stockNode`
+ * with `direction: 'DOWN'`); anything else is nothing. Only the views draw
+ * such a port differently: an anchor and a router take it by its direction,
+ * as `normalizePortSide` does not name it.
+ */
+export function verticalPortSide(value: unknown): 'NORTH' | 'SOUTH' | undefined {
+    if (typeof value !== 'string') {
+        return undefined;
+    }
+    const upper = value.toUpperCase();
+    return upper === 'NORTH' || upper === 'SOUTH' ? upper : undefined;
+}
+
+/**
  * Which side of its node a port sits on.
  *
  * An explicit `side` wins: it is the producer placing the port with its bundle
