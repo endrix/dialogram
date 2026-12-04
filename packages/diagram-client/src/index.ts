@@ -50,9 +50,12 @@ export { workflowViewsModule } from './stock-views.module';
 export { workflowFeaturesModule } from './stock-features.module';
 // The `+` and `−` of a node that opens in place, and the anchor that keeps
 // it still, for a product that composes its own client without the stock
-// features; the product's server answers `ToggleNodeOpenOperation`.
+// features; the product's server answers `ToggleNodeOpenOperation`, and a
+// page of the product with no server behind it (a diff pane) answers it in
+// the client, by its kind.
 export { bindNodeOpenToggle, bindToggleAnchor, nodeOpenToggleModule } from './node-open-toggle.module';
 export { NodeOpenToggleMouseListener } from './node-open-toggle';
+export { ToggleNodeOpenOperation } from '@dialogram/shared';
 
 // ── The loading indicator ───────────────────────────────────────────────────
 // Raised by the stock starter and the stock feature module. A product with a
