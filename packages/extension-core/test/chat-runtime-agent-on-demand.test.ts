@@ -416,6 +416,18 @@ describe('the chat\'s agent, started on demand', () => {
         expect(t.posts.slice(before).filter(p => p.payload.type === 'chat.providers')).toEqual([]);
     });
 
+    it('is started by the model list opened, and answers it the models', async () => {
+        const t = makeRuntime();
+        await t.ready();
+        const answered: ChatPayload[] = [];
+        await t.runtime.handleMessage(URI, { type: 'chat.getProviders', data: { start: true } }, payload => void answered.push(payload));
+
+        expect(t.done).toEqual(['start']);
+        expect(statuses(t.posts).slice(1)[0]).toEqual({ connected: false, connecting: true });
+        expect(answered.map(payload => payload.type)).toEqual(['chat.connectionStatus', 'chat.providers']);
+        expect((answered[1].data as any).providers).toEqual([{ id: 'model-a', name: 'Model A' }]);
+    });
+
     it('asks one panel of a file for a permission, and tells one of an error', async () => {
         const t = makeRuntime();
         await t.ready();

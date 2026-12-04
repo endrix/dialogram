@@ -1647,8 +1647,10 @@ export class ChatRuntime {
         // status → …) and flood the channel. Only `chat.ready` reports.
         if (this.acp.isClientConnected()) {
           await this.sendModels(uri, reply);
-        } else if (!this.eagerStart() && !this.startPromise) {
-          // Not started: the models come with the agent, at the chat's first use.
+        } else if (!this.eagerStart() && !this.startPromise && data?.start !== true) {
+          // Not started: the models come with the agent, at the chat's first
+          // use. Opening the model list is one (`start`): the agent is what
+          // knows its models.
           this.answer(uri, reply)({ type: "chat.providers", data: { providers: [] } });
         } else {
           await this.connectAndSendModels(uri, cwd, reply);
