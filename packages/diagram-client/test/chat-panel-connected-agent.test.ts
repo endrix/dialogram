@@ -152,4 +152,20 @@ describe('an agent the host starts at the chat\'s first use', () => {
         (panel as any).startForModels();
         expect(sent).toEqual([]);
     });
+
+    it('starts it again from the model list after a start that failed, but not while its CLI has the session', () => {
+        const panel = makePanel();
+        const sent: Array<[string, unknown]> = [];
+        (panel as any).channel = { sendToHost: (_type: string, envelope: any) => void sent.push([envelope.type, envelope.data?.start]) };
+        (panel as any).handleIncomingMessage('chat.connectionStatus', { connected: false, reason: 'opencode: not on PATH' });
+        sent.length = 0;
+        (panel as any).startForModels();
+        expect(sent).toEqual([['chat.getProviders', true]]);
+
+        (panel as any).handOver = { sessionId: 's1', agent: 'opencode', terminalOpen: true };
+        (panel as any).connection = 'disconnected';
+        sent.length = 0;
+        (panel as any).startForModels();
+        expect(sent).toEqual([]);
+    });
 });

@@ -219,6 +219,9 @@ export function currentViewTrail(): Array<{ sourceUri: string; workflowName: str
   return Array.isArray(trail) && trail.length > 1 ? trail : undefined;
 }
 
+/** The keys that open a list from the keyboard (and not Tab, which leaves it). */
+const OPENS_A_LIST: ReadonlySet<string> = new Set(['Enter', ' ', 'ArrowDown', 'ArrowUp']);
+
 @injectable()
 export class ChatPanel implements IDiagramStartup, ISelectionListener {
   /** Run after the diagram model is ready so the webview DOM exists. */
@@ -1675,12 +1678,14 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
   }
 
   /**
-   * The model list opened before the agent has started: the agent is what
-   * knows its models, so opening the list is a use of the chat that starts
-   * it ("Connecting…", then the models). Once asked, not again.
+   * The model list opened before the agent has started, or after a start
+   * that failed: the agent is what knows its models, so opening the list is
+   * a use of the chat that starts it ("Connecting…", then the models). Asked
+   * once until the host answers. Not while the agent's CLI has the session.
    */
   private startForModels(): void {
-    if (this.connection === 'notStarted' && this.models.length === 0) {
+    const idle = this.connection === 'notStarted' || (this.connection === 'disconnected' && !this.handOver);
+    if (idle && this.models.length === 0) {
       this.connection = 'unknown';
       this.sendToHost('chat.getProviders', { start: true });
       this.update();
@@ -1997,7 +2002,7 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
         : status === 'connected' && agent
           ? `Connected to the ${agent} ACP connector`
           : status === 'notStarted'
-            ? 'The agent starts when a message is sent, or a chat is made or opened'
+            ? 'The agent starts when a message is sent, a chat is made or opened, or the model list is opened'
             : 'agent connection';
     return html`
       <header class="chat-topbar">
@@ -2487,8 +2492,12 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
               class="chat-model-select"
               title=${this.connection === 'notStarted' ? 'Model: opening the list starts the agent, which lists its models' : 'Model'}
               position="above"
-              @pointerdown=${() => this.startForModels()}
-              @keydown=${() => this.startForModels()}
+              @pointerdown=${(e: PointerEvent) => {
+                if (e.button === 0) this.startForModels();
+              }}
+              @keydown=${(e: KeyboardEvent) => {
+                if (OPENS_A_LIST.has(e.key)) this.startForModels();
+              }}
               @change=${(e: Event) => {
                 const value = (e.target as any).value as string;
                 if (value) this.switchProvider(value);
