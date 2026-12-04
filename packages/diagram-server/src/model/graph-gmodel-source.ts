@@ -201,6 +201,14 @@ function isEdge(element: GModelElement): element is GEdge {
  * than about the graph (see the palette toggle).
  */
 function markFeedbackEdges(children: GModelElement[]): void {
+    // A transition of an automaton sends no signal back up a pipeline: an
+    // automaton is made of loops, and none of them is feedback. With no edge
+    // there is nothing to mark, and the ports are not indexed (a product's
+    // one-node pass, `stockNode`, has none).
+    const edges = children.filter(isEdge).filter(edge => edge.type !== WorkflowDiagramTypes.EDGE_TRANSITION);
+    if (edges.length === 0) {
+        return;
+    }
     /** endpoint id → owning node id, for every port under every node. */
     const ownerByEndpoint = new Map<string, string>();
     /** The endpoints on a node of the unit's boundary. */
@@ -234,12 +242,6 @@ function markFeedbackEdges(children: GModelElement[]): void {
         indexPorts(child, undefined, false);
     }
 
-    // A transition of an automaton sends no signal back up a pipeline: an
-    // automaton is made of loops, and none of them is feedback.
-    const edges = children.filter(isEdge).filter(edge => edge.type !== WorkflowDiagramTypes.EDGE_TRANSITION);
-    if (edges.length === 0) {
-        return;
-    }
 
     // If the producer named any of them, its answer is the whole answer.
     //
@@ -381,8 +383,14 @@ export class GraphGModelSource {
      * it every bundle is drawn closed, as a diagram first opens.
      * @param options.openRuns which runs of an automaton are drawn open, in
      * place of the reader's choices (`portBuses`).
+     * @param options.oneNode the document is one node and nothing else (a
+     * product's node, `stockNode`): the passes over the edges and the groups
+     * of a graph, which have none to work on, are not run.
      */
-    transform(doc: PyGraphDocument, options?: { portBuses?: PortBusState; openRuns?: OpenRuns }): { graph: GGraph } {
+    transform(
+        doc: PyGraphDocument,
+        options?: { portBuses?: PortBusState; openRuns?: OpenRuns; oneNode?: boolean }
+    ): { graph: GGraph } {
         doc = resolveSourceFiles(doc);
         // A large automaton's runs folded and the ways into its hubs made stubs
         // (automaton-compress.ts); a run the reader unfolded is kept, as its
@@ -1591,7 +1599,9 @@ export class GraphGModelSource {
         // Done over the finished model rather than over the IR because a loop
         // belongs to the NODES, and only the model knows which node owns a
         // port — see `feedback-edges.ts`.
-        markFeedbackEdges(children);
+        if (!options?.oneNode) {
+            markFeedbackEdges(children);
+        }
 
         // Remove re-parented nodes from root children
         if (removedNodeIds.size > 0) {
@@ -1611,12 +1621,14 @@ export class GraphGModelSource {
         // loop marking, which the pieces inherit with the whole edge's ends,
         // and once the members sit
         // inside their groups, which decides what each edge crosses.
-        splitEdgesAtGroups(children);
-        // Once the groups are nested and the edges cut: which groups lay out in rows.
-        arrangeGroupRows(children);
-        // And once every edge is where it ends: the room an open node's frame
-        // keeps for its pins and its title, and which pins no edge ends on.
-        settleFrames(children);
+        if (!options?.oneNode) {
+            splitEdgesAtGroups(children);
+            // Once the groups are nested and the edges cut: which groups lay out in rows.
+            arrangeGroupRows(children);
+            // And once every edge is where it ends: the room an open node's frame
+            // keeps for its pins and its title, and which pins no edge ends on.
+            settleFrames(children);
+        }
 
         // Edges first, so nodes and ports paint over them.
         //

@@ -31,6 +31,15 @@ const addi: PyGraphNode = {
 const all = (element: GModelElement): GModelElement[] => [element, ...(element.children ?? []).flatMap(all)];
 
 describe('a stock node for a product', () => {
+    it("is drawn as the graph source draws it without the graph's passes: a node alone has no edge and no group", () => {
+        const opens: PyGraphNode = { ...addi, id: 'op7', meta: { ...addi.meta, inner: { nodes: [{ id: 'held', kind: 'held', label: '', scope: '', ports: [] }], edges: [] } } };
+        for (const given of [addi, opens]) {
+            const doc: PyGraphDocument = { version: '1', graph: { id: 'root', nodes: [{ ...given, scope: 'root' }], edges: [], subgraphs: [{ id: 'root', kind: 'root', parent: null, controlNodeId: null }] } };
+            const source = new GraphGModelSource({ nodeFamilies: FAMILIES });
+            expect(source.transform(doc, { oneNode: true }).graph).toEqual(source.transform(doc).graph);
+        }
+    });
+
     it("is the graph source's node: its size, header, lines, type under it and family", () => {
         const { node } = stockNode(addi, { nodeFamilies: FAMILIES });
         const doc: PyGraphDocument = { version: '1', graph: { id: 'root', nodes: [{ ...addi, scope: 'root' }], edges: [] } };

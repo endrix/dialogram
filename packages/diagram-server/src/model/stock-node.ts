@@ -82,15 +82,16 @@ export function stockNode(node: PyGraphNode, options: StockNodeOptions = {}): St
         }
     } as PyGraphDocument;
     // The settings and the prefix are the graph's, which is not kept. The
-    // pass costs about 60 µs a node, and a batch of nodes in one pass little
-    // less: most of it is the graph source's own work on each node.
+    // pass costs about 50 µs a node, and a batch of nodes in one pass little
+    // less: most of it is the graph source's own work on each node. The
+    // passes over a graph's edges and groups are not run: it has none.
     const source = new GraphGModelSource({
         settingsNamespace: '',
         operationPrefix: '',
         nodeFamilies: options.nodeFamilies,
         headerWrap: options.headerWrap
     });
-    const drawn = (source.transform(doc).graph.children ?? [])
+    const drawn = (source.transform(doc, { oneNode: true }).graph.children ?? [])
         .find((child): child is GNode => child.type.startsWith('node:') && child.args?.[WorkflowDiagramMetadata.GRAPH_NODE_ID] === node.id);
     if (!drawn) {
         throw new Error(`stockNode: no node was built for ${node.id}`);
@@ -111,9 +112,10 @@ export function stockNode(node: PyGraphNode, options: StockNodeOptions = {}): St
     // The document's scope and the stand-in for what the node holds are not
     // the product's: the node's meta is the one it gave, less what it holds,
     // or none.
-    const args = drawn.args ?? {};
-    delete args['wf:scope'];
-    delete args[WorkflowDiagramMetadata.NODE_META];
+    // A copy without them, not a `delete`: an object a key is deleted from
+    // is slow to read and to copy, and a product copies these args each
+    // time it draws the node.
+    const { ['wf:scope']: _scope, [WorkflowDiagramMetadata.NODE_META]: _meta, ...args } = drawn.args ?? {};
     if (node.meta) {
         args[WorkflowDiagramMetadata.NODE_META] = own;
     }
