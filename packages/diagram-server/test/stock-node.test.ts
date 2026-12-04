@@ -40,6 +40,24 @@ describe('a stock node for a product', () => {
         }
     });
 
+    it('is not taken for a document of more than one node, whose edges are marked and cut as ever', () => {
+        const back: PyGraphNode = { ...addi, id: 'op8', label: 'arith.subi', ports: addi.ports.map(port => ({ ...port, id: port.id.replace('op6', 'op8') })) };
+        const doc: PyGraphDocument = {
+            version: '1',
+            graph: {
+                id: 'root',
+                nodes: [{ ...addi, scope: 'root' }, { ...back, scope: 'root' }],
+                edges: [
+                    { id: 'e1', from: 'op6', fromPort: 'op6:out:0', to: 'op8', toPort: 'op8:in:0' },
+                    { id: 'e2', from: 'op8', fromPort: 'op8:out:0', to: 'op6', toPort: 'op6:in:0' }
+                ],
+                subgraphs: [{ id: 'root', kind: 'root', parent: null, controlNodeId: null }]
+            }
+        };
+        const source = new GraphGModelSource({ nodeFamilies: FAMILIES });
+        expect(source.transform(doc, { oneNode: true }).graph).toEqual(source.transform(doc).graph);
+    });
+
     it("is the graph source's node: its size, header, lines, type under it and family", () => {
         const { node } = stockNode(addi, { nodeFamilies: FAMILIES });
         const doc: PyGraphDocument = { version: '1', graph: { id: 'root', nodes: [{ ...addi, scope: 'root' }], edges: [] } };
