@@ -10,7 +10,7 @@
  * the neutral base and (optionally) the stock views by `createDiagramContainer`.
  */
 import { ContainerModule } from 'inversify';
-import { ChangeBoundsTool, FeedbackAwareUpdateModelCommand, TYPES, bindAsService, configureActionHandler } from '@eclipse-glsp/client';
+import { ChangeBoundsTool, TYPES, bindAsService, configureActionHandler } from '@eclipse-glsp/client';
 import { MoveAction } from '@eclipse-glsp/sprotty';
 import { PropertyPanel } from './property-panel';
 import { ChatPanel } from './chat-panel-integrated';
@@ -20,9 +20,7 @@ import { WorkflowNetworkNavigationMouseListener } from './network-navigation-mou
 import { ViewerMouseListener } from './viewer-mouse-listener';
 import { EdgeOpenMouseListener } from './edge-open-mouse-listener';
 import { PortBusToggleMouseListener } from './port-bus-toggle';
-import { NodeOpenToggleMouseListener } from './node-open-toggle';
-import { ToggleAnchor } from './toggle-anchor';
-import { AnchoredUpdateModelCommand } from './anchored-update-model-command';
+import { bindNodeOpenToggle } from './node-open-toggle.module';
 import { WhitespaceRootPropertiesMouseListener } from './whitespace-root-properties-mouse-listener';
 import { WorkflowElkLiveDragRouter } from './elk-live-drag-router';
 import { WorkflowChangeBoundsTool } from './change-bounds-drag-threshold';
@@ -141,21 +139,12 @@ export const workflowFeaturesModule = new ContainerModule((bind, unbind, isBound
     // Hover-edge open button to open the last-token file from an edge.
     bindAsService(context, TYPES.MouseListener, EdgeOpenMouseListener);
 
-    // The toggle in front of a bus port's name opens or closes its bundle.
-    // The view is laid out again for it, scrolled so the toggled node stays
-    // where it was on screen.
-    bind(ToggleAnchor).toSelf().inSingletonScope();
-    bind(TYPES.IGModelRootListener).toService(ToggleAnchor);
-    // GLSP's update command, bound by its default module. A container built
-    // without GLSP's defaults (a module test) has no update to replace, and
-    // the binding there is never asked for.
-    if (isBound(FeedbackAwareUpdateModelCommand)) {
-        rebind(FeedbackAwareUpdateModelCommand).to(AnchoredUpdateModelCommand);
-    } else {
-        bind(FeedbackAwareUpdateModelCommand).to(AnchoredUpdateModelCommand);
-    }
+    // The toggle in front of a bus port's name opens or closes its bundle,
+    // and the one in a node's header opens it in place. The view is laid out
+    // again for either, scrolled so the toggled node stays where it was on
+    // screen (node-open-toggle.module.ts).
+    bindNodeOpenToggle(context);
     bindAsService(context, TYPES.MouseListener, PortBusToggleMouseListener);
-    bindAsService(context, TYPES.MouseListener, NodeOpenToggleMouseListener);
 
     // Client-side handlers for server-driven context menu actions.
     configureActionHandler(context, WorkflowPromptLabelEditAction.KIND, WorkflowPromptLabelEditActionHandler);

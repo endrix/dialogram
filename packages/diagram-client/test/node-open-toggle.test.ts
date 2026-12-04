@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ToggleNodeOpenOperation, WorkflowDiagramMetadata } from '@dialogram/shared';
 import { NODE_OPEN_TOGGLE_ATTR, NodeOpenToggleMouseListener, nodeOpenToggle, nodeOpenToggleOf, openTitleOf } from '../src/node-open-toggle';
+import { nodeOpenToggleModule } from '../src/node-open-toggle.module';
+import { recordModuleRegistrations, sortEntries } from './container-registration-recorder';
 
 function pressOn(nodeId: string | undefined, button = 0): MouseEvent & { stopped: boolean } {
     const toggle = nodeId ? { getAttribute: (name: string) => (name === NODE_OPEN_TOGGLE_ATTR ? nodeId : null) } : null;
@@ -66,9 +68,24 @@ describe('the node toggle', () => {
     it('is drawn in an openable node’s header and an open frame’s, and its listener is bound', () => {
         const here = path.dirname(fileURLToPath(import.meta.url));
         const views = readFileSync(path.resolve(here, '../src/views.ts'), 'utf8');
-        const module = readFileSync(path.resolve(here, '../src/stock-features.module.ts'), 'utf8');
+        const module = readFileSync(path.resolve(here, '../src/node-open-toggle.module.ts'), 'utf8');
+        const features = readFileSync(path.resolve(here, '../src/stock-features.module.ts'), 'utf8');
         expect(views).toMatch(/NODE_OPENABLE\] === true\s*\?\s*\[nodeOpenToggle\(/);
         expect(views).toMatch(/openNode \? \[nodeOpenToggle\(String\(node\.id\), true/);
         expect(module).toMatch(/bindAsService\(context, TYPES\.MouseListener, NodeOpenToggleMouseListener\)/);
+        expect(features).toContain('bindNodeOpenToggle(context);');
+    });
+
+    it('comes as a module of its own, with its anchor, for a product without the stock features', () => {
+        expect(recordModuleRegistrations([nodeOpenToggleModule])).toEqual(sortEntries([
+            { op: 'bindAsService', service: 'Symbol(stub.MouseListener)', impl: 'NodeOpenToggleMouseListener' },
+            { op: 'bind', id: 'ToggleAnchor', scope: 'singleton', to: 'self' },
+            { op: 'bind', id: 'Symbol(stub.IGModelRootListener)', to: 'service:ToggleAnchor' },
+            { op: 'bind', id: 'FeedbackAwareUpdateModelCommand', to: 'AnchoredUpdateModelCommand' }
+        ]));
+        const here = path.dirname(fileURLToPath(import.meta.url));
+        const barrel = readFileSync(path.resolve(here, '../src/index.ts'), 'utf8');
+        expect(barrel).toContain("export { bindNodeOpenToggle, bindToggleAnchor, nodeOpenToggleModule } from './node-open-toggle.module';");
+        expect(barrel).toContain("export { NodeOpenToggleMouseListener } from './node-open-toggle';");
     });
 });

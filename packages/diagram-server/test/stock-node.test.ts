@@ -2,11 +2,15 @@
  * One node of the stock look for a product's own server (stock-node.ts): the
  * graph source's own node, under the product's ids.
  */
+import { readFileSync } from 'node:fs';
+import * as path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { GraphGModelSource, type GModelElement, type PyGraphDocument, type PyGraphNode } from '../src/model/graph-gmodel-source';
 import { stockFrame, stockNode } from '../src/model/stock-node';
-import { framePin } from '../src/model/group-edges';
+import { framePin, settleFrames } from '../src/model/group-edges';
+import { isUnwiredPin, placeUnwiredPins } from '../src/server/group-geometry';
 
 const FAMILIES = [{ annotation: 'arith', color: '#4a90d9' }];
 
@@ -189,5 +193,33 @@ describe('a stock frame for a product', () => {
             [WorkflowDiagramTypes.PORT_GROUP_BOUNDARY, 'WEST', true],
             [WorkflowDiagramTypes.PORT_GROUP_BOUNDARY, 'EAST', true]
         ]);
+    });
+
+    it("keeps room for its pins' names, and places those no edge ends on itself, for a layout engine of the product's", () => {
+        const frame = stockFrame('op6', 'scf.for');
+        frame.children!.push(framePin('op6:in:0', { name: '%c0', direction: 'in', type: 'index' }));
+        frame.children!.push(framePin('op6:in:1', { name: '%unused_long_name', direction: 'in', type: 'index' }));
+        frame.children!.push(framePin('op6:out:0', { name: '%result', direction: 'out', type: 'i32' }));
+        const edge = { id: 'e', type: 'edge', sourceId: 'op6:in:0', targetId: 'op6:out:0' } as unknown as GModelElement;
+        settleFrames([frame, edge]);
+        const [wired, unwired, out] = frame.children!;
+        expect([wired, unwired, out].map(isUnwiredPin)).toEqual([false, true, false]);
+        // The padding holds the longest name on each side, and room under
+        // the members for the pin no edge ends on.
+        const padding = frame.layoutOptions!['elk.padding'];
+        expect(padding).toMatch(/left=\d+/);
+        expect(Number(/left=(\d+)/.exec(padding)![1])).toBeGreaterThan(Number(/right=(\d+)/.exec(padding)![1]));
+        expect(Number(/bottom=(\d+)/.exec(padding)![1])).toBeGreaterThan(Number(/top=\d+,left=\d+,bottom=(\d+)/.exec(stockFrame('x', 'x').layoutOptions!['elk.padding'])![1]));
+        (frame as any).size = { width: 300, height: 200 };
+        placeUnwiredPins(frame as any);
+        expect((unwired as any).position.x).toBeLessThan(0);
+        expect((unwired as any).position.y).toBeGreaterThan(100);
+    });
+
+    it('is exported with those helpers from the package', () => {
+        const here = path.dirname(fileURLToPath(import.meta.url));
+        const barrel = readFileSync(path.resolve(here, '../src/index.ts'), 'utf8');
+        expect(barrel).toContain("export { framePin, settleFrames } from './model/group-edges';");
+        expect(barrel).toContain("export { isUnwiredPin, placeUnwiredPins } from './server/group-geometry';");
     });
 });
