@@ -82,7 +82,7 @@ export function stockNode(node: PyGraphNode, options: StockNodeOptions = {}): St
         }
     } as PyGraphDocument;
     // The settings and the prefix are the graph's, which is not kept. The
-    // pass costs about 50 µs a node, and a batch of nodes in one pass little
+    // pass costs about 55 µs a node, and a batch of nodes in one pass little
     // less: most of it is the graph source's own work on each node. The
     // passes over a graph's edges and groups are not run: it has none.
     const source = new GraphGModelSource({
