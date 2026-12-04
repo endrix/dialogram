@@ -9,7 +9,8 @@
  * sections (`createPropertySection`, folded by `collapsed`) and a product's
  * `<details>`. Each is known by `data-fold` when it has one, else by its
  * title without a count ("Inputs (3)" is "Inputs"), with its place among
- * those of that title. One the new drawing does not have is left out.
+ * those of that title: a product gives `data-fold` to folds that repeat a
+ * title or come and go. One the new drawing does not have is left out.
  */
 
 /** Open or not, by key. */
@@ -21,8 +22,9 @@ interface Fold {
     set(open: boolean): void;
 }
 
+/** A fold's title without the count it may end in: `Inputs (3)`, or a count drawn apart (`Validators2`). */
 function titleOf(element: Element | null | undefined): string {
-    return (element?.textContent ?? '').trim().replace(/\s*\(\d+\)$/, '');
+    return (element?.textContent ?? '').trim().replace(/\s*(\(\d+\)|\d+)$/, '');
 }
 
 function foldsIn(content: ParentNode): Fold[] {

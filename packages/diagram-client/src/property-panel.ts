@@ -582,14 +582,21 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             if (this.chrome.lastSelectedElement?.id === element.id) {
                 this.chrome.lastSelectedElement = element;
             }
-            // The same element drawn again keeps what the reader opened and folded.
-            const folds = element.id === shown.id ? readPanelFolds(content) : undefined;
+            // The same card drawn again keeps what the reader opened and folded:
+            // the element's, or its node's for a port renamed (the card was its
+            // node's already).
+            const folds = element.id === shown.id || element.id === shown.fallbackId ? readPanelFolds(content) : undefined;
             this.updateContent(element, { requestAgentDiscovery: false });
             if (folds) {
                 restorePanelFolds(content, folds);
             }
         } else {
+            // The network's panel drawn again keeps them too.
+            const folds = shown.id === undefined ? readPanelFolds(content) : undefined;
             this.showNoSelection();
+            if (folds) {
+                restorePanelFolds(content, folds);
+            }
         }
         content.scrollTop = scrolled;
         return true;
