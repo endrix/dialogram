@@ -75,6 +75,33 @@ describe('a stock automaton for a product', () => {
         }
     });
 
+    it('folds no run and draws no toggle: every state and every transition of a chain is kept', () => {
+        const chain = ['a', 'b', 'c', 'd', 'e'].map((name, n) => ({ id: `op:${name}`, name, initial: n === 0 }));
+        const ways = chain.map((state, n) => ({
+            id: `w${n}`, from: state.id, to: chain[(n + 1) % chain.length].id, label: `to_${chain[(n + 1) % chain.length].name}`
+        }));
+        const drawn = stockAutomaton(chain, ways);
+        expect(drawn.states.map(state => state.id)).toEqual(chain.map(state => state.id));
+        expect(drawn.transitions.map(edge => [edge.sourceId, edge.targetId])).toEqual(ways.map(way => [way.from, way.to]));
+        for (const state of drawn.states) {
+            expect(state.args?.[WorkflowDiagramMetadata.STATE_RUN]).toBeUndefined();
+            expect(state.args?.[WorkflowDiagramMetadata.STATE_RUN_OPEN]).toBeUndefined();
+            expect(state.args?.[WorkflowDiagramMetadata.STATE_STEPS]).toBeUndefined();
+        }
+    });
+
+    it('makes the ways into a hub stubs, as every producer\'s automaton does', () => {
+        const spokes = ['s1', 's2', 's3', 's4', 's5'];
+        const hub = stockAutomaton(
+            [{ id: 'hub', name: 'hub', initial: true }, ...spokes.map(id => ({ id, name: id }))],
+            spokes.flatMap(id => [{ id: `out_${id}`, from: 'hub', to: id, label: `go_${id}` }, { id: `back_${id}`, from: id, to: 'hub', label: `back_${id}` }])
+        );
+        const back = hub.transitions.filter(edge => edge.id.startsWith('back_'));
+        expect(back).toHaveLength(5);
+        expect(back.every(edge => edge.args?.[WorkflowDiagramMetadata.TRANSITION_STUB] === true)).toBe(true);
+        expect(back.every(edge => edge.targetId === 'hub')).toBe(true);
+    });
+
     it('places nothing when there is no state', async () => {
         expect(await placeAutomatonStates(new ELK(), [], [])).toBeUndefined();
     });

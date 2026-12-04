@@ -7,7 +7,7 @@
 import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
-import { transitionDrawing } from '../src/automaton-views';
+import { TransitionEdge, transitionDrawing } from '../src/automaton-views';
 
 const T = WorkflowDiagramTypes;
 
@@ -62,5 +62,13 @@ describe('an automaton in a frame', () => {
         // Near `b` (260..330 across) in the frame, not 500 further right.
         expect(loop.shape.box.x).toBeGreaterThan(200);
         expect(loop.shape.box.x + loop.shape.box.width).toBeLessThan(450);
+    });
+
+    it("gives a link the label's place in the diagram: the frame's own place added", () => {
+        const anchor = (edge: any): any => Object.getOwnPropertyDescriptor(TransitionEdge.prototype, 'linkAnchor')!.get!.call(edge);
+        const atRoot = anchor(model(automaton()).byId.get('go'));
+        const frame = { id: 'frame', type: T.NODE_GROUP, position: { x: 500, y: 300 }, size: { width: 400, height: 200 }, children: automaton() };
+        const inFrame = anchor(model([frame]).byId.get('go'));
+        expect(inFrame).toEqual({ ...atRoot, x: atRoot.x + 500, y: atRoot.y + 300 });
     });
 });

@@ -63,12 +63,30 @@ export class TransitionEdge extends WorkflowEdge {
     /** What the server says of it: its label, its order, its condition. */
     args?: Record<string, unknown>;
 
-    /** Where a link to what its action works with meets it: its label, which is what is picked. */
+    /**
+     * Where a link to what its action works with meets it: its label, which
+     * is what is picked, in the diagram's coordinates (the label is drawn in
+     * those of what holds the transition, a frame's in a product's).
+     */
     get linkAnchor(): Box | undefined {
-        return transitionDrawing(this)?.label;
+        const label = transitionDrawing(this)?.label;
+        if (!label) {
+            return undefined;
+        }
+        let { x, y } = label;
+        // Up to the root, whose own place is the viewport's (as selection-links' `absoluteBox`).
+        for (let holder = this.parent as unknown as Shaped | undefined; holder?.parent; holder = holder.parent as Shaped | undefined) {
+            x += holder.position?.x ?? 0;
+            y += holder.position?.y ?? 0;
+        }
+        return { ...label, x, y };
     }
 
-    /** The curve and the label: what a fit, a centring or an export takes it to cover. */
+    /**
+     * The curve and the label: what a fit, a centring or an export takes it to
+     * cover. In the coordinates of what holds it, as every element's bounds
+     * are: those readers take them up through its parents (`boundsInViewport`).
+     */
     override get bounds(): Box {
         const drawn = transitionDrawing(this);
         return drawn ? unionBox(unionBox(drawn.shape.box, drawn.label), drawn.chip?.box ?? drawn.label) : { x: 0, y: 0, width: -1, height: -1 };

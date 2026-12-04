@@ -11,7 +11,7 @@ import { URI } from 'vscode-uri';
 import { boundaryMargin, bundlePorts, portSideOf, type PortBus, type PortBusState } from './port-bundles';
 import { stableNodeId as stableNodeIdOf, stableNodeIds, stablePortNames } from './stable-ids';
 import { canOpen, openNodes, openScopeId, startsOpen } from './open-nodes';
-import { compressAutomaton } from './automaton-compress';
+import { compressAutomaton, type OpenRuns } from './automaton-compress';
 import { listColumns, listRowOf, type ListColumns, type ListMember } from './list-rows';
 
 /** What an openable node's header toggle takes from its start: its ring and a gap. */
@@ -379,13 +379,16 @@ export class GraphGModelSource {
     /**
      * @param options.portBuses which bundles the reader has opened; without
      * it every bundle is drawn closed, as a diagram first opens.
+     * @param options.openRuns which runs of an automaton are drawn open, in
+     * place of the reader's choices (`portBuses`).
      */
-    transform(doc: PyGraphDocument, options?: { portBuses?: PortBusState }): { graph: GGraph } {
+    transform(doc: PyGraphDocument, options?: { portBuses?: PortBusState; openRuns?: OpenRuns }): { graph: GGraph } {
         doc = resolveSourceFiles(doc);
         // A large automaton's runs folded and the ways into its hubs made stubs
         // (automaton-compress.ts); a run the reader unfolded is kept, as its
-        // choice is kept: under the run's id, opened.
-        doc = compressAutomaton(doc, {
+        // choice is kept: under the run's id, opened. A caller may say which
+        // runs are open itself (`openRuns`: stockAutomaton opens them all).
+        doc = compressAutomaton(doc, options?.openRuns ?? {
             has: runId => options?.portBuses?.isExpanded(runId, ToggleNodeOpenOperation.OPEN) ?? false
         });
         // Ids are settled on the producer's nodes. The only nodes bundling adds

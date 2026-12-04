@@ -47,6 +47,9 @@ export interface StockAutomaton {
 
 const SCOPE = 'scope:root';
 
+/** Every run of states open (automaton-compress.ts): none is folded. */
+const EVERY_RUN = { has: (): boolean => true };
+
 /**
  * The stock states and transitions for `states` and `transitions`. A
  * transition from or to a state not given is left out. Two states of one
@@ -84,7 +87,11 @@ export function stockAutomaton(states: readonly StockState[], transitions: reado
             subgraphs: [{ id: SCOPE, kind: 'root', parent: null, controlNodeId: null }]
         }
     } as PyGraphDocument;
-    const children = new GraphGModelSource({ settingsNamespace: '', operationPrefix: '' }).transform(doc).graph.children ?? [];
+    // Every run is drawn open: a folded run would be a node the product does
+    // not have, and its toggle an operation its server does not answer. The
+    // ways into a hub are still stubs, as in every producer's automaton.
+    const children = new GraphGModelSource({ settingsNamespace: '', operationPrefix: '' })
+        .transform(doc, { openRuns: EVERY_RUN }).graph.children ?? [];
     // The graph source names a state by its name: each takes the product's id.
     const drawnStates = new Map<string, GNode>();
     const renamed = new Map<string, string>();
@@ -94,6 +101,9 @@ export function stockAutomaton(states: readonly StockState[], transitions: reado
             renamed.set(child.id, given);
             child.id = given;
             ownArgs(child, given);
+            // The first state of an open run would draw the toggle that folds it.
+            delete child.args![WorkflowDiagramMetadata.STATE_RUN];
+            delete child.args![WorkflowDiagramMetadata.STATE_RUN_OPEN];
             drawnStates.set(given, child as GNode);
         }
     }
