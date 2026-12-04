@@ -1674,6 +1674,19 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
     this.sendToHost('chat.getProviders');
   }
 
+  /**
+   * The model list opened before the agent has started: the agent is what
+   * knows its models, so opening the list is a use of the chat that starts
+   * it ("Connecting…", then the models). Once asked, not again.
+   */
+  private startForModels(): void {
+    if (this.connection === 'notStarted' && this.models.length === 0) {
+      this.connection = 'unknown';
+      this.sendToHost('chat.getProviders', { start: true });
+      this.update();
+    }
+  }
+
   private loadSessions(): void {
     this.sendToHost('chat.getSessions');
   }
@@ -2472,8 +2485,10 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
             </div>
             <vscode-single-select
               class="chat-model-select"
-              title="Model"
+              title=${this.connection === 'notStarted' ? 'Model: opening the list starts the agent, which lists its models' : 'Model'}
               position="above"
+              @pointerdown=${() => this.startForModels()}
+              @keydown=${() => this.startForModels()}
               @change=${(e: Event) => {
                 const value = (e.target as any).value as string;
                 if (value) this.switchProvider(value);

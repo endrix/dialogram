@@ -131,4 +131,25 @@ describe('an agent the host starts at the chat\'s first use', () => {
         expect(JSON.stringify((panel as any).topbarTemplate().values)).toContain('Connected · opencode');
         expect(systemRows(panel)).toEqual([]);
     });
+
+    it('starts it when the model list is opened, since the agent is what knows its models, and asks once', () => {
+        const panel = makePanel();
+        // What the panel asked the host, as [message, its start].
+        const sent: Array<[string, unknown]> = [];
+        (panel as any).channel = { sendToHost: (_type: string, envelope: any) => void sent.push([envelope.type, envelope.data?.start]) };
+        (panel as any).handleIncomingMessage('chat.connectionStatus', { connected: false, notStarted: true });
+        sent.length = 0;
+
+        (panel as any).startForModels();
+        (panel as any).startForModels();
+        expect(sent).toEqual([['chat.getProviders', true]]);
+        expect(JSON.stringify((panel as any).topbarTemplate().values)).toContain('Connecting…');
+
+        // Up, with its models: opening the list again asks for nothing.
+        (panel as any).handleIncomingMessage('chat.connectionStatus', { connected: true, agent: 'opencode' });
+        (panel as any).handleIncomingMessage('chat.providers', { providers: [{ id: 'opencode/big', name: 'Big' }] });
+        sent.length = 0;
+        (panel as any).startForModels();
+        expect(sent).toEqual([]);
+    });
 });

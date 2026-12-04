@@ -324,6 +324,11 @@ platform API version.
 
 ### Fixed
 
+- **The chat's model list can be opened before a first message.** Since the
+  agent starts at the chat's first use, the list held only "Default model"
+  until a message was sent, so a model (and its provider) could not be
+  chosen first. Opening the list is now a use: the agent starts
+  ("Connecting…") and its models fill the list.
 - **A second editor of a file follows the chat's agent.** A file open in two
   editors has two chat panels, and what the host said went to the one that
   had spoken last. So the other kept "Not started" and no model while the
