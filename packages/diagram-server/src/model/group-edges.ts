@@ -496,6 +496,9 @@ export function settleFrames(children: GModelElement[]): void {
             if (!ends.has(pin.id)) {
                 args[WorkflowDiagramMetadata.FRAME_PIN_UNWIRED] = true;
                 unwired[side]++;
+            } else {
+                // Settled before with no edge on it, it has one now.
+                delete args[WorkflowDiagramMetadata.FRAME_PIN_UNWIRED];
             }
         }
         room.bottom = Math.max(unwired.WEST, unwired.EAST) * WorkflowDiagramConstants.FRAME_PIN_PITCH_PX;
@@ -503,6 +506,9 @@ export function settleFrames(children: GModelElement[]): void {
             room.width = frameTitleWidth(String((frame.args as Record<string, unknown>)[WorkflowDiagramMetadata.GROUP_LABEL] ?? ''));
         }
         if (room.left + room.right + room.bottom + room.width === 0) {
+            if (frame.args) {
+                delete (frame.args as Record<string, unknown>)[WorkflowDiagramMetadata.FRAME_ROOM];
+            }
             continue;
         }
         frame.args = { ...(frame.args ?? {}), [WorkflowDiagramMetadata.FRAME_ROOM]: room as any };

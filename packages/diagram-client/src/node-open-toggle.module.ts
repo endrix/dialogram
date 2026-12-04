@@ -3,7 +3,11 @@
  * its own client and not the stock features (mlir-viewer). A press sends
  * `ToggleNodeOpenOperation`, which the product's server answers, and the
  * view is scrolled so the node pressed stays where it was on screen. The
- * stock features bind the same (`bindNodeOpenToggle`).
+ * stock features bind the same (`bindNodeOpenToggle`), and a product that
+ * loads both gets them once. The bus toggle stays with the stock features.
+ *
+ * It loads after GLSP's default modules, as `createDiagramContainer` loads a
+ * product's features: the update command it replaces is theirs.
  */
 import { BindingContext, FeedbackAwareUpdateModelCommand, TYPES, bindAsService } from '@eclipse-glsp/client';
 import { ContainerModule } from 'inversify';
@@ -18,6 +22,9 @@ import { ToggleAnchor } from './toggle-anchor';
  * gets it bound here.
  */
 export function bindToggleAnchor(context: Omit<BindingContext, 'unbind'>): void {
+    if (context.isBound(ToggleAnchor)) {
+        return;
+    }
     context.bind(ToggleAnchor).toSelf().inSingletonScope();
     context.bind(TYPES.IGModelRootListener).toService(ToggleAnchor);
     if (context.isBound(FeedbackAwareUpdateModelCommand)) {
@@ -30,7 +37,9 @@ export function bindToggleAnchor(context: Omit<BindingContext, 'unbind'>): void 
 /** The node toggle's listener and the anchor that keeps the node pressed in place. */
 export function bindNodeOpenToggle(context: Omit<BindingContext, 'unbind'>): void {
     bindToggleAnchor(context);
-    bindAsService(context, TYPES.MouseListener, NodeOpenToggleMouseListener);
+    if (!context.isBound(NodeOpenToggleMouseListener)) {
+        bindAsService(context, TYPES.MouseListener, NodeOpenToggleMouseListener);
+    }
 }
 
 /** `bindNodeOpenToggle` as a module, for a product's `features`. */

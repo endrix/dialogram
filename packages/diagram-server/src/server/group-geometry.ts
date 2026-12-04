@@ -100,7 +100,7 @@ export function placeUnwiredPins(group: GModelElement): void {
     const pitch = WorkflowDiagramConstants.FRAME_PIN_PITCH_PX;
     const portSize = WorkflowDiagramConstants.GROUP_BOUNDARY_PORT_SIZE_PX;
     for (const east of [false, true]) {
-        const pins = (group.children as GModelElement[]).filter(child => isUnwiredPin(child)
+        const pins = ((group.children ?? []) as GModelElement[]).filter(child => isUnwiredPin(child)
             && ((child as any).args?.[WorkflowDiagramMetadata.PORT_SIDE] === 'EAST') === east);
         pins.forEach((pin, k) => {
             const box = sizeOf(pin) ?? { width: portSize, height: portSize };

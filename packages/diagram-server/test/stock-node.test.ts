@@ -216,6 +216,16 @@ describe('a stock frame for a product', () => {
         expect((unwired as any).position.y).toBeGreaterThan(100);
     });
 
+    it('settles again a frame whose pins an edge has reached since', () => {
+        const frame = stockFrame('op6', 'scf.for');
+        frame.children!.push(framePin('op6:in:0', { name: '%c0', direction: 'in', type: 'index' }));
+        settleFrames([frame]);
+        expect(isUnwiredPin(frame.children![0])).toBe(true);
+        settleFrames([frame, { id: 'e', type: 'edge', sourceId: 'x', targetId: 'op6:in:0' } as unknown as GModelElement]);
+        expect(isUnwiredPin(frame.children![0])).toBe(false);
+        expect(() => placeUnwiredPins({ id: 'f', type: 'node:group', size: { width: 10, height: 10 } } as any)).not.toThrow();
+    });
+
     it('is exported with those helpers from the package', () => {
         const here = path.dirname(fileURLToPath(import.meta.url));
         const barrel = readFileSync(path.resolve(here, '../src/index.ts'), 'utf8');

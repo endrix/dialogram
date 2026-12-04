@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { ToggleNodeOpenOperation, WorkflowDiagramMetadata } from '@dialogram/shared';
 import { NODE_OPEN_TOGGLE_ATTR, NodeOpenToggleMouseListener, nodeOpenToggle, nodeOpenToggleOf, openTitleOf } from '../src/node-open-toggle';
-import { nodeOpenToggleModule } from '../src/node-open-toggle.module';
+import { bindNodeOpenToggle, nodeOpenToggleModule } from '../src/node-open-toggle.module';
 import { recordModuleRegistrations, sortEntries } from './container-registration-recorder';
 
 function pressOn(nodeId: string | undefined, button = 0): MouseEvent & { stopped: boolean } {
@@ -83,6 +83,23 @@ describe('the node toggle', () => {
             { op: 'bind', id: 'Symbol(stub.IGModelRootListener)', to: 'service:ToggleAnchor' },
             { op: 'bind', id: 'FeedbackAwareUpdateModelCommand', to: 'AnchoredUpdateModelCommand' }
         ]));
+        // Loaded with the stock features, which bind the same, it binds nothing twice.
+        const bound = new Set<unknown>();
+        const recorded: unknown[] = [];
+        const context = {
+            isBound: (id: unknown) => bound.has(id),
+            bind: (id: unknown) => {
+                bound.add(id);
+                recorded.push(id);
+                const chain: any = { toSelf: () => chain, inSingletonScope: () => chain, to: () => chain, toService: () => chain, toDynamicValue: () => chain };
+                return chain;
+            },
+            rebind: (id: unknown) => context.bind(id)
+        };
+        bindNodeOpenToggle(context as any);
+        const once = recorded.length;
+        bindNodeOpenToggle(context as any);
+        expect(recorded.length).toBe(once);
         const here = path.dirname(fileURLToPath(import.meta.url));
         const barrel = readFileSync(path.resolve(here, '../src/index.ts'), 'utf8');
         expect(barrel).toContain("export { bindNodeOpenToggle, bindToggleAnchor, nodeOpenToggleModule } from './node-open-toggle.module';");

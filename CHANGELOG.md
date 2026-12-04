@@ -29,7 +29,7 @@ platform API version.
   from `@dialogram/diagram-client`: the `+` and `−` of a node that opens in
   place, and the anchor that keeps it still, for a product that composes
   its own client without the stock features. The stock features bind the
-  same.
+  same, once when both are loaded; the bus toggle stays with them.
 - **A product's own panel answers a diagram export**
   (`answerDiagramExport` and `DiagramExportHost` from
   `@dialogram/extension-core`). A panel that draws diagrams with the
