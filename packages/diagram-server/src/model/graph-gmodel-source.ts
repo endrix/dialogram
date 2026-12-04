@@ -2607,7 +2607,6 @@ function registerPinLabel(port: PyGraphPort): { text: string; pin?: string } {
     return pin === port.busPins?.[0] ? { text: port.name } : { text: port.name, pin };
 }
 
-/** A port's label as the server sizes it: its text, the pin said before it, its size, and the box it is drawn in. */
 /** The width of each port's column on an edge of a node whose flow runs down: its name's, or its dot's. */
 function portColumnWidths(ports: readonly PyGraphPort[], labelOf: (port: PyGraphPort) => PortLabelEstimate): number[] {
     return ports.map(port => Math.max(WorkflowDiagramConstants.PORT_WIDTH_PX, labelOf(port).boxWidth));
@@ -2616,7 +2615,9 @@ function portColumnWidths(ports: readonly PyGraphPort[], labelOf: (port: PyGraph
 /**
  * The rows of names of a node whose flow runs down (`NODE_PORT_ROWS`): each
  * as tall as its tallest name, padded from the header or the bottom edge;
- * what the node says and its lines (`said`) are padded from both.
+ * what the node says and its lines (`said`) are padded from both. With no
+ * output there is no row at the bottom, and the lines end there as on any
+ * node (the client reads a bottom row as outputs leaving from the middle).
  */
 function portNameRows(
     inputs: readonly PyGraphPort[],
@@ -2626,9 +2627,10 @@ function portNameRows(
 ): { top: number; bottom: number } {
     const pad = WorkflowDiagramConstants.PORT_AREA_PADDING_PX;
     const row = (ports: readonly PyGraphPort[]): number => ports.length === 0 ? 0 : pad + Math.max(...ports.map(port => labelOf(port).size.height));
-    return { top: row(inputs) + pad, bottom: row(outputs) + (said ? pad : 0) };
+    return { top: row(inputs) + pad, bottom: outputs.length === 0 ? 0 : row(outputs) + (said ? pad : 0) };
 }
 
+/** A port's label as the server sizes it: its text, the pin said before it, its size, and the box it is drawn in. */
 interface PortLabelEstimate {
     text: string;
     pin?: string;

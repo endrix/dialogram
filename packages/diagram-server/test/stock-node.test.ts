@@ -10,7 +10,10 @@ import { WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes
 import { GraphGModelSource, type GModelElement, type PyGraphDocument, type PyGraphNode } from '../src/model/graph-gmodel-source';
 import { stockFrame, stockNode } from '../src/model/stock-node';
 import { framePin, groupLayoutOptions, settleFrames } from '../src/model/group-edges';
-import { isUnwiredPin, placeUnwiredPins } from '../src/server/group-geometry';
+import { growGroupsToFit, isUnwiredPin, placeUnwiredPins, restoreGroupGeometry } from '../src/server/group-geometry';
+import { placePortLabel } from '../src/server/port-labels';
+import { WorkflowLayoutConfigurator } from '../src/server/layout-configurator';
+import { convertToGModelRoot } from '../src/server/gmodel-convert';
 
 const FAMILIES = [{ annotation: 'arith', color: '#4a90d9' }];
 
@@ -239,6 +242,24 @@ describe('a stock node where the flow runs down', () => {
         expect(nodePortRowsOf(down.args)).toEqual({ top: 2 * pad + label(byId('op6:in:0')).size.height, bottom: 2 * pad + label(out).size.height });
     });
 
+    it('keeps its names where they are when the server places the labels again, and its sides for the layout', () => {
+        for (const port of ports) {
+            const name = port.children[0];
+            const again = { ...name, position: { ...name.position } };
+            placePortLabel(again, port, WorkflowDiagramConstants.PORT_LABEL_GAP_PX);
+            expect(again.position, port.id).toEqual(name.position);
+        }
+        const elkSide = (port: any): string => (new WorkflowLayoutConfigurator() as any).portOptions(port)['elk.port.side'];
+        expect(Object.fromEntries(ports.map(port => [port.id, elkSide(port)]))).toEqual({ 'op6:in:0': 'NORTH', 'op6:in:1': 'NORTH', 'op6:out:0': 'SOUTH' });
+    });
+
+    it('keeps no row at its bottom when it has no output, its lines and type where any node has them', () => {
+        const sink: PyGraphNode = { ...addi, id: 'op9', ports: addi.ports!.filter(port => port.direction === 'in') };
+        const drawn = stockNode(sink, { nodeFamilies: FAMILIES, direction: 'DOWN' }).node;
+        expect(nodePortRowsOf(drawn.args).bottom).toBe(0);
+        expect(nodePortRowsOf(drawn.args).top).toBeGreaterThan(0);
+    });
+
     it('is as wide as the names of an edge need, the columns centred on it', () => {
         const widths = (ids: string[]): number[] => ids.map(id => Math.max(byId(id).size.width, byId(id).children[0].size.width));
         expect(down.size!.width).toBeGreaterThanOrEqual(portColumnsWidth(widths(['op6:in:0', 'op6:in:1'])));
@@ -342,6 +363,40 @@ describe('a stock frame for a product', () => {
         expect(inset(frame, 'right')).toBeLessThan(inset(across, 'right'));
         expect(Number(frame.layoutOptions!['elk.spacing.portPort'])).toBeGreaterThan(Number(groupPortSpacing()));
         expect(across.layoutOptions!['elk.spacing.portPort']).toBe(groupPortSpacing());
+    });
+
+    it('keeps a pin on the top on the top line and one on the bottom on the bottom line, as the frame grows or is opened again', () => {
+        const frame = stockFrame('op6', 'func.func @f');
+        frame.children!.push(framePin('op6:in:0', { name: '%lhs', direction: 'in', type: 'i32' }, 'DOWN'));
+        frame.children!.push(framePin('op6:out:0', { name: 'ret0', direction: 'out', type: 'i32' }, 'DOWN'));
+        const member = { id: 'm', type: WorkflowDiagramTypes.NODE_ACTOR, position: { x: 20, y: 40 }, size: { width: 80, height: 40 }, children: [] } as unknown as GModelElement;
+        frame.children!.push(member);
+        const edges = [
+            { id: 'e_in', type: WorkflowDiagramTypes.EDGE_CONNECTION, sourceId: 'op6:in:0', targetId: 'm' },
+            { id: 'e_out', type: WorkflowDiagramTypes.EDGE_CONNECTION, sourceId: 'm', targetId: 'op6:out:0' }
+        ] as unknown as GModelElement[];
+        settleFrames([frame, ...edges]);
+        const root = convertToGModelRoot({ graph: { id: 'root', type: 'graph', children: [{ ...frame, position: { x: 100, y: 50 }, size: { width: 200, height: 120 } }, ...edges] } } as any);
+        const byId = new Map(all(root as any).map(element => [element.id, element as any]));
+        const [group, lhs, ret] = ['op6', 'op6:in:0', 'op6:out:0'].map(id => byId.get(id));
+        const size = WorkflowDiagramConstants.GROUP_BOUNDARY_PORT_SIZE_PX;
+        lhs.position = { x: 60, y: -size / 2 };
+        ret.position = { x: 60, y: 120 - size / 2 };
+
+        // A member moved lower grows the frame: the bottom pin goes with its line.
+        byId.get('m').position = { x: 20, y: 140 };
+        expect(growGroupsToFit(byId.get('m'))).toEqual([group]);
+        expect(ret.position.y).toBe(group.size.height - size / 2);
+        expect(lhs.position.y).toBe(-size / 2);
+
+        // Opened again: each pin on its line, where its route crossed it.
+        byId.get('m').position = { x: 20, y: 40 };
+        restoreGroupGeometry(root as any, new Map([
+            ['e_in', [{ x: 170, y: 50 }, { x: 170, y: 90 }]],
+            ['e_out', [{ x: 150, y: 130 }, { x: 150, y: 170 }]]
+        ]));
+        expect(lhs.position).toEqual({ x: 70 - size / 2, y: -size / 2 });
+        expect(ret.position).toEqual({ x: 50 - size / 2, y: group.size.height - size / 2 });
     });
 
     it('settles again a frame whose pins an edge has reached since', () => {

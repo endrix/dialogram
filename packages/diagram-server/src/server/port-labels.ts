@@ -20,7 +20,8 @@ import {
     estimatePortLabelSize,
     portLabelX,
     portLabelY,
-    portSide
+    portSide,
+    verticalPortSide
 } from '@dialogram/shared';
 
 /** The gap between a port's dot and its name, in this diagram. */
@@ -34,6 +35,22 @@ export function portLabelGapOf(root: GModelRoot | undefined): number {
 export function placePortLabel(label: any, port: any, gap: number): void {
     const portW = port?.size?.width ?? WorkflowDiagramConstants.PORT_WIDTH_PX;
     const portH = port?.size?.height ?? WorkflowDiagramConstants.PORT_HEIGHT_PX;
+    const vertical = verticalPortSide(port?.args?.[WorkflowDiagramMetadata.PORT_SIDE]);
+    if (vertical) {
+        // On the top or the bottom edge (`stockNode` with `direction: 'DOWN'`):
+        // centred in its column, an input's name where the server put it, under
+        // the header, an output's over the bottom edge, its port centred on it.
+        const measured = estimatePortLabelSize(label.text ?? '');
+        const labelW = label.size?.width ?? measured.width;
+        const labelH = label.size?.height ?? measured.height;
+        const pad = WorkflowDiagramConstants.PORT_AREA_PADDING_PX;
+        label.position = {
+            x: (portW - labelW) / 2,
+            y: vertical === 'SOUTH' ? portH / 2 - pad - labelH : (label.position?.y ?? portH / 2 + pad)
+        };
+        label.alignment = undefined;
+        return;
+    }
     // The label sits inside the node, on the port's SIDE, which is the
     // direction unless the producer placed the port with its bundle.
     const east = portSide({
