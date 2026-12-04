@@ -8,6 +8,16 @@ platform API version.
 
 ### Added
 
+- **A product may name no workspace connectors file**
+  (`AcpConnectorFiles.workspace` is optional). A product that opens files
+  from anywhere, such as a viewer, declares its chat's connector with the
+  user's file alone: the chat then reads no connectors file of the folder
+  it starts in, so a file's own folder can neither bring a connector nor
+  replace one (a `[connectors.opencode]` there no longer replaces the
+  built-in). The known connectors and the user's file are read as before;
+  only the user's file is watched, and a connector that is not known is
+  said with the user's file alone. A declaration that names both files
+  reads both, as before.
 - **The stock node and frame for a product's own server** (`stockNode`,
   `stockFrame` and `framePin` from `@dialogram/diagram-server`). A product
   that builds its own model draws a node as every producer's is drawn: the
