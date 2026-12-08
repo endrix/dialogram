@@ -75,7 +75,7 @@ function makeHarness(layoutMeta: LayoutMeta) {
     node.parent = root;
 
     const byId: Record<string, any> = { n1: node, 'n1.out': port };
-    const index = { get: (id: string) => byId[id] };
+    const index = { get: (id: string) => byId[id], find: (id: string) => byId[id] };
     const store = new Map<string, unknown>();
     store.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
 

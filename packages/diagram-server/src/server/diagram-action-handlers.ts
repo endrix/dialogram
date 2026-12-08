@@ -138,6 +138,35 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
     }
 
     /**
+     * GLSP's `submitModel`, but a reload counts on from the model before it
+     * instead of starting again at revision 0.
+     *
+     * The revision is what tells the bounds handler that a report was
+     * measured on the model it holds. With every reload at 0, a report on
+     * the model before a reload (late, or one of two reloads in quick
+     * succession) passed as a measurement of the new model: its sizes were
+     * applied to the elements both models have, it counted as a settling
+     * pass, and it named elements the new model has not (the "Could not
+     * retrieve element" toast). `updateRoot` carries the old root's
+     * revision over to the new root, so the new model is one past it, and
+     * such a report no longer matches. The client only echoes the
+     * revision, and the factory is GLSP's null one: the storage built the
+     * root. `layout` is not passed on, as GLSP does: this handler's
+     * `submitModelDirectly` takes none, the layout kind being MANUAL.
+     */
+    override submitModel(reason?: DirtyStateChangeReason, _layout?: LayoutOperation): Action[] | Promise<Action[]> {
+        this.modelFactory.createModel();
+        this.modelState.root.revision = (this.modelState.root.revision ?? -1) + 1;
+        if (this.diagramConfiguration.needsClientLayout) {
+            return [
+                RequestBoundsAction.create(this.serializeGModel()),
+                SetDirtyStateAction.create(this.commandStack.isDirty, { reason })
+            ];
+        }
+        return this.submitModelDirectly(reason);
+    }
+
+    /**
      * Submit the model, and say that the wait for it is over.
      *
      * Said here because this is where the model the reader is waiting for
@@ -804,7 +833,7 @@ export class WorkflowRequestModelActionHandler extends RequestModelActionHandler
                 // only metadata and CSS classes changed.  Going through
                 // submitInitialModel() would trigger a RequestBoundsAction →
                 // ComputedBoundsAction round-trip that is unnecessary and harmful:
-                // submitModel() resets the model revision, which invalidates any
+                // submitModel() gives the model a new revision, which invalidates any
                 // in-flight ComputedBoundsAction from a concurrent full refresh,
                 // causing perpetual model invalidation (the diagram never updates).
                 await this.sourceModelStorage.loadSourceModel(action);
@@ -1150,9 +1179,15 @@ export class WorkflowComputedBoundsActionHandler implements ActionHandler {
                 // and we must keep the model stable to avoid "creeping" node sizes.
                 const allowClientNodeResize = !layoutMeta?.hasClientBounds;
 
-        // Apply element bounds - but preserve server-calculated node sizes
+        // Apply element bounds - but preserve server-calculated node sizes.
+        // `find`, not `get`, which throws: a report may name an element this
+        // model has not (a node the file no longer has, its header). A report
+        // on an older model is turned away by its revision (`submitModel`),
+        // but one without a revision is not. GLSP's throw reached the user as
+        // a toast, "Could not retrieve element with id:
+        // 'translate_label_name_header'". Such an element is passed over.
         action.bounds.forEach(bounds => {
-            const element = index.get(bounds.elementId);
+            const element = index.find(bounds.elementId);
             if (element) {
                 // Ports and port labels are positioned explicitly on the server for ELK.
                 // Do NOT overwrite their position/size with client-computed bounds.
@@ -1300,8 +1335,9 @@ export class WorkflowComputedBoundsActionHandler implements ActionHandler {
         // introduces an additional translate() in the client SVG that shifts the text
         // into/through the port bar.
         (action.alignments ?? []).forEach(alignment => {
-            const el = index.get(alignment.elementId);
-            if (el && (el as any).type === WorkflowDiagramTypes.LABEL_PORT) {
+            const el = index.find(alignment.elementId);
+            // Not in this model (see above): `applyAlignment` would throw.
+            if (!el || (el as any).type === WorkflowDiagramTypes.LABEL_PORT) {
                 return;
             }
             applyAlignment(alignment, index);
@@ -1368,7 +1404,7 @@ export class WorkflowComputedBoundsActionHandler implements ActionHandler {
             }
             
             // Apply the route manually since we can't import applyRoute (it throws)
-            const edge = index.get(route.elementId);
+            const edge = index.find(route.elementId);
             if (edge && 'routingPoints' in edge) {
                 // Full polyline (incl. source/target endpoints)
                 (edge as GEdge).routingPoints = routingPoints;
@@ -1408,7 +1444,7 @@ export class WorkflowComputedBoundsActionHandler implements ActionHandler {
         };
 
         for (const bound of action.bounds) {
-            const element = index.get(bound.elementId);
+            const element = index.find(bound.elementId);
             collectPortIds(element);
         }
 
