@@ -20,9 +20,12 @@ import {
 import { initializeContainer } from '@eclipse-glsp/protocol/lib/di/container-configuration';
 import {
     AbstractMcpServerLauncher,
-    McpDiagramToolHandlerConstructor
+    McpDiagramToolHandlerConstructor,
+    McpToolHandler,
+    SessionInfoMcpToolHandler
 } from '@eclipse-glsp/server-mcp';
 import { createWorkflowServerModules } from '../src/server/server-module';
+import { FileNamingSessionInfoMcpToolHandler } from '../src/server/session-info-names-files';
 import type { DiagramModelSource } from '@dialogram/shared';
 
 const NEUTRAL_SOURCE: DiagramModelSource = { getGraph: async () => undefined };
@@ -88,6 +91,10 @@ describe('createWorkflowServerModules — MCP opt-in (T1)', () => {
         // The module aliases the launcher under both lifecycle hooks (we never hand-bind them).
         expect(container.getAll(GLSPServerInitializer)).toContain(launcher);
         expect(container.getAll(GLSPServerListener)).toContain(launcher);
+        // `session-info` is the one that names each session's file, bound once.
+        const sessionInfo = container.getAll(McpToolHandler).filter(handler => handler.name === SessionInfoMcpToolHandler.NAME);
+        expect(sessionInfo).toHaveLength(1);
+        expect(sessionInfo[0]).toBeInstanceOf(FileNamingSessionInfoMcpToolHandler);
     });
 
     it('binds the 18 diagram-scope tool constructors (16 built-ins minus undo/redo, and the four of the untangle; a product\'s own tool comes with its operation module) when enabled', () => {

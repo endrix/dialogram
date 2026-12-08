@@ -60,6 +60,20 @@ describe('ChatRuntime GLSP-MCP context hint', () => {
         runtime.dispose();
     });
 
+    it("names the chat's own file, so the agent takes that file's session", () => {
+        const runtime = makeRuntime({
+            glspMcpEnabled: true,
+            mcpServerUrl: 'http://127.0.0.1:9/mcp'
+        });
+        // The provider gets the session's file as a path (acp-client attaches it as file://<path>).
+        const hint = hintProviderOf(runtime)('/w/examples/15_report_pipeline.py')!;
+        expect(hint).toContain('get the sessionId of /w/examples/15_report_pipeline.py from the session-info tool');
+        expect(hint).toMatch(/several diagrams may be open/);
+        // Without a file it says what it said before.
+        expect(hintProviderOf(runtime)(undefined)).toContain('get the sessionId from the session-info tool');
+        runtime.dispose();
+    });
+
     it('omits the hint when the profile did not opt into GLSP-MCP', () => {
         const runtime = makeRuntime({
             glspMcpEnabled: false,

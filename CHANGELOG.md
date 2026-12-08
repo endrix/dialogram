@@ -333,6 +333,14 @@ platform API version.
 
 ### Fixed
 
+- **An agent asked to edit its chat's file answered that it had no session
+  for it.** The diagram tools' `session-info` listed each session as an id
+  and a diagram type, its file only in the structured part, which an agent's
+  client need not show the model; with another diagram open, or a diagram
+  type named after another language than the file's, the agent could not tell
+  which session drew its file. Each line now names the file
+  (`- <sessionId>: <path> (<type>, read-only, dirty)`), and the chat's
+  tool hint names the chat's own file as the one to act on.
 - **A file opens on its entry unit, not the helper it calls.** A file that
   writes a helper unit before the unit calling it opened on the helper,
   the first, while a run of the file takes the entry: the run showed on a
