@@ -10,7 +10,8 @@
  * known, `routeInView`). The webview is the same size across the set: the
  * canvas it was last measured at is the one to hold a node against until
  * the new root has its own. A canvas measured at 0 × 0 (a webview measured
- * while hidden) counts as none, so it is not held against either.
+ * while hidden) counts as none: a node is not held against it, as a wire
+ * is not.
  *
  * Copying the canvas into the new root's `canvasBounds` would not do: the
  * set command blocks every action until an `InitializeCanvasBounds`, which
@@ -28,7 +29,8 @@ function measured(canvas: Box | undefined): Box | undefined {
 
 /**
  * The canvas a root is drawn on: its own once measured, else the one the
- * root before it was measured at, else none (an editor's first model).
+ * root before it was measured at (for an editor's first model, the empty
+ * one it starts with, if that was measured), else none.
  */
 export function canvasInSight(root: unknown): Box | undefined {
     const known = root as CanvasRoot | undefined;
@@ -63,9 +65,10 @@ export function boxOnCanvas(box: Box, parent: unknown): Box {
 /**
  * Whether a node is in sight, for a view to leave out one that is not:
  * Sprotty's `isVisible`, held against `canvasInSight`. While no canvas was
- * ever measured (an editor's first render), the root's own unmeasured one
- * is held against, as Sprotty does, so a large graph's first render still
- * draws nothing. The hidden render, which measures, draws every node.
+ * ever measured (-1 × -1, nothing carried), a node is left out, as Sprotty
+ * leaves it, so a large graph's first render still draws nothing; with a
+ * canvas measured at 0 × 0 and nothing carried, it is drawn, as a wire is.
+ * The hidden render, which measures, draws every node.
  */
 export function shapeInView(node: unknown, context: { targetKind?: string } | undefined): boolean {
     if (context?.targetKind === 'hidden') {
@@ -76,7 +79,9 @@ export function shapeInView(node: unknown, context: { targetKind?: string } | un
     if (!bounds || !(bounds.width >= 0) || !(bounds.height >= 0)) {
         return true;
     }
-    const canvas = canvasInSight(shape.root) ?? (shape.root as CanvasRoot | undefined)?.canvasBounds;
+    const own = (shape.root as CanvasRoot | undefined)?.canvasBounds;
+    const neverMeasured = !!own && (own.width < 0 || own.height < 0);
+    const canvas = canvasInSight(shape.root) ?? (neverMeasured ? own : undefined);
     if (!canvas) {
         return true;
     }

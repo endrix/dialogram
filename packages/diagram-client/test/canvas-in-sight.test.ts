@@ -38,7 +38,7 @@ function graphWith(canvas: Canvas, at: Point, scroll: Point = { x: 0, y: 0 }, zo
 const main = { targetKind: 'main' };
 
 describe('a node across a set model', () => {
-    it('is left out of an editor\'s first render, as Sprotty leaves it, while no canvas was ever measured', () => {
+    it('is left out, as Sprotty leaves it, while no canvas was ever measured', () => {
         const { node } = graphWith(NOT_MEASURED, { x: 100, y: 100 });
         expect(shapeInView(node, main)).toBe(false);
     });
@@ -69,6 +69,11 @@ describe('a node across a set model', () => {
         const after = graphWith(SCREEN, { x: 1000, y: 100 });
         carryMeasuredCanvas(before.root, after.root);
         expect(shapeInView(after.node, main)).toBe(false);
+    });
+
+    it('draws it on a canvas measured at 0 × 0 with none carried, as a wire is drawn', () => {
+        const { node } = graphWith({ x: 0, y: 0, width: 0, height: 0 }, { x: 100, y: 100 });
+        expect(shapeInView(node, main)).toBe(true);
     });
 
     it('takes a canvas measured at 0 × 0 (a hidden webview) for none', () => {
@@ -120,7 +125,7 @@ describe('a wire on a new root not measured yet', () => {
 describe('the views of the client', () => {
     it('hold a node against the canvas in sight, not against Sprotty\'s isVisible', () => {
         const src = join(__dirname, '..', 'src');
-        const callers = readdirSync(src)
+        const callers = (readdirSync(src, { recursive: true }) as string[])
             .filter(name => name.endsWith('.ts'))
             .filter(name => /\bisVisible\(/.test(readFileSync(join(src, name), 'utf8')));
         expect(callers).toEqual([]);
