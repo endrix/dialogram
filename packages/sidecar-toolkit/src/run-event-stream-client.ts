@@ -34,6 +34,15 @@ export function urlForLog(url: string): string {
     return url.replace(/([?&]token=)[^&#]*/gi, '$1***');
 }
 
+/**
+ * Whether a line of the stream's log says that it failed: a connection
+ * refused or broken, an answer that is not 200, a URL it cannot use. The
+ * other lines are breadcrumbs (discovery, connecting, connected).
+ */
+export function isStreamFailure(line: string): boolean {
+    return /\b(error|non-200|bad url)\b/i.test(line);
+}
+
 export interface RunStreamEvent {
     seq?: number;
     type?: string;

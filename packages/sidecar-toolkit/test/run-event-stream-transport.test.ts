@@ -14,6 +14,7 @@ import * as path from 'node:path';
 import {
     RunEventStreamClient,
     urlForLog,
+    isStreamFailure,
     type RunStreamEvent,
     type RunEventStreamTransport
 } from '../src/run-event-stream-client';
@@ -218,6 +219,14 @@ describe('the run stream log', () => {
         expect(urlForLog('http://127.0.0.1:4100/events?token=abc%2Fdef')).toBe('http://127.0.0.1:4100/events?token=***');
         expect(urlForLog('/events?run=r1&token=abc&x=1')).toBe('/events?run=r1&token=***&x=1');
         expect(urlForLog('http://127.0.0.1:4100/events')).toBe('http://127.0.0.1:4100/events');
+    });
+
+    it('tells a failure from a breadcrumb', () => {
+        expect(isStreamFailure('[run-stream] connect error: ECONNREFUSED; will retry')).toBe(true);
+        expect(isStreamFailure('[run-stream] non-200 (401); will retry')).toBe(true);
+        expect(isStreamFailure('[run-stream] raw socket error: EPIPE; will retry')).toBe(true);
+        expect(isStreamFailure('[run-stream] connecting (http) to http://127.0.0.1:4100/events?token=***')).toBe(false);
+        expect(isStreamFailure('[run-stream] discovery file not present yet; will keep polling')).toBe(false);
     });
 
     for (const transport of ['http', 'socket'] as RunEventStreamTransport[]) {

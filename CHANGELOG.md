@@ -338,15 +338,20 @@ platform API version.
   edge offered Open for it all the same: 'plan' was opened as a file that
   does not exist. Open is now offered for a token that is a `file:` URI or
   an absolute path (`openableTokenPath`). The tooltip still shows any token.
+  The URI it opens is a real one for a Windows drive (`file:///C:/...`) and
+  a UNC share (`file://server/share/...`), which came out as `C:%5C...`,
+  and a `#` or `?` in a name stays in the name.
 - **The running-agents bar shows an agent's outputs, not their JSON.** An
   agent answers with its outputs object, and the bar showed it as streamed:
-  `{"outputs": {...}}`. It is now read as the chat reads it, one heading
-  per port (`formatAgentOutputs`).
+  `{"outputs": {...}}`. Once the agent is done it is read as the chat
+  reads it, one heading per port (`formatAgentOutputs`), from its top.
 - **No run token in the logs, nor the stream's breadcrumbs in the run's
   output.** The event stream's log wrote its URL with the run's bearer
   token (`?token=`), and the run driver copied every line of it into the
   run's output, among what the run printed. The token is written `***`
-  (`urlForLog`), and the stream's lines go to the host log only.
+  (`urlForLog`), and the stream's breadcrumbs go to the host log only. A
+  failure (a connection refused, an answer that is not 200) is still shown
+  in the run's output, once.
 - **A renamed node keeps the routes of its edges.** The layout keeps an
   edge's route under the names of its two ends (`from|outPort|to|inPort`),
   and a rename moved the node's position but not those routes. On the next

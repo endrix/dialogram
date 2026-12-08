@@ -184,16 +184,32 @@ export class RunningAgentsBar implements IDiagramStartup {
         `;
     }
 
+    /** Each finished agent's outputs as HTML, for the text it was made from. */
+    private readonly outputsHtml = new Map<string, { text: string; html: string | undefined }>();
+
     /**
      * What the agent wrote. An agent's answer is its outputs object, JSON:
-     * read as the chat reads it (`formatAgentOutputs`), one heading per port,
-     * once it is whole. While it streams, it is the text as it comes.
+     * once the agent is done it is read as the chat reads it
+     * (`formatAgentOutputs`), one heading per port, from its top, and made
+     * once. While it streams, it is the text as it comes, kept scrolled to
+     * its end (`stream`).
      */
     private renderText(a: LiveAgentState): TemplateResult {
-        const outputs = a.text ? formatAgentOutputs(a.text) : null;
+        const outputs = a.status !== 'running' && a.text ? this.outputsOf(a.instance, a.text) : undefined;
         if (outputs) {
-            return html`<div class="wf-rab-text stream wf-rab-outputs chat-run-outputs">${unsafeHTML(renderMarkdownSafe(outputs))}</div>`;
+            return html`<div class="wf-rab-text wf-rab-outputs chat-run-outputs">${unsafeHTML(outputs)}</div>`;
         }
         return html`<div class="wf-rab-text stream">${a.text || (a.status === 'running' ? '…' : '')}</div>`;
+    }
+
+    private outputsOf(instance: string, text: string): string | undefined {
+        const kept = this.outputsHtml.get(instance);
+        if (kept && kept.text === text) {
+            return kept.html;
+        }
+        const markdown = formatAgentOutputs(text);
+        const made = markdown ? renderMarkdownSafe(markdown) : undefined;
+        this.outputsHtml.set(instance, { text, html: made });
+        return made;
     }
 }

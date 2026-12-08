@@ -29,6 +29,9 @@ describe('the running-agents bar', () => {
             { type: 'run.started' },
             { type: 'agent.message.start', instance: 'writer' },
             { type: 'agent.message.delta', instance: 'writer', delta: '{"outputs": {"Draft": "A first draft.", "Notes": {"tone": "warm"}}}' },
+            { type: 'agent.message.end', instance: 'writer' },
+            { type: 'agent.message.start', instance: 'drafter' },
+            { type: 'agent.message.delta', instance: 'drafter', delta: '{"outputs": {"Draft": "Half' },
             { type: 'agent.message.start', instance: 'critic' },
             { type: 'agent.message.delta', instance: 'critic', delta: 'Reading the draft' }
         ]);
@@ -47,7 +50,10 @@ describe('the running-agents bar', () => {
         expect(writer!.querySelector('li')?.textContent).toBe('tone warm');
         expect(text).not.toContain('"outputs"');
         expect(text).not.toContain('{');
-        const plain = [...host.querySelectorAll('.wf-rab-text.stream')].filter(el => !el.classList.contains('wf-rab-outputs'));
-        expect(plain.map(el => el.textContent)).toEqual(['Reading the draft']);
+        // Read from its top: not the streaming box the bar keeps scrolled to its end.
+        expect(writer!.classList.contains('stream')).toBe(false);
+        // Still streaming, an answer is the text as it comes, and so is any other text.
+        const streaming = [...host.querySelectorAll('.wf-rab-text.stream')].map(el => el.textContent);
+        expect(streaming.sort()).toEqual(['Reading the draft', '{"outputs": {"Draft": "Half']);
     });
 });

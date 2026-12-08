@@ -3,7 +3,7 @@
  * text ('plan', a sentence) opened as a path was a file that does not exist.
  */
 import { describe, expect, it } from 'vitest';
-import { openableTokenPath } from '../src/edge-open-mouse-listener';
+import { fileUriFromFsPath, openableTokenPath } from '../src/edge-open-mouse-listener';
 
 describe('openableTokenPath', () => {
     it('opens an absolute path, a Windows path, a share and a file URI', () => {
@@ -29,5 +29,20 @@ describe('openableTokenPath', () => {
         expect(openableTokenPath(3)).toBeUndefined();
         expect(openableTokenPath({ path: '/w/a.md' })).toBeUndefined();
         expect(openableTokenPath(undefined)).toBeUndefined();
+        expect(openableTokenPath('/ 2')).toBeUndefined();
+        expect(openableTokenPath('file:')).toBeUndefined();
+        expect(openableTokenPath('\\\\ x')).toBeUndefined();
+    });
+});
+
+describe('fileUriFromFsPath', () => {
+    it('makes a file URI of each kind of absolute path, a # or ? kept in its name', () => {
+        expect(fileUriFromFsPath('/w/wf-out/r1/report.md')).toBe('file:///w/wf-out/r1/report.md');
+        expect(fileUriFromFsPath('/w/wf-out/r#1/a b?.md')).toBe('file:///w/wf-out/r%231/a%20b%3F.md');
+        expect(fileUriFromFsPath('/w/back\\slash.md')).toBe('file:///w/back%5Cslash.md');
+        expect(fileUriFromFsPath('C:\\runs\\r1\\report.html')).toBe('file:///C:/runs/r1/report.html');
+        expect(fileUriFromFsPath('c:/runs/r1/report.html')).toBe('file:///c:/runs/r1/report.html');
+        expect(fileUriFromFsPath('\\\\server\\share\\out.md')).toBe('file://server/share/out.md');
+        expect(fileUriFromFsPath('file:///w/out.md')).toBe('file:///w/out.md');
     });
 });

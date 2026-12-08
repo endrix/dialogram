@@ -38,19 +38,37 @@ export function openableTokenPath(value: unknown): string | undefined {
     if (!token || /[\r\n]/.test(token)) {
         return undefined;
     }
-    if (/^file:/i.test(token) || token.startsWith('/') || /^[A-Za-z]:[\\/]/.test(token) || token.startsWith('\\\\')) {
+    // A path starts its first name right after the slash: '/ 2' is text.
+    if (/^file:\//i.test(token) || /^\/[^\s/]/.test(token) || /^[A-Za-z]:[\\/]/.test(token) || /^\\\\[^\\\s]/.test(token)) {
         return token;
     }
     return undefined;
 }
 
-function fileUriFromFsPath(fsPath: string): string {
+/** A path's names, each encoded: a `#` or `?` in a name is not a fragment or a query. */
+function encodedPath(names: string[]): string {
+    return names.map(encodeURIComponent).join('/');
+}
+
+/**
+ * The `file:` URI of an absolute path (see {@link openableTokenPath}): a POSIX
+ * path as it is, a Windows drive `file:///C:/...`, a UNC share
+ * `file://server/share/...`. A backslash separates names in the last two
+ * only: in a POSIX name it is a character.
+ */
+export function fileUriFromFsPath(fsPath: string): string {
     const p = fsPath.trim();
-    if (p.startsWith('file:')) {
+    if (/^file:/i.test(p)) {
         return p;
     }
-    const encoded = encodeURI(p);
-    return encoded.startsWith('/') ? `file://${encoded}` : encoded;
+    if (p.startsWith('\\\\')) {
+        const [host, ...names] = p.slice(2).split(/[\\/]/);
+        return `file://${host}/${encodedPath(names)}`;
+    }
+    if (/^[A-Za-z]:[\\/]/.test(p)) {
+        return `file:///${p.slice(0, 2)}/${encodedPath(p.slice(3).split(/[\\/]/))}`;
+    }
+    return `file://${encodedPath(p.split('/'))}`;
 }
 
 function findContainingEdge(element: GModelElement | undefined): GModelElement | undefined {
