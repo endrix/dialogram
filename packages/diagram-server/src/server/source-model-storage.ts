@@ -711,7 +711,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             : undefined;
         const defaultWorkflowName = requestedWorkflowName
             ? undefined
-            : this.ensureModelSource()?.analysis?.pickDefaultWorkflowName(filePath, localWorkflowNames);
+            : this.ensureModelSource()?.analysis?.pickDefaultWorkflowName(
+                filePath,
+                localWorkflowNames,
+                workflowRelationshipInfo.entryWorkflowNames
+            );
         const selectedWorkflowName = requestedWorkflowName ?? defaultWorkflowName;
 
         const workflowName = selectedWorkflowName

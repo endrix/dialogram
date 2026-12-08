@@ -333,6 +333,13 @@ platform API version.
 
 ### Fixed
 
+- **A file opens on its entry unit, not the helper it calls.** A file that
+  writes a helper unit before the unit calling it opened on the helper,
+  the first, while a run of the file takes the entry: the run showed on a
+  diagram of something else. With no unit named as the file, the default
+  is now the file's only entry (the unit no other of its own calls), then
+  the first. `GraphSourceAnalysis.pickDefaultWorkflowName` takes the
+  entries as an optional third argument.
 - **The chat's agent names an edge by its ends.** Listing the diagram's
   elements, it saw each edge as an id and a type (the model has no label
   for an edge), and could delete one only by dumping the model for its id.

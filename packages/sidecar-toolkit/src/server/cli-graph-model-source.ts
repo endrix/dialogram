@@ -29,7 +29,7 @@ import {
 } from '@dialogram/diagram-server/server/graph-load-request-options';
 import { HierarchyCache, definitionFiles, fileHash, findInstance, graphsOf, outlineOf, withRecordedUnits, type HierarchyExport } from './hierarchy-cache';
 import { FileMemo } from '@dialogram/diagram-server/services/file-memo';
-import { extractWorkflowDefinitionNames } from './source-analysis';
+import { analyzeWorkflowRelationships } from './source-analysis';
 import { normalizeSourceUriKey } from '@dialogram/diagram-server/server/uri-keys';
 import {
     type SidecarRuntimeConfig,
@@ -55,10 +55,11 @@ interface CachedPlan {
 }
 
 /**
- * The units a file declares. A large file is read for them once while it
- * stays as it was (file-memo.ts), whichever editor asks.
+ * The units a file declares, and of them its entries (those no other of the
+ * file's calls). A large file is read for them once while it stays as it was
+ * (file-memo.ts), whichever editor asks.
  */
-const LOCAL_WORKFLOW_NAMES = new FileMemo<string[]>();
+const LOCAL_WORKFLOW_NAMES = new FileMemo<{ names: string[]; entries: string[] }>();
 
 /**
  * Acquires workflow graph documents via the runtime CLI's `plan --format graph`, falling back to
@@ -105,13 +106,13 @@ export class CliGraphModelSource implements DiagramModelSource {
         const { spawn } = await import('node:child_process');
         const cliInvocation = this.getCliInvocation(workflowFilePath);
 
-        const localWorkflowNames = await this.getLocalWorkflowNames(workflowFilePath);
+        const { names: localWorkflowNames, entries: entryWorkflowNames } = await this.getLocalWorkflowNames(workflowFilePath);
         const requestedWorkflowName = typeof opts.networkName === 'string' && opts.networkName.trim() !== ''
             ? opts.networkName.trim()
             : undefined;
         const defaultWorkflowName = requestedWorkflowName
             ? undefined
-            : this.fallback.analysis.pickDefaultWorkflowName(workflowFilePath, localWorkflowNames);
+            : this.fallback.analysis.pickDefaultWorkflowName(workflowFilePath, localWorkflowNames, entryWorkflowNames);
         const selectedWorkflowName = requestedWorkflowName ?? defaultWorkflowName;
 
         // Where a run of the file starts, so the plan, a run, `runCli` and a status source agree
@@ -414,11 +415,14 @@ export class CliGraphModelSource implements DiagramModelSource {
     }
 
     /** A file that cannot be read declares nothing, and that is not kept: it is read again at the next ask. */
-    private async getLocalWorkflowNames(filePath: string): Promise<string[]> {
+    private async getLocalWorkflowNames(filePath: string): Promise<{ names: string[]; entries: string[] }> {
         try {
-            return await LOCAL_WORKFLOW_NAMES.get(filePath, async () => extractWorkflowDefinitionNames(await fs.readFile(filePath, 'utf-8')));
+            return await LOCAL_WORKFLOW_NAMES.get(filePath, async () => {
+                const info = analyzeWorkflowRelationships(await fs.readFile(filePath, 'utf-8'));
+                return { names: info.workflowNames, entries: info.entryWorkflowNames };
+            });
         } catch {
-            return [];
+            return { names: [], entries: [] };
         }
     }
 

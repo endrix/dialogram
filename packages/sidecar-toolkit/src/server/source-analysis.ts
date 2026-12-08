@@ -566,7 +566,18 @@ export function analyzeWorkflowRelationships(sourceText: string): WorkflowRelati
     };
 }
 
-export function pickDefaultWorkflowName(filePath: string, workflowNames: string[]): string | undefined {
+/**
+ * The unit a file opens on when none is asked for: the one named as the file,
+ * else its only entry (`entryWorkflowNames`, the units no other of the file's
+ * calls), else the first. A file that writes a helper before the unit calling
+ * it opened on the helper, and a run of the file (which takes the entry)
+ * showed on a diagram of something else.
+ */
+export function pickDefaultWorkflowName(
+    filePath: string,
+    workflowNames: string[],
+    entryWorkflowNames?: string[]
+): string | undefined {
     if (workflowNames.length === 0) {
         return undefined;
     }
@@ -575,6 +586,11 @@ export function pickDefaultWorkflowName(filePath: string, workflowNames: string[
     const baseNameMatch = workflowNames.find(name => name === baseName);
     if (baseNameMatch) {
         return baseNameMatch;
+    }
+
+    const entries = (entryWorkflowNames ?? []).filter(name => workflowNames.includes(name));
+    if (entries.length === 1) {
+        return entries[0];
     }
 
     return workflowNames[0];
