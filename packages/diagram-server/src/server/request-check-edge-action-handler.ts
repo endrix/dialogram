@@ -35,13 +35,13 @@ export class WorkflowRequestCheckEdgeActionHandler implements ActionHandler {
     }
 
     protected validate(action: RequestCheckEdgeAction): boolean {
-        const sourceElement = this.modelState.index.get(action.sourceElementId);
+        const sourceElement = this.modelState.index.find(action.sourceElementId);
         if (!sourceElement) {
             console.log('[WorkflowRequestCheckEdgeActionHandler] Missing source element:', action.sourceElementId);
             return false;
         }
 
-        const targetElement = action.targetElementId ? this.modelState.index.get(action.targetElementId) : undefined;
+        const targetElement = action.targetElementId ? this.modelState.index.find(action.targetElementId) : undefined;
         if (action.targetElementId && !targetElement) {
             console.log('[WorkflowRequestCheckEdgeActionHandler] Missing target element:', action.targetElementId);
             return false;

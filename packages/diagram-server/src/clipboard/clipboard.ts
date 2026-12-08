@@ -41,7 +41,7 @@ function argumentExpressions(parameters: unknown): Record<string, string> | unde
 export function buildClipboardPayload(modelState: ModelState, sourceUri: string, selectedElementIds: string[]): DiagramClipboardPayload {
     const items: DiagramClipboardItem[] = [];
     for (const id of selectedElementIds) {
-        const element: any = modelState.index.get(id);
+        const element: any = modelState.index.find(id);
         if (!element || isReadOnly(element)) {
             continue;
         }

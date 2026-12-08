@@ -176,19 +176,50 @@ describe('ComputedBounds node-size stabilization (GLSP 2.7)', () => {
         expect(r[0].kind).toBe(RequestBoundsAction.KIND);
     });
 
-    it('passes over an element a late report names that this model has not (a reload set the revision back to 0)', async () => {
-        const { handler, node } = makeHarness({ width: 100, height: 40 }, freshLayoutMeta());
-        const late = {
+    it('turns away a report measured on the model before a reload (an older revision), counting no pass', async () => {
+        const { handler, meta, submitCalls } = makeHarness({ width: 100, height: 40 }, freshLayoutMeta());
+        (handler as any).modelState.root.revision = 1;
+        const stale = await handler.execute(bounds(130, 50));
+        expect(stale).toEqual([]);
+        expect(meta().sizeMeasurePassCount).toBeUndefined();
+        expect(meta().hasClientBounds).toBe(false);
+        expect(submitCalls.count).toBe(0);
+    });
+
+    it('passes over the bounds and the alignment of an element this model has not', async () => {
+        const { handler, node, meta } = makeHarness({ width: 100, height: 40 }, freshLayoutMeta());
+        const report = {
             kind: 'computedBounds',
             revision: 0,
             bounds: [
                 { elementId: 'translate_label_name_header', newSize: { width: 80, height: 20 } },
                 { elementId: 'n1', newSize: { width: 130, height: 50 } }
             ],
-            alignments: [{ elementId: 'translate_label_name_header', newAlignment: { x: 1, y: 2 } }],
-            routes: [{ elementId: 'edge:gone', newRoutingPoints: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }]
+            alignments: [{ elementId: 'translate_label_name_header', newAlignment: { x: 1, y: 2 } }]
         } as any;
-        await expect(handler.execute(late)).resolves.toBeDefined();
+        await expect(handler.execute(report)).resolves.toBeDefined();
         expect(node.size).toEqual({ width: 100, height: 40 });
+        expect(meta().sizeMeasurePassCount).toBe(1);
+    });
+
+    it('passes over the route of an edge this model has not (client routes on)', async () => {
+        const before = process.env.WORKFLOW_DIAGRAM_APPLY_CLIENT_ROUTES;
+        process.env.WORKFLOW_DIAGRAM_APPLY_CLIENT_ROUTES = '1';
+        try {
+            const { handler } = makeHarness({ width: 100, height: 40 }, freshLayoutMeta());
+            const report = {
+                kind: 'computedBounds',
+                revision: 0,
+                bounds: [{ elementId: 'n1', newSize: { width: 130, height: 50 } }],
+                routes: [{ elementId: 'edge:gone', newRoutingPoints: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }]
+            } as any;
+            await expect(handler.execute(report)).resolves.toBeDefined();
+        } finally {
+            if (before === undefined) {
+                delete process.env.WORKFLOW_DIAGRAM_APPLY_CLIENT_ROUTES;
+            } else {
+                process.env.WORKFLOW_DIAGRAM_APPLY_CLIENT_ROUTES = before;
+            }
+        }
     });
 });
