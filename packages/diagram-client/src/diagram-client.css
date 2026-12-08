@@ -3426,6 +3426,10 @@ details[open] > summary .agent-chat-expand-arrow {
 .wf-rab-reasoning > summary { cursor: pointer; font-size: 11px; opacity: 0.8; }
 .wf-rab-text { white-space: pre-wrap; word-break: break-word; font-size: 11.5px; line-height: 1.4; }
 .wf-rab-text.stream { max-height: 160px; overflow-y: auto; }
+/* An agent's outputs as Markdown (the chat's .chat-run-outputs rules): the
+   markup's own line breaks are not text. */
+.wf-rab-text.wf-rab-outputs { white-space: normal; max-height: 160px; overflow-y: auto; }
+.wf-rab-text.wf-rab-outputs > :first-child { margin-top: 0; }
 @keyframes wf-rab-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
 /* ── Buses ───────────────────────────────────────────────────────────────
