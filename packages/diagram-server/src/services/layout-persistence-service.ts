@@ -288,7 +288,6 @@ function viewOptionsOf(data: LayoutFileContent | undefined): Pick<LayoutFileCont
     return raw && typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw).length > 0 ? { viewOptions: raw } : {};
 }
 
-/** The kept port orders a layout file carries, to be written back as they are. */
 /** `record` with its entry `oldKey` under `newKey`, replacing what was there. */
 function recordWithKeyRenamed<T>(record: Record<string, T>, oldKey: string, newKey: string): Record<string, T> {
     const renamed: Record<string, T> = {};
@@ -343,6 +342,7 @@ function layoutWithNodeRenamed(snapshot: LayoutSnapshot, oldName: string, newNam
     return changed ? renamed : undefined;
 }
 
+/** The kept port orders a layout file carries, to be written back as they are. */
 function portOrdersOf(data: LayoutFileContent | undefined): Pick<LayoutFileContent, 'portOrders'> {
     const portOrders = keptPortOrdersOf(data?.portOrders);
     return portOrders ? { portOrders } : {};
