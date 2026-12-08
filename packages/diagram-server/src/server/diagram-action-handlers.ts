@@ -151,7 +151,8 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
      * revision over to the new root, so the new model is one past it, and
      * such a report no longer matches. The client only echoes the
      * revision, and the factory is GLSP's null one: the storage built the
-     * root.
+     * root. `layout` is not passed on, as GLSP does: this handler's
+     * `submitModelDirectly` takes none, the layout kind being MANUAL.
      */
     override submitModel(reason?: DirtyStateChangeReason, _layout?: LayoutOperation): Action[] | Promise<Action[]> {
         this.modelFactory.createModel();
