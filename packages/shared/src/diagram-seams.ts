@@ -44,7 +44,7 @@ export interface WorkflowCallerReference {
  */
 export interface GraphSourceAnalysis {
     findPackageRootForFile(filePath: string): Promise<string | undefined>;
-    pickDefaultWorkflowName(filePath: string, workflowNames: string[]): string | undefined;
+    pickDefaultWorkflowName(filePath: string, workflowNames: string[], entryWorkflowNames?: string[]): string | undefined;
     resolveWorkflowDefinitionRange(
         sourceText: string,
         workflowName: string
