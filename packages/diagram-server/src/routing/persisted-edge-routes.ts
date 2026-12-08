@@ -125,6 +125,9 @@ export function normalizePersistedRouteToFullPolyline(
     return snapRouteEndpoints(persisted, source, target);
 }
 
+/** How a route key spells an end at the workflow's boundary. */
+export const BOUNDARY_END = 'boundary';
+
 /** An edge by its two ends: `from|outPort|to|inPort`, a boundary end spelled `boundary`. */
 export function edgeSignatureFromArgs(args: Record<string, unknown> | undefined): string | undefined {
     if (!args) {
@@ -132,7 +135,7 @@ export function edgeSignatureFromArgs(args: Record<string, unknown> | undefined)
     }
 
     const normalizeEndpoint = (value: unknown): string =>
-        typeof value === 'string' && value.trim() !== '' ? value.trim() : 'boundary';
+        typeof value === 'string' && value.trim() !== '' ? value.trim() : BOUNDARY_END;
 
     const fromEntity = normalizeEndpoint(args['wf:from']);
     const toEntity = normalizeEndpoint(args['wf:to']);
@@ -150,11 +153,13 @@ export function edgeSignatureFromArgs(args: Record<string, unknown> | undefined)
  * A route key with the node `oldName` renamed `newName` at either end: the
  * `from` and `to` of `from|outPort|to|inPort`, and of the same with an AST
  * path after it (see {@link edgeRouteKeyFor}). A key that is an AST path
- * alone names no node and is returned as it is.
+ * alone names no node and is returned as it is. So is every key when either
+ * name is `boundary`: a key spells a boundary end so too, and could not
+ * tell the boundary's edges from a node's of that name.
  */
 export function routeKeyWithNodeRenamed(key: string, oldName: string, newName: string): string {
     const parts = key.split('|');
-    if (parts.length < 4) {
+    if (parts.length < 4 || oldName === BOUNDARY_END || newName === BOUNDARY_END) {
         return key;
     }
     if (parts[0] === oldName) {

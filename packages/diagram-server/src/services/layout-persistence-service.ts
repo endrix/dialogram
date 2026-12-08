@@ -289,6 +289,60 @@ function viewOptionsOf(data: LayoutFileContent | undefined): Pick<LayoutFileCont
 }
 
 /** The kept port orders a layout file carries, to be written back as they are. */
+/** `record` with its entry `oldKey` under `newKey`, replacing what was there. */
+function recordWithKeyRenamed<T>(record: Record<string, T>, oldKey: string, newKey: string): Record<string, T> {
+    const renamed: Record<string, T> = {};
+    for (const [key, value] of Object.entries(record)) {
+        if (key !== oldKey && key !== newKey) {
+            renamed[key] = value;
+        }
+    }
+    renamed[newKey] = record[oldKey];
+    return renamed;
+}
+
+/**
+ * A network's layout with the node `oldName` renamed `newName`: its
+ * position, the routes of its edges at either end, and its open bundles.
+ * What is already under the new name is replaced: it belongs to a node of
+ * that name that is gone, since a rename to a name the workflow has is
+ * refused. `undefined` when the layout has nothing of the node.
+ */
+function layoutWithNodeRenamed(snapshot: LayoutSnapshot, oldName: string, newName: string): LayoutSnapshot | undefined {
+    const has = (record: object | undefined): boolean =>
+        !!record && Object.prototype.hasOwnProperty.call(record, oldName);
+    let changed = false;
+    const renamed: LayoutSnapshot = { ...snapshot };
+    if (has(snapshot.nodes)) {
+        renamed.nodes = recordWithKeyRenamed(snapshot.nodes, oldName, newName);
+        changed = true;
+    }
+    if (snapshot.portBuses && has(snapshot.portBuses)) {
+        renamed.portBuses = recordWithKeyRenamed(snapshot.portBuses, oldName, newName);
+        changed = true;
+    }
+    if (snapshot.edges) {
+        const kept: Record<string, NodePosition[]> = {};
+        const moved: Record<string, NodePosition[]> = {};
+        for (const [key, points] of Object.entries(snapshot.edges)) {
+            const newKey = routeKeyWithNodeRenamed(key, oldName, newName);
+            if (newKey === key) {
+                kept[key] = points;
+            } else {
+                moved[newKey] = points;
+            }
+        }
+        if (Object.keys(moved).length > 0) {
+            for (const key of Object.keys(moved)) {
+                delete kept[key];
+            }
+            renamed.edges = { ...kept, ...moved };
+            changed = true;
+        }
+    }
+    return changed ? renamed : undefined;
+}
+
 function portOrdersOf(data: LayoutFileContent | undefined): Pick<LayoutFileContent, 'portOrders'> {
     const portOrders = keptPortOrdersOf(data?.portOrders);
     return portOrders ? { portOrders } : {};
@@ -894,15 +948,19 @@ export class LayoutPersistenceService {
     }
 
     /**
-     * Rename a node in the layout (e.g., when entity is renamed): its
-     * position, and the routes of its edges, which are kept under the names
-     * of their two ends (`from|outPort|to|inPort`). With the position alone
-     * moved, the edges of a renamed node were drawn straight on the next
-     * load: their routes were still under the old name, and an edge without
-     * a route is left so (it may have been cleared on purpose).
+     * Rename a node in the layout (e.g., when an entity is renamed): its
+     * position, the routes of its edges, which are kept under the names of
+     * their two ends (`from|outPort|to|inPort`), and its open bundles. With
+     * the position alone moved, the edges of a renamed node were drawn
+     * straight on the next load: their routes were still under the old
+     * name, and an edge without a route is left so (it may have been
+     * cleared on purpose).
      *
-     * A route already under a new key is replaced by the renamed node's: it
-     * belongs to a node of that name that is gone.
+     * An edit of the file as it stands, like the bundles' save: a save of
+     * positions still waiting on its debounce is written first, then the
+     * keys are renamed in one serialized write, in this network only. A
+     * debounced save of whole maps read before would have dropped what was
+     * saved in between, or another network's save waiting on the same file.
      */
     async renameNode(
         workflowFilePath: string,
@@ -913,32 +971,40 @@ export class LayoutPersistenceService {
         if (oldName === newName) {
             return;
         }
-        const positions = await this.loadLayout(workflowFilePath, networkId);
-        const routes = await this.loadEdgeRoutes(workflowFilePath, networkId);
-
-        const position = positions?.get(oldName);
-        if (positions && position) {
-            positions.delete(oldName);
-            positions.set(newName, position);
+        const layoutPath = this.getLayoutFilePath(workflowFilePath);
+        const unsavedKey = `${layoutPath}\u0000${networkId}`;
+        const unsavedBuses = this.unsavedPortBuses.get(unsavedKey);
+        if (unsavedBuses && Object.prototype.hasOwnProperty.call(unsavedBuses, oldName)) {
+            this.unsavedPortBuses.set(unsavedKey, recordWithKeyRenamed(unsavedBuses, oldName, newName));
         }
-
-        let renamedRoutes: Map<string, NodePosition[]> | undefined;
-        if (routes) {
-            const kept = new Map<string, NodePosition[]>();
-            const moved = new Map<string, NodePosition[]>();
-            for (const [key, points] of routes) {
-                const renamed = routeKeyWithNodeRenamed(key, oldName, newName);
-                (renamed === key ? kept : moved).set(renamed, points);
-            }
-            if (moved.size > 0) {
-                renamedRoutes = new Map([...kept, ...moved]);
-            }
-        }
-
-        if (!position && !renamedRoutes) {
+        if (this.disablePersistence) {
             return;
         }
-        this.saveLayout(workflowFilePath, networkId, positions ?? new Map(), renamedRoutes);
+        const pending = this.pendingSaves.get(layoutPath);
+        if (pending) {
+            clearTimeout(pending.timeout);
+            this.pendingSaves.delete(layoutPath);
+            await this.doSave(layoutPath, pending.networkId, pending.positions, pending.edgeRoutes);
+        }
+
+        await this.serialized(layoutPath, async () => {
+            const existing = await this.readAnyLayoutFile(workflowFilePath);
+            const layouts = existing ? this.normalizeLayoutsFromFile(existing) : {};
+            const snapshot = layouts[networkId];
+            const renamed = snapshot ? layoutWithNodeRenamed(snapshot, oldName, newName) : undefined;
+            if (!renamed) {
+                return;
+            }
+            layouts[networkId] = renamed;
+            const content: LayoutFileContent = { version: LAYOUT_VERSION, layouts, ...viewOptionsOf(existing), ...portOrdersOf(existing) };
+            try {
+                await fs.mkdir(path.dirname(layoutPath), { recursive: true });
+                await fs.writeFile(layoutPath, JSON.stringify(content, null, 2), 'utf-8');
+                layoutWritten(layoutPath);
+            } catch (error) {
+                layoutWriteFailed(layoutPath, error);
+            }
+        });
     }
 
     private async loadLayoutSnapshot(workflowFilePath: string, networkId: string): Promise<LayoutSnapshot | undefined> {

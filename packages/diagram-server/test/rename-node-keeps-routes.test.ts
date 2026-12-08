@@ -77,15 +77,68 @@ describe('renaming a node in the layout', () => {
         expect((await reopened.loadLayout(file, 'wf'))?.get('review')).toEqual({ x: 300, y: 20 });
     });
 
-    it('reads the renamed routes back before the debounced save is written', async () => {
+    it('writes a save still waiting on its debounce first, and renames in it too', async () => {
         const file = await workflowFile();
         const svc = new LayoutPersistenceService(60_000);
         await svc.saveLayoutImmediate(file, 'wf', new Map([['draft', { x: 1, y: 2 }]]), new Map([['draft|Out|review|In', route(0)]]));
+        svc.saveLayout(
+            file,
+            'wf',
+            new Map([['draft', { x: 5, y: 6 }], ['review', { x: 300, y: 20 }]]),
+            new Map([['draft|Out|review|In', route(0)], ['draft|Out|check|In', route(100)]])
+        );
 
         await svc.renameNode(file, 'wf', 'draft', 'write');
 
-        expect([...((await svc.loadEdgeRoutes(file, 'wf'))?.keys() ?? [])]).toEqual(['write|Out|review|In']);
+        const reopened = new LayoutPersistenceService(0);
+        expect((await reopened.loadLayout(file, 'wf'))?.get('write')).toEqual({ x: 5, y: 6 });
+        expect([...((await reopened.loadEdgeRoutes(file, 'wf'))?.keys() ?? [])].sort()).toEqual(['write|Out|check|In', 'write|Out|review|In']);
         await svc.flush();
+    });
+
+    it('keeps the save of another network of the same file that was waiting', async () => {
+        const file = await workflowFile();
+        const svc = new LayoutPersistenceService(60_000);
+        await svc.saveLayoutImmediate(file, 'wf', new Map([['draft', { x: 1, y: 2 }]]), new Map([['draft|Out|review|In', route(0)]]));
+        svc.saveLayout(file, 'child', new Map([['inner', { x: 7, y: 8 }]]));
+
+        await svc.renameNode(file, 'wf', 'draft', 'write');
+        await svc.flush();
+
+        const reopened = new LayoutPersistenceService(0);
+        expect((await reopened.loadLayout(file, 'child'))?.get('inner')).toEqual({ x: 7, y: 8 });
+        expect((await reopened.loadLayout(file, 'wf'))?.get('write')).toEqual({ x: 1, y: 2 });
+    });
+
+    it('moves its open bundles', async () => {
+        const file = await workflowFile();
+        const svc = new LayoutPersistenceService(0);
+        await svc.saveLayoutImmediate(file, 'wf', new Map([['draft', { x: 1, y: 2 }], ['review', { x: 300, y: 20 }]]));
+        await svc.savePortBuses(file, 'wf', new Map([['draft', new Set(['data'])], ['review', new Set(['ctrl'])]]));
+
+        await svc.renameNode(file, 'wf', 'draft', 'write');
+
+        const buses = await new LayoutPersistenceService(0).loadPortBuses(file, 'wf');
+        expect(buses?.get('write')).toEqual(new Set(['data']));
+        expect(buses?.has('draft')).toBe(false);
+        expect(buses?.get('review')).toEqual(new Set(['ctrl']));
+    });
+
+    it('leaves the routes alone when a name is the spelling of a boundary end', async () => {
+        const file = await workflowFile();
+        const svc = new LayoutPersistenceService(0);
+        await svc.saveLayoutImmediate(
+            file,
+            'wf',
+            new Map([['boundary', { x: 1, y: 2 }]]),
+            new Map([['boundary|Brief|draft|In', route(0)], ['boundary|Out|draft|Extra', route(100)]])
+        );
+
+        await svc.renameNode(file, 'wf', 'boundary', 'source');
+
+        const reopened = new LayoutPersistenceService(0);
+        expect((await reopened.loadLayout(file, 'wf'))?.get('source')).toEqual({ x: 1, y: 2 });
+        expect([...((await reopened.loadEdgeRoutes(file, 'wf'))?.keys() ?? [])].sort()).toEqual(['boundary|Brief|draft|In', 'boundary|Out|draft|Extra']);
     });
 
     it('writes nothing when the node is in neither the positions nor the routes', async () => {
@@ -108,5 +161,7 @@ describe('routeKeyWithNodeRenamed', () => {
         expect(routeKeyWithNodeRenamed('a|Out|a|In', 'a', 'z')).toBe('z|Out|z|In');
         expect(routeKeyWithNodeRenamed('/namespaces@0/a', 'a', 'z')).toBe('/namespaces@0/a');
         expect(routeKeyWithNodeRenamed('ab|Out|b|In', 'a', 'z')).toBe('ab|Out|b|In');
+        expect(routeKeyWithNodeRenamed('boundary|In|a|In', 'boundary', 'z')).toBe('boundary|In|a|In');
+        expect(routeKeyWithNodeRenamed('a|Out|b|In', 'a', 'boundary')).toBe('a|Out|b|In');
     });
 });
