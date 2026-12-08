@@ -12,6 +12,10 @@ describe('openableTokenPath', () => {
         expect(openableTokenPath('c:/runs/r1/report.html')).toBe('c:/runs/r1/report.html');
         expect(openableTokenPath('\\\\server\\share\\out.md')).toBe('\\\\server\\share\\out.md');
         expect(openableTokenPath('file:///w/out.md')).toBe('file:///w/out.md');
+        expect(openableTokenPath('https://ci.example/run/42/report')).toBe('https://ci.example/run/42/report');
+        expect(openableTokenPath('//server/share/out.md')).toBe('//server/share/out.md');
+        expect(openableTokenPath('/home/u/My Docs/out.md')).toBe('/home/u/My Docs/out.md');
+        expect(openableTokenPath('C:\\Program Files\\out.md')).toBe('C:\\Program Files\\out.md');
         expect(openableTokenPath('  /w/out.md  ')).toBe('/w/out.md');
     });
 
@@ -30,6 +34,9 @@ describe('openableTokenPath', () => {
         expect(openableTokenPath({ path: '/w/a.md' })).toBeUndefined();
         expect(openableTokenPath(undefined)).toBeUndefined();
         expect(openableTokenPath('/ 2')).toBeUndefined();
+        expect(openableTokenPath('/plan the next step')).toBeUndefined();
+        expect(openableTokenPath('C:/ is full')).toBeUndefined();
+        expect(openableTokenPath('https:// later')).toBeUndefined();
         expect(openableTokenPath('file:')).toBeUndefined();
         expect(openableTokenPath('\\\\ x')).toBeUndefined();
     });
@@ -44,5 +51,7 @@ describe('fileUriFromFsPath', () => {
         expect(fileUriFromFsPath('c:/runs/r1/report.html')).toBe('file:///c:/runs/r1/report.html');
         expect(fileUriFromFsPath('\\\\server\\share\\out.md')).toBe('file://server/share/out.md');
         expect(fileUriFromFsPath('file:///w/out.md')).toBe('file:///w/out.md');
+        expect(fileUriFromFsPath('//server/share/out.md')).toBe('file://server/share/out.md');
+        expect(fileUriFromFsPath('https://ci.example/run/42/report')).toBe('https://ci.example/run/42/report');
     });
 });

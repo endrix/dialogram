@@ -35,12 +35,18 @@ export function urlForLog(url: string): string {
 }
 
 /**
- * Whether a line of the stream's log says that it failed: a connection
- * refused or broken, an answer that is not 200, a URL it cannot use. The
- * other lines are breadcrumbs (discovery, connecting, connected).
+ * What a line of this client's log says: that the stream failed (a
+ * connection refused or broken, an answer that is not 200, a body it cannot
+ * read, a URL it cannot use), that it connected, or a breadcrumb
+ * (discovery, connecting, headers). Told by the client's own phrases, not
+ * by a word a run id or a path could hold.
  */
-export function isStreamFailure(line: string): boolean {
-    return /\b(error|non-200|bad url)\b/i.test(line);
+export function streamLogKind(line: string): 'failure' | 'connected' | 'breadcrumb' {
+    const said = line.replace(/^\[run-stream\]\s*/, '');
+    if (/^(connect error|response error|raw socket error|non-200|bad url|malformed chunk|response aborted|connected but no data)\b/.test(said)) {
+        return 'failure';
+    }
+    return /^connected \(200\b/.test(said) ? 'connected' : 'breadcrumb';
 }
 
 export interface RunStreamEvent {

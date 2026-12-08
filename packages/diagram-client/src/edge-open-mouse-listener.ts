@@ -26,23 +26,32 @@ function lastTokenAsPath(value: unknown): string | undefined {
 }
 
 /**
- * The last token as a file to open: a `file:` URI or an absolute path
- * (POSIX, a Windows drive, a UNC share). A token carried as text, a word or
- * a sentence, opens nothing, and the edge offers no Open for it: opened as
- * a path it was a file that does not exist. A producer hands a file over as
- * its resolved path (wfpy a `File`, and a value too big for the overlay as
- * the JSON file it wrote), so a relative path is taken as text.
+ * The last token as something to open: a `file:` or web (`http(s)://`) URI,
+ * or an absolute path (POSIX, a Windows drive, a UNC share, with either
+ * slash). A token carried as text, a word or a sentence, opens nothing, and
+ * the edge offers no Open for it: opened as a path it was a file that does
+ * not exist. A producer hands a file over as its resolved path (wfpy a
+ * `File`, and a value too big for the overlay as the JSON file it wrote),
+ * so a relative path is taken as text. So is one that reads as a sentence:
+ * a space right after a slash ('C:/ is full'), or in the first name of a
+ * POSIX path ('/plan the next step'), which a root folder does not have. The
+ * client cannot see the disk, and a path otherwise may hold spaces.
  */
 export function openableTokenPath(value: unknown): string | undefined {
     const token = lastTokenAsPath(value)?.trim();
     if (!token || /[\r\n]/.test(token)) {
         return undefined;
     }
-    // A path starts its first name right after the slash: '/ 2' is text.
-    if (/^file:\//i.test(token) || /^\/[^\s/]/.test(token) || /^[A-Za-z]:[\\/]/.test(token) || /^\\\\[^\\\s]/.test(token)) {
+    if (/^(file|https?):\/\/\S/i.test(token)) {
         return token;
     }
-    return undefined;
+    if (/[\\/]\s/.test(token)) {
+        return undefined;
+    }
+    const share = /^(\\\\|\/\/)[^\\/\s]/.test(token);
+    const drive = /^[A-Za-z]:[\\/]/.test(token);
+    const posix = /^\/[^/\s]/.test(token) && !/^\/[^/]*\s/.test(token);
+    return share || drive || posix ? token : undefined;
 }
 
 /** A path's names, each encoded: a `#` or `?` in a name is not a fragment or a query. */
@@ -51,17 +60,17 @@ function encodedPath(names: string[]): string {
 }
 
 /**
- * The `file:` URI of an absolute path (see {@link openableTokenPath}): a POSIX
- * path as it is, a Windows drive `file:///C:/...`, a UNC share
+ * The URI to open for a token {@link openableTokenPath} took: a URI as it is,
+ * a POSIX path `file:///...`, a Windows drive `file:///C:/...`, a UNC share
  * `file://server/share/...`. A backslash separates names in the last two
  * only: in a POSIX name it is a character.
  */
 export function fileUriFromFsPath(fsPath: string): string {
     const p = fsPath.trim();
-    if (/^file:/i.test(p)) {
+    if (/^(file|https?):/i.test(p)) {
         return p;
     }
-    if (p.startsWith('\\\\')) {
+    if (/^(\\\\|\/\/)/.test(p)) {
         const [host, ...names] = p.slice(2).split(/[\\/]/);
         return `file://${host}/${encodedPath(names)}`;
     }
@@ -246,7 +255,7 @@ export class EdgeOpenMouseListener extends MouseListener implements Ranked {
                     uri: 'file:///',
                     args: {
                         [VIEWER_ACTION_ARG]: 'error',
-                        [VIEWER_MESSAGE_ARG]: 'Edge open: missing last token (run the workflow first).'
+                        [VIEWER_MESSAGE_ARG]: 'Edge open: the last token on this edge is not a file to open.'
                     }
                 })
             ];

@@ -30,6 +30,9 @@ describe('the running-agents bar', () => {
             { type: 'agent.message.start', instance: 'writer' },
             { type: 'agent.message.delta', instance: 'writer', delta: '{"outputs": {"Draft": "A first draft.", "Notes": {"tone": "warm"}}}' },
             { type: 'agent.message.end', instance: 'writer' },
+            { type: 'agent.message.start', instance: 'silent' },
+            { type: 'agent.message.delta', instance: 'silent', delta: '{"outputs": {}}' },
+            { type: 'agent.message.end', instance: 'silent' },
             { type: 'agent.message.start', instance: 'drafter' },
             { type: 'agent.message.delta', instance: 'drafter', delta: '{"outputs": {"Draft": "Half' },
             { type: 'agent.message.start', instance: 'critic' },
@@ -38,7 +41,8 @@ describe('the running-agents bar', () => {
         await frames();
 
         const host = document.getElementById('wf-running-agents-bar')!;
-        const writer = host.querySelector('.wf-rab-outputs');
+        const [writer, silent] = [...host.querySelectorAll('.wf-rab-outputs')];
+        expect(silent?.textContent?.trim()).toBe('No outputs.');
         expect(writer).not.toBeNull();
         // Rendered Markdown, not the JSON. (happy-dom drops the tag of the
         // first element lit's unsafeHTML is given, not its text: the headings

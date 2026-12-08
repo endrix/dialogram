@@ -50,6 +50,17 @@ export function agentsBarPlacement(
     return { right, width: Math.min(BAR_WIDTH_PX, room) };
 }
 
+/** Whether `text` is an outputs object with no port in it: `{"outputs": {}}`. */
+function isEmptyOutputs(text: string): boolean {
+    try {
+        const parsed: unknown = JSON.parse(text);
+        const outputs = (parsed as { outputs?: unknown } | null)?.outputs;
+        return !!outputs && typeof outputs === 'object' && !Array.isArray(outputs) && Object.keys(outputs).length === 0;
+    } catch {
+        return false;
+    }
+}
+
 @injectable()
 export class RunningAgentsBar implements IDiagramStartup {
     private host?: HTMLElement;
@@ -107,6 +118,12 @@ export class RunningAgentsBar implements IDiagramStartup {
         if (!visible) {
             render(nothing, this.host);
             return;
+        }
+        // The outputs kept are those of the agents shown.
+        for (const instance of [...this.outputsHtml.keys()]) {
+            if (!agents.some(agent => agent.instance === instance)) {
+                this.outputsHtml.delete(instance);
+            }
         }
         render(this.template(agents, active), this.host);
         this.placeBesidePanels();
@@ -207,7 +224,7 @@ export class RunningAgentsBar implements IDiagramStartup {
         if (kept && kept.text === text) {
             return kept.html;
         }
-        const markdown = formatAgentOutputs(text);
+        const markdown = formatAgentOutputs(text) ?? (isEmptyOutputs(text) ? '_No outputs._' : null);
         const made = markdown ? renderMarkdownSafe(markdown) : undefined;
         this.outputsHtml.set(instance, { text, html: made });
         return made;

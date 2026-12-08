@@ -14,7 +14,7 @@ import * as path from 'node:path';
 import {
     RunEventStreamClient,
     urlForLog,
-    isStreamFailure,
+    streamLogKind,
     type RunStreamEvent,
     type RunEventStreamTransport
 } from '../src/run-event-stream-client';
@@ -221,12 +221,18 @@ describe('the run stream log', () => {
         expect(urlForLog('http://127.0.0.1:4100/events')).toBe('http://127.0.0.1:4100/events');
     });
 
-    it('tells a failure from a breadcrumb', () => {
-        expect(isStreamFailure('[run-stream] connect error: ECONNREFUSED; will retry')).toBe(true);
-        expect(isStreamFailure('[run-stream] non-200 (401); will retry')).toBe(true);
-        expect(isStreamFailure('[run-stream] raw socket error: EPIPE; will retry')).toBe(true);
-        expect(isStreamFailure('[run-stream] connecting (http) to http://127.0.0.1:4100/events?token=***')).toBe(false);
-        expect(isStreamFailure('[run-stream] discovery file not present yet; will keep polling')).toBe(false);
+    it('tells a failure from a connect and a breadcrumb, by its own phrases', () => {
+        expect(streamLogKind('[run-stream] connect error: ECONNREFUSED; will retry')).toBe('failure');
+        expect(streamLogKind('[run-stream] non-200 (401); will retry')).toBe('failure');
+        expect(streamLogKind('[run-stream] raw socket error: EPIPE; will retry')).toBe('failure');
+        expect(streamLogKind('[run-stream] malformed chunk size; will retry')).toBe('failure');
+        expect(streamLogKind('[run-stream] response aborted')).toBe('failure');
+        expect(streamLogKind('[run-stream] connected but no data after 1500ms — switching to raw socket transport')).toBe('failure');
+        expect(streamLogKind('[run-stream] connected (200, http); streaming events from http://h/events?token=***')).toBe('connected');
+        expect(streamLogKind('[run-stream] connected (200, raw socket); streaming events')).toBe('connected');
+        expect(streamLogKind('[run-stream] connecting (http) to http://127.0.0.1:4100/events?token=***')).toBe('breadcrumb');
+        expect(streamLogKind('[run-stream] discovery names run error-handling-3, not r1; not connecting')).toBe('breadcrumb');
+        expect(streamLogKind('[run-stream] discovery file not present yet; will keep polling')).toBe('breadcrumb');
     });
 
     for (const transport of ['http', 'socket'] as RunEventStreamTransport[]) {
