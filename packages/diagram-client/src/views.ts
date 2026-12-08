@@ -54,6 +54,7 @@ import { GROUP_INITIAL_MARK_ROOM_PX, groupInitialMark, isGroupInitial } from './
 import { isDrawnBackwards } from './feedback-direction';
 import { nameLinesOf, nodeHeaderHeight } from './header-name-lines';
 import { edgeRoleClasses } from './edge-role-classes';
+import { boxOnCanvas, canvasInSight, shapeInView } from './canvas-in-sight';
 import { WorkflowDiagramConstants, estimatePinLabelBox, estimatePortLabelSize, headerHeight, portLabelParts } from '@dialogram/shared';
 
 /** Walk to the model root; the drag-active window is tracked per root. */
@@ -244,7 +245,7 @@ function renderNodeCenterIcon(
 @injectable()
 export class StructureIfNodeView extends ShapeView {
     override render(node: Readonly<StructureIfNode>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
 
@@ -296,7 +297,7 @@ export class StructureIfNodeView extends ShapeView {
 @injectable()
 export class StructureForeachNodeView extends ShapeView {
     override render(node: Readonly<any>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
 
@@ -350,7 +351,7 @@ export class StructureForeachNodeView extends ShapeView {
 @injectable()
 export class GroupNodeView extends ShapeView {
     override render(node: Readonly<any>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
 
@@ -827,7 +828,7 @@ function validDimension(value: number | undefined, defaultValue: number): number
 @injectable()
 export class HeaderCompartmentView extends ShapeView {
     override render(node: Readonly<GCompartment>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
         
@@ -1096,7 +1097,7 @@ function renderEntityNode(
 @injectable()
 export class ActorNodeView extends ShapeView {
     override render(node: Readonly<ActorNode>, context: RenderingContext, _args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
         return renderEntityNode(node, context, () => ({ 'actor-node': true }));
@@ -1107,7 +1108,7 @@ export class ActorNodeView extends ShapeView {
 @injectable()
 export class ExternalActorNodeView extends ShapeView {
     override render(node: Readonly<WorkflowNode>, context: RenderingContext, _args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
         return renderEntityNode(node, context, family => ({
@@ -1122,7 +1123,7 @@ export class ExternalActorNodeView extends ShapeView {
 @injectable()
 export class NetworkNodeView extends ShapeView {
     override render(node: Readonly<NetworkNode>, context: RenderingContext, _args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
         return renderEntityNode(node, context, () => ({ 'network-node': true }));
@@ -1344,7 +1345,7 @@ function boundaryPort(
 @injectable()
 export class BoundaryInputNodeView extends ShapeView {
     override render(node: Readonly<BoundaryInputNode>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
 
@@ -1380,7 +1381,7 @@ export class BoundaryInputNodeView extends ShapeView {
 @injectable()
 export class BoundaryOutputNodeView extends ShapeView {
     override render(node: Readonly<BoundaryOutputNode>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
 
@@ -1607,9 +1608,10 @@ export const ROUTE_IN_VIEW_MARGIN_PX = 48;
  * edge's ancestors to the canvas (the root's step applies the scroll and the
  * zoom), against the canvas's own and a margin round it: a wire is more than
  * its route (its stroke, its arrowhead, the caption beside it), and those of
- * a wire a few pixels out would vanish while still in sight. Yes whenever it
- * cannot be said (the hidden render, a canvas not measured yet), so nothing
- * is ever left out for want of knowing.
+ * a wire a few pixels out would vanish while still in sight. A new root not
+ * measured yet is held against the canvas the root before it was drawn on
+ * (`canvasInSight`). Yes whenever it cannot be said (the hidden render, no
+ * canvas measured yet), so nothing is ever left out for want of knowing.
  */
 export function routeInView(
     edge: unknown,
@@ -1619,8 +1621,8 @@ export function routeInView(
     if (context?.targetKind === 'hidden' || route.length === 0) {
         return true;
     }
-    const canvas = (edge as { root?: { canvasBounds?: { width: number; height: number } } }).root?.canvasBounds;
-    if (!canvas || !(canvas.width > 0) || !(canvas.height > 0)) {
+    const canvas = canvasInSight((edge as { root?: unknown }).root);
+    if (!canvas) {
         return true;
     }
     let minX = Infinity;
@@ -1636,14 +1638,7 @@ export function routeInView(
     if (![minX, minY, maxX, maxY].every(Number.isFinite)) {
         return true;
     }
-    let box = { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-    let parent = (edge as { parent?: unknown }).parent as { localToParent?: (b: typeof box) => typeof box; parent?: unknown } | undefined;
-    while (parent) {
-        if (typeof parent.localToParent === 'function') {
-            box = parent.localToParent(box);
-        }
-        parent = parent.parent as typeof parent;
-    }
+    const box = boxOnCanvas({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, (edge as { parent?: unknown }).parent);
     const margin = ROUTE_IN_VIEW_MARGIN_PX;
     return box.x <= canvas.width + margin && box.x + box.width >= -margin
         && box.y <= canvas.height + margin && box.y + box.height >= -margin;

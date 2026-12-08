@@ -8,6 +8,7 @@ import { WorkflowNavigationUi } from './navigation-ui';
 import { InitialViewportService } from './initial-viewport-service';
 import { VIEW_ARG } from './network-navigation-target';
 import { VIEWPORT_KEY_ARG } from '@dialogram/shared';
+import { carryMeasuredCanvas } from './canvas-in-sight';
 
 type RootArgs = {
     sourceUri?: string;
@@ -160,6 +161,10 @@ export class ViewportPreservingSetModelCommand extends FeedbackAwareSetModelComm
             zoom?: number;
             scroll?: { x: number; y: number };
         };
+
+        // Nodes are held against the canvas the old root was drawn on until
+        // the new one is measured, not left out of its first render.
+        carryMeasuredCanvas(previousRoot, newRoot);
 
         this.workflowNavUi?.onModelChanged(newRoot);
 

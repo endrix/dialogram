@@ -333,6 +333,18 @@ platform API version.
 
 ### Fixed
 
+- **Nodes no longer vanish when the diagram is drawn anew.** Each model set
+  (a reload, every step of a run's overlay: its start, each agent's end, its
+  end; an edit of the agent chat) left every node out of its first render
+  and kept the wires, for 20 ms to 250 ms, once 3.9 s: the new root's canvas
+  is not measured (-1 × -1) until Sprotty measures it after that render,
+  and `isVisible` held each node against it. A node is now held against
+  the canvas the root before it was drawn on until the new one is measured
+  (`canvasInSight`, `shapeInView`), and so is a wire. An editor's first
+  model is drawn as before, with nothing in sight until its canvas is
+  measured, so a large graph's first render still draws nothing. A
+  product's own node view culls the same way with `shapeInView(node,
+  context)` in place of `this.isVisible(node, context)`.
 - **The chat's model list can be opened before a first message.** Since the
   agent starts at the chat's first use, the list held only "Default model"
   until a message was sent, so a model (and its provider) could not be
