@@ -36,8 +36,13 @@ describe('the unit a file opens on', () => {
         expect(pickDefaultWorkflowName('/w/b.py', ['a', 'b'], ['a', 'b'])).toBe('b');
     });
 
-    it('is the first when the file has no entry or several, or none is told', () => {
-        expect(pickDefaultWorkflowName('/w/demo.py', ['a', 'b', 'c'], ['b', 'c'])).toBe('a');
+    it('is, of several entries, the one named as the file, else the first by name, never a helper', () => {
+        expect(pickDefaultWorkflowName('/w/demo.py', ['a', 'c', 'b'], ['c', 'b'])).toBe('b');
+        expect(pickDefaultWorkflowName('/w/a.py', ['a', 'c', 'b'], ['c', 'b'])).toBe('b');
+        expect(pickDefaultWorkflowName('/w/c.py', ['a', 'c', 'b'], ['c', 'b'])).toBe('c');
+    });
+
+    it('is the first when the file has no entry, or none is told', () => {
         expect(pickDefaultWorkflowName('/w/demo.py', ['a', 'b'], [])).toBe('a');
         expect(pickDefaultWorkflowName('/w/demo.py', ['a', 'b'])).toBe('a');
         expect(pickDefaultWorkflowName('/w/demo.py', ['a', 'b'], ['elsewhere'])).toBe('a');
@@ -185,7 +190,15 @@ const AS_THE_RUNTIME_COUNTS: Array<[string, string, string[]]> = [
     ["a comparison is no assignment", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    ok = a == helper\n    helper()\n", ["main"]],
     ["an annotated assignment", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    helper: int = 1\n    helper()\n", ["helper", "main"]],
     ["a raw string ending in backslashes", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    s = r'a\\\\'\n    helper()\n", ["main"]],
-    ["an escaped quote in a string", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    s = 'it\\'s'\n    helper()\n", ["main"]]
+    ["an escaped quote in a string", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    s = 'it\\'s'\n    helper()\n", ["main"]],
+    ["a nested function's parameter", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    def inner(helper):\n        return helper()\n", ["helper", "main"]],
+    ["a method parameter of a class inside", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    class K:\n        def m(self, helper):\n            return helper()\n", ["helper", "main"]],
+    ["a string right after a keyword", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    return'x(' if helper() else 1\n", ["main"]],
+    ["a name an inner function binds nonlocal", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    def inner():\n        nonlocal helper\n        helper = 1\n    helper()\n", ["helper", "main"]],
+    ["a name a case pattern captures", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    match x:\n        case helper:\n            helper()\n", ["helper", "main"]],
+    ["a class pattern's keyword is no capture", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    match x:\n        case Point(helper=1):\n            helper()\n", ["main"]],
+    ["a guard is no capture", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    match x:\n        case [a] if helper():\n            pass\n", ["main"]],
+    ["match as a variable", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    match = helper()\n", ["main"]]
 ];
 
 describe('the entries, as the runtime finds them', () => {

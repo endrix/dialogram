@@ -28,7 +28,10 @@ export function blankCommentsAndStrings(text: string): string {
             }
             continue;
         }
-        const prefix = (i === 0 || !/\w/.test(text[i - 1])) ? /^[rRbBuUfF]{0,2}(?=["'])/.exec(text.slice(i, i + 3)) : null;
+        // A quote opens a string wherever it is (`return'x'`); a prefix letter only
+        // where it starts a word, not as the end of a name.
+        const found = /^[rRbBuUfF]{0,2}(?=["'])/.exec(text.slice(i, i + 3));
+        const prefix = found && (found[0] === '' || i === 0 || !/\w/.test(text[i - 1])) ? found : null;
         if (!prefix) {
             out.push(ch);
             i += 1;
@@ -87,8 +90,11 @@ const KEYWORDS = new Set([
     'match', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield'
 ]);
 
-/** Statements whose header ends at a colon, a block or a simple statement after it. */
-const COMPOUND = /^(?:async\s+)?(?:if|elif|else|while|for|with|try|except|finally|def|class|match|case)\b/;
+/**
+ * Statements whose header ends at a colon, a block or a simple statement after
+ * it. `match` and `case` are such only as keywords: `match = ...` assigns.
+ */
+const COMPOUND = /^(?:(?:async\s+)?(?:if|elif|else|while|for|with|try|except|finally|def|class)\b|(?:match|case)\b(?!\s*[=:.,)\]]|\s*[-+*/%@&|^<>]=))/;
 
 const indentOf = (line: string): number => line.length - line.trimStart().length;
 
@@ -228,6 +234,13 @@ function bindStatement(line: string, bound: Set<string>): void {
         const text = statement.trim();
         if (COMPOUND.test(text)) {
             const colon = headerColon(text);
+            // A case pattern binds the names it captures: not a class's or a
+            // value's (`Point(x=px)` binds px, `Color.RED` nothing), and not its guard.
+            const pattern = /^case\b(.*)$/s.exec(colon >= 0 ? text.slice(0, colon) : text);
+            if (pattern) {
+                targetNames(pattern[1].replace(/\bif\b.*$/s, '').replace(/[A-Za-z_][A-Za-z0-9_]*\s*=(?!=)/g, ' '))
+                    .forEach(name => bound.add(name));
+            }
             if (colon >= 0 && text.slice(colon + 1).trim() !== '') {
                 bindStatement(text.slice(colon + 1), bound);
             }
@@ -241,8 +254,9 @@ function bindStatement(line: string, bound: Set<string>): void {
  * The module names called in the definition whose header is at `headerLine`
  * of the blanked `lines`: `name(...)` in its parameters' defaults or its
  * block, not `obj.name(...)`, and not a name it binds itself (a parameter, a
- * lambda's, an assignment or `del` target, a loop, comprehension, `with` or
- * `except` name, a nested definition, an import), unless declared `global`.
+ * lambda's, a nested function's, an assignment or `del` target, a loop,
+ * comprehension, `with`, `except` or `case` name, a nested definition, an
+ * import), unless declared `global`.
  */
 export function namesCalledIn(lines: string[], headerLine: number): Set<string> {
     const header = lines[headerLine];
@@ -304,10 +318,22 @@ export function namesCalledIn(lines: string[], headerLine: number): Set<string> 
     add(/\bas\s+([A-Za-z_][A-Za-z0-9_]*)/g, name => [name]);
     add(/([A-Za-z_][A-Za-z0-9_]*)\s*:=/g, name => [name]);
     add(/\blambda\b([^:]*):/g, parameterNames);
+    // A nested function's or method's parameters, as the runtime walks the whole definition.
+    for (const nested of body.matchAll(/\bdef\s+[A-Za-z_][A-Za-z0-9_]*\s*\(/g)) {
+        const from = nested.index! + nested[0].length;
+        let level = 1;
+        let to = from;
+        while (to < body.length && level > 0) {
+            level += '([{'.includes(body[to]) ? 1 : ')]}'.includes(body[to]) ? -1 : 0;
+            to += 1;
+        }
+        parameterNames(body.slice(from, to - 1)).forEach(name => bound.add(name));
+    }
     add(/(?:^|;)\s*import\s+([^;\n]+)/gm, names => names.split(',').map(each => each.trim().split(/\s+as\s+/).pop()!.split('.')[0]));
     add(/(?:^|;)\s*from\s+\S+\s+import\s+(\([^)]*\)|[^;\n]+)/gm, names =>
         names.replace(/[()]/g, ' ').split(',').map(each => each.trim().split(/\s+/).pop() ?? '').filter(Boolean));
-    for (const match of body.matchAll(/(?:^|;)\s*(?:global|nonlocal)\s+([^;\n]+)/gm)) {
+    // `global` makes a name the module's; `nonlocal` an enclosing function's, still bound.
+    for (const match of body.matchAll(/(?:^|;)\s*global\s+([^;\n]+)/gm)) {
         match[1].split(',').forEach(name => declaredGlobal.add(name.trim()));
     }
     logical.forEach(line => bindStatement(line, bound));

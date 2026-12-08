@@ -57,14 +57,13 @@ interface CachedPlan {
 /**
  * The units a file declares, and of them its entries (those no other of the
  * file's calls). A large file is read for them once while it stays as it was
- * (file-memo.ts), whichever editor asks; once per analysis, as each product
+ * (file-memo.ts), whichever editor asks; once per way of reading them (the
+ * analysis function, shared by every source of one product), as each product
  * may read its files its own way.
  */
 const LOCAL_WORKFLOW_NAMES = new WeakMap<object, FileMemo<{ names: string[]; entries: string[] }>>();
-const TOOLKIT_ANALYSIS = {};
 
-function localNamesMemo(analysis: object | undefined): FileMemo<{ names: string[]; entries: string[] }> {
-    const key = analysis ?? TOOLKIT_ANALYSIS;
+function localNamesMemo(key: object): FileMemo<{ names: string[]; entries: string[] }> {
     let memo = LOCAL_WORKFLOW_NAMES.get(key);
     if (!memo) {
         memo = new FileMemo();
@@ -429,12 +428,12 @@ export class CliGraphModelSource implements DiagramModelSource {
     /** A file that cannot be read declares nothing, and that is not kept: it is read again at the next ask. */
     private async getLocalWorkflowNames(filePath: string): Promise<{ names: string[]; entries: string[] }> {
         try {
+            // The product's own analysis, as the storage asks it, so both choose alike.
             const analysis = this.fallback.analysis;
-            return await localNamesMemo(analysis).get(filePath, async () => {
-                // The product's own analysis, as the storage asks it, so both choose alike.
+            const own = analysis?.analyzeWorkflowRelationships;
+            return await localNamesMemo(own ?? analyzeWorkflowRelationships).get(filePath, async () => {
                 const sourceText = await fs.readFile(filePath, 'utf-8');
-                const info = analysis?.analyzeWorkflowRelationships?.(sourceText)
-                    ?? analyzeWorkflowRelationships(sourceText);
+                const info = own ? analysis!.analyzeWorkflowRelationships(sourceText) : analyzeWorkflowRelationships(sourceText);
                 return { names: info.workflowNames, entries: info.entryWorkflowNames };
             });
         } catch {

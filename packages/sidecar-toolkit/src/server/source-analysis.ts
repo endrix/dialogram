@@ -586,10 +586,11 @@ export function analyzeWorkflowRelationships(sourceText: string): WorkflowRelati
 /**
  * The unit a file opens on when none is asked for: its only entry
  * (`entryWorkflowNames`, the units no other of the file's calls), as a run of
- * the file takes it, else the one named as the file, else the first. A file
- * that writes a helper unit before the unit calling it opened on the helper,
- * and the run showed on a diagram of something else. With several entries a
- * run asks which: the diagram opens on the first in the file.
+ * the file takes it. With several entries, which a run asks to choose
+ * between, the entry named as the file, else the first entry by name, as the
+ * runtime draws the file; with none told, the unit named as the file, else the
+ * first. A file that writes a helper unit before the unit calling it opened
+ * on the helper, and the run showed on a diagram of something else.
  */
 export function pickDefaultWorkflowName(
     filePath: string,
@@ -606,6 +607,9 @@ export function pickDefaultWorkflowName(
     }
 
     const baseName = path.basename(filePath, path.extname(filePath));
+    if (entries.length > 1) {
+        return entries.find(name => name === baseName) ?? [...entries].sort()[0];
+    }
     const baseNameMatch = workflowNames.find(name => name === baseName);
     if (baseNameMatch) {
         return baseNameMatch;
