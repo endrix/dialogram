@@ -1003,10 +1003,18 @@ export class ChatRuntime {
    * when {@link glspAdvertised} — see the constructor wiring. Kept short and
    * free of product vocabulary (neutrality gate 1).
    */
-  private glspToolHint(): string {
+  private glspToolHint(workflowFile?: string): string {
     const name = `${this.config.key}-glsp`;
+    // The session to act on is the one of this chat's file: session-info lists
+    // each session with the file its diagram shows, and several may be open.
+    const which = workflowFile
+      ? `get the sessionId of "${workflowFile}" from the session-info tool, whose lines name ` +
+        "each session's file (several diagrams may be open; act on that file's unless asked " +
+        "otherwise; several sessions of one file are views of it, a split editor or a workflow " +
+        "opened inside it, so ask which view is meant when it matters). "
+      : "get the sessionId from the session-info tool. ";
     return (
-      `Diagram MCP tools (${name}): get the sessionId from the session-info tool. ` +
+      `Diagram MCP tools (${name}): ${which}` +
       "To add and wire a node you do NOT need to dump the model: create-nodes returns a " +
       "confirmation listing the new node's port names, then create-edges accepts " +
       'args.source / args.target as "nodeName.portName" (resolved server-side) — so the ' +
@@ -1030,8 +1038,8 @@ export class ChatRuntime {
   private setupMcpProvider(): void {
     // Fold the diagram-tool usage hint into the session context, but only
     // while the GLSP-MCP server is genuinely advertised to the agent.
-    this.acp.setGlspToolHintProvider(() =>
-      this.glspAdvertised() ? this.glspToolHint() : undefined,
+    this.acp.setGlspToolHintProvider(workflowFile =>
+      this.glspAdvertised() ? this.glspToolHint(workflowFile) : undefined,
     );
     this.acp.setMcpServersProvider((file?: string) => {
       if (!file) return [];
