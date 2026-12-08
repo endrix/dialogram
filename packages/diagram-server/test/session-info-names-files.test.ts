@@ -37,6 +37,8 @@ describe('session-info names the file of each session', () => {
     it('says when a session has no file, and when there is no session', () => {
         expect(summary([row('d_3', '')])).toContain('- d_3: (no file) (workflow-diagram)');
         expect(summary([])).toBe('No active sessions.');
+        // No type and no flag: no empty parentheses.
+        expect(summary([row('d_4', 'file:///w/a.py', { diagramType: '' })]).split('\n')[1]).toBe('- d_4: /w/a.py');
     });
 
     it('keeps a URI that is not a file as written', () => {

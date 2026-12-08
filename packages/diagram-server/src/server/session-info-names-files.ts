@@ -18,7 +18,11 @@ import {
 import { NodeMcpServerModule } from '@eclipse-glsp/server-mcp/lib/node';
 import { URI } from 'vscode-uri';
 
-/** The file a session's source URI names, as a path where it is one. */
+/**
+ * The file a session's source URI names, as a path where it is one. The chat
+ * names its own file by the same `fsPath` (vscode-uri is VS Code's own URI
+ * code), so the agent finds the line by the text it was given.
+ */
 export function sessionFile(sourceUri: string): string {
     if (sourceUri === '') {
         return '';
@@ -43,7 +47,7 @@ export class FileNamingSessionInfoMcpToolHandler extends SessionInfoMcpToolHandl
             const flags = [row.diagramType, row.readOnly ? 'read-only' : undefined, row.dirty ? 'dirty' : undefined]
                 .filter(Boolean)
                 .join(', ');
-            return `- ${row.sessionId}: ${file === '' ? '(no file)' : file} (${flags})`;
+            return `- ${row.sessionId}: ${file === '' ? '(no file)' : file}${flags === '' ? '' : ` (${flags})`}`;
         });
         return `${rows.length} session(s), each with the file its diagram shows; full details in structuredContent.\n${lines.join('\n')}`;
     }

@@ -67,8 +67,9 @@ describe('ChatRuntime GLSP-MCP context hint', () => {
         });
         // The provider gets the session's file as a path (acp-client attaches it as file://<path>).
         const hint = hintProviderOf(runtime)('/w/examples/15_report_pipeline.py')!;
-        expect(hint).toContain('get the sessionId of /w/examples/15_report_pipeline.py from the session-info tool');
+        expect(hint).toContain('get the sessionId of "/w/examples/15_report_pipeline.py" from the session-info tool');
         expect(hint).toMatch(/several diagrams may be open/);
+        expect(hint).toMatch(/several sessions of one file are views of it/);
         // Without a file it says what it said before.
         expect(hintProviderOf(runtime)(undefined)).toContain('get the sessionId from the session-info tool');
         runtime.dispose();

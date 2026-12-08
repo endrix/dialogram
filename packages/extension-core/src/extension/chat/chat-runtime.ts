@@ -1008,8 +1008,10 @@ export class ChatRuntime {
     // The session to act on is the one of this chat's file: session-info lists
     // each session with the file its diagram shows, and several may be open.
     const which = workflowFile
-      ? `get the sessionId of ${workflowFile} from the session-info tool, whose lines name ` +
-        "each session's file (several diagrams may be open; act on that file's unless asked otherwise). "
+      ? `get the sessionId of "${workflowFile}" from the session-info tool, whose lines name ` +
+        "each session's file (several diagrams may be open; act on that file's unless asked " +
+        "otherwise; several sessions of one file are views of it, a split editor or a workflow " +
+        "opened inside it, so ask which view is meant when it matters). "
       : "get the sessionId from the session-info tool. ";
     return (
       `Diagram MCP tools (${name}): ${which}` +
