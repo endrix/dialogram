@@ -479,6 +479,159 @@ export function extractWorkflowDefinitionNames(sourceText: string): string[] {
     return names;
 }
 
+/** The text with its comments and strings blanked, every line kept where it was. */
+function blankCommentsAndStrings(sourceText: string): string {
+    const blank = (match: string): string => match.replace(/[^\n]/g, ' ');
+    return sourceText
+        .replace(/"""[\s\S]*?"""|\'\'\'[\s\S]*?\'\'\'/g, blank)
+        .replace(/"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'/g, blank)
+        .replace(/#.*$/gm, '');
+}
+
+const PYTHON_KEYWORDS = new Set([
+    'and', 'as', 'assert', 'async', 'await', 'class', 'def', 'del', 'elif', 'else', 'except', 'for', 'from',
+    'global', 'if', 'import', 'in', 'is', 'lambda', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'try',
+    'while', 'with', 'yield'
+]);
+
+/** The identifiers in `text`, keywords left out. */
+const identifiersIn = (text: string): string[] =>
+    (text.match(/[A-Za-z_][A-Za-z0-9_]*/g) ?? []).filter(name => !PYTHON_KEYWORDS.has(name));
+
+/** The net change in bracket depth over `line`, of `(`, `[` and `{` alike. */
+function bracketDelta(line: string): number {
+    let delta = 0;
+    for (const ch of line) {
+        if (ch === '(' || ch === '[' || ch === '{') {
+            delta += 1;
+        } else if (ch === ')' || ch === ']' || ch === '}') {
+            delta -= 1;
+        }
+    }
+    return delta;
+}
+
+/** The names a parameter list binds: the name at the start of each of its parts. */
+function parameterNames(list: string): string[] {
+    const names: string[] = [];
+    let level = 0;
+    let part = '';
+    const take = (): void => {
+        const name = /^\s*\**\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(part);
+        if (name) {
+            names.push(name[1]);
+        }
+        part = '';
+    };
+    for (const ch of list) {
+        if ('([{'.includes(ch)) {
+            level += 1;
+        } else if (')]}'.includes(ch)) {
+            if (level === 0) {
+                break;
+            }
+            level -= 1;
+        }
+        if (ch === ',' && level === 0) {
+            take();
+        } else {
+            part += ch;
+        }
+    }
+    take();
+    return names;
+}
+
+/**
+ * The module names called in the definition whose header is at `headerLine`
+ * of the blanked `lines`: `name(...)` in its parameters' defaults or its
+ * block, not `obj.name(...)`, and not a name it binds itself (a parameter,
+ * an assignment, a loop or comprehension target, an `as` name, a nested
+ * definition, an import), unless declared `global`.
+ */
+function namesCalledIn(lines: string[], headerLine: number): Set<string> {
+    const header = lines[headerLine];
+    const indent = header.length - header.trimStart().length;
+    // The header runs to the line its brackets close on.
+    let depth = 0;
+    let last = headerLine;
+    for (; last < lines.length - 1; last += 1) {
+        depth += bracketDelta(lines[last]);
+        if (depth <= 0) {
+            break;
+        }
+    }
+    let end = last + 1;
+    while (end < lines.length) {
+        const line = lines[end];
+        if (line.trim() !== '' && line.length - line.trimStart().length <= indent) {
+            break;
+        }
+        end += 1;
+    }
+    const headerText = lines.slice(headerLine, last + 1).join('\n');
+    const bodyLines = lines.slice(last + 1, end);
+    const open = headerText.indexOf('(');
+    const isClass = /^\s*class\b/.test(header);
+    const signature = !isClass && open >= 0 ? headerText.slice(open + 1) : '';
+    // A one-line definition has its block after the header's colon.
+    const colon = headerText.lastIndexOf(':');
+    const inline = colon >= 0 ? headerText.slice(colon + 1) : '';
+    const body = [inline, ...bodyLines].join('\n');
+
+    const bound = new Set<string>(parameterNames(signature));
+    const declaredGlobal = new Set<string>();
+    const collect = (pattern: RegExp): void => {
+        for (const match of body.matchAll(pattern)) {
+            identifiersIn(match[1]).forEach(name => bound.add(name));
+        }
+    };
+    collect(/\b(?:def|class)\s+([A-Za-z_][A-Za-z0-9_]*)/g);
+    collect(/\bfor\s+([^\n]+?)\s+in\b/g);
+    collect(/\bas\s+([A-Za-z_][A-Za-z0-9_]*)/g);
+    collect(/([A-Za-z_][A-Za-z0-9_]*)\s*:=/g);
+    for (const match of body.matchAll(/^\s*import\s+([^\n]+)/gm)) {
+        for (const each of match[1].split(',')) {
+            const name = /^\s*([A-Za-z_][A-Za-z0-9_]*)/.exec(each.replace(/^.*\bas\s+/, ''));
+            if (name) {
+                bound.add(name[1]);
+            }
+        }
+    }
+    for (const match of body.matchAll(/^\s*from\s+\S+\s+import\s+\(?([^\n)]+)/gm)) {
+        for (const each of match[1].split(',')) {
+            const name = /([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(each.trim());
+            if (name) {
+                bound.add(name[1]);
+            }
+        }
+    }
+    for (const match of body.matchAll(/^\s*(?:global|nonlocal)\s+([^\n]+)/gm)) {
+        identifiersIn(match[1]).forEach(name => declaredGlobal.add(name));
+    }
+    // An assignment starts a statement: a line outside any open bracket. A
+    // keyword argument on a line of its own is inside one.
+    let level = 0;
+    for (const line of bodyLines) {
+        if (level === 0) {
+            const target = /^\s*([A-Za-z_][A-Za-z0-9_\s,*[\]]*?)\s*(?::[^=\n]+)?=(?!=)/.exec(line);
+            if (target) {
+                identifiersIn(target[1]).forEach(name => bound.add(name));
+            }
+        }
+        level = Math.max(0, level + bracketDelta(line));
+    }
+
+    const called = new Set<string>();
+    for (const match of `${signature}\n${body}`.matchAll(/(?<![\w.])([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)) {
+        const name = match[1];
+        if (!PYTHON_KEYWORDS.has(name) && (!bound.has(name) || declaredGlobal.has(name))) {
+            called.add(name);
+        }
+    }
+    return called;
+}
+
 export function analyzeWorkflowRelationships(sourceText: string): WorkflowRelationshipInfo {
     const workflowNames = extractWorkflowDefinitionNames(sourceText);
     const callersByWorkflow: Record<string, string[]> = Object.fromEntries(
@@ -537,24 +690,44 @@ export function analyzeWorkflowRelationships(sourceText: string): WorkflowRelati
         clearPendingDecorators();
     }
 
-    // Each callee's call-site pattern depends only on the callee name, not the caller, so compile
-    // the regexes once up front instead of rebuilding them inside the caller loop. This turns an
-    // O(callers × callees) stream of `new RegExp` compilations into O(callees); the match results
-    // are byte-identical to the previous per-iteration construction.
-    const calleePatterns = new Map<string, RegExp>(
-        workflowNames.map(callee => [callee, new RegExp(`\\b${escapeRegExp(callee)}\\s*\\(`)])
-    );
-    for (let index = 0; index < definitions.length; index += 1) {
-        const caller = definitions[index];
-        const bodyEnd = index + 1 < definitions.length ? definitions[index + 1].defLine : lines.length;
-        const bodyText = stripPythonCommentsAndStrings(lines.slice(caller.defLine + 1, bodyEnd).join('\n'));
-        for (const callee of workflowNames) {
-            if (callee === caller.name) {
+    // Who calls whom, as the runtime counts it: a bare `name(...)` in the
+    // unit's own block (not `obj.name(...)`, not a name the unit binds
+    // itself), or in a plain function of the file the unit calls, followed as
+    // far as it goes. A call at the top of the module makes no caller.
+    const blanked = blankCommentsAndStrings(sourceText).split(/\r?\n/);
+    const wanted = new Set(workflowNames);
+    const plain = new Map<string, number>();
+    blanked.forEach((line, index) => {
+        const match = /^(?:async\s+def|def|class)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(line);
+        if (match && !wanted.has(match[1]) && !plain.has(match[1])) {
+            plain.set(match[1], index);
+        }
+    });
+    const callsMemo = new Map<string, Set<string>>();
+    const callsOf = (name: string): Set<string> => {
+        let calls = callsMemo.get(name);
+        if (!calls) {
+            const line = plain.get(name);
+            calls = line === undefined ? new Set() : namesCalledIn(blanked, line);
+            callsMemo.set(name, calls);
+        }
+        return calls;
+    };
+    for (const caller of definitions) {
+        const seen = new Set<string>();
+        const pending = [...namesCalledIn(blanked, caller.defLine)];
+        while (pending.length > 0) {
+            const callee = pending.pop()!;
+            if (seen.has(callee)) {
                 continue;
             }
-            const callPattern = calleePatterns.get(callee)!;
-            if (callPattern.test(bodyText) && !callersByWorkflow[callee].includes(caller.name)) {
-                callersByWorkflow[callee].push(caller.name);
+            seen.add(callee);
+            if (wanted.has(callee)) {
+                if (callee !== caller.name && !callersByWorkflow[callee].includes(caller.name)) {
+                    callersByWorkflow[callee].push(caller.name);
+                }
+            } else {
+                pending.push(...callsOf(callee));
             }
         }
     }
@@ -567,11 +740,12 @@ export function analyzeWorkflowRelationships(sourceText: string): WorkflowRelati
 }
 
 /**
- * The unit a file opens on when none is asked for: the one named as the file,
- * else its only entry (`entryWorkflowNames`, the units no other of the file's
- * calls), else the first. A file that writes a helper before the unit calling
- * it opened on the helper, and a run of the file (which takes the entry)
- * showed on a diagram of something else.
+ * The unit a file opens on when none is asked for: its only entry
+ * (`entryWorkflowNames`, the units no other of the file's calls), as a run of
+ * the file takes it, else the one named as the file, else the first. A file
+ * that writes a helper unit before the unit calling it opened on the helper,
+ * and the run showed on a diagram of something else. With several entries a
+ * run asks which: the diagram opens on the first in the file.
  */
 export function pickDefaultWorkflowName(
     filePath: string,
@@ -582,15 +756,15 @@ export function pickDefaultWorkflowName(
         return undefined;
     }
 
+    const entries = (entryWorkflowNames ?? []).filter(name => workflowNames.includes(name));
+    if (entries.length === 1) {
+        return entries[0];
+    }
+
     const baseName = path.basename(filePath, path.extname(filePath));
     const baseNameMatch = workflowNames.find(name => name === baseName);
     if (baseNameMatch) {
         return baseNameMatch;
-    }
-
-    const entries = (entryWorkflowNames ?? []).filter(name => workflowNames.includes(name));
-    if (entries.length === 1) {
-        return entries[0];
     }
 
     return workflowNames[0];

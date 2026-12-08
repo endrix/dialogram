@@ -418,7 +418,10 @@ export class CliGraphModelSource implements DiagramModelSource {
     private async getLocalWorkflowNames(filePath: string): Promise<{ names: string[]; entries: string[] }> {
         try {
             return await LOCAL_WORKFLOW_NAMES.get(filePath, async () => {
-                const info = analyzeWorkflowRelationships(await fs.readFile(filePath, 'utf-8'));
+                // The product's own analysis, as the storage asks it, so both choose alike.
+                const sourceText = await fs.readFile(filePath, 'utf-8');
+                const info = this.fallback.analysis?.analyzeWorkflowRelationships?.(sourceText)
+                    ?? analyzeWorkflowRelationships(sourceText);
                 return { names: info.workflowNames, entries: info.entryWorkflowNames };
             });
         } catch {
