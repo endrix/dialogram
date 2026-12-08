@@ -34,6 +34,7 @@
 // ── Stock model + view classes (reuse/extend the stock elements) ──────────────
 export * from './model';
 export * from './views';
+export { boxOnCanvas, canvasInSight, carryMeasuredCanvas, shapeInView } from './canvas-in-sight';
 // An automaton's states and transitions, for a product that registers its own views of them.
 export { StateNode, StateNodeView, TransitionEdge, TransitionEdgeView } from './automaton-views';
 
