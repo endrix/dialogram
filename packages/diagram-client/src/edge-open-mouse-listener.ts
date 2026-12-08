@@ -30,9 +30,9 @@ function lastTokenAsPath(value: unknown): string | undefined {
  * or an absolute path (POSIX, a Windows drive, a UNC share, with either
  * slash). A token carried as text, a word or a sentence, opens nothing, and
  * the edge offers no Open for it: opened as a path it was a file that does
- * not exist. A producer hands a file over as its resolved path (wfpy a
- * `File`, and a value too big for the overlay as the JSON file it wrote),
- * so a relative path is taken as text. So is one that reads as a sentence:
+ * not exist. A producer hands a file over as its resolved path (a file
+ * port's token, or a value too big for the overlay as the JSON file it
+ * wrote), so a relative path is taken as text. So is one that reads as a sentence:
  * a space right after a slash ('C:/ is full'), or in the first name of a
  * POSIX path ('/plan the next step'), which a root folder does not have. The
  * client cannot see the disk, and a path otherwise may hold spaces.
