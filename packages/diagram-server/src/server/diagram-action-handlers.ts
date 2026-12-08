@@ -1150,9 +1150,15 @@ export class WorkflowComputedBoundsActionHandler implements ActionHandler {
                 // and we must keep the model stable to avoid "creeping" node sizes.
                 const allowClientNodeResize = !layoutMeta?.hasClientBounds;
 
-        // Apply element bounds - but preserve server-calculated node sizes
+        // Apply element bounds - but preserve server-calculated node sizes.
+        // `find`, not `get`, which throws: a reload sets the revision back to
+        // 0, so a late report measured on the model before it passes the
+        // revision check, and may name an element this model has not (a node
+        // the file no longer has, its header). GLSP's throw on it reached the
+        // user as a toast, "Could not retrieve element with id:
+        // 'translate_label_name_header'". Such an element is passed over.
         action.bounds.forEach(bounds => {
-            const element = index.get(bounds.elementId);
+            const element = index.find(bounds.elementId);
             if (element) {
                 // Ports and port labels are positioned explicitly on the server for ELK.
                 // Do NOT overwrite their position/size with client-computed bounds.
@@ -1300,8 +1306,9 @@ export class WorkflowComputedBoundsActionHandler implements ActionHandler {
         // introduces an additional translate() in the client SVG that shifts the text
         // into/through the port bar.
         (action.alignments ?? []).forEach(alignment => {
-            const el = index.get(alignment.elementId);
-            if (el && (el as any).type === WorkflowDiagramTypes.LABEL_PORT) {
+            const el = index.find(alignment.elementId);
+            // Not in this model (a late report, see above): `applyAlignment` would throw.
+            if (!el || (el as any).type === WorkflowDiagramTypes.LABEL_PORT) {
                 return;
             }
             applyAlignment(alignment, index);
@@ -1368,7 +1375,7 @@ export class WorkflowComputedBoundsActionHandler implements ActionHandler {
             }
             
             // Apply the route manually since we can't import applyRoute (it throws)
-            const edge = index.get(route.elementId);
+            const edge = index.find(route.elementId);
             if (edge && 'routingPoints' in edge) {
                 // Full polyline (incl. source/target endpoints)
                 (edge as GEdge).routingPoints = routingPoints;
@@ -1408,7 +1415,7 @@ export class WorkflowComputedBoundsActionHandler implements ActionHandler {
         };
 
         for (const bound of action.bounds) {
-            const element = index.get(bound.elementId);
+            const element = index.find(bound.elementId);
             collectPortIds(element);
         }
 

@@ -333,6 +333,14 @@ platform API version.
 
 ### Fixed
 
+- **No "Could not retrieve element" toast after the file changes under a
+  node.** A reload sets the model revision back to 0, so a late bounds
+  report measured on the model before it passes the revision check, and it
+  may name an element the new model has not (a node the file no longer
+  has, its header). GLSP's `index.get` threw on it, and the error reached
+  the user as a toast ("Could not retrieve element with id:
+  'translate_label_name_header'"). The bounds, alignments and routes of
+  such an element are now passed over (`index.find`).
 - **Nodes no longer vanish when the diagram is drawn anew.** Each model set
   (a reload, every step of a run's overlay: its start, each agent's end, its
   end; an edit of the agent chat) left every node out of its first render

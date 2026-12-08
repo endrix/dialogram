@@ -54,7 +54,16 @@ function makeHarness(initialSize: { width: number; height: number }, layoutMeta:
     node.size = { ...initialSize };
 
     const root: any = { id: 'root', revision: 0, children: [node] };
-    const index = { get: (id: string) => (id === 'n1' ? node : undefined) };
+    // As GLSP's index: `get` throws for an id the model has not, `find` answers undefined.
+    const index = {
+        find: (id: string) => (id === 'n1' ? node : undefined),
+        get: (id: string) => {
+            if (id === 'n1') {
+                return node;
+            }
+            throw new Error(`Could not retrieve element with id: '${id}'`);
+        }
+    };
     const store = new Map<string, unknown>();
     store.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
 
@@ -165,5 +174,21 @@ describe('ComputedBounds node-size stabilization (GLSP 2.7)', () => {
         expect(node.size).toEqual({ width: 100, height: 40 });
         expect(meta().hasClientBounds).toBe(false); // a zero pass is not "stable"
         expect(r[0].kind).toBe(RequestBoundsAction.KIND);
+    });
+
+    it('passes over an element a late report names that this model has not (a reload set the revision back to 0)', async () => {
+        const { handler, node } = makeHarness({ width: 100, height: 40 }, freshLayoutMeta());
+        const late = {
+            kind: 'computedBounds',
+            revision: 0,
+            bounds: [
+                { elementId: 'translate_label_name_header', newSize: { width: 80, height: 20 } },
+                { elementId: 'n1', newSize: { width: 130, height: 50 } }
+            ],
+            alignments: [{ elementId: 'translate_label_name_header', newAlignment: { x: 1, y: 2 } }],
+            routes: [{ elementId: 'edge:gone', newRoutingPoints: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }]
+        } as any;
+        await expect(handler.execute(late)).resolves.toBeDefined();
+        expect(node.size).toEqual({ width: 100, height: 40 });
     });
 });
