@@ -13,6 +13,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {
     RunEventStreamClient,
+    urlForLog,
     type RunStreamEvent,
     type RunEventStreamTransport
 } from '../src/run-event-stream-client';
@@ -210,4 +211,46 @@ describe('RunEventStreamClient keeping to its run', () => {
         live.emitAll();
         await vi.waitFor(() => expect(events.length).toBe(13), { timeout: 5000 });
     });
+});
+
+describe('the run stream log', () => {
+    it('writes the URL without the run token', () => {
+        expect(urlForLog('http://127.0.0.1:4100/events?token=abc%2Fdef')).toBe('http://127.0.0.1:4100/events?token=***');
+        expect(urlForLog('/events?run=r1&token=abc&x=1')).toBe('/events?run=r1&token=***&x=1');
+        expect(urlForLog('http://127.0.0.1:4100/events')).toBe('http://127.0.0.1:4100/events');
+    });
+
+    for (const transport of ['http', 'socket'] as RunEventStreamTransport[]) {
+        it(`never logs the token of a run it connects to (${transport})`, async () => {
+            const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'wf-transport-'));
+            const sse = await startChunkedSse();
+            cleanups.push(() => sse.close());
+            const discoveryFilePath = path.join(outDir, 'run.wf-stream.live.json');
+            await fs.writeFile(
+                discoveryFilePath,
+                JSON.stringify({ host: HOST, port: sse.port, eventsUrl: `http://${HOST}:${sse.port}/events`, token: 'sekrit-run-token' }),
+                'utf-8'
+            );
+            const logs: string[] = [];
+            const events: RunStreamEvent[] = [];
+            const client = new RunEventStreamClient({
+                discoveryFilePath,
+                onEvent: e => events.push(e),
+                onLog: m => logs.push(m),
+                discoveryPollMs: 25,
+                transport,
+                stallFallbackMs: 300
+            });
+            cleanups.push(() => client.stop());
+            client.start();
+            sse.emitAll();
+            const deadline = Date.now() + 5000;
+            while (events.length < 13 && Date.now() < deadline) {
+                await new Promise(r => setTimeout(r, 20));
+            }
+            expect(events.length).toBe(13);
+            expect(logs.some(line => line.includes('token=***'))).toBe(true);
+            expect(logs.filter(line => line.includes('sekrit-run-token'))).toEqual([]);
+        });
+    }
 });

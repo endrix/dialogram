@@ -38,7 +38,7 @@ import {
     WorkflowNode,
     StructureIfNode
 } from './model';
-import { EDGE_OPEN_ANCHOR_X_ARG, EDGE_OPEN_ANCHOR_Y_ARG } from './edge-open-mouse-listener';
+import { EDGE_OPEN_ANCHOR_X_ARG, EDGE_OPEN_ANCHOR_Y_ARG, openableTokenPath } from './edge-open-mouse-listener';
 import { PORT_BUS_TOGGLE_ATTR } from './port-bus-toggle';
 import { clientBehavior } from './profile';
 import { captionIsShared, carriedTextOf } from './edge-caption-sharing';
@@ -2006,6 +2006,9 @@ export class WorkflowEdgeView extends PolylineEdgeView {
             : undefined;
 
         const hasViewerToken = !!viewerLastTokenText;
+        // Open is offered for a token that is a file; one carried as text is
+        // read in the tooltip.
+        const canOpenToken = openableTokenPath(viewerLastToken) !== undefined;
         const tooltipLines = [
             endpointLine,
             carriedText && !carriedWritten ? carriedText : undefined,
@@ -2083,13 +2086,13 @@ export class WorkflowEdgeView extends PolylineEdgeView {
                     } : {})
                 }
             }),
-            ...(captions && hasViewerToken ? this.renderEdgeOpenButton(workflowEdge as any, normalizedSegments as any) : []),
-            ...(captions && queueSize !== undefined ? this.renderEdgeQueueSizeBadge(normalizedSegments as any, queueSize, hasViewerToken) : []),
+            ...(captions && canOpenToken ? this.renderEdgeOpenButton(workflowEdge as any, normalizedSegments as any) : []),
+            ...(captions && queueSize !== undefined ? this.renderEdgeQueueSizeBadge(normalizedSegments as any, queueSize, canOpenToken) : []),
             ...(captions && carriedText && carriedWritten
                 ? this.renderEdgeCarriedLabel(
                     normalizedSegments as any,
                     carriedText,
-                    hasViewerToken || queueSize !== undefined
+                    canOpenToken || queueSize !== undefined
                 )
                 : []),
             // Endpoint index labels for list/entity indexing (e.g. bf[0].In)

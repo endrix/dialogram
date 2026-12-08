@@ -12,6 +12,9 @@
 import { IDiagramStartup } from '@eclipse-glsp/client';
 import { injectable } from 'inversify';
 import { html, render, nothing, type TemplateResult } from 'lit';
+import { unsafeHTML } from 'lit/directives/unsafe-html.js';
+import { formatAgentOutputs } from './agent-outputs';
+import { renderMarkdownSafe } from './markdown';
 import { RunAgentStreamActionHandler, type LiveAgentState } from './editing-action-handlers';
 import { FLOATING_PANELS_MOVED } from './floating-panels';
 
@@ -176,8 +179,21 @@ export class RunningAgentsBar implements IDiagramStartup {
                           <div class="wf-rab-text">${a.reasoning}</div>
                       </details>`
                     : nothing}
-                <div class="wf-rab-text stream">${a.text || (a.status === 'running' ? '…' : '')}</div>
+                ${this.renderText(a)}
             </div>
         `;
+    }
+
+    /**
+     * What the agent wrote. An agent's answer is its outputs object, JSON:
+     * read as the chat reads it (`formatAgentOutputs`), one heading per port,
+     * once it is whole. While it streams, it is the text as it comes.
+     */
+    private renderText(a: LiveAgentState): TemplateResult {
+        const outputs = a.text ? formatAgentOutputs(a.text) : null;
+        if (outputs) {
+            return html`<div class="wf-rab-text stream wf-rab-outputs chat-run-outputs">${unsafeHTML(renderMarkdownSafe(outputs))}</div>`;
+        }
+        return html`<div class="wf-rab-text stream">${a.text || (a.status === 'running' ? '…' : '')}</div>`;
     }
 }

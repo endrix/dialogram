@@ -26,6 +26,14 @@ import * as http from 'node:http';
 import * as net from 'node:net';
 import * as tls from 'node:tls';
 
+/**
+ * `url` as it is logged: the run's bearer token (`?token=`, which keeps other
+ * local processes off the run's event stream) is not written out.
+ */
+export function urlForLog(url: string): string {
+    return url.replace(/([?&]token=)[^&#]*/gi, '$1***');
+}
+
 export interface RunStreamEvent {
     seq?: number;
     type?: string;
@@ -127,7 +135,7 @@ export class RunEventStreamClient {
             this.connectingRunId = discovery.runId;
             let url = discovery.eventsUrl
                 ?? (discovery.port ? `http://${discovery.host ?? '127.0.0.1'}:${discovery.port}/events` : undefined);
-            this.log(`[run-stream] discovery found: url=${url ?? '<none>'} token=${discovery.token ? 'yes' : 'no'}`);
+            this.log(`[run-stream] discovery found: url=${url ? urlForLog(url) : '<none>'} token=${discovery.token ? 'yes' : 'no'}`);
             if (url && discovery.token) {
                 // The run's SSE server requires a per-run bearer token (blocks other local
                 // processes / DNS-rebinding pages from reading the agent stream).
@@ -189,7 +197,7 @@ export class RunEventStreamClient {
 
     // ── http transport (fast path; agent:false to dodge the pooled proxy agent) ──
     private connectViaHttp(url: string): void {
-        this.log(`[run-stream] connecting (http) to ${url}`);
+        this.log(`[run-stream] connecting (http) to ${urlForLog(url)}`);
         this.request = http.get(url, { headers: { accept: 'text/event-stream' }, agent: false }, (res) => {
             this.response = res;
             this.log(`[run-stream] response headers (http) status=${res.statusCode} transfer-encoding=${res.headers['transfer-encoding'] ?? '<none>'} content-length=${res.headers['content-length'] ?? '<none>'}`);
@@ -199,7 +207,7 @@ export class RunEventStreamClient {
                 this.resetForRetry();
                 return;
             }
-            this.log(`[run-stream] connected (200, http); streaming events from ${url}`);
+            this.log(`[run-stream] connected (200, http); streaming events from ${urlForLog(url)}`);
             res.setEncoding('utf-8');
             res.on('data', (chunk: string) => this.onBytes(Buffer.byteLength(chunk), () => this.feedSse(chunk)));
             res.on('end', () => { this.log('[run-stream] response end'); this.resetForRetry(); });
@@ -229,7 +237,7 @@ export class RunEventStreamClient {
         this.socketHeadersParsed = false;
         this.socketChunked = false;
         this.socketBodyBuf = Buffer.alloc(0);
-        this.log(`[run-stream] connecting (raw socket) to ${u.hostname}:${port}${requestPath}`);
+        this.log(`[run-stream] connecting (raw socket) to ${u.hostname}:${port}${urlForLog(requestPath)}`);
 
         const onConnect = (): void => {
             this.log('[run-stream] raw socket connected; sending request');

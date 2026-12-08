@@ -1548,10 +1548,10 @@ export class CliRunDriver {
                     this.host.overlay.emitEvents(sourceUri.toString(), events);
                 },
                 onEvent: (event) => hostLog(`SSE event #${++streamEventCount} type=${String(event.type)}`),
-                onLog: (m) => {
-                    hostLog(m);
-                    output.appendLine(`[wf-lang ${m}`);
-                },
+                // The stream's own breadcrumbs (discovery, connect, retry) are
+                // the host log's: in the run's output they stood among what the
+                // run printed, the event URL with them.
+                onLog: (m) => hostLog(m),
             });
             streamForwarder.start();
         };

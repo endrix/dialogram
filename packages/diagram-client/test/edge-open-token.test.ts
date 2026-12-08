@@ -1,0 +1,33 @@
+/**
+ * An edge offers Open for a last token that is a file. A token carried as
+ * text ('plan', a sentence) opened as a path was a file that does not exist.
+ */
+import { describe, expect, it } from 'vitest';
+import { openableTokenPath } from '../src/edge-open-mouse-listener';
+
+describe('openableTokenPath', () => {
+    it('opens an absolute path, a Windows path, a share and a file URI', () => {
+        expect(openableTokenPath('/w/wf-out/r1/work/edge-tokens/q__0.json')).toBe('/w/wf-out/r1/work/edge-tokens/q__0.json');
+        expect(openableTokenPath('C:\\runs\\r1\\report.html')).toBe('C:\\runs\\r1\\report.html');
+        expect(openableTokenPath('c:/runs/r1/report.html')).toBe('c:/runs/r1/report.html');
+        expect(openableTokenPath('\\\\server\\share\\out.md')).toBe('\\\\server\\share\\out.md');
+        expect(openableTokenPath('file:///w/out.md')).toBe('file:///w/out.md');
+        expect(openableTokenPath('  /w/out.md  ')).toBe('/w/out.md');
+    });
+
+    it('opens the last of a list, as before', () => {
+        expect(openableTokenPath(['/w/a.md', '/w/b.md'])).toBe('/w/b.md');
+        expect(openableTokenPath(['/w/a.md', 'plan'])).toBeUndefined();
+    });
+
+    it('offers nothing for a token carried as text', () => {
+        expect(openableTokenPath('plan')).toBeUndefined();
+        expect(openableTokenPath('dataflow workflows')).toBeUndefined();
+        expect(openableTokenPath('report.html')).toBeUndefined();
+        expect(openableTokenPath('/w/a.md\nand more')).toBeUndefined();
+        expect(openableTokenPath('')).toBeUndefined();
+        expect(openableTokenPath(3)).toBeUndefined();
+        expect(openableTokenPath({ path: '/w/a.md' })).toBeUndefined();
+        expect(openableTokenPath(undefined)).toBeUndefined();
+    });
+});

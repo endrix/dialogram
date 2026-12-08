@@ -333,6 +333,20 @@ platform API version.
 
 ### Fixed
 
+- **An edge offers Open only for a file.** A run's last token on a wire is
+  the value itself when it is text (wfpy keeps a string as it is), and the
+  edge offered Open for it all the same: 'plan' was opened as a file that
+  does not exist. Open is now offered for a token that is a `file:` URI or
+  an absolute path (`openableTokenPath`). The tooltip still shows any token.
+- **The running-agents bar shows an agent's outputs, not their JSON.** An
+  agent answers with its outputs object, and the bar showed it as streamed:
+  `{"outputs": {...}}`. It is now read as the chat reads it, one heading
+  per port (`formatAgentOutputs`).
+- **No run token in the logs, nor the stream's breadcrumbs in the run's
+  output.** The event stream's log wrote its URL with the run's bearer
+  token (`?token=`), and the run driver copied every line of it into the
+  run's output, among what the run printed. The token is written `***`
+  (`urlForLog`), and the stream's lines go to the host log only.
 - **A renamed node keeps the routes of its edges.** The layout keeps an
   edge's route under the names of its two ends (`from|outPort|to|inPort`),
   and a rename moved the node's position but not those routes. On the next
