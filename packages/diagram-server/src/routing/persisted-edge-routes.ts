@@ -146,6 +146,26 @@ export function edgeSignatureFromArgs(args: Record<string, unknown> | undefined)
     return `${fromEntity}|${outPort}|${toEntity}|${inPort}`;
 }
 
+/**
+ * A route key with the node `oldName` renamed `newName` at either end: the
+ * `from` and `to` of `from|outPort|to|inPort`, and of the same with an AST
+ * path after it (see {@link edgeRouteKeyFor}). A key that is an AST path
+ * alone names no node and is returned as it is.
+ */
+export function routeKeyWithNodeRenamed(key: string, oldName: string, newName: string): string {
+    const parts = key.split('|');
+    if (parts.length < 4) {
+        return key;
+    }
+    if (parts[0] === oldName) {
+        parts[0] = newName;
+    }
+    if (parts[2] === oldName) {
+        parts[2] = newName;
+    }
+    return parts.join('|');
+}
+
 /** How many edges of `root` share each signature; a repeated one needs its AST path to be a key. */
 export function buildEdgeSignatureCounts(root: GModelRoot): Map<string, number> {
     const counts = new Map<string, number>();

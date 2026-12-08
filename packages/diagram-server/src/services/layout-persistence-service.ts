@@ -7,6 +7,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { keptPortOrdersOf, withPortOrderChanges, type PortOrderChanges, type SideOrder } from '../model/definition-port-order';
+import { routeKeyWithNodeRenamed } from '../routing/persisted-edge-routes';
 
 /**
  * Layout file schema version.
@@ -893,7 +894,15 @@ export class LayoutPersistenceService {
     }
 
     /**
-     * Rename a node in the layout (e.g., when entity is renamed).
+     * Rename a node in the layout (e.g., when entity is renamed): its
+     * position, and the routes of its edges, which are kept under the names
+     * of their two ends (`from|outPort|to|inPort`). With the position alone
+     * moved, the edges of a renamed node were drawn straight on the next
+     * load: their routes were still under the old name, and an edge without
+     * a route is left so (it may have been cleared on purpose).
+     *
+     * A route already under a new key is replaced by the renamed node's: it
+     * belongs to a node of that name that is gone.
      */
     async renameNode(
         workflowFilePath: string,
@@ -901,15 +910,35 @@ export class LayoutPersistenceService {
         oldName: string,
         newName: string
     ): Promise<void> {
+        if (oldName === newName) {
+            return;
+        }
         const positions = await this.loadLayout(workflowFilePath, networkId);
-        if (positions) {
-            const pos = positions.get(oldName);
-            if (pos) {
-                positions.delete(oldName);
-                positions.set(newName, pos);
-                this.saveLayout(workflowFilePath, networkId, positions);
+        const routes = await this.loadEdgeRoutes(workflowFilePath, networkId);
+
+        const position = positions?.get(oldName);
+        if (positions && position) {
+            positions.delete(oldName);
+            positions.set(newName, position);
+        }
+
+        let renamedRoutes: Map<string, NodePosition[]> | undefined;
+        if (routes) {
+            const kept = new Map<string, NodePosition[]>();
+            const moved = new Map<string, NodePosition[]>();
+            for (const [key, points] of routes) {
+                const renamed = routeKeyWithNodeRenamed(key, oldName, newName);
+                (renamed === key ? kept : moved).set(renamed, points);
+            }
+            if (moved.size > 0) {
+                renamedRoutes = new Map([...kept, ...moved]);
             }
         }
+
+        if (!position && !renamedRoutes) {
+            return;
+        }
+        this.saveLayout(workflowFilePath, networkId, positions ?? new Map(), renamedRoutes);
     }
 
     private async loadLayoutSnapshot(workflowFilePath: string, networkId: string): Promise<LayoutSnapshot | undefined> {

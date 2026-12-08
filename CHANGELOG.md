@@ -333,6 +333,15 @@ platform API version.
 
 ### Fixed
 
+- **A renamed node keeps the routes of its edges.** The layout keeps an
+  edge's route under the names of its two ends (`from|outPort|to|inPort`),
+  and a rename moved the node's position but not those routes. On the next
+  load the edges of the renamed node had no route and were drawn straight
+  (an edge without a saved route is left so: it may have been cleared on
+  purpose). `renameNode` now renames the node at either end of every route
+  key, in the same save as its position, and also for a node that has
+  routes but no saved position. A key that is an AST path alone names no
+  node and is left as it is.
 - **No "Could not retrieve element" toast after the file changes under a
   node.** GLSP starts every reload again at model revision 0, so a bounds
   report measured on the model before a reload (late, or one of two
