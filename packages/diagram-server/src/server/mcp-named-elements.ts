@@ -33,6 +33,7 @@ import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared
 import { AgentEditOutcomeSink, isEditOp, type AgentEditOutcome } from './agent-edit-outcome';
 import { AgentStructuralEditSignal } from './agent-structural-edit-signal';
 import { STORAGE_RUNTIME_OPTIONS, type StorageRuntimeOptions } from './storage-runtime-options';
+import { BOUNDARY_END } from '../routing/persisted-edge-routes';
 
 const NAME_LABEL_TYPES = new Set<string>([WorkflowDiagramTypes.LABEL_NAME, WorkflowDiagramTypes.LABEL_BOUNDARY_NAME]);
 
@@ -62,23 +63,33 @@ export function idOfNamedNode(root: GModelRoot | undefined, name: string): strin
     return found.length === 1 ? found[0] : undefined;
 }
 
+/** A name an edge's arg holds, or '' for none. */
+const nameIn = (value: unknown): string => (typeof value === 'string' ? value.trim() : '');
+
 /**
  * An edge's name, its two ends as an agent names them to connect them with
- * `create-edges`: `node.port`, or a diagram port by its name alone, as
- * `from -> to`. `undefined` for an edge whose ports are not named.
+ * `create-edges`, as `from -> to`: `node.port`, or a diagram port by its name
+ * alone (the model spells a boundary end's node `boundary`, see
+ * {@link BOUNDARY_END}). A transition, which joins two states and no ports,
+ * is named by its states. `undefined` for an edge with neither.
  */
 export function edgeNameOf(edge: GModelElement): string | undefined {
     const args = (edge as { args?: Record<string, unknown> }).args;
-    const end = (node: unknown, port: unknown): string | undefined => {
-        const portName = typeof port === 'string' ? port.trim() : '';
-        if (portName === '') {
+    const fromNode = nameIn(args?.['wf:from']);
+    const toNode = nameIn(args?.['wf:to']);
+    const outPort = nameIn(args?.['wf:outPort']);
+    const inPort = nameIn(args?.['wf:inPort']);
+    if (outPort === '' && inPort === '') {
+        return fromNode !== '' && toNode !== '' ? `${fromNode} -> ${toNode}` : undefined;
+    }
+    const end = (node: string, port: string): string | undefined => {
+        if (port === '') {
             return undefined;
         }
-        const nodeName = typeof node === 'string' ? node.trim() : '';
-        return nodeName === '' ? portName : `${nodeName}.${portName}`;
+        return node === '' || node === BOUNDARY_END ? port : `${node}.${port}`;
     };
-    const from = end(args?.['wf:from'], args?.['wf:outPort']);
-    const to = end(args?.['wf:to'], args?.['wf:inPort']);
+    const from = end(fromNode, outPort);
+    const to = end(toNode, inPort);
     return from && to ? `${from} -> ${to}` : undefined;
 }
 
@@ -87,10 +98,10 @@ const isEdge = (element: GModelElement): boolean => typeof element.type === 'str
 /** An edge name as names are compared: the arrow (or `→`) with no space around it. */
 const edgeNameKey = (name: string): string => name.trim().replace(/\s*(->|→)\s*/, '->');
 
-/** The id of the edge with this name (`splitter.Out -> joiner.In`), if exactly one has it. */
-export function idOfNamedEdge(root: GModelRoot | undefined, name: string): string | undefined {
+/** The ids of the edges with this name (`splitter.Out -> joiner.In`): one, or several in views of two instances. */
+export function idsOfNamedEdge(root: GModelRoot | undefined, name: string): string[] {
     if (!root || !/->|→/.test(name)) {
-        return undefined;
+        return [];
     }
     const wanted = edgeNameKey(name);
     const found: string[] = [];
@@ -106,7 +117,7 @@ export function idOfNamedEdge(root: GModelRoot | undefined, name: string): strin
         }
     };
     visit(root);
-    return found.length === 1 ? found[0] : undefined;
+    return found;
 }
 
 /**
@@ -121,7 +132,10 @@ export class NamedNodeMcpLabelProvider implements McpLabelProvider {
         if (isEdge(element)) {
             const name = edgeNameOf(element);
             if (name !== undefined) {
-                return GLabel.builder().id(`${element.id}__name`).text(name).build();
+                // A label the wire carries is kept, after the name.
+                const own = (element.children ?? []).find((child): child is GLabel => child instanceof GLabel);
+                const text = own?.text ? `${name}: ${own.text}` : name;
+                return GLabel.builder().id(`${element.id}__name`).text(text).build();
             }
         }
         const direct = (element.children ?? []).find((child): child is GLabel => child instanceof GLabel);
@@ -170,10 +184,21 @@ export class AgentDispatchDeleteElementsMcpToolHandler extends DeleteElementsMcp
         'Delete one or more elements from the diagram, with what depends on them (a node takes its ' +
         'edges along). Name each element by its id, a node by its name (`splitter`), or an edge by ' +
         'its ends as query-elements labels it (`splitter.Out -> joiner.In`; a diagram port by its ' +
-        'name alone). The result says what was deleted, or why not. This modifies the source and is ' +
-        'undoable via the editor.';
+        'name alone; a transition by its states, `idle -> busy`). The result says what was deleted, ' +
+        'or why not. This modifies the source and is undoable via the editor.';
 
     protected override async createResult(input: DeleteElementsInput): Promise<McpToolResult> {
+        // A name several edges share (two instances' views) is said, with their ids, not
+        // passed on to fail as an id that is no element's.
+        const shared = input.elementIds
+            .filter(given => !this.modelState.index.find(this.aliasService.lookup(given)))
+            .map(given => ({ given, ids: idsOfNamedEdge(this.modelState.root, given) }))
+            .filter(({ ids }) => ids.length > 1);
+        if (shared.length > 0) {
+            return this.error(shared
+                .map(({ given, ids }) => `'${given}' names ${ids.length} edges: ${this.encodeIds(ids).join(', ')}. Name the one to delete by its id.`)
+                .join('\n'));
+        }
         const elementIds = input.elementIds.map(given => this.byName(given));
         if (!this.editOutcomes) {
             return super.createResult({ ...input, elementIds });
@@ -206,7 +231,8 @@ export class AgentDispatchDeleteElementsMcpToolHandler extends DeleteElementsMcp
         if (this.modelState.index.find(this.aliasService.lookup(given))) {
             return given;
         }
-        const id = idOfNamedNode(this.modelState.root, given) ?? idOfNamedEdge(this.modelState.root, given);
+        const edges = idsOfNamedEdge(this.modelState.root, given);
+        const id = idOfNamedNode(this.modelState.root, given) ?? (edges.length === 1 ? edges[0] : undefined);
         return id ? this.encodeIds([id])[0] : given;
     }
 }
