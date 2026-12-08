@@ -57,9 +57,21 @@ interface CachedPlan {
 /**
  * The units a file declares, and of them its entries (those no other of the
  * file's calls). A large file is read for them once while it stays as it was
- * (file-memo.ts), whichever editor asks.
+ * (file-memo.ts), whichever editor asks; once per analysis, as each product
+ * may read its files its own way.
  */
-const LOCAL_WORKFLOW_NAMES = new FileMemo<{ names: string[]; entries: string[] }>();
+const LOCAL_WORKFLOW_NAMES = new WeakMap<object, FileMemo<{ names: string[]; entries: string[] }>>();
+const TOOLKIT_ANALYSIS = {};
+
+function localNamesMemo(analysis: object | undefined): FileMemo<{ names: string[]; entries: string[] }> {
+    const key = analysis ?? TOOLKIT_ANALYSIS;
+    let memo = LOCAL_WORKFLOW_NAMES.get(key);
+    if (!memo) {
+        memo = new FileMemo();
+        LOCAL_WORKFLOW_NAMES.set(key, memo);
+    }
+    return memo;
+}
 
 /**
  * Acquires workflow graph documents via the runtime CLI's `plan --format graph`, falling back to
@@ -417,10 +429,11 @@ export class CliGraphModelSource implements DiagramModelSource {
     /** A file that cannot be read declares nothing, and that is not kept: it is read again at the next ask. */
     private async getLocalWorkflowNames(filePath: string): Promise<{ names: string[]; entries: string[] }> {
         try {
-            return await LOCAL_WORKFLOW_NAMES.get(filePath, async () => {
+            const analysis = this.fallback.analysis;
+            return await localNamesMemo(analysis).get(filePath, async () => {
                 // The product's own analysis, as the storage asks it, so both choose alike.
                 const sourceText = await fs.readFile(filePath, 'utf-8');
-                const info = this.fallback.analysis?.analyzeWorkflowRelationships?.(sourceText)
+                const info = analysis?.analyzeWorkflowRelationships?.(sourceText)
                     ?? analyzeWorkflowRelationships(sourceText);
                 return { names: info.workflowNames, entries: info.entryWorkflowNames };
             });

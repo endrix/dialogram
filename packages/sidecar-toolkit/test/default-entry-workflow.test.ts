@@ -1,7 +1,7 @@
 // A file that writes a helper unit before the unit calling it opened on the
 // helper (the first), while a run of the file takes the entry: the run then
-// showed on a diagram of something else. The default is now the unit named as
-// the file, else the file's only entry, else the first.
+// showed on a diagram of something else. The default is now the file's only
+// entry, else the unit named as the file, else the first.
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -154,5 +154,42 @@ describe('the plan of a file opened with no unit named', () => {
         } finally {
             fs.rmSync(dir, { recursive: true, force: true });
         }
+    });
+});
+
+/**
+ * Each case with the entries wfpy's own `entry_workflows` gives for it
+ * (huawei-csl/wfpy#108), worked out by running it: the diagram must open on
+ * the unit a run takes.
+ */
+const AS_THE_RUNTIME_COUNTS: Array<[string, string, string[]]> = [
+    ["a triple quote in a comment", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    # don't \"\"\"\n    helper()\n    x = \"\"\"doc\"\"\"\n", ["main"]],
+    ["a triple quote in a one-line string", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    s = '\"\"\"'\n    helper()\n", ["main"]],
+    ["a subscript target", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    d[helper] = 1\n    helper()\n", ["main"]],
+    ["an inline block after a colon", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    if helper: y = 1\n    helper()\n", ["main"]],
+    ["a call in an f-string", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    print(f\"{helper()}\")\n", ["main"]],
+    ["a call in a triple-quoted f-string", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    print(f\"\"\"a {helper()} b\"\"\")\n", ["main"]],
+    ["a doubled brace in an f-string", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    print(f\"{{helper()}}\")\n", ["helper", "main"]],
+    ["a continuation at column 0", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    x = 1 + \\\nhelper()\n", ["main"]],
+    ["a bracket continued at column 0", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    x = (1 +\nhelper())\n", ["main"]],
+    ["a lambda parameter", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    g = lambda helper: helper()\n", ["helper", "main"]],
+    ["a chained assignment", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    a = helper = None\n    helper()\n", ["helper", "main"]],
+    ["an augmented assignment", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    helper += 1\n    helper()\n", ["helper", "main"]],
+    ["a multi-line from-import", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    from m import (\n        a,\n        helper,\n    )\n    helper()\n", ["helper", "main"]],
+    ["a plain function defined twice", "@workflow\ndef helper():\n    pass\n\ndef _go():\n    pass\n\ndef _go():\n    helper()\n\n@workflow\ndef main():\n    _go()\n", ["main"]],
+    ["del of the name", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    del helper\n    helper()\n", ["helper", "main"]],
+    ["a dict literal key", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    d = {helper: 1}\n    helper()\n", ["main"]],
+    ["an attribute target", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    self.helper = 1\n    helper()\n", ["main"]],
+    ["a tuple target", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    (a, helper) = 1, 2\n    helper()\n", ["helper", "main"]],
+    ["a keyword argument on its own line", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    x = f(\n        helper=1,\n    )\n    helper()\n", ["main"]],
+    ["a comparison is no assignment", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    ok = a == helper\n    helper()\n", ["main"]],
+    ["an annotated assignment", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    helper: int = 1\n    helper()\n", ["helper", "main"]],
+    ["a raw string ending in backslashes", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    s = r'a\\\\'\n    helper()\n", ["main"]],
+    ["an escaped quote in a string", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    s = 'it\\'s'\n    helper()\n", ["main"]]
+];
+
+describe('the entries, as the runtime finds them', () => {
+    it.each(AS_THE_RUNTIME_COUNTS)('%s', (_case, source, entries) => {
+        expect(analyzeWorkflowRelationships(source).entryWorkflowNames).toEqual(entries);
     });
 });
