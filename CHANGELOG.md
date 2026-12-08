@@ -333,6 +333,13 @@ platform API version.
 
 ### Fixed
 
+- **The chat's agent names an edge by its ends.** Listing the diagram's
+  elements, it saw each edge as an id and a type (the model has no label
+  for an edge), and could delete one only by dumping the model for its id.
+  An edge is now labelled with its ends as `create-edges` takes them,
+  `splitter.Out -> joiner.In` (a diagram port by its name alone), and
+  `delete-elements` takes an edge by that name, as it takes a node by its
+  name.
 - **An edge offers Open only for a file.** A run's last token on a wire is
   the value itself when it is text (wfpy keeps a string as it is), and the
   edge offered Open for it all the same: 'plan' was opened as a file that

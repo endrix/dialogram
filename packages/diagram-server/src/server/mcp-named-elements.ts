@@ -62,10 +62,68 @@ export function idOfNamedNode(root: GModelRoot | undefined, name: string): strin
     return found.length === 1 ? found[0] : undefined;
 }
 
-/** A node's label is its name: the name label in its header, not only a direct child. */
+/**
+ * An edge's name, its two ends as an agent names them to connect them with
+ * `create-edges`: `node.port`, or a diagram port by its name alone, as
+ * `from -> to`. `undefined` for an edge whose ports are not named.
+ */
+export function edgeNameOf(edge: GModelElement): string | undefined {
+    const args = (edge as { args?: Record<string, unknown> }).args;
+    const end = (node: unknown, port: unknown): string | undefined => {
+        const portName = typeof port === 'string' ? port.trim() : '';
+        if (portName === '') {
+            return undefined;
+        }
+        const nodeName = typeof node === 'string' ? node.trim() : '';
+        return nodeName === '' ? portName : `${nodeName}.${portName}`;
+    };
+    const from = end(args?.['wf:from'], args?.['wf:outPort']);
+    const to = end(args?.['wf:to'], args?.['wf:inPort']);
+    return from && to ? `${from} -> ${to}` : undefined;
+}
+
+const isEdge = (element: GModelElement): boolean => typeof element.type === 'string' && element.type.startsWith('edge:');
+
+/** An edge name as names are compared: the arrow (or `→`) with no space around it. */
+const edgeNameKey = (name: string): string => name.trim().replace(/\s*(->|→)\s*/, '->');
+
+/** The id of the edge with this name (`splitter.Out -> joiner.In`), if exactly one has it. */
+export function idOfNamedEdge(root: GModelRoot | undefined, name: string): string | undefined {
+    if (!root || !/->|→/.test(name)) {
+        return undefined;
+    }
+    const wanted = edgeNameKey(name);
+    const found: string[] = [];
+    const visit = (element: GModelElement): void => {
+        if (isEdge(element)) {
+            const own = edgeNameOf(element);
+            if (own !== undefined && edgeNameKey(own) === wanted) {
+                found.push(element.id);
+            }
+        }
+        for (const child of (element.children ?? []) as GModelElement[]) {
+            visit(child);
+        }
+    };
+    visit(root);
+    return found.length === 1 ? found[0] : undefined;
+}
+
+/**
+ * A node's label is its name: the name label in its header, not only a direct child. An edge's
+ * is the name of its two ends ({@link edgeNameOf}), which the model has as no label: without
+ * it an agent listing the elements saw each edge as an id and a type, and could tell them apart
+ * only by dumping the model. The label is made for the answer, not put in the model.
+ */
 @injectable()
 export class NamedNodeMcpLabelProvider implements McpLabelProvider {
     getLabel(element: GModelElement): GLabel | undefined {
+        if (isEdge(element)) {
+            const name = edgeNameOf(element);
+            if (name !== undefined) {
+                return GLabel.builder().id(`${element.id}__name`).text(name).build();
+            }
+        }
         const direct = (element.children ?? []).find((child): child is GLabel => child instanceof GLabel);
         const queue: GModelElement[] = [...((element.children ?? []) as GModelElement[])];
         while (queue.length > 0) {
@@ -110,8 +168,10 @@ export class AgentDispatchDeleteElementsMcpToolHandler extends DeleteElementsMcp
 
     override readonly description =
         'Delete one or more elements from the diagram, with what depends on them (a node takes its ' +
-        'edges along). Name each element by its id, or a node by its name (`splitter`). The result ' +
-        'says what was deleted, or why not. This modifies the source and is undoable via the editor.';
+        'edges along). Name each element by its id, a node by its name (`splitter`), or an edge by ' +
+        'its ends as query-elements labels it (`splitter.Out -> joiner.In`; a diagram port by its ' +
+        'name alone). The result says what was deleted, or why not. This modifies the source and is ' +
+        'undoable via the editor.';
 
     protected override async createResult(input: DeleteElementsInput): Promise<McpToolResult> {
         const elementIds = input.elementIds.map(given => this.byName(given));
@@ -141,12 +201,12 @@ export class AgentDispatchDeleteElementsMcpToolHandler extends DeleteElementsMcp
         return this.success(`Deleted ${input.elementIds.join(', ')} (${answers.ok} edit(s) to the source).`);
     }
 
-    /** The alias of the node named `given`, when `given` is no element's id. */
+    /** The alias of the node or the edge named `given`, when `given` is no element's id. */
     private byName(given: string): string {
         if (this.modelState.index.find(this.aliasService.lookup(given))) {
             return given;
         }
-        const id = idOfNamedNode(this.modelState.root, given);
+        const id = idOfNamedNode(this.modelState.root, given) ?? idOfNamedEdge(this.modelState.root, given);
         return id ? this.encodeIds([id])[0] : given;
     }
 }
