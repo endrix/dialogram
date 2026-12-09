@@ -247,7 +247,7 @@ export interface DiagramChatConfig {
    * override) and its runtime's connectors files. The platform reads the
    * connectors the way that runtime does (the known agents on the PATH, the
    * user's file under `~/.config`, the workspace's file at the project
-   * root), resolves the chat's agent from them when the chat connects, and
+   * root when the product names one), resolves the chat's agent from them when the chat connects, and
    * offers them on an agent node's `connector` in the property panel
    * ({@link DiagramClientBehavior.acpConnectors}). Absent, the chat talks to
    * opencode. A product that opens files from anywhere, such as a viewer,

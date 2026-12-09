@@ -402,7 +402,9 @@ export interface SidecarProfileInput {
      *  with `acpConnectorSettingKey`. `workspace` left out, no file of the
      *  folder the chat starts in is read: a product that opens files from
      *  anywhere leaves it out, so an opened file's folder can neither bring a
-     *  connector nor replace one. */
+     *  connector nor replace one. Only the platform's own reading (the chat,
+     *  the property panel) leaves it out: a run with `runAcpFlags` passes the
+     *  connector's name, and the runtime reads its own files for it. */
     acpConnectorFiles?: { user: string; workspace?: string };
     /** The setting the run driver forwards as `--agent-cli-acp-permissions`. */
     acpPermissionsSettingKey?: string;
