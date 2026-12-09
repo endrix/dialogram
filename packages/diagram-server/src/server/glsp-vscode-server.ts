@@ -69,6 +69,10 @@ export interface WorkflowGlspVscodeServerOptions extends Partial<Omit<NodeGlspVs
     loadPhaseWords?: LoadPhaseWords;
     /** The name the Problems panel gives a graph diagnostic's source; absent, `workflow` (see graph-diagnostics.ts). */
     diagnosticSource?: string;
+    /** The Problems collection of the product's graph diagnostics; absent, `workflow-graph` (see graph-diagnostics.ts). */
+    diagnosticCollection?: string;
+    /** The activation the ELK servers and layout saves belong to; absent, none (see server-module.ts). */
+    owner?: object;
 }
 
 /**
@@ -115,7 +119,9 @@ export function createWorkflowGlspVscodeServer(
             chatHost: mergedOptions.chatHost,
             outOfBandWrites: mergedOptions.outOfBandWrites,
             loadPhaseWords: mergedOptions.loadPhaseWords,
-            diagnosticSource: mergedOptions.diagnosticSource
+            diagnosticSource: mergedOptions.diagnosticSource,
+            diagnosticCollection: mergedOptions.diagnosticCollection,
+            owner: mergedOptions.owner
         })
     });
     return server;

@@ -8,6 +8,14 @@ platform API version.
 
 ### Added
 
+- **A product names its diagram editors in its `package.json`**, as
+  `"dialogram": { "diagramEditors": ["<viewType>", …] }`. A platform reads
+  the key from every installed extension, again when the extensions change,
+  beside the profiles activated on it. A product with a platform of its own
+  knows the diagram editors of the others that way: opening a file never
+  lands in one of them in place of the file's text editor. Without the key,
+  only the profiles activated on the platform count, as before.
+
 - **The end of a run, told to the product** (`DiagramProfileHandle.onDidEndRun`).
   It fires for each run the profile's run driver started (the run command,
   the diagram's run button, the chat's `run_workflow`) as soon as the
@@ -282,6 +290,17 @@ platform API version.
 
 ### Changed
 
+- **The platform's chat settings are read under the product's namespace
+  first.** `useGlspMcp`, `autoLayoutAfterEdits` and `opencodeCodeMode` are
+  read as VS Code reads one key: the narrowest scope that sets either
+  `<ns>.chat.<key>` or `dialogram.chat.<key>` decides, and in it the
+  product's key comes first. Set nowhere, the product's declared default or
+  the platform's holds. A product that bundles the platform
+  can declare the three keys beside its other chat settings, and a person
+  who set `dialogram.chat.<key>` keeps what they set. Nothing changes for a
+  product that declares none of them. The refusal of a slash command names
+  the key that turned the tools off.
+
 - **A selected edge that ends at a port on a frame with no edge beyond it has
   that frame as its end** (`wf-trace-upstream` or `wf-trace-downstream` on the
   frame). Until now such an edge had no end on that side, and a frame that
@@ -398,8 +417,46 @@ platform API version.
   (the toolkit's `chat.agentStart`) keeps the start at the handshake, and the
   agent until the window closes.
 
+- **One elkjs in the platform, and no source maps in the Dialogram VSIX.**
+  GLSP's ELK layout module asked for elkjs by a range of its own
+  (`^0.10.1`), and npm gave it a copy of its own (0.10.2) beside the 0.10.0
+  the platform pins to match the ELK server jar. The root `overrides` now pin
+  0.10.0 for both, and `elkjs-one-copy.test.ts` holds the install to one
+  copy. The two releases lay out the parity graphs and random port graphs
+  of up to 300 nodes alike, node for node and route for route. The
+  extension's `.vscodeignore` leaves out `**/*.map`: nothing in VS Code
+  reads them from an installed extension. `platform.cjs` goes from 13.3 MB
+  to 9.9 MB, and the VSIX from 7.58 MB to 3.00 MB (39.7 MB to 15.5 MB
+  unpacked, 18 files to 16).
+
 ### Fixed
 
+- **What one product starts is its own, when several run on one platform.**
+  Products on the Dialogram extension share one copy of the platform, and
+  five things were shared through it. Each is now kept per product.
+  - Its Java ELK servers: a product that ends stops the processes only it
+    used. Before, any product that ended stopped the ELK servers of every
+    product (`disposeElkServers(owner)`; without an owner, all, as before).
+    A process a caller asked for without an owner stops only with that
+    call, since that caller may still use it.
+  - Its pending layout saves: a product that ends writes its own and those
+    of services made without an owner, not those of every product
+    (`flushLayoutPersistence(owner)`).
+  - Its Problems collection: `<key>-graph`, made per product and taken away
+    when the product ends, instead of one `workflow-graph` for all
+    (`createWorkflowGlspVscodeServer({ diagnosticCollection })`; absent,
+    `workflow-graph`). A product with a copy of the platform of its own
+    made a second `workflow-graph`, which VS Code warns about. A product
+    that makes its diagram server itself names its own collection.
+  - The types the create-node picker finds in the files of a project: two
+    products that read one folder (two Python products in one workspace)
+    no longer get the list the other read first.
+  - The opencode a chat starts: `<ns>.chat.opencodePath` is read by the
+    chat of that product as its agent starts. It is no longer written into
+    `WORKFLOW_OPENCODE_PATH` of the process, where it was the opencode of
+    the chat of every product. The variable, set in the environment VS Code
+    starts in, is still read after the setting.
+  The products need no change.
 - **The view follows an edit that moves the drawing out of sight.** An
   agent's edit through the diagram tools lays the whole view out again, and
   the drawing grows; the view kept its scroll and zoom, so the node added,

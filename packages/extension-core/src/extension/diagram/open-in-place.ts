@@ -17,12 +17,70 @@ export type OpenKind = 'text' | { default: true; exceptViewType?: string } | { v
  * The view types of the diagram editors in this window. A default open never
  * takes one for the file's editor: `vscode.open` on a source file gives its
  * text, and the diagram of that file open elsewhere is another thing.
+ *
+ * Two sources: the profiles activated on this copy of the platform, and the
+ * manifests of the installed extensions. A product with a copy of the
+ * platform of its own knows only its own profiles; the editors of the other
+ * products come from their manifests ({@link DIAGRAM_EDITORS_MANIFEST_KEY}).
  */
 const diagramViewTypes = new Set<string>();
 
 /** Tells the opens which custom editor is a diagram (each profile's, at activation). */
 export function registerDiagramViewType(viewType: string): void {
     diagramViewTypes.add(viewType);
+}
+
+/**
+ * The key a product names its diagram editors under, in its `package.json`:
+ * `"dialogram": { "diagramEditors": ["<viewType>", …] }`. The view types are
+ * those of its `customEditors` that draw a diagram.
+ */
+export const DIAGRAM_EDITORS_MANIFEST_KEY = 'dialogram';
+
+/** The diagram editors a manifest names under {@link DIAGRAM_EDITORS_MANIFEST_KEY}; none when it names none. */
+export function diagramEditorsOf(packageJSON: unknown): string[] {
+    const declared = (packageJSON as Record<string, { diagramEditors?: unknown } | undefined> | undefined)?.[DIAGRAM_EDITORS_MANIFEST_KEY]?.diagramEditors;
+    return Array.isArray(declared) ? declared.filter((viewType): viewType is string => typeof viewType === 'string' && viewType !== '') : [];
+}
+
+/**
+ * The diagram editors the installed extensions name, read once and again
+ * after the extensions change. `vscode.extensions.all` lists the extensions
+ * of this extension host only: a product running in another host (a UI
+ * extension beside a remote workspace) is not seen.
+ */
+let declaredViewTypes: Set<string> | undefined;
+let watchingExtensions = false;
+
+function declaredDiagramViewTypes(): ReadonlySet<string> {
+    if (declaredViewTypes) {
+        return declaredViewTypes;
+    }
+    const extensions = vscode.extensions as Partial<typeof vscode.extensions> | undefined;
+    const all = extensions?.all;
+    const declared = new Set<string>();
+    for (const extension of Array.isArray(all) ? all : []) {
+        for (const viewType of diagramEditorsOf(extension.packageJSON)) {
+            declared.add(viewType);
+        }
+    }
+    if (!watchingExtensions && typeof extensions?.onDidChange === 'function') {
+        watchingExtensions = true;
+        // For the window's life, as the set it clears.
+        extensions.onDidChange(() => {
+            declaredViewTypes = undefined;
+        });
+    }
+    // Kept only while a change of the extensions would clear it.
+    if (watchingExtensions) {
+        declaredViewTypes = declared;
+    }
+    return declared;
+}
+
+/** Whether `viewType` is the editor of a diagram: one of a profile here, or one an installed product names. */
+export function isDiagramViewType(viewType: string): boolean {
+    return diagramViewTypes.has(viewType) || declaredDiagramViewTypes().has(viewType);
 }
 
 interface TabLike { input?: unknown; isActive?: boolean }
@@ -46,7 +104,7 @@ function shows(input: unknown, uri: vscode.Uri, kind: OpenKind): boolean {
     if ('viewType' in kind) {
         return custom && viewType === kind.viewType;
     }
-    return !custom || (viewType !== kind.exceptViewType && !diagramViewTypes.has(viewType as string));
+    return !custom || (viewType !== kind.exceptViewType && !isDiagramViewType(viewType as string));
 }
 
 /**

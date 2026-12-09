@@ -213,8 +213,14 @@ export class ACPClientService extends EventEmitter {
   /**
    * @param probeOpencode reads whether an `opencode acp` takes `--port`
    *   (1.x) or keeps its sessions in the user's service (2); tests stub it.
+   * @param options.opencodePath the opencode binary this client's product
+   *   names (its `<ns>.chat.opencodePath`), read each time the agent starts.
+   *   It is this client's own: another product's client never sees it.
    */
-  constructor(private readonly probeOpencode: OpencodeFlavourProbe = probeOpencodeFlavour) {
+  constructor(
+    private readonly probeOpencode: OpencodeFlavourProbe = probeOpencodeFlavour,
+    private readonly options: { opencodePath?: () => string | undefined } = {},
+  ) {
     super();
   }
 
@@ -336,10 +342,12 @@ export class ACPClientService extends EventEmitter {
    * Resolve the opencode executable and a PATH-augmented environment.
    *
    * Order of preference:
-   *  1. WORKFLOW_OPENCODE_PATH env var (explicit override).
-   *  2. A binary found in common install locations (notably ~/.opencode/bin,
+   *  1. The path the product names (`options.opencodePath`, its setting).
+   *  2. WORKFLOW_OPENCODE_PATH env var (explicit override, from the
+   *     environment VS Code was started in).
+   *  3. A binary found in common install locations (notably ~/.opencode/bin,
    *     which is opencode's default and is rarely on a GUI app's PATH).
-   *  3. Bare 'opencode' (resolved via the inherited PATH).
+   *  4. Bare 'opencode' (resolved via the inherited PATH).
    *
    * In all cases the child's PATH is augmented with those install dirs so
    * opencode and anything it shells out to can be found.
@@ -351,9 +359,10 @@ export class ACPClientService extends EventEmitter {
     const binName = process.platform === "win32" ? "opencode.cmd" : "opencode";
     const { env, candidateDirs } = this.augmentedEnv();
 
-    const override = process.env.WORKFLOW_OPENCODE_PATH;
-    if (override && existsSync(override)) {
-      return { command: override, env };
+    for (const override of [this.options.opencodePath?.(), process.env.WORKFLOW_OPENCODE_PATH]) {
+      if (override && existsSync(override)) {
+        return { command: override, env };
+      }
     }
 
     for (const dir of candidateDirs) {

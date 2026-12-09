@@ -22,6 +22,7 @@ import { createViewerEditorsTool } from "./chat/viewer-editors-tool";
 import { GlspMcpClient } from "./chat/glsp-mcp-client";
 import type { ChatCommandContribution } from "./chat/slash-commands";
 import { platformChatCommands } from "./chat/untangle-command";
+import { productChatSection } from "./chat/platform-chat-settings";
 import {
   createEditChatCapability,
   type EditChatCapability,
@@ -170,7 +171,7 @@ export function assembleChatRuntimeConfig(
   return {
     key: profile.key,
     displayName: chat.fullName ?? profile.displayName,
-    settingsSection: `${profile.settingsNamespace}.chat`,
+    settingsSection: productChatSection(profile.settingsNamespace),
     skill: chat.skill,
     sourceMimeType: chat.sourceMimeType,
     sourceMaxBytes: chat.sourceMaxBytes,
@@ -199,7 +200,8 @@ export function assembleChatRuntimeConfig(
     tools: [...(chat.tools ?? []), createViewerEditorsTool()],
     // GLSP-MCP parallel-run (0.5.0): the coarse profile gate plus the URL the
     // in-host diagram server announced. The chat runtime consults the finer
-    // `<ns>.chat.useGlspMcp` per-user setting before advertising it (T6).
+    // per-user `useGlspMcp` setting (`<ns>.chat`, else `dialogram.chat`)
+    // before advertising it (T6).
     glspMcpEnabled: profile.mcp?.enabled === true,
     mcpServerUrl,
     slashCommands: [

@@ -325,6 +325,52 @@ describe('ACPClientService', () => {
       await expect(client.getRevertState('s1')).resolves.toBe(false);
     });
 
+    describe("the opencode a product names", () => {
+      const ENV = 'WORKFLOW_OPENCODE_PATH';
+      // Files that exist stand in for opencode binaries.
+      const named = __filename;
+      const inEnvironment = process.execPath;
+      let before: string | undefined;
+      beforeEach(() => {
+        before = process.env[ENV];
+        delete process.env[ENV];
+      });
+      afterEach(() => {
+        if (before === undefined) delete process.env[ENV];
+        else process.env[ENV] = before;
+      });
+      const spawned = (): string => vi.mocked(spawn).mock.calls.at(-1)![0] as string;
+
+      it('is the one its client starts, before the one the environment names', async () => {
+        process.env[ENV] = inEnvironment;
+        client = new ACPClientService(async () => 'service', { opencodePath: () => named });
+        await client.start('/test/workspace');
+        expect(spawned()).toBe(named);
+      });
+
+      it('is read as the agent starts, and the environment names one when the product does not', async () => {
+        process.env[ENV] = inEnvironment;
+        let setting: string | undefined;
+        client = new ACPClientService(async () => 'service', { opencodePath: () => setting });
+        await client.start('/test/workspace');
+        expect(spawned()).toBe(inEnvironment);
+        client.stop();
+        setting = named;
+        await client.start('/test/workspace');
+        expect(spawned()).toBe(named);
+      });
+
+      it('is not seen by the client of another product', async () => {
+        const mine = new ACPClientService(async () => 'service', { opencodePath: () => named });
+        await mine.start('/test/workspace');
+        mine.stop();
+        client = new ACPClientService(async () => 'service');
+        await client.start('/test/workspace');
+        expect(spawned()).not.toBe(named);
+        expect(process.env[ENV]).toBeUndefined();
+      });
+    });
+
     it('asks no agent but opencode which flavour it is', async () => {
       const probe = vi.fn(async () => 'own-port' as const);
       client = new ACPClientService(probe);

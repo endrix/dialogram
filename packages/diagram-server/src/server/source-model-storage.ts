@@ -57,7 +57,7 @@ import { relativeToParent, restoreGroupGeometry } from './group-geometry';
 import { withBoundaryBusPositions } from './boundary-bus-positions';
 import { withOpenNodePositions } from '../model/open-nodes';
 import { PERF_ENABLED, perfNow, GraphLoadPerf, nextBuildCount } from './graph-load-perf';
-import { DEFAULT_DIAGNOSTIC_SOURCE, DIAGNOSTIC_SOURCE, getGraphDiagnosticsCollection } from './graph-diagnostics';
+import { DEFAULT_DIAGNOSTIC_COLLECTION, DEFAULT_DIAGNOSTIC_SOURCE, DIAGNOSTIC_COLLECTION, DIAGNOSTIC_SOURCE, getGraphDiagnosticsCollection } from './graph-diagnostics';
 import { LoadAbandoned, LoadCancellation } from './load-cancellation';
 import {
     NAV_TRAIL_ARG,
@@ -363,6 +363,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
     @optional()
     protected diagnosticSource?: string;
 
+    /** The product's Problems collection; absent, the platform's `workflow-graph`. */
+    @inject(DIAGNOSTIC_COLLECTION)
+    @optional()
+    protected diagnosticCollection?: string;
+
     /**
      * The session's loads that can lose their reader (see `load-cancellation.ts`).
      * `@optional()` for the tests that build the storage by hand: without it
@@ -653,7 +658,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         if (!vscode?.languages?.createDiagnosticCollection || typeof vscode.Diagnostic !== 'function') {
             return;
         }
-        this.graphDiagnostics = getGraphDiagnosticsCollection(vscode);
+        this.graphDiagnostics = getGraphDiagnosticsCollection(vscode, this.diagnosticCollection ?? DEFAULT_DIAGNOSTIC_COLLECTION);
         const severityOf = (s: GraphDiagnostic['severity']): import('vscode').DiagnosticSeverity =>
             s === 'warning' ? vscode.DiagnosticSeverity.Warning
                 : s === 'info' ? vscode.DiagnosticSeverity.Information

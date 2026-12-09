@@ -5,7 +5,16 @@
 import { describe, expect, it } from 'vitest';
 import * as vscode from 'vscode';
 import { afterEach } from 'vitest';
-import { besideColumnFor, inPlace, openColumnFor, openWithArguments, plainOpenOptions, registerDiagramViewType } from '../src/extension/diagram/open-in-place';
+import {
+    DIAGRAM_EDITORS_MANIFEST_KEY,
+    besideColumnFor,
+    diagramEditorsOf,
+    inPlace,
+    openColumnFor,
+    openWithArguments,
+    plainOpenOptions,
+    registerDiagramViewType
+} from '../src/extension/diagram/open-in-place';
 
 const uri = (file: string) => vscode.Uri.file(file);
 const text = (file: string) => ({ input: { uri: uri(file) } });
@@ -142,5 +151,70 @@ describe('an open, through the window’s own tabs', () => {
         expect(openColumnFor(uri('/w/sub.py'), { default: true })).toBeUndefined();
         // Asked for by name, the diagram is what is wanted.
         expect(openColumnFor(uri('/w/sub.py'), { viewType: 'workflow.networkDiagram' })).toBe(2);
+    });
+});
+
+describe('the diagram editors of other products', () => {
+    const window = vscode.window as unknown as { tabGroups?: unknown };
+    const before = window.tabGroups;
+    const extensionsBefore = (vscode as any).extensions;
+    let changed: (() => void) | undefined;
+    afterEach(() => {
+        window.tabGroups = before;
+        (vscode as any).extensions = extensionsBefore;
+        // The next read finds the extensions as the next test sets them.
+        changed?.();
+    });
+
+    /** The window with `tabs` in the group beside the active one. */
+    function beside(...besideTabs: { input?: unknown }[]): void {
+        const active = group(1, text('/w/active.py'));
+        window.tabGroups = { all: [active, group(2, ...besideTabs)], activeTabGroup: active };
+    }
+    function installed(...manifests: unknown[]): void {
+        (vscode as any).extensions = {
+            all: manifests.map(packageJSON => ({ packageJSON })),
+            onDidChange: (listener: () => void) => {
+                changed = listener;
+                return { dispose: () => undefined };
+            }
+        };
+        changed?.();
+    }
+
+    it('are read from their manifests: a default open never takes one, though no profile here registered it', () => {
+        installed(
+            { name: 'other', dialogram: { diagramEditors: ['other.diagram', 7, ''] } },
+            { name: 'plain', contributes: { customEditors: [{ viewType: 'plain.viewer' }] } }
+        );
+        beside(custom('/w/flow.py', 'other.diagram'));
+        expect(openColumnFor(uri('/w/flow.py'), { default: true })).toBeUndefined();
+        // Asked for by name, it is what is wanted.
+        expect(openColumnFor(uri('/w/flow.py'), { viewType: 'other.diagram' })).toBe(2);
+        // An editor no manifest names a diagram stays the file's editor.
+        beside(custom('/w/out.gds', 'plain.viewer'));
+        expect(openColumnFor(uri('/w/out.gds'), { default: true })).toBe(2);
+    });
+
+    it('are read again when the extensions change', () => {
+        installed();
+        beside(custom('/w/late.py', 'late.diagram'));
+        expect(openColumnFor(uri('/w/late.py'), { default: true })).toBe(2);
+        installed({ dialogram: { diagramEditors: ['late.diagram'] } });
+        expect(openColumnFor(uri('/w/late.py'), { default: true })).toBeUndefined();
+    });
+
+    it('are what a manifest names under the key, and nothing else', () => {
+        expect(diagramEditorsOf({ [DIAGRAM_EDITORS_MANIFEST_KEY]: { diagramEditors: ['a.diagram', 'b.diagram'] } })).toEqual(['a.diagram', 'b.diagram']);
+        expect(diagramEditorsOf({ dialogram: { diagramEditors: 'a.diagram' } })).toEqual([]);
+        expect(diagramEditorsOf({ dialogram: {} })).toEqual([]);
+        expect(diagramEditorsOf(undefined)).toEqual([]);
+    });
+
+    it('are none without a manifest that names any, as before', () => {
+        // No `vscode.extensions` at all: the profiles here decide alone.
+        (vscode as any).extensions = undefined;
+        beside(custom('/w/x.py', 'unknown.diagram'));
+        expect(openColumnFor(uri('/w/x.py'), { default: true })).toBe(2);
     });
 });

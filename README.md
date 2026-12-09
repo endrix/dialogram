@@ -212,6 +212,18 @@ const { copyDialogramAssets } = await import(pathToFileURL(path.join(dialogramRo
 copyDialogramAssets({ to: productFolder, stockClient: true, elkServerJar: 'resources/elk-server/elk-server.jar' });
 ```
 
+A product with a platform of its own names its diagram editors in its
+`package.json`, so that the platform of every other product knows them:
+
+```json
+"dialogram": { "diagramEditors": ["myproduct.diagram"] }
+```
+
+The view types are those of its `customEditors` that draw a diagram. A
+platform reads the key from every installed extension, beside the profiles
+activated on it. Opening a file never lands in another product's diagram
+editor in place of the file's text editor.
+
 ## The `DiagramProfile` contract
 
 `packages/extension-core/src/api.ts` is the single source of truth
