@@ -7,24 +7,59 @@ import type { DiagramOpenabilityCheck } from '@dialogram/shared';
 import type { DiagramProfile } from '../../api';
 import { markedSourcesContextKey, markerOpenabilityCheck, trackMarkedSources } from './marked-sources';
 
-/** Keep `<key>.diagramSources` for a profile with a source marker; nothing without one. */
-export function registerMarkedSources(context: vscode.ExtensionContext, profile: DiagramProfile): void {
+/**
+ * The keys kept for each extension, by its context. Shared by every copy of
+ * this module in the extension host: a product that loads the platform on
+ * first use keeps its key from its light entry (`../lazy`), and the copy in
+ * the platform it loads then leaves the key to that one.
+ */
+const KEPT_KEYS = Symbol.for('dialogram.markedSources.kept');
+
+function keptKeysOf(context: vscode.ExtensionContext): Set<string> {
+    const shared = globalThis as { [KEPT_KEYS]?: WeakMap<object, Set<string>> };
+    const registry = (shared[KEPT_KEYS] ??= new WeakMap<object, Set<string>>());
+    let keys = registry.get(context);
+    if (!keys) {
+        keys = new Set<string>();
+        registry.set(context, keys);
+    }
+    return keys;
+}
+
+/**
+ * Keep `<key>.diagramSources` for a profile with a source marker; nothing
+ * without one, nor when the extension keeps that key already.
+ */
+export function registerMarkedSources(
+    context: vscode.ExtensionContext,
+    profile: Pick<DiagramProfile, 'key' | 'sourceMarker' | 'sourceExtensions'>
+): void {
     const marker = profile.sourceMarker;
     if (!marker) {
         return;
     }
-    context.subscriptions.push(
-        trackMarkedSources({
-            contextKey: markedSourcesContextKey(profile.key),
-            marker,
-            sourceExtensions: profile.sourceExtensions,
-            setContext: (key, paths) => vscode.commands.executeCommand('setContext', key, paths),
-            documents: () => vscode.workspace.textDocuments,
-            onDidOpen: listener => vscode.workspace.onDidOpenTextDocument(listener),
-            onDidChange: listener => vscode.workspace.onDidChangeTextDocument(event => listener(event.document)),
-            onDidClose: listener => vscode.workspace.onDidCloseTextDocument(listener)
-        })
-    );
+    const contextKey = markedSourcesContextKey(profile.key);
+    const kept = keptKeysOf(context);
+    if (kept.has(contextKey)) {
+        return;
+    }
+    kept.add(contextKey);
+    const tracking = trackMarkedSources({
+        contextKey,
+        marker,
+        sourceExtensions: profile.sourceExtensions,
+        setContext: (key, paths) => vscode.commands.executeCommand('setContext', key, paths),
+        documents: () => vscode.workspace.textDocuments,
+        onDidOpen: listener => vscode.workspace.onDidOpenTextDocument(listener),
+        onDidChange: listener => vscode.workspace.onDidChangeTextDocument(event => listener(event.document)),
+        onDidClose: listener => vscode.workspace.onDidCloseTextDocument(listener)
+    });
+    context.subscriptions.push({
+        dispose: () => {
+            kept.delete(contextKey);
+            tracking.dispose();
+        }
+    });
 }
 
 /**

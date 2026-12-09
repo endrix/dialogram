@@ -1,0 +1,397 @@
+/**
+ * The platform loaded on first use, for a product that bundles it (library
+ * mode).
+ *
+ * A product that bundles the platform pays for it when the bundle loads: about
+ * 50 MB of the extension host and most of a second. A product that activates
+ * on the files of a common language activates in most windows, and paid that
+ * in every one of them, with no diagram ever opened. Here the product's entry
+ * stays light. At activation it registers a stand-in for each command of its
+ * manifest and for each of its custom editors, and it loads the platform (a
+ * second bundle of the product) the first time one of them is used.
+ *
+ * VS Code takes one registration per command id and per editor view type. So
+ * the stand-ins stay registered, and a registration of their ids is handed to
+ * them (`adoptCommand`, `adoptEditor`): a stand-in with a handler calls it, and
+ * one with none loads the platform first. Nothing is unregistered and
+ * registered again, so a command run while the platform loads is never "not
+ * found", and an editor restored at startup waits for the platform rather than
+ * fail.
+ *
+ * A failed load is shown once, and every stand-in that waited on it fails with
+ * its reason. It is not tried again: the part of the product that did start
+ * keeps its registrations, and a second start would register them twice.
+ *
+ * The vscode surface is passed in, so the bookkeeping is tested without it.
+ */
+import type * as vscode from 'vscode';
+
+/** What can be disposed. */
+export interface Disposable {
+    dispose(): unknown;
+}
+
+/** The options of an editor's registration, as VS Code takes them. */
+export interface EditorRegistrationOptions {
+    readonly webviewOptions?: vscode.WebviewPanelOptions;
+    readonly supportsMultipleEditorsPerDocument?: boolean;
+}
+
+/** The vscode surface the stand-ins are registered with. */
+export interface LazyPlatformHost {
+    /** VS Code's own `commands.registerCommand`, not the routed one. */
+    registerCommand(id: string, handler: (...args: any[]) => unknown): Disposable;
+    /** VS Code's own `window.registerCustomEditorProvider`, not the routed one. */
+    registerCustomEditorProvider(
+        viewType: string,
+        provider: vscode.CustomEditorProvider,
+        options: EditorRegistrationOptions
+    ): Disposable;
+    /** Shows a failure to load, once. */
+    showError(message: string): void;
+    /** A line for the extension host log. */
+    log(message: string): void;
+    /** An error for the extension host log. */
+    logError(message: string): void;
+    /** Milliseconds, for the time a load took. */
+    now(): number;
+}
+
+export interface LazyPlatformOptions {
+    /** The product's name, in what is logged and shown. */
+    displayName: string;
+    /**
+     * Loads the platform and activates the product on it. Called once, on
+     * first use; settles when the product has activated.
+     */
+    load(): unknown;
+    /** The command ids that get a stand-in. */
+    commands: readonly string[];
+    /** The editor view types that get a stand-in. */
+    customEditors: readonly string[];
+    /** The options the stand-in editors are registered with: those of the editors they stand in for. */
+    editorOptions: EditorRegistrationOptions;
+    /** The message shown when the load fails, from its reason. */
+    failureMessage?(reason: string): string;
+}
+
+/** Where the platform is: not asked for yet, loading, loaded, or failed to load. */
+export type LazyPlatformState = 'waiting' | 'loading' | 'loaded' | 'failed';
+
+export interface LazyPlatform extends Disposable {
+    readonly state: LazyPlatformState;
+    /**
+     * Loads the platform, once, for `reason` (logged). Settles when the
+     * product has activated on it; a second call returns the same promise.
+     */
+    load(reason: string): Promise<void>;
+    /**
+     * A registration of a command with a stand-in, taken by the stand-in.
+     * Undefined for a command without one, which VS Code registers itself.
+     */
+    adoptCommand(id: string, handler: (...args: any[]) => unknown, thisArg?: unknown): Disposable | undefined;
+    /**
+     * A registration of an editor with a stand-in, taken by the stand-in.
+     * Undefined for a view type without one.
+     */
+    adoptEditor(viewType: string, provider: unknown, options?: EditorRegistrationOptions): Disposable | undefined;
+}
+
+type Handler = { fn: (...args: any[]) => unknown; thisArg: unknown };
+
+/** The stand-ins for the commands and editors given, registered now. */
+export function createLazyPlatform(host: LazyPlatformHost, options: LazyPlatformOptions): LazyPlatform {
+    let state: LazyPlatformState = 'waiting';
+    let loading: Promise<void> | undefined;
+
+    const load = (reason: string): Promise<void> => {
+        if (loading) {
+            return loading;
+        }
+        state = 'loading';
+        const started = host.now();
+        host.log(`[dialogram] ${options.displayName}: loading the diagram platform (${reason})`);
+        loading = (async () => {
+            await options.load();
+        })().then(
+            () => {
+                state = 'loaded';
+                host.log(`[dialogram] ${options.displayName}: the diagram platform loaded in ${Math.round(host.now() - started)} ms`);
+            },
+            (error: unknown) => {
+                state = 'failed';
+                const reasonOf = error instanceof Error ? error.message : String(error);
+                host.logError(`[dialogram] ${options.displayName}: the diagram platform did not load: ${error instanceof Error && error.stack ? error.stack : reasonOf}`);
+                host.showError(options.failureMessage?.(reasonOf)
+                    ?? `${options.displayName}: the diagrams did not start (${reasonOf}). The extension host log has the details. Reload the window to try again.`);
+                throw error;
+            }
+        );
+        return loading;
+    };
+
+    // What waits for a registration: asked again after each one.
+    const waiting = new Set<() => void>();
+    const registeredOne = (): void => {
+        for (const check of [...waiting]) {
+            check();
+        }
+    };
+
+    /**
+     * Resolves once `ready()` holds or the load has settled, and loads the
+     * platform if it is not loaded yet. Rejects as the load does.
+     */
+    const waitFor = async (ready: () => boolean, reason: string): Promise<void> => {
+        if (ready()) {
+            return;
+        }
+        let wake: () => void = () => undefined;
+        const registration = new Promise<void>(resolve => {
+            wake = resolve;
+        });
+        const check = (): void => {
+            if (ready()) {
+                wake();
+            }
+        };
+        waiting.add(check);
+        try {
+            // A registration may come while the platform loads: the stand-in
+            // runs then, not once the whole of the product has activated.
+            await Promise.race([registration, load(reason)]);
+        } finally {
+            waiting.delete(check);
+        }
+    };
+
+    const commands = new Map<string, CommandStandIn>();
+    const editors = new Map<string, EditorStandIn>();
+    const registrations: Disposable[] = [];
+
+    class CommandStandIn {
+        handler: Handler | undefined;
+
+        constructor(readonly id: string) {}
+
+        readonly run = (...args: unknown[]): unknown => {
+            const handler = this.handler;
+            if (handler) {
+                return handler.fn.apply(handler.thisArg, args);
+            }
+            return waitFor(() => this.handler !== undefined, `command ${this.id}`).then(() => {
+                const after = this.handler;
+                if (!after) {
+                    throw new Error(`${options.displayName}: the command ${this.id} is not there, though the diagram platform loaded.`);
+                }
+                return after.fn.apply(after.thisArg, args);
+            });
+        };
+
+        adopt(fn: (...args: any[]) => unknown, thisArg: unknown): Disposable {
+            if (this.handler) {
+                // VS Code's own answer to a second registration of an id.
+                throw new Error(`command '${this.id}' already exists`);
+            }
+            const handler: Handler = { fn, thisArg };
+            this.handler = handler;
+            registeredOne();
+            return {
+                dispose: () => {
+                    if (this.handler === handler) {
+                        this.handler = undefined;
+                    }
+                }
+            };
+        }
+    }
+
+    class EditorStandIn implements vscode.CustomEditorProvider {
+        provider: vscode.CustomEditorProvider | undefined;
+        private readonly listeners = new Set<(event: any) => unknown>();
+        private relay: Disposable | undefined;
+
+        constructor(readonly viewType: string) {}
+
+        /**
+         * The edits and changes of the documents, as the provider reports
+         * them: VS Code subscribes once, at registration, to the stand-in.
+         */
+        readonly onDidChangeCustomDocument = ((listener: (event: any) => unknown, thisArgs?: unknown, disposables?: Disposable[]): Disposable => {
+            const bound = (event: unknown) => listener.call(thisArgs, event);
+            this.listeners.add(bound);
+            const subscription = { dispose: () => void this.listeners.delete(bound) };
+            disposables?.push(subscription);
+            return subscription;
+        }) as vscode.Event<vscode.CustomDocumentEditEvent<vscode.CustomDocument>>;
+
+        adopt(provider: unknown, given: EditorRegistrationOptions | undefined): Disposable {
+            if (this.provider) {
+                throw new Error(`a custom editor provider for '${this.viewType}' is already registered`);
+            }
+            const candidate = provider as Partial<vscode.CustomEditorProvider & vscode.CustomTextEditorProvider> | undefined;
+            if (!candidate || typeof candidate.openCustomDocument !== 'function' || typeof candidate.resolveCustomEditor !== 'function') {
+                // A text editor provider would be another kind of registration
+                // with VS Code; the stand-in was registered as this one.
+                throw new Error(`${options.displayName}: the editor ${this.viewType} has a provider of custom documents as its stand-in, and was given another kind.`);
+            }
+            if (JSON.stringify(given ?? {}) !== JSON.stringify(options.editorOptions)) {
+                host.log(`[dialogram] ${options.displayName}: the editor ${this.viewType} is registered with ${JSON.stringify(given ?? {})}; VS Code keeps those of its stand-in, ${JSON.stringify(options.editorOptions)}`);
+            }
+            const adopted = candidate as vscode.CustomEditorProvider;
+            this.provider = adopted;
+            this.relay = adopted.onDidChangeCustomDocument?.(event => {
+                for (const listener of [...this.listeners]) {
+                    listener(event);
+                }
+            });
+            registeredOne();
+            return {
+                dispose: () => {
+                    if (this.provider === adopted) {
+                        this.provider = undefined;
+                        this.relay?.dispose();
+                        this.relay = undefined;
+                    }
+                }
+            };
+        }
+
+        /** The provider, the platform loaded for it if need be. */
+        private async loaded(): Promise<vscode.CustomEditorProvider> {
+            await waitFor(() => this.provider !== undefined, `editor ${this.viewType}`);
+            return this.present();
+        }
+
+        /** The provider, for a document it opened. */
+        private present(): vscode.CustomEditorProvider {
+            if (!this.provider) {
+                throw new Error(`${options.displayName}: the editor ${this.viewType} is not there, though the diagram platform loaded.`);
+            }
+            return this.provider;
+        }
+
+        async openCustomDocument(uri: vscode.Uri, openContext: vscode.CustomDocumentOpenContext, token: vscode.CancellationToken): Promise<vscode.CustomDocument> {
+            return (await this.loaded()).openCustomDocument(uri, openContext, token);
+        }
+
+        async resolveCustomEditor(document: vscode.CustomDocument, panel: vscode.WebviewPanel, token: vscode.CancellationToken): Promise<void> {
+            return (await this.loaded()).resolveCustomEditor(document, panel, token);
+        }
+
+        // The documents these are asked about were opened by the provider.
+        saveCustomDocument(document: vscode.CustomDocument, token: vscode.CancellationToken): Thenable<void> {
+            return this.present().saveCustomDocument(document, token);
+        }
+
+        saveCustomDocumentAs(document: vscode.CustomDocument, destination: vscode.Uri, token: vscode.CancellationToken): Thenable<void> {
+            return this.present().saveCustomDocumentAs(document, destination, token);
+        }
+
+        revertCustomDocument(document: vscode.CustomDocument, token: vscode.CancellationToken): Thenable<void> {
+            return this.present().revertCustomDocument(document, token);
+        }
+
+        backupCustomDocument(document: vscode.CustomDocument, context: vscode.CustomDocumentBackupContext, token: vscode.CancellationToken): Thenable<vscode.CustomDocumentBackup> {
+            return this.present().backupCustomDocument(document, context, token);
+        }
+    }
+
+    for (const id of new Set(options.commands)) {
+        const standIn = new CommandStandIn(id);
+        try {
+            registrations.push(host.registerCommand(id, standIn.run));
+            commands.set(id, standIn);
+        } catch (error) {
+            // Registered before the stand-ins were: it needs none.
+            host.log(`[dialogram] ${options.displayName}: no stand-in for the command ${id}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+    for (const viewType of new Set(options.customEditors)) {
+        const standIn = new EditorStandIn(viewType);
+        try {
+            registrations.push(host.registerCustomEditorProvider(viewType, standIn, options.editorOptions));
+            editors.set(viewType, standIn);
+        } catch (error) {
+            host.log(`[dialogram] ${options.displayName}: no stand-in for the editor ${viewType}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+    }
+
+    return {
+        get state() {
+            return state;
+        },
+        load,
+        adoptCommand: (id, handler, thisArg) => commands.get(id)?.adopt(handler, thisArg),
+        adoptEditor: (viewType, provider, given) => editors.get(viewType)?.adopt(provider, given),
+        dispose: () => {
+            for (const registration of registrations.splice(0)) {
+                registration.dispose();
+            }
+            commands.clear();
+            editors.clear();
+        }
+    };
+}
+
+/** The two registrations of VS Code's API that the stand-ins take over. */
+export interface RoutableApi {
+    commands: { registerCommand: (id: string, handler: (...args: any[]) => unknown, thisArg?: unknown) => Disposable };
+    window: { registerCustomEditorProvider: (viewType: string, provider: any, options?: EditorRegistrationOptions) => Disposable };
+}
+
+/**
+ * Routes this extension's registrations of a stand-in's id to the stand-in.
+ *
+ * The platform, the toolkit and the product register their commands and their
+ * editor with VS Code's API, in many places. The API object is this
+ * extension's own (VS Code makes one per extension), so its two registration
+ * functions are replaced here, for this extension alone: an id with a
+ * stand-in goes to it (`adopt`), any other to VS Code. Undefined when the API
+ * object does not take the replacement (a VS Code that freezes it): the
+ * caller then loads the platform at once.
+ *
+ * The originals are returned to VS Code's own registration, for the stand-ins.
+ */
+export function routeRegistrations(
+    api: RoutableApi,
+    adopt: {
+        command(id: string, handler: (...args: any[]) => unknown, thisArg?: unknown): Disposable | undefined;
+        editor(viewType: string, provider: unknown, options?: EditorRegistrationOptions): Disposable | undefined;
+    }
+): { originals: RoutableApi; restore: Disposable } | undefined {
+    const { commands, window } = api;
+    const registerCommand = commands.registerCommand;
+    const registerCustomEditorProvider = window.registerCustomEditorProvider;
+    const originals: RoutableApi = {
+        commands: { registerCommand: (id, handler, thisArg) => registerCommand.call(commands, id, handler, thisArg) },
+        window: { registerCustomEditorProvider: (viewType, provider, options) => registerCustomEditorProvider.call(window, viewType, provider, options) }
+    };
+    const routedCommand: RoutableApi['commands']['registerCommand'] = (id, handler, thisArg) =>
+        adopt.command(id, handler, thisArg) ?? originals.commands.registerCommand(id, handler, thisArg);
+    const routedEditor: RoutableApi['window']['registerCustomEditorProvider'] = (viewType, provider, options) =>
+        adopt.editor(viewType, provider, options) ?? originals.window.registerCustomEditorProvider(viewType, provider, options);
+    const restore = (): void => {
+        try {
+            if (commands.registerCommand === routedCommand) {
+                commands.registerCommand = registerCommand;
+            }
+            if (window.registerCustomEditorProvider === routedEditor) {
+                window.registerCustomEditorProvider = registerCustomEditorProvider;
+            }
+        } catch {
+            // Nothing was replaced.
+        }
+    };
+    try {
+        commands.registerCommand = routedCommand;
+        window.registerCustomEditorProvider = routedEditor;
+    } catch {
+        // A frozen API object: checked below.
+    }
+    if (commands.registerCommand !== routedCommand || window.registerCustomEditorProvider !== routedEditor) {
+        restore();
+        return undefined;
+    }
+    return { originals, restore: { dispose: restore } };
+}
