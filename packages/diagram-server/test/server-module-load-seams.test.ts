@@ -10,7 +10,7 @@ import { ClientActionKinds, ClientId, GLSPClientProxy, SourceModelStorage } from
 import type { DiagramModelSource, LoadPhaseWords } from '@dialogram/shared';
 import { createWorkflowServerModules } from '../src/server/server-module';
 import { WorkflowDiagramModule } from '../src/server/diagram-module';
-import { DIAGNOSTIC_SOURCE } from '../src/server/graph-diagnostics';
+import { DIAGNOSTIC_COLLECTION, DIAGNOSTIC_SOURCE } from '../src/server/graph-diagnostics';
 import { LOAD_PHASE_WORDS, LoadProgressReporter } from '../src/server/load-progress';
 import { LoadCancellation } from '../src/server/load-cancellation';
 import { LoadCancellingActionDispatcher } from '../src/server/load-cancelling-dispatcher';
@@ -58,10 +58,12 @@ describe('a session\'s say over its loads', () => {
     });
 
     it('hands them to the storage that loads the model', () => {
-        const container = session(createWorkflowServerModules({ modelSourceFactory: () => SOURCE, diagnosticSource: 'Fixture Viewer' }));
+        const container = session(createWorkflowServerModules({ modelSourceFactory: () => SOURCE, diagnosticSource: 'Fixture Viewer', diagnosticCollection: 'fixture-graph' }));
         const storage = container.get<any>(SourceModelStorage);
 
         expect(storage.diagnosticSource).toBe('Fixture Viewer');
+        expect(container.get(DIAGNOSTIC_COLLECTION)).toBe('fixture-graph');
+        expect(storage.diagnosticCollection).toBe('fixture-graph');
         expect(storage.loadCancellation).toBe(container.get(LoadCancellation));
     });
 
@@ -70,6 +72,7 @@ describe('a session\'s say over its loads', () => {
 
         expect(container.isBound(LOAD_PHASE_WORDS)).toBe(false);
         expect(container.isBound(DIAGNOSTIC_SOURCE)).toBe(false);
+        expect(container.isBound(DIAGNOSTIC_COLLECTION)).toBe(false);
     });
 
     it('dispatches its actions through the dispatcher that cancels', () => {

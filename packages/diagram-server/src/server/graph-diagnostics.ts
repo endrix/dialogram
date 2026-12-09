@@ -1,24 +1,48 @@
 /**
- * Shared graph-diagnostics VS Code Problems-panel collection
+ * The VS Code Problems-panel collections of graph diagnostics.
  *
- * Extracted verbatim from diagram-glsp-module.ts. The module-level singleton is
- * deliberately shared (not per-instance) — see the comment below for why.
+ * Extracted from diagram-glsp-module.ts. One collection per name, shared by
+ * every session of the product that names it: the storage class is made once
+ * per diagram panel, and VS Code warns ("DiagnosticCollection ... already
+ * exists") when a name is made twice. Each product names its own
+ * (`createWorkflowGlspVscodeServer({ diagnosticCollection })`), so that two
+ * products on one copy of the platform, or each on a copy of its own, never
+ * make the same name. A collection is keyed by file URI, so per-file routing
+ * is unaffected.
  */
+const graphDiagnostics = new Map<string, import('vscode').DiagnosticCollection>();
+
+/** The collection when the host names none: the platform's, as it always was. */
+export const DEFAULT_DIAGNOSTIC_COLLECTION = 'workflow-graph';
+
+/** The collection called `name`, made on first use. */
+export function getGraphDiagnosticsCollection(
+    vscode: typeof import('vscode'),
+    name: string = DEFAULT_DIAGNOSTIC_COLLECTION
+): import('vscode').DiagnosticCollection {
+    let collection = graphDiagnostics.get(name);
+    if (!collection) {
+        collection = vscode.languages.createDiagnosticCollection(name);
+        graphDiagnostics.set(name, collection);
+    }
+    return collection;
+}
 
 /**
- * The 'workflow-graph' Problems collection is process-global: VS Code warns
- * ("DiagnosticCollection ... already exists") if the same name is created twice,
- * and this storage class is instantiated once per diagram panel. Share a single
- * collection across instances — it is keyed by file URI internally, so per-file
- * routing is unaffected.
+ * Take the collection called `name` out of the Problems panel, with what it
+ * holds: its product has ended. A later use makes it again.
  */
-let sharedGraphDiagnostics: import('vscode').DiagnosticCollection | undefined;
-export function getGraphDiagnosticsCollection(vscode: typeof import('vscode')): import('vscode').DiagnosticCollection {
-    if (!sharedGraphDiagnostics) {
-        sharedGraphDiagnostics = vscode.languages.createDiagnosticCollection('workflow-graph');
-    }
-    return sharedGraphDiagnostics;
+export function disposeGraphDiagnostics(name: string): void {
+    graphDiagnostics.get(name)?.dispose();
+    graphDiagnostics.delete(name);
 }
+
+/**
+ * The name of the Problems collection of a session's graph diagnostics: the
+ * product's. Bound per session from
+ * `createWorkflowGlspVscodeServer({ diagnosticCollection })`.
+ */
+export const DIAGNOSTIC_COLLECTION = Symbol('DiagnosticCollection');
 
 /**
  * What a graph diagnostic names as its source in the Problems panel ("Fixture

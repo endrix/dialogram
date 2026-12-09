@@ -17,3 +17,5 @@ export * from './load-cancellation';
 export * from './load-cancelling-dispatcher';
 export * from './load-progress';
 export * from './out-of-band-writes';
+// The Problems collection of a product's graph diagnostics, which its host takes away when it ends.
+export { DEFAULT_DIAGNOSTIC_COLLECTION, disposeGraphDiagnostics } from './graph-diagnostics';

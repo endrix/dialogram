@@ -294,7 +294,15 @@ const NOT_STARTED: ChatPayload = {
 };
 
 export class ChatRuntime {
-  private readonly acp = new ACPClientService();
+  /**
+   * The agent's client. Its opencode is the one this product's
+   * `<ns>.chat.opencodePath` names, read as the agent starts: the setting of
+   * one product never reaches the chat of another.
+   */
+  private readonly acp = new ACPClientService(undefined, {
+    opencodePath: () =>
+      vscode.workspace.getConfiguration(this.config.settingsSection).get<string>("opencodePath") || undefined,
+  });
   private readonly sessions: SessionManager;
   private readonly registry: SlashCommandRegistry;
   private context: vscode.ExtensionContext;
@@ -489,14 +497,6 @@ export class ChatRuntime {
     this.output = vscode.window.createOutputChannel(
       `${config.displayName} Chat`,
     );
-    // Surface a per-profile setting for the opencode binary path; the ACP
-    // client resolves it from the env var (then ~/.opencode/bin, PATH, …).
-    const override = vscode.workspace
-      .getConfiguration(config.settingsSection)
-      .get<string>("opencodePath");
-    if (override) {
-      process.env.WORKFLOW_OPENCODE_PATH = override;
-    }
     this.setupMcpProvider();
     this.acpForwardingDisposer = attachAcpEventForwarding(this.acp, {
       postToSession: (sessionId, payload) => this.post(sessionId, payload),

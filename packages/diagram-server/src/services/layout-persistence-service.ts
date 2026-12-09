@@ -231,9 +231,14 @@ function normalizePoints(points: unknown): NodePosition[] {
  */
 const liveServices = new Set<LayoutPersistenceService>();
 
-/** Write out every save still waiting on a debounce timer, in every session. */
-export async function flushLayoutPersistence(): Promise<void> {
-    await Promise.all(Array.from(liveServices, service => service.flush()));
+/**
+ * Write out every save still waiting on a debounce timer: in the sessions of
+ * `owner`, the activation that ends (the services made with that `owner`),
+ * or, without one, in every session of the process.
+ */
+export async function flushLayoutPersistence(owner?: object): Promise<void> {
+    const services = Array.from(liveServices).filter(service => !owner || service.owner === owner);
+    await Promise.all(services.map(service => service.flush()));
 }
 
 /**
@@ -390,13 +395,21 @@ export class LayoutPersistenceService {
     private readonly disablePersistence: boolean;
 
     /**
+     * The activation whose sessions this service serves, when the host named
+     * one: {@link flushLayoutPersistence} with that owner writes its saves.
+     */
+    readonly owner: object | undefined;
+
+    /**
      * @param options.persist `false`: keep no layout record (see
      *   {@link disablePersistence}). Absent or `true`, the record is kept
      *   unless the process says otherwise.
+     * @param options.owner the activation the service belongs to ({@link owner}).
      */
-    constructor(saveDebounceMs = 500, options: { persist?: boolean } = {}) {
+    constructor(saveDebounceMs = 500, options: { persist?: boolean; owner?: object } = {}) {
         this.saveDebounceMs = saveDebounceMs;
         this.disablePersistence = options.persist === false || process.env.WORKFLOW_DIAGRAM_DISABLE_PERSISTENCE === '1';
+        this.owner = options.owner;
         liveServices.add(this);
     }
 

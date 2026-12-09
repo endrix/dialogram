@@ -383,6 +383,28 @@ platform API version.
 
 ### Fixed
 
+- **What one product starts is its own, when several run on one platform.**
+  Products on the Dialogram extension share one copy of the platform, and
+  five things were shared through it. Each is now kept per product.
+  - Its Java ELK servers: a product that ends stops the processes only it
+    used. Before, any product that ended stopped the ELK servers of every
+    product (`disposeElkServers(owner)`; without an owner, all, as before).
+  - Its pending layout saves: a product that ends writes its own, not those
+    of every product (`flushLayoutPersistence(owner)`).
+  - Its Problems collection: `<key>-graph`, made per product and taken away
+    when the product ends, instead of one `workflow-graph` for all
+    (`createWorkflowGlspVscodeServer({ diagnosticCollection })`; absent,
+    `workflow-graph`). A product with a copy of the platform of its own
+    made a second `workflow-graph`, which VS Code warns about.
+  - The types the create-node picker finds in the files of a project: two
+    products that read one folder (two Python products in one workspace)
+    no longer get the list the other read first.
+  - The opencode a chat starts: `<ns>.chat.opencodePath` is read by the
+    chat of that product as its agent starts. It is no longer written into
+    `WORKFLOW_OPENCODE_PATH` of the process, where it was the opencode of
+    the chat of every product. The variable, set in the environment VS Code
+    starts in, is still read after the setting.
+  The products need no change.
 - **The view follows an edit that moves the drawing out of sight.** An
   agent's edit through the diagram tools lays the whole view out again, and
   the drawing grows; the view kept its scroll and zoom, so the node added,
