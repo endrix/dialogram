@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dialogramBuild, reportBuilds } from '../../scripts/esbuild-dialogram.mjs';
+import { copyDialogramAssets } from '../../scripts/dialogram-assets.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const watch = process.argv.includes('--watch');
@@ -69,22 +70,14 @@ const hostCtx = await esbuild.context(dialogramBuild({
 // Neither wrapper is bundled: emscripten reads `import.meta.url` to locate
 // itself and esbuild rewrites `import.meta` to `{}` in CJS/IIFE output, so an
 // inlined module aborts during init. Both are loaded at runtime from a file.
+//
+// Copied as the asset contract has them (scripts/dialogram-assets.mjs), as a
+// product that bundles the platform copies them: the server's into
+// dist/libavoid, next to dist/platform.cjs, and the webview's into
+// dist/webview, served to the iframe over asWebviewUri.
 const libavoidVendor = path.resolve(__dirname, '../../vendor/libavoid');
 if (fs.existsSync(libavoidVendor)) {
-    // Server side: next to dist/platform.cjs, which is what __dirname resolves
-    // to for the bundled GLSP server.
-    const serverOut = path.resolve(__dirname, 'dist/libavoid');
-    fs.mkdirSync(serverOut, { recursive: true });
-    fs.copyFileSync(path.join(libavoidVendor, 'libavoid-node.mjs'), path.join(serverOut, 'libavoid-node.mjs'));
-    fs.copyFileSync(path.join(libavoidVendor, 'libavoid.wasm'), path.join(serverOut, 'libavoid.wasm'));
-    fs.copyFileSync(path.join(libavoidVendor, 'LICENSE'), path.join(serverOut, 'LICENSE'));
-
-    // Webview side: served to the iframe over asWebviewUri.
-    const webviewOut = path.resolve(__dirname, 'dist/webview');
-    fs.mkdirSync(webviewOut, { recursive: true });
-    fs.copyFileSync(path.join(libavoidVendor, 'libavoid-web.mjs'), path.join(webviewOut, 'libavoid.mjs'));
-    fs.copyFileSync(path.join(libavoidVendor, 'libavoid.wasm'), path.join(webviewOut, 'libavoid.wasm'));
-    fs.copyFileSync(path.join(libavoidVendor, 'LICENSE'), path.join(webviewOut, 'libavoid-LICENSE'));
+    copyDialogramAssets({ to: __dirname, libavoid: true, license: false });
 } else {
     console.warn('[esbuild] vendor/libavoid missing; edge routing falls back to the built-in router');
 }
@@ -108,7 +101,10 @@ const platformCtx = await esbuild.context(dialogramBuild({
     minify,
 }, platform));
 
-// GLSP diagram client bundle (runs in consumer webviews, browser IIFE)
+// GLSP diagram client bundle (runs in consumer webviews, browser IIFE). Built
+// into packages/diagram-client/dist, where a product that bundles the platform
+// copies it from (scripts/dialogram-assets.mjs), and copied from there into
+// dist/webview, which this extension serves to the webviews of its products.
 const glspClientCtx = await esbuild.context(dialogramBuild({
     // libavoid must NOT be inlined here. esbuild rewrites `import.meta` to `{}`
     // in an IIFE, and emscripten's browser build derives its script directory
@@ -117,7 +113,7 @@ const glspClientCtx = await esbuild.context(dialogramBuild({
     // as a real ES module instead; see libavoid-loader.ts.
     banner: stampBanner('webview diagram-client.js'),
     entryPoints: [path.resolve(__dirname, '../diagram-client/src/diagram-client.ts')],
-    outdir: 'dist/webview',
+    outdir: path.resolve(__dirname, '../diagram-client/dist'),
     bundle: true,
     target: 'ES2017',
     format: 'iife',
@@ -136,7 +132,13 @@ const glspClientCtx = await esbuild.context(dialogramBuild({
         'process.env.NODE_ENV': '"production"',
         'global': 'window'
     }
-}, platform));
+}, {
+    ...platform,
+    onWritten: () => {
+        copyDialogramAssets({ to: __dirname, stockClient: true, libavoid: false, license: false });
+        platform.onWritten();
+    }
+}));
 
 const contexts = [hostCtx, platformCtx, glspClientCtx];
 if (watch) {

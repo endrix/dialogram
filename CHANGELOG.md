@@ -263,6 +263,20 @@ platform API version.
   trace out, for a module that does not load the base module. A model that
   says none of this is traced as before, with one exception under Changed.
 
+- **The asset contract, and a helper that copies it**
+  (`scripts/dialogram-assets.mjs`). The files a product built on Dialogram
+  ships beside its own, relative to its assets folder: the stock client
+  (`dist/webview/diagram-client.{js,css}`), libavoid for the webview
+  (`dist/webview/libavoid.{mjs,wasm}`) and for the host
+  (`dist/libavoid/libavoid-node.mjs`, `libavoid.wasm`), the ELK server jar
+  where the profile names it, and their licenses. `copyDialogramAssets`
+  copies them from a Dialogram checkout into the folder of a product, and
+  writes only a file whose bytes changed. The stock client is now built into
+  `packages/diagram-client/dist`, and the Dialogram extension copies it and
+  libavoid through the helper, so its VSIX holds the same files. The
+  diagram server looks for libavoid in the assets' `dist/libavoid` first
+  (`useLibavoidFrom`), then beside its bundle as before.
+
 ### Changed
 
 - **A selected edge that ends at a port on a frame with no edge beyond it has

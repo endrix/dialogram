@@ -1,8 +1,10 @@
 # @dialogram/diagram-client
 
 The GLSP/Sprotty diagram-client library that runs inside a VS Code webview. It
-ships the stock workflow diagram (bundled as `dist/webview/diagram-client.*` by
-the two extension shells) AND is consumable as a library: a custom-view consumer
+ships the stock workflow diagram (built into this package's
+`dist/diagram-client.*` by Dialogram's `npm run build`, and copied to
+`dist/webview/diagram-client.*` of the extension that serves it by
+`scripts/dialogram-assets.mjs`) AND is consumable as a library: a custom-view consumer
 assembles a diagram from the neutral base + its own view modules with
 `createDiagramContainer`, and serves its own bundle.
 

@@ -201,6 +201,17 @@ and the GLSP packages. The complete recipe (starter wiring, DOM anchors,
 CSP, esbuild options, timing constraints) is in
 [`packages/diagram-client/README.md`](packages/diagram-client/README.md).
 
+A product in this mode ships the platform's run-time files beside its own,
+as the asset contract has them: the stock client when it has no client of
+its own, libavoid for the webview and the host, the ELK server jar when it
+lays out with it, and their licenses. `scripts/dialogram-assets.mjs` lists
+them and copies them from a built Dialogram checkout:
+
+```js
+const { copyDialogramAssets } = await import(pathToFileURL(path.join(dialogramRoot, 'scripts/dialogram-assets.mjs')).href);
+copyDialogramAssets({ to: productFolder, stockClient: true, elkServerJar: 'resources/elk-server/elk-server.jar' });
+```
+
 ## The `DiagramProfile` contract
 
 `packages/extension-core/src/api.ts` is the single source of truth

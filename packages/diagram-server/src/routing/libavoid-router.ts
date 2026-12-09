@@ -120,18 +120,24 @@ const DEFAULT_OPTIONS: Required<LibavoidRoutingOptions> = {
     sharedPortPaths: true
 };
 
+/** The folders an activation named (`useLibavoidFrom`), in the order given. */
+const givenDirs: string[] = [];
+
 /**
  * Where the copied dependency lives, most specific first.
  *
  * `WORKFLOW_DIAGRAM_LIBAVOID_DIR` exists so tests and a dev run can point at
- * `node_modules/libavoid-js/dist` without a build step.
+ * `node_modules/libavoid-js/dist` without a build step. Then the folders an
+ * activation named, its assets' `dist/libavoid` (the asset contract,
+ * scripts/dialogram-assets.mjs), then the folder of the bundle.
  */
-function candidateDirs(): string[] {
+export function libavoidCandidateDirs(): string[] {
     const dirs: string[] = [];
     const fromEnv = process.env.WORKFLOW_DIAGRAM_LIBAVOID_DIR;
     if (fromEnv) {
         dirs.push(path.resolve(fromEnv));
     }
+    dirs.push(...givenDirs);
     // Bundled extension: esbuild emits to `out/`, the copy step puts it alongside.
     if (typeof __dirname === 'string') {
         dirs.push(path.join(__dirname, 'libavoid'));
@@ -147,7 +153,7 @@ type AvoidModule = any;
 let loadPromise: Promise<AvoidModule | undefined> | undefined;
 
 async function loadAvoid(): Promise<AvoidModule | undefined> {
-    for (const dir of candidateDirs()) {
+    for (const dir of libavoidCandidateDirs()) {
         try {
             // Computed specifier: esbuild does not follow this, which is the point.
             const entry = url.pathToFileURL(path.join(dir, 'libavoid-node.mjs')).href;
@@ -166,7 +172,31 @@ async function loadAvoid(): Promise<AvoidModule | undefined> {
         }
     }
     console.warn('[libavoid-router] libavoid is unavailable; falling back to the built-in router');
+    loadFailed = true;
     return undefined;
+}
+
+/** Whether the last load found libavoid in none of the folders. */
+let loadFailed = false;
+
+/**
+ * Look for the server's libavoid in `dir` too (`libavoid-node.mjs` and
+ * `libavoid.wasm`), before the folder of the bundle. An activation names its
+ * assets' `dist/libavoid`: a product that bundles the platform ships the
+ * files there, and its bundle may be elsewhere. The module is loaded once per
+ * process, from the first folder that has it; a folder named after a load
+ * that found none is tried on the next route.
+ */
+export function useLibavoidFrom(dir: string): void {
+    const resolved = path.resolve(dir);
+    if (givenDirs.includes(resolved)) {
+        return;
+    }
+    givenDirs.push(resolved);
+    if (loadFailed) {
+        loadFailed = false;
+        loadPromise = undefined;
+    }
 }
 
 /** Resolve the WASM module once per process. */

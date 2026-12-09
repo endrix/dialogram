@@ -53,7 +53,7 @@ all 12 edges of `fixtures-frontend.json`, and marginally faster (25ms vs 34ms).
 | file | used by |
 | --- | --- |
 | `libavoid-node.mjs` | GLSP server, copied to `packages/extension/dist/libavoid/` |
-| `libavoid-web.mjs` | webview, copied to `packages/extension/dist/webview/` |
+| `libavoid-web.mjs` | webview, copied to `packages/extension/dist/webview/` (by `scripts/dialogram-assets.mjs`) |
 | `libavoid.wasm` | both |
 | `LICENSE` | LGPL-2.1-or-later, see below |
 

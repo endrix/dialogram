@@ -16,3 +16,5 @@ export { framePin, settleFrames } from './model/group-edges';
 // A product whose layout engine is its own keeps a frame's unwired pins out
 // of the layout and places them after it, as the stock engine does.
 export { isUnwiredPin, placeUnwiredPins } from './server/group-geometry';
+// The server's libavoid from a folder an activation names (the asset contract).
+export { useLibavoidFrom } from './routing/libavoid-router';
