@@ -65,7 +65,7 @@ import { releaseBoundaryNodeConstraints, restoreNodeLayoutOptions, runBoundaryFl
 import { perfNow } from './graph-load-perf';
 import { type FreshNode, type NodeLink, type PlacedNode, placeBesideNeighbours, routeCrosses } from './incremental-placement';
 import { absolutePosition, placeMembersUnder } from './group-geometry';
-import { boxOfRootNode, madeNodesToPark, nodesMadeAlone } from './agent-made-nodes';
+import { boxOfRootNode, madeNodesToPark, nodesMadeAlone, othersAllPlaced } from './agent-made-nodes';
 import { keptPortOrderChanges } from '../model/definition-port-order';
 import {
     collectEdgeRoutes,
@@ -302,7 +302,10 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
             const madeNames = this.agentEditSignal?.nodesMadeAlone?.();
             this.agentEditSignal?.consumePending();
             // A view drawn on its fallback's layout is laid out whole, as before.
-            const madeAlone = madeNames && !layoutMeta.layoutIsFallback ? nodesMadeAlone(modelState.root, madeNames) : undefined;
+            // And so is one with another node the load gave no place (the same reload carried a
+            // hand edit, say): that node is placed with the rest.
+            const madeFound = madeNames && !layoutMeta.layoutIsFallback ? nodesMadeAlone(modelState.root, madeNames) : undefined;
+            const madeAlone = madeFound && othersAllPlaced(modelState.root, madeFound, layoutMeta.appliedPositions) ? madeFound : undefined;
             if (madeAlone) {
                 console.log(`[WorkflowModelSubmissionHandler] Placing ${madeAlone.length} node(s) an agent made, without an edge, for:`, layoutMeta.networkId);
                 try {
@@ -476,6 +479,8 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
     private async placeMadeNodes(layoutMeta: LayoutPersistenceMeta, modelState: ModelState, made: readonly any[]): Promise<void> {
         const root = modelState.root;
         const applied = layoutMeta.appliedPositions;
+        // Placed by the load: under the key the load applies places by (a place the create saved
+        // under another key was not applied, and the node is where the producer put it).
         const hasPlace = (node: any): boolean => {
             const key = nodeLayoutKeyOf(node);
             return key !== undefined && applied?.has(key) === true;
@@ -484,6 +489,16 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         const placedNow = new Set<any>();
         if (toPark.size > 0) {
             this.placeNewNodes(root, node => !toPark.has(node), placedNow);
+            // The places the load gave, as the rest of the session reads them: the parked ones now.
+            const places = new Map(applied ?? []);
+            for (const node of placedNow) {
+                const key = nodeLayoutKeyOf(node);
+                if (key !== undefined) {
+                    places.set(key, absolutePosition(node));
+                }
+            }
+            layoutMeta.appliedPositions = places;
+            modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
         }
         // The wires of the root a made node now sits on, wherever it went.
         const boxes = made.map(boxOfRootNode);

@@ -51,9 +51,14 @@ function isEdge(element: any): boolean {
     return typeof type === 'string' && type.startsWith('edge');
 }
 
-/** Whether `node` is the one `name` names: by its name, or by the key its place is saved under. */
-function named(node: any, name: string): boolean {
-    return node?.args?.[WorkflowDiagramMetadata.ENTITY_NAME] === name || nodeLayoutKeyOf(node) === name;
+/**
+ * The node of `top` that `name` names: the one of that name, else the one
+ * whose place is saved under that key. By its name first: a boundary of the
+ * same name (its port's name) is not the node made.
+ */
+function nodeNamed(top: readonly any[], name: string): any {
+    return top.find(node => node?.args?.[WorkflowDiagramMetadata.ENTITY_NAME] === name)
+        ?? top.find(node => nodeLayoutKeyOf(node) === name);
 }
 
 /**
@@ -66,7 +71,7 @@ export function nodesMadeAlone(root: any, names: ReadonlySet<string>): any[] | u
     const top = ((root?.children ?? []) as any[]).filter(isMovableNode);
     const made: any[] = [];
     for (const name of names) {
-        const node = top.find(each => named(each, name));
+        const node = nodeNamed(top, name);
         if (!node) {
             return undefined;
         }
@@ -103,9 +108,10 @@ function tooNear(a: Box, b: Box, clearance: number): boolean {
 }
 
 /**
- * Of `made` (nodes of the root), those to park: each one without a place,
- * and each one whose box comes nearer than `clearance` to a node of the root
- * the agent did not make, or to one of `made` kept before it.
+ * Of `made` (nodes of the root), those to park: each one without a place or
+ * without a size (nothing to say it is clear), and each one whose box comes
+ * nearer than `clearance` to a node of the root the agent did not make, or to
+ * one of `made` kept before it.
  */
 export function madeNodesToPark(
     root: any,
@@ -119,11 +125,39 @@ export function madeNodesToPark(
     const toPark = new Set<any>();
     for (const node of made) {
         const box = boxOfRootNode(node);
-        if (!hasPlace(node) || taken.some(other => tooNear(box, other, clearance))) {
+        const sized = Number(node?.size?.width) > 0 && Number(node?.size?.height) > 0;
+        if (!hasPlace(node) || !sized || taken.some(other => tooNear(box, other, clearance))) {
             toPark.add(node);
         } else {
             taken.push(box);
         }
     }
     return toPark;
+}
+
+/**
+ * Whether every node but `made` has a place the load gave it (`applied`, by
+ * the key the layout file holds it under). One that has none (a hand edit
+ * the same reload carried, a step of a graph that grows) is placed with the
+ * whole diagram, as before.
+ */
+export function othersAllPlaced(root: any, made: readonly any[], applied: ReadonlyMap<string, unknown> | undefined): boolean {
+    let placed = true;
+    const walk = (element: any): void => {
+        if (!placed || !element || typeof element !== 'object') {
+            return;
+        }
+        if (element !== root && isMovableNode(element) && !made.includes(element)) {
+            const key = nodeLayoutKeyOf(element);
+            if (key !== undefined && applied?.has(key) !== true) {
+                placed = false;
+                return;
+            }
+        }
+        for (const child of (element.children ?? []) as any[]) {
+            walk(child);
+        }
+    };
+    walk(root);
+    return placed;
 }

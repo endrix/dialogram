@@ -18,7 +18,7 @@ import {
 } from '@dialogram/shared';
 import { WorkflowModelSubmissionHandler } from '../src/server/diagram-action-handlers';
 import { AgentStructuralEditSignal } from '../src/server/agent-structural-edit-signal';
-import { MADE_NODE_CLEARANCE, madeNodesToPark, nodesMadeAlone } from '../src/server/agent-made-nodes';
+import { MADE_NODE_CLEARANCE, madeNodesToPark, nodesMadeAlone, othersAllPlaced } from '../src/server/agent-made-nodes';
 import type { LayoutPersistenceMeta } from '../src/server/layout-snapshot';
 
 type Point = { x: number; y: number };
@@ -93,7 +93,7 @@ function harness(root: GGraph, applied: Map<string, Point>, mark: (signal: Agent
     mark(signal);
     signal.noteSourceReloaded();
     handler.agentEditSignal = signal;
-    return { handler, signal, saves, reroutes, layouts: () => layouts };
+    return { handler, signal, saves, reroutes, layoutMeta, layouts: () => layouts };
 }
 
 const placesOf = (...nodes: GNode[]) => new Map(nodes.map(each => [each.id, { ...(each as any).position }] as [string, Point]));
@@ -114,6 +114,24 @@ describe('the nodes an agent made, without an edge', () => {
         expect(nodesMadeAlone(onNode.root, new Set(['translate']))).toBeUndefined();
     });
 
+    it('are found by their name before the key of a boundary of the same name', () => {
+        const boundary = GNode.builder().id('b_out').type(WorkflowDiagramTypes.NODE_ACTOR).position(600, 28).size(40, 28)
+            .addArg(WorkflowDiagramMetadata.PORT_NAME, 'Report').build();
+        const made = node('Report', { x: 241, y: 160 });
+        const { root } = chain(boundary, made);
+        expect(nodesMadeAlone(root, new Set(['Report']))).toEqual([made]);
+    });
+
+    it('are laid out with the rest when another node has no place from the load', () => {
+        const translate = node('translate', { x: 241, y: 160 });
+        const handAdded = node('handAdded', { x: 0, y: 0 });
+        const { root, summary, inNode, outNode } = chain(translate, handAdded);
+        const applied = placesOf(inNode, summary, outNode, translate);
+        expect(othersAllPlaced(root, [translate], applied)).toBe(false);
+        applied.set('handAdded', { x: 0, y: 0 });
+        expect(othersAllPlaced(root, [translate], applied)).toBe(true);
+    });
+
     it('are not alone when made inside another node', () => {
         const group = GNode.builder().id('g').type(WorkflowDiagramTypes.NODE_ACTOR).position(0, 200).size(400, 200)
             .addChildren(node('inner', { x: 20, y: 40 })).build();
@@ -126,9 +144,11 @@ describe('the nodes an agent made, without an edge', () => {
         const onSummary = node('onSummary', { x: 260, y: 30 });
         const near = node('near', { x: 241, y: 12 + 60 + MADE_NODE_CLEARANCE - 5 });
         const placeless = node('placeless', { x: 600, y: 300 });
-        const { root } = chain(clear, onSummary, near, placeless);
-        const parked = madeNodesToPark(root, [clear, onSummary, near, placeless], each => each !== placeless);
-        expect([...parked].map(each => each.id)).toEqual(['onSummary', 'near', 'placeless']);
+        const unsized = node('unsized', { x: 900, y: 300 });
+        (unsized as any).size = { width: -1, height: -1 };
+        const { root } = chain(clear, onSummary, near, placeless, unsized);
+        const parked = madeNodesToPark(root, [clear, onSummary, near, placeless, unsized], each => each !== placeless);
+        expect([...parked].map(each => each.id)).toEqual(['onSummary', 'near', 'placeless', 'unsized']);
     });
 
     it('do not keep two of them on one place', () => {
@@ -155,7 +175,8 @@ describe('the submit after an agent made a node and nothing else', () => {
     });
 
     it('parks it under the diagram when the place the agent asked for is taken, and moves nothing else', async () => {
-        // Over `summary` (on its very place, the saved layout is not used at all: laid out whole).
+        // Over `summary`, though not on its very place: a layout with two nodes on one point is
+        // not used at all on load, and the whole diagram is laid out then.
         const translate = node('translate', { x: 260, y: 30 });
         const { root, summary, inNode, outNode } = chain(translate);
         const applied = placesOf(inNode, summary, outNode, translate);
@@ -168,6 +189,17 @@ describe('the submit after an agent made a node and nothing else', () => {
         expect(h.saves.length).toBe(1);
         expect(h.saves[0].get('translate')).toEqual({ x: 12, y: 152 });
         expect(h.saves[0].get('summary')).toEqual({ x: 241, y: 12 });
+        // And the session reads the parked place as the one the node has.
+        expect(h.layoutMeta.appliedPositions?.get('translate')).toEqual({ x: 12, y: 152 });
+    });
+
+    it('lays the whole diagram out when the same reload brought a node without a place', async () => {
+        const translate = node('translate', { x: 241, y: 160 });
+        const handAdded = node('handAdded', { x: 0, y: 0 });
+        const { root, summary, inNode, outNode } = chain(translate, handAdded);
+        const h = harness(root, placesOf(inNode, summary, outNode, translate), signal => signal.markPending(['translate']));
+        await h.handler.submitModelDirectly();
+        expect(h.layouts()).toBe(1);
     });
 
     it('routes again a wire the made node now sits on', async () => {
