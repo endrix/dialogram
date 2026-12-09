@@ -395,12 +395,17 @@ export interface SidecarProfileInput {
      *  `acp.connector`): the one the chat talks to, offered by the property
      *  panel, and, with `runAcpFlags` on, the run's default (`--acp-connector`).
      *  The platform reads the connectors itself: the known agents on the
-     *  PATH, then the runtime's two connectors files, `acpConnectorFiles`. */
+     *  PATH, then the runtime's connectors files, `acpConnectorFiles`. */
     acpConnectorSettingKey?: string;
     /** The runtime's connectors files, relative: `user` under `~/.config`
      *  (`$XDG_CONFIG_HOME`), `workspace` under the project root. Required
-     *  with `acpConnectorSettingKey`. */
-    acpConnectorFiles?: { user: string; workspace: string };
+     *  with `acpConnectorSettingKey`. `workspace` left out, no file of the
+     *  folder the chat starts in is read: a product that opens files from
+     *  anywhere leaves it out, so an opened file's folder can neither bring a
+     *  connector nor replace one. Only the platform's own reading (the chat,
+     *  the property panel) leaves it out: a run with `runAcpFlags` passes the
+     *  connector's name, and the runtime reads its own files for it. */
+    acpConnectorFiles?: { user: string; workspace?: string };
     /** The setting the run driver forwards as `--agent-cli-acp-permissions`. */
     acpPermissionsSettingKey?: string;
     /** Whether the run driver forwards the two ACP settings to `<cli> run`.

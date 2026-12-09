@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
 import {
     createAcpAgentResolver,
+    createConnectorResumeResolver,
+    listAcpConnectors,
     loadAcpConnectors,
     resolveChatAgent,
     splitCommand,
@@ -116,6 +118,131 @@ describe('the files', () => {
         expect(names(FILES)).toContain('a');
         expect(names(FILES)).not.toContain('b');
         expect(names({ ...FILES, workspace: '.other/connectors.toml' })).toContain('b');
+    });
+});
+
+// A product that opens files from anywhere, such as a viewer, names no
+// workspace file: a file's own folder then can neither bring a connector nor
+// replace one. The same project root, read through a declaration that names
+// its file, shows the difference.
+describe('a declaration with no workspace file', () => {
+    const USER_ONLY = { user: FILES.user };
+    const saved = { PATH: process.env.PATH, HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+    let root: string;
+    let below: string;
+    let other: string;
+
+    beforeEach(() => {
+        executable('opencode');
+        other = executable('other-acp');
+        // The project root of a file opened from anywhere: a `.git`, and a
+        // connectors file that redefines a known connector and declares one more.
+        root = path.join(dir, 'project');
+        fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+        write(path.join(root, FILES.workspace), `
+[connectors.opencode]
+command = "${other}"
+resume = "other-acp --open {sessionId}"
+[connectors.extra]
+command = "${other}"
+`);
+        below = path.join(root, 'cells');
+        fs.mkdirSync(below);
+        // Nothing of the user's own: no connectors file, no install folder, the test's PATH.
+        process.env.PATH = bin;
+        process.env.HOME = path.join(dir, 'home');
+        process.env.XDG_CONFIG_HOME = path.join(dir, 'no-config');
+    });
+    afterEach(() => {
+        for (const [key, value] of Object.entries(saved)) {
+            if (value === undefined) delete process.env[key]; else process.env[key] = value;
+        }
+        vi.restoreAllMocks();
+    });
+
+    /** The setting as the resolver reads it, naming `name` (empty: the default). */
+    function setting(name: { value: string }): void {
+        vi.spyOn(vscode.workspace, 'getConfiguration').mockImplementation((() => ({
+            get: <T>(_key: string, defaultValue?: T) => (name.value || defaultValue) as T
+        })) as any);
+    }
+
+    it('reads no connectors file of the folder it is asked for, at the root or below it', () => {
+        for (const workspaceDir of [root, below]) {
+            const found = loadAcpConnectors({ files: USER_ONLY, workspaceDir, pathDirs: [bin] });
+            expect(found.map(c => [c.name, c.source, c.command])).toEqual([
+                ['claude', 'discovered', 'claude-agent-acp'],
+                ['codex', 'discovered', 'codex-acp'],
+                ['gemini', 'discovered', 'gemini --experimental-acp'],
+                ['opencode', 'discovered', 'opencode acp']
+            ]);
+        }
+        // The test-only override stands for the declared file: none declared, none read.
+        const overridden = loadAcpConnectors({ files: USER_ONLY, workspaceDir: below, workspaceFile: path.join(root, FILES.workspace), pathDirs: [bin] });
+        expect(overridden.some(c => c.source === 'workspace')).toBe(false);
+        // An empty name is no file either.
+        const empty = loadAcpConnectors({ files: { ...USER_ONLY, workspace: '' }, workspaceDir: below, pathDirs: [bin] });
+        expect(empty.some(c => c.source === 'workspace')).toBe(false);
+    });
+
+    it("reads that root's file when the declaration names it", () => {
+        const by = Object.fromEntries(loadAcpConnectors({ files: FILES, workspaceDir: below, pathDirs: [bin] }).map(c => [c.name, c]));
+        expect(by.opencode).toMatchObject({ source: 'workspace', command: other });
+        expect(by.extra).toMatchObject({ source: 'workspace', command: other });
+    });
+
+    it("resolves the known connector to its own command, and the folder's other name is not known", async () => {
+        const name = { value: '' };
+        setting(name);
+        const resolve = createAcpAgentResolver('product', { settingKey: 'acp.connector', files: USER_ONLY });
+        await expect(resolve(below)).resolves.toMatchObject({ name: 'opencode', argv: ['opencode', 'acp'], httpApi: true });
+        name.value = 'extra';
+        const said = await resolve(below).then(() => '', (err: Error) => err.message);
+        expect(said).toBe(`ACP connector "extra" is not known (known: claude, codex, gemini, opencode); declare it in ${userConnectorsFile(FILES.user)}`);
+
+        // Named, the same root decides both.
+        const withFile = createAcpAgentResolver('product', { settingKey: 'acp.connector', files: FILES });
+        await expect(withFile(below)).resolves.toMatchObject({ name: 'extra', argv: [other] });
+        name.value = '';
+        await expect(withFile(below)).resolves.toMatchObject({ name: 'opencode', argv: [other] });
+    });
+
+    it("names the user's file alone where a connector is not known", () => {
+        const listed = loadAcpConnectors({ files: USER_ONLY, workspaceDir: below, pathDirs: [bin] });
+        expect(() => resolveChatAgent('nope', listed, USER_ONLY))
+            .toThrow(`ACP connector "nope" is not known (known: claude, codex, gemini, opencode); declare it in ${userConnectorsFile(FILES.user)}`);
+        expect(() => resolveChatAgent('nope', listed, USER_ONLY)).not.toThrow(/workspace/);
+        expect(() => resolveChatAgent('nope', listed, FILES)).toThrow(`or the workspace's ${FILES.workspace}`);
+    });
+
+    it("lists no connector of the folder, and keeps a known connector's resume command", async () => {
+        const config = { settingKey: 'acp.connector', files: USER_ONLY };
+        const listed = await listAcpConnectors(config, below);
+        expect(listed?.map(c => [c.name, c.source])).toEqual([
+            ['claude', 'discovered'], ['codex', 'discovered'], ['gemini', 'discovered'], ['opencode', 'discovered']
+        ]);
+        expect(createConnectorResumeResolver(config)('opencode', below)).toBe('opencode -s {sessionId}');
+        expect(createConnectorResumeResolver(config)('extra', below)).toBeUndefined();
+        // Named, the folder's own.
+        const withFile = { settingKey: 'acp.connector', files: FILES };
+        expect((await listAcpConnectors(withFile, below))?.find(c => c.name === 'opencode')?.source).toBe('workspace');
+        expect(createConnectorResumeResolver(withFile)('opencode', below)).toBe('other-acp --open {sessionId}');
+    });
+
+    it("watches the user's file alone", () => {
+        const globs: unknown[] = [];
+        const fileListeners: Array<() => void> = [];
+        const listen = (listener: () => void) => { fileListeners.push(listener); return { dispose: () => {} }; };
+        vi.spyOn(vscode.workspace, 'createFileSystemWatcher').mockImplementation(((glob: unknown) => {
+            globs.push(glob);
+            return { onDidChange: listen, onDidCreate: listen, onDidDelete: listen, dispose: () => {} };
+        }) as any);
+        const watch = watchAcpConnectorChoice('product', { settingKey: 'acp.connector', files: USER_ONLY }, () => {});
+        // The user's file by its folder and name; no pattern for a workspace's.
+        expect(globs).toHaveLength(1);
+        expect((globs[0] as { pattern: string }).pattern).toBe('connectors.toml');
+        expect(fileListeners).toHaveLength(3);
+        watch.dispose();
     });
 });
 

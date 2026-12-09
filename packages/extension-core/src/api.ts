@@ -244,13 +244,15 @@ export interface DiagramChatConfig {
   /**
    * The ACP connector the chat talks to, declared as the product's setting
    * (`<settingsNamespace>.<settingKey>`, user level with a workspace
-   * override) and its runtime's two connectors files. The platform reads the
+   * override) and its runtime's connectors files. The platform reads the
    * connectors the way that runtime does (the known agents on the PATH, the
    * user's file under `~/.config`, the workspace's file at the project
-   * root), resolves the chat's agent from them when the chat connects, and
+   * root when the product names one), resolves the chat's agent from them when the chat connects, and
    * offers them on an agent node's `connector` in the property panel
    * ({@link DiagramClientBehavior.acpConnectors}). Absent, the chat talks to
-   * opencode.
+   * opencode. A product that opens files from anywhere, such as a viewer,
+   * leaves the workspace's file out ({@link AcpConnectorFiles.workspace}): a
+   * file's own folder then can neither bring a connector nor replace one.
    */
   acpConnector?: AcpConnectorConfig;
   /**
