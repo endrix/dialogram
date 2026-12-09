@@ -347,6 +347,21 @@ platform API version.
 
 ### Fixed
 
+- **The view follows an edit that moves the drawing out of sight.** An
+  agent's edit through the diagram tools lays the whole view out again, and
+  the drawing grows; the view kept its scroll and zoom, so the node added,
+  or one the reader was looking at, landed past the edge of the canvas.
+  When a model replaces the one drawn in the same view, the view now keeps
+  in sight the nodes the reader saw whole, wherever they went, and what the
+  model adds (a node, both ends of an edge). It pans just far enough, a
+  margin inside the part of the canvas no overlay covers, and zooms out
+  only when that does not fit, never in and no further than the zoom the
+  nodes' names are drawn at; past that it brings in what was added alone.
+  All in sight already, nothing moves. Not followed: the first view, a view
+  navigated to, a toggle's answer (its anchor keeps the node pressed under
+  the pointer) and the answer to the reader's own move or resize of a node
+  (`view-follow.ts`, `ViewFollow`). The base module now binds the update
+  command, so every product follows, not only those that load the toggles.
 - **The diagram could open on a helper unit where a name only looked
   bound.** Who calls whom in a Python file (`python-calls.ts`) counted a call
   out whenever the caller bound the name anywhere in its definition: a

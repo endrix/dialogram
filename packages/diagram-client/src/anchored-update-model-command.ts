@@ -1,5 +1,7 @@
 /**
- * The server's model update, scrolled with the toggle anchor (toggle-anchor.ts).
+ * The server's model update, with the view scrolled to what it changed: kept
+ * on the node a toggle pressed (toggle-anchor.ts), or following what the
+ * update added and what the reader saw (view-follow.ts).
  *
  * Kept apart from the anchor: this extends GLSP's update command at load, and
  * the toggles' mouse listeners, which only tell the anchor what was pressed,
@@ -10,6 +12,7 @@ import { FeedbackAwareUpdateModelCommand, TYPES } from '@eclipse-glsp/client';
 import type { UpdateModelAction } from '@eclipse-glsp/protocol';
 import { ViewportAnimation, type CommandExecutionContext, type GModelRoot } from '@eclipse-glsp/sprotty';
 import { ToggleAnchor, absolutePosition, type Anchored, type Point } from './toggle-anchor';
+import { ViewFollow, type FollowedViewport } from './view-follow';
 
 /** Where an element ends up, in diagram coordinates: each ancestor at the place a move takes it, or where it is. */
 function finalPosition(element: any, finals: Map<unknown, Point>): Point {
@@ -24,26 +27,48 @@ function finalPosition(element: any, finals: Map<unknown, Point>): Point {
 }
 
 /**
- * The server's update, with the view scrolled in the same animation that
- * moves the nodes when it is the model a toggle asked for: the node pressed
- * stays still on screen. Unanimated, the scroll is simply the new one.
+ * The server's update, with the view moved in the same animation that moves
+ * the nodes:
+ *
+ * - when it is the model a toggle asked for, scrolled so that the node
+ *   pressed stays still on screen;
+ * - otherwise, when it moves out of sight what the reader saw, or adds
+ *   something out of sight, panned (and zoomed out, if it must) just far
+ *   enough to bring it in.
+ *
+ * Unanimated, the viewport is simply the new one.
  */
 @injectable()
 export class AnchoredUpdateModelCommand extends FeedbackAwareUpdateModelCommand {
     @inject(ToggleAnchor) @optional() protected readonly anchor?: ToggleAnchor;
 
+    @inject(ViewFollow) @optional() protected readonly viewFollow?: ViewFollow;
+
     private anchored: Anchored | undefined;
+
+    private followed: FollowedViewport | undefined;
 
     constructor(@inject(TYPES.Action) action: UpdateModelAction) {
         super(action);
     }
 
     protected override performUpdate(oldRoot: GModelRoot, newRoot: GModelRoot, context: CommandExecutionContext): any {
+        // Asked before the anchor takes its answer: a toggle's answer is the
+        // anchor's to scroll, and the follow leaves it alone.
+        this.followed = this.viewFollow?.follow(oldRoot, newRoot);
         this.anchored = this.anchor?.take(newRoot, oldRoot);
+        if (this.anchored) {
+            this.followed = undefined;
+        }
         const result = super.performUpdate(oldRoot, newRoot, context);
         const root = result as any;
-        if (this.anchored && root && !(result instanceof Promise) && root.scroll) {
-            root.scroll = { ...this.anchored.scroll };
+        if (root && !(result instanceof Promise) && root.scroll) {
+            if (this.anchored) {
+                root.scroll = { ...this.anchored.scroll };
+            } else if (this.followed) {
+                root.scroll = { ...this.followed.scroll };
+                root.zoom = this.followed.zoom;
+            }
         }
         return result;
     }
@@ -54,11 +79,14 @@ export class AnchoredUpdateModelCommand extends FeedbackAwareUpdateModelCommand 
         }
         const animations = super.createAnimations(data, root, context);
         const viewport = root as any;
-        if (this.anchored && viewport.scroll && typeof viewport.zoom === 'number') {
+        const to = this.anchored
+            ? { scroll: this.anchored.scroll, zoom: viewport.zoom }
+            : this.followed;
+        if (to && viewport.scroll && typeof viewport.zoom === 'number') {
             animations.push(new ViewportAnimation(
                 viewport,
                 { scroll: { ...viewport.scroll }, zoom: viewport.zoom },
-                { scroll: { ...this.anchored.scroll }, zoom: viewport.zoom },
+                { scroll: { ...to.scroll }, zoom: to.zoom },
                 context
             ));
         }

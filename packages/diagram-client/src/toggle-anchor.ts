@@ -143,10 +143,10 @@ export class ToggleAnchor {
             this.pending = undefined;
             return undefined;
         }
-        const element = toggledIn(newRoot, pending);
+        const element = this.answered(newRoot, pending);
         // Not the model the toggle asked for yet (a status update, a run):
         // keep waiting for the one where the bus or the node changed.
-        if (!element || stateOf(element) === pending.state) {
+        if (!element) {
             return undefined;
         }
         this.pending = undefined;
@@ -161,6 +161,21 @@ export class ToggleAnchor {
             return undefined;
         }
         return { scroll: anchoredScroll(scroll, from, to), from, to, pressed: pending.id, id: String(element.id) };
+    }
+
+    /**
+     * Whether `newRoot` is the model a toggle pressed asked for, without
+     * taking it: the follow (view-follow.ts) leaves that model to the anchor.
+     */
+    awaits(newRoot: any): boolean {
+        const pending = this.pending;
+        return !!pending && Date.now() - pending.since <= TOGGLE_ANCHOR_TIMEOUT_MS && !!this.answered(newRoot, pending);
+    }
+
+    /** The element pressed, in `newRoot`, once the toggle has changed it there; nothing before. */
+    private answered(newRoot: any, pending: Pending): any {
+        const element = toggledIn(newRoot, pending);
+        return element && stateOf(element) !== pending.state ? element : undefined;
     }
 
     /** A model that came whole (`SetModelAction`): scrolled once it is drawn. An update has been taken already. */

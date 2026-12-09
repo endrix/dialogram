@@ -1,0 +1,302 @@
+/**
+ * The view follows a model that moves what the reader saw, or adds
+ * something, out of sight (view-follow.ts): an agent's edit lays the whole
+ * view out again, and the node it added, or the one the reader was looking
+ * at, used to land past the edge of the canvas.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ChangeBoundsOperation } from '@eclipse-glsp/protocol';
+import { ViewportAnimation } from '@eclipse-glsp/sprotty';
+import {
+    OWN_MOVE_ANSWER_MS,
+    ViewFollow,
+    drawingOf,
+    followViewport,
+    keptInSight,
+    movedOrAdded,
+    seenThrough,
+    type FollowedViewport
+} from '../src/view-follow';
+import { NAME_ZOOM } from '../src/zoom-detail';
+import { AnchoredUpdateModelCommand } from '../src/anchored-update-model-command';
+import { settleViewport } from '../src/viewport-preserving-set-model-command';
+
+type Place = [x: number, y: number, width?: number, height?: number];
+
+/** A model as Sprotty holds it, enough for the follow: nodes with ports, edges between the ports. */
+function model(nodes: Record<string, Place>, edges: Array<[string, string]> = [], view: FollowedViewport = { zoom: 1, scroll: { x: 0, y: 0 } }): any {
+    const root: any = {
+        id: 'graph',
+        type: 'graph',
+        zoom: view.zoom,
+        scroll: { ...view.scroll },
+        canvasBounds: { x: 0, y: 0, width: 800, height: 600 },
+        args: { sourceUri: 'file:///w.py', 'wf:workflowName': 'w' },
+        children: []
+    };
+    for (const [id, [x, y, width = 100, height = 60]] of Object.entries(nodes)) {
+        root.children.push({
+            id,
+            type: 'node:task',
+            position: { x, y },
+            size: { width, height },
+            children: [
+                { id: `${id}_in`, type: 'port:input', position: { x: -5, y: 20 }, size: { width: 10, height: 10 } },
+                { id: `${id}_out`, type: 'port:output', position: { x: width - 5, y: 20 }, size: { width: 10, height: 10 } },
+                { id: `${id}_name`, type: 'label:name', position: { x: 10, y: 5 }, size: { width: 40, height: 12 } }
+            ]
+        });
+    }
+    for (const [source, target] of edges) {
+        root.children.push({ id: `e${root.children.length}`, type: 'edge:connection', sourceId: `${source}_out`, targetId: `${target}_in` });
+    }
+    return root;
+}
+
+const view = (zoom: number, x = 0, y = 0): FollowedViewport => ({ zoom, scroll: { x, y } });
+const AREA = { x: 0, y: 0, width: 800, height: 600 };
+const MARGIN = 16;
+
+/** Where a node is drawn on the canvas at `viewport`. */
+function onCanvas(root: any, id: string, viewport: FollowedViewport): { left: number; top: number; right: number; bottom: number } {
+    const box = drawingOf(root).nodes.get(id)!;
+    return {
+        left: (box.x - viewport.scroll.x) * viewport.zoom,
+        top: (box.y - viewport.scroll.y) * viewport.zoom,
+        right: (box.x + box.width - viewport.scroll.x) * viewport.zoom,
+        bottom: (box.y + box.height - viewport.scroll.y) * viewport.zoom
+    };
+}
+
+function inView(root: any, id: string, viewport: FollowedViewport, area = AREA): boolean {
+    const at = onCanvas(root, id, viewport);
+    return at.left >= area.x - 0.5 && at.top >= area.y - 0.5 && at.right <= area.x + area.width + 0.5 && at.bottom <= area.y + area.height + 0.5;
+}
+
+describe('what of a model the view follows', () => {
+    it('reads each node where it is in the diagram, through the nodes and compartments that hold it', () => {
+        const root: any = { id: 'graph', type: 'graph', children: [] };
+        root.children.push({
+            id: 'group', type: 'node:group', position: { x: 100, y: 50 }, size: { width: 400, height: 300 },
+            children: [{
+                id: 'group_body', type: 'comp:body', position: { x: 10, y: 30 }, size: { width: 380, height: 260 },
+                children: [{ id: 'inner', type: 'node:task', position: { x: 20, y: 40 }, size: { width: 80, height: 50 } }]
+            }]
+        });
+        // Not measured yet: not drawn, not followed.
+        root.children.push({ id: 'unsized', type: 'node:task', position: { x: 0, y: 0 }, size: { width: -1, height: -1 } });
+        const drawing = drawingOf(root);
+        expect(drawing.nodes.get('group')).toEqual({ x: 100, y: 50, width: 400, height: 300 });
+        expect(drawing.nodes.get('inner')).toEqual({ x: 130, y: 120, width: 80, height: 50 });
+        expect(drawing.nodes.has('group_body')).toBe(false);
+        expect(drawing.nodes.has('unsized')).toBe(false);
+    });
+
+    it('knows an edge by what it joins, not by its id, with the nodes at its two ends', () => {
+        const before = model({ a: [0, 0], b: [200, 0] }, [['a', 'b']]);
+        const after = model({ a: [0, 0], b: [200, 0] }, [['a', 'b'], ['a', 'b']]);
+        // Renumbered: the producer numbered the edges again.
+        after.children.find((e: any) => e.type === 'edge:connection').id = 'renumbered';
+        expect([...drawingOf(before).edges]).toEqual([['a_out→b_in', ['a', 'b']]]);
+        expect([...drawingOf(after).edges]).toEqual([['a_out→b_in', ['a', 'b']], ['a_out→b_in#2', ['a', 'b']]]);
+    });
+
+    it('keeps the nodes seen whole, where they are now, and takes what was added: a node, and both ends of a new edge', () => {
+        const before = model({ a: [0, 0], b: [750, 0], c: [300, 300] }, [['a', 'c']]);
+        const after = model({ a: [10, 0], b: [760, 0], c: [300, 300], d: [900, 400] }, [['a', 'c'], ['c', 'b']]);
+        const seen = seenThrough(AREA, view(1));
+        const { kept, added } = keptInSight(drawingOf(before), drawingOf(after), seen);
+        // `b` was cut by the edge: not seen whole, not kept.
+        expect(kept).toEqual([{ x: 10, y: 0, width: 100, height: 60 }, { x: 300, y: 300, width: 100, height: 60 }]);
+        expect(added).toEqual([
+            { x: 900, y: 400, width: 100, height: 60 },
+            { x: 300, y: 300, width: 100, height: 60 },
+            { x: 760, y: 0, width: 100, height: 60 }
+        ]);
+    });
+
+    it('tells a model that moves or adds nothing from one that does', () => {
+        const before = drawingOf(model({ a: [0, 0], b: [200, 0] }, [['a', 'b']]));
+        expect(movedOrAdded(before, drawingOf(model({ a: [0, 0], b: [200, 0] }, [['a', 'b']])))).toBe(false);
+        // Taking away is not a change the view must follow.
+        expect(movedOrAdded(before, drawingOf(model({ a: [0, 0] })))).toBe(false);
+        expect(movedOrAdded(before, drawingOf(model({ a: [0, 0], b: [201, 0] }, [['a', 'b']])))).toBe(true);
+        expect(movedOrAdded(before, drawingOf(model({ a: [0, 0], b: [200, 0], c: [400, 0] }, [['a', 'b']])))).toBe(true);
+        expect(movedOrAdded(before, drawingOf(model({ a: [0, 0], b: [200, 0] }, [['a', 'b'], ['b', 'a']])))).toBe(true);
+    });
+});
+
+describe('where the view follows to', () => {
+    const follow = (before: any, after: any, viewport: FollowedViewport, area = AREA) =>
+        followViewport({ before: drawingOf(before), after: drawingOf(after), viewport, area, margin: MARGIN });
+
+    it('stays when all it keeps in sight is in sight, whatever moved out of sight was not seen', () => {
+        const before = model({ a: [100, 100], far: [2000, 100] });
+        const after = model({ a: [100, 100], far: [2600, 900], near: [300, 300] });
+        expect(follow(before, after, view(1))).toBeUndefined();
+    });
+
+    it('pans just far enough to bring in a node added past the right edge, at the zoom there is', () => {
+        const before = model({ a: [100, 100], b: [400, 100] });
+        const after = model({ a: [100, 100], b: [400, 100], c: [760, 100] }, [['b', 'c']]);
+        const followed = follow(before, after, view(1))!;
+        expect(followed.zoom).toBe(1);
+        expect(followed.scroll.x).toBeCloseTo(860 - (800 - MARGIN));
+        // The new node a margin inside the right edge; the rest where it can stay.
+        expect(onCanvas(after, 'c', followed).right).toBeCloseTo(800 - MARGIN);
+        expect(followed.scroll.y).toBe(0);
+        expect(['a', 'b', 'c'].every(id => inView(after, id, followed))).toBe(true);
+    });
+
+    it('zooms out just enough to keep the whole drawing in sight when a new layout makes it wider than the view', () => {
+        // The reader saw it all; the agent's edit laid it out again, wider.
+        const before = model({ in: [20, 200], a: [200, 200], b: [450, 200], out: [680, 200] });
+        const after = model({ in: [20, 260], a: [200, 120], b: [450, 300], c: [700, 300], out: [980, 260] }, [['b', 'c']]);
+        const followed = follow(before, after, view(1))!;
+        expect(followed.zoom).toBeLessThan(1);
+        // Exactly as far as it takes: the drawing fills the width, margins kept.
+        expect(followed.zoom).toBeCloseTo((800 - 2 * MARGIN) / (1080 - 20));
+        expect(['in', 'a', 'b', 'c', 'out'].every(id => inView(after, id, followed))).toBe(true);
+    });
+
+    it('never zooms in', () => {
+        const before = model({ a: [0, 0], b: [1500, 0] });
+        const after = model({ a: [0, 0], c: [300, 0] });
+        // Zoomed out to see both; the drawing shrank: nothing to bring in.
+        expect(follow(before, after, view(0.5))).toBeUndefined();
+        // A node added out of sight, small enough to fit: brought in at 0.5.
+        const followed = follow(before, model({ a: [0, 0], b: [1500, 0], c: [1700, 0] }), view(0.5))!;
+        expect(followed.zoom).toBe(0.5);
+    });
+
+    it('brings in both ends of a new edge between nodes already there', () => {
+        const before = model({ a: [100, 100], b: [100, 1200] });
+        const after = model({ a: [100, 100], b: [100, 1200] }, [['a', 'b']]);
+        const followed = follow(before, after, view(1))!;
+        expect(inView(after, 'a', followed) && inView(after, 'b', followed)).toBe(true);
+        expect(followed.zoom).toBeCloseTo((600 - 2 * MARGIN) / (1260 - 100));
+    });
+
+    it('zooms out no further than the zoom the names are drawn at: past it, what was added comes in alone', () => {
+        const before = model({ a: [100, 100], b: [500, 100] });
+        // Far right: keeping `a` and `b` too would take a zoom below NAME_ZOOM.
+        const after = model({ a: [100, 100], b: [500, 100], far: [4000, 100] });
+        const followed = follow(before, after, view(1))!;
+        expect(followed.zoom).toBe(1);
+        expect(inView(after, 'far', followed)).toBe(true);
+        // A pan, as short as it can be: the node at the right edge, a margin in.
+        expect(onCanvas(after, 'far', followed).right).toBeCloseTo(800 - MARGIN);
+        expect(NAME_ZOOM).toBeLessThan(1);
+    });
+
+    it('keeps what it brings in clear of what covers the canvas: inside the area the reader sees', () => {
+        // The chat card covers the bottom: the area seen is the top 400 px.
+        const area = { x: 0, y: 0, width: 800, height: 400 };
+        const before = model({ a: [100, 100] });
+        const after = model({ a: [100, 100], below: [100, 420] });
+        const followed = follow(before, after, view(1), area)!;
+        expect(inView(after, 'below', followed, area)).toBe(true);
+        expect(inView(after, 'a', followed, area)).toBe(true);
+        expect(onCanvas(after, 'below', followed).bottom).toBeCloseTo(400 - MARGIN);
+    });
+});
+
+describe('which models the view follows', () => {
+    function service(options: { waiting?: boolean; awaits?: boolean } = {}): ViewFollow {
+        const follow = new ViewFollow();
+        (follow as any).viewerOptions = { zoomLimits: { min: 0.1, max: 20 }, horizontalScrollLimits: { min: -100000, max: 100000 }, verticalScrollLimits: { min: -100000, max: 100000 } };
+        (follow as any).initialViewport = { waiting: () => options.waiting === true };
+        (follow as any).anchor = { awaits: () => options.awaits === true };
+        return follow;
+    }
+    const before = () => model({ a: [100, 100], b: [400, 100] });
+    const after = () => model({ a: [100, 100], b: [400, 100], c: [900, 100] }, [['b', 'c']]);
+
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
+    it('follows a model that adds a node out of sight', () => {
+        const followed = service().follow(before(), after())!;
+        expect(followed).toBeDefined();
+        expect(inView(after(), 'c', followed)).toBe(true);
+    });
+
+    it('does not follow a model that moves and adds nothing, wherever the view is', () => {
+        expect(service().follow(model({ a: [100, 100], b: [4000, 100] }), model({ a: [100, 100], b: [4000, 100] }))).toBeUndefined();
+    });
+
+    it('does not follow the answer to the reader’s own move, and follows the model after it', () => {
+        const follow = service();
+        follow.handle(ChangeBoundsOperation.create([]));
+        expect(follow.follow(before(), after())).toBeUndefined();
+        expect(follow.follow(before(), after())).toBeDefined();
+    });
+
+    it('forgets a move nothing answered', () => {
+        vi.useFakeTimers();
+        const follow = service();
+        follow.handle(ChangeBoundsOperation.create([]));
+        vi.advanceTimersByTime(OWN_MOVE_ANSWER_MS + 1);
+        expect(follow.follow(before(), after())).toBeDefined();
+    });
+
+    it('leaves the first view to itself, and a toggle’s answer to the toggle’s anchor', () => {
+        expect(service({ waiting: true }).follow(before(), after())).toBeUndefined();
+        expect(service({ awaits: true }).follow(before(), after())).toBeUndefined();
+    });
+
+    it('does not follow from a canvas never measured, nor from the empty model a view starts with', () => {
+        const unmeasured = before();
+        unmeasured.canvasBounds = { x: 0, y: 0, width: -1, height: -1 };
+        expect(service().follow(unmeasured, after())).toBeUndefined();
+        expect(service().follow({ ...before(), type: 'NONE' }, after())).toBeUndefined();
+    });
+});
+
+describe('the commands that follow', () => {
+    const followed = { scroll: { x: 120, y: 40 }, zoom: 0.8 };
+
+    it('the update scrolls and zooms at once when it is not animated', () => {
+        const command: any = new AnchoredUpdateModelCommand({ kind: 'updateModel', animate: false } as any);
+        command.viewFollow = { follow: () => followed };
+        const newRoot: any = { id: 'graph', type: 'graph', scroll: { x: 0, y: 0 }, zoom: 1 };
+        expect(command.performUpdate({ id: 'graph', type: 'graph', scroll: { x: 0, y: 0 }, zoom: 1 }, newRoot, {})).toBe(newRoot);
+        expect(newRoot.scroll).toEqual(followed.scroll);
+        expect(newRoot.zoom).toBe(0.8);
+    });
+
+    it('the update pans and zooms in the animation that moves the nodes', () => {
+        const command: any = new AnchoredUpdateModelCommand({ kind: 'updateModel' } as any);
+        command.viewFollow = { follow: () => followed };
+        command.performUpdate({ id: 'graph', type: 'graph', scroll: { x: 0, y: 0 }, zoom: 1 }, { id: 'graph', type: 'graph', scroll: { x: 0, y: 0 }, zoom: 1 }, {});
+        const viewport: any = { scroll: { x: 0, y: 0 }, zoom: 1 };
+        const pan = command.createAnimations({ fades: [] }, viewport, { duration: 250, syncer: {} }).find((x: unknown) => x instanceof ViewportAnimation);
+        expect(pan.oldViewport).toEqual({ scroll: { x: 0, y: 0 }, zoom: 1 });
+        expect(pan.newViewport).toEqual(followed);
+    });
+
+    it('the update asks the follow before the anchor takes the toggle’s answer, and the anchor wins', () => {
+        const order: string[] = [];
+        const command: any = new AnchoredUpdateModelCommand({ kind: 'updateModel', animate: false } as any);
+        command.viewFollow = { follow: () => { order.push('follow'); return followed; } };
+        command.anchor = { take: () => { order.push('anchor'); return { scroll: { x: 5, y: 6 }, from: { x: 0, y: 0 }, to: { x: 1, y: 1 }, pressed: 'p', id: 'p' }; } };
+        const newRoot: any = { id: 'graph', type: 'graph', scroll: { x: 0, y: 0 }, zoom: 1 };
+        command.performUpdate({ id: 'graph', type: 'graph', scroll: { x: 0, y: 0 }, zoom: 1 }, newRoot, {});
+        expect(order).toEqual(['follow', 'anchor']);
+        expect(newRoot.scroll).toEqual({ x: 5, y: 6 });
+        expect(newRoot.zoom).toBe(1);
+    });
+
+    it('a model set in the same view follows; a view navigated to does not', () => {
+        const asked: unknown[] = [];
+        const follow = (previous: unknown, next: unknown) => { asked.push(next); return followed; };
+        const refreshed: any = model({ a: [0, 0] });
+        expect(settleViewport(model({ a: [0, 0] }, [], view(1, 7, 8)), refreshed, new Map(), follow)).toBeUndefined();
+        expect({ zoom: refreshed.zoom, scroll: refreshed.scroll }).toEqual(followed);
+        const other: any = model({ a: [0, 0] });
+        other.args = { sourceUri: 'file:///other.py', 'wf:workflowName': 'w' };
+        expect(settleViewport(model({ a: [0, 0] }), other, new Map(), follow)).toBe('center');
+        expect(asked).toEqual([refreshed]);
+    });
+});
