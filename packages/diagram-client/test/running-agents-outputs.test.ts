@@ -50,7 +50,7 @@ describe('the running-agents bar', () => {
                 ?.querySelector('.wf-rab-outputs');
         const [writer, silent] = [outputsOf('writer'), outputsOf('silent')];
         expect(silent?.textContent?.trim()).toBe('No outputs.');
-        expect(writer).not.toBeNull();
+        expect(writer).toBeTruthy();
         // Rendered Markdown, not the JSON. (happy-dom drops the tag of the
         // first element lit's unsafeHTML is given, not its text: the headings
         // are read from the text.)
