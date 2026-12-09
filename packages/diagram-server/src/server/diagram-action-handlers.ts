@@ -65,6 +65,7 @@ import { releaseBoundaryNodeConstraints, restoreNodeLayoutOptions, runBoundaryFl
 import { perfNow } from './graph-load-perf';
 import { type FreshNode, type NodeLink, type PlacedNode, placeBesideNeighbours, routeCrosses } from './incremental-placement';
 import { absolutePosition, placeMembersUnder } from './group-geometry';
+import { boxOfRootNode, madeNodesToPark, nodesMadeAlone, othersAllPlaced } from './agent-made-nodes';
 import { keptPortOrderChanges } from '../model/definition-port-order';
 import {
     collectEdgeRoutes,
@@ -285,6 +286,9 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         //
         // Bursts of agent ops coalesce naturally: the editor debounces source-change reloads, so a
         // run of MCP creates collapses into a single reload → a single boundary-flow pass here.
+        //
+        // Nodes made alone (a create-nodes and nothing else, no edge on a new node) are the
+        // exception: each gets a free place and nothing else moves (agent-made-nodes.ts).
         if (
             layoutEngine &&
             agentEditPending &&
@@ -295,18 +299,33 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         ) {
             layoutMeta.didInitialLayout = true;
             modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
+            const madeNames = this.agentEditSignal?.nodesMadeAlone?.();
             this.agentEditSignal?.consumePending();
-            if (process.env.WORKFLOW_DIAGRAM_DEBUG === '1') {
-                // eslint-disable-next-line no-console
-                console.log(`[agent-auto-layout] branch=1c-i RUN boundary-flow net=${layoutMeta.networkId}`);
-            }
-            console.log('[WorkflowModelSubmissionHandler] Auto-layout after agent structural edit for:', layoutMeta.networkId);
-            tellLayingOut('laying-out', 'Laying out the diagram', modelState);
-            try {
-                await this.runBoundaryFlowAndPersist(modelState, layoutEngine);
-                console.log('[WorkflowModelSubmissionHandler] Agent auto-layout completed');
-            } catch (error) {
-                console.error('[WorkflowModelSubmissionHandler] Agent auto-layout failed:', error);
+            // A view drawn on its fallback's layout is laid out whole, as before.
+            // And so is one with another node the load gave no place (the same reload carried a
+            // hand edit, say): that node is placed with the rest.
+            const madeFound = madeNames && !layoutMeta.layoutIsFallback ? nodesMadeAlone(modelState.root, madeNames) : undefined;
+            const madeAlone = madeFound && othersAllPlaced(modelState.root, madeFound, layoutMeta.appliedPositions) ? madeFound : undefined;
+            if (madeAlone) {
+                console.log(`[WorkflowModelSubmissionHandler] Placing ${madeAlone.length} node(s) an agent made, without an edge, for:`, layoutMeta.networkId);
+                try {
+                    await this.placeMadeNodes(layoutMeta, modelState, madeAlone);
+                } catch (error) {
+                    console.error('[WorkflowModelSubmissionHandler] Placing the made node(s) failed:', error);
+                }
+            } else {
+                if (process.env.WORKFLOW_DIAGRAM_DEBUG === '1') {
+                    // eslint-disable-next-line no-console
+                    console.log(`[agent-auto-layout] branch=1c-i RUN boundary-flow net=${layoutMeta.networkId}`);
+                }
+                console.log('[WorkflowModelSubmissionHandler] Auto-layout after agent structural edit for:', layoutMeta.networkId);
+                tellLayingOut('laying-out', 'Laying out the diagram', modelState);
+                try {
+                    await this.runBoundaryFlowAndPersist(modelState, layoutEngine);
+                    console.log('[WorkflowModelSubmissionHandler] Agent auto-layout completed');
+                } catch (error) {
+                    console.error('[WorkflowModelSubmissionHandler] Agent auto-layout failed:', error);
+                }
             }
         }
         // 1c-ii) Otherwise (palette add / hand-edited source): keep new/unpositioned nodes parked
@@ -446,6 +465,65 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         await runBoundaryFlowLayout(modelState.root, layoutEngine);
         // From now on, treat it as persisted.
         await persistLayout(modelState, this.layoutPersistence, { layoutPerformed: true });
+    }
+
+    /**
+     * Gives the nodes an agent made without an edge (`made`, nodes of the
+     * root) a free place, and moves nothing else (agent-made-nodes.ts): each
+     * keeps the place the agent asked for when it is clear, and is parked
+     * under the diagram when it is not, or has none. The edges whose saved
+     * route now runs under a made node are routed again. The layout is saved
+     * when a node was parked or a route redrawn; the place the agent asked
+     * for was saved by the create.
+     */
+    private async placeMadeNodes(layoutMeta: LayoutPersistenceMeta, modelState: ModelState, made: readonly any[]): Promise<void> {
+        const root = modelState.root;
+        const applied = layoutMeta.appliedPositions;
+        // Placed by the load: under the key the load applies places by (a place the create saved
+        // under another key was not applied, and the node is where the producer put it).
+        const hasPlace = (node: any): boolean => {
+            const key = nodeLayoutKeyOf(node);
+            return key !== undefined && applied?.has(key) === true;
+        };
+        const toPark = madeNodesToPark(root, made, hasPlace);
+        const placedNow = new Set<any>();
+        if (toPark.size > 0) {
+            this.placeNewNodes(root, node => !toPark.has(node), placedNow);
+            // The places the load gave, as the rest of the session reads them: the parked ones now.
+            const places = new Map(applied ?? []);
+            for (const node of placedNow) {
+                const key = nodeLayoutKeyOf(node);
+                if (key !== undefined) {
+                    places.set(key, absolutePosition(node));
+                }
+            }
+            layoutMeta.appliedPositions = places;
+            modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
+        }
+        // The wires of the root a made node now sits on, wherever it went.
+        const boxes = made.map(boxOfRootNode);
+        const toRoute: string[] = [];
+        for (const child of ((root as any).children ?? []) as any[]) {
+            const isEdge = child instanceof GEdge || (typeof child?.type === 'string' && child.type.startsWith('edge'));
+            const points = isEdge && Array.isArray(child.routingPoints) ? child.routingPoints as Array<{ x: number; y: number }> : [];
+            if (points.length >= 2 && boxes.some(box => routeCrosses(points, box))) {
+                child.routingPoints = [];
+                toRoute.push(String(child.id));
+            }
+        }
+        if (placedNow.size === 0 && toRoute.length === 0) {
+            return;
+        }
+        if (toRoute.length > 0) {
+            await this.rerouteHandler.runReroute({
+                kind: WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND,
+                isOperation: true,
+                elementIds: toRoute,
+                source: 'changeBounds'
+            });
+        }
+        await persistLayout(modelState, this.layoutPersistence);
+        console.log(`[WorkflowModelSubmissionHandler] Parked ${placedNow.size} made node(s); ${toRoute.length} edge(s) routed again.`);
     }
 
     /**

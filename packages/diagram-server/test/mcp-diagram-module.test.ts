@@ -208,15 +208,16 @@ describe('agent-dispatch tool handlers raise the auto-layout signal', () => {
         const restore = stubSuperCreateResult(CreateNodesMcpToolHandler);
         try {
             const handler = new AgentDispatchCreateNodesMcpToolHandler();
-            let marked = 0;
-            (handler as any).agentSignal = { markPending: () => { marked += 1; } };
+            const marks: unknown[] = [];
+            (handler as any).agentSignal = { markPending: (made?: unknown) => { marks.push(made); } };
             // The operation handler recorded one successful create on the shared sink.
             (handler as any).outcomeSink = {
                 reset: () => {},
                 take: () => [{ kind: 'created', name: 'mytask', type: 'MyTask' }]
             };
             await (handler as any).createResult({ sessionId: 's', nodes: [{ elementTypeId: 'node:task', position: { x: 0, y: 0 } }] });
-            expect(marked).toBe(1);
+            // Once, with the nodes it made: made alone, they get a free place (agent-made-nodes.ts).
+            expect(marks).toEqual([['mytask']]);
         } finally {
             restore();
         }
