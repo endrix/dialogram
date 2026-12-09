@@ -13,6 +13,7 @@ import type { UpdateModelAction } from '@eclipse-glsp/protocol';
 import { ViewportAnimation, type CommandExecutionContext, type GModelRoot } from '@eclipse-glsp/sprotty';
 import { ToggleAnchor, absolutePosition, type Anchored, type Point } from './toggle-anchor';
 import { ViewFollow, type FollowedViewport } from './view-follow';
+import { modelViewportKey } from './viewport-preserving-set-model-command';
 
 /** Where an element ends up, in diagram coordinates: each ancestor at the place a move takes it, or where it is. */
 function finalPosition(element: any, finals: Map<unknown, Point>): Point {
@@ -54,8 +55,10 @@ export class AnchoredUpdateModelCommand extends FeedbackAwareUpdateModelCommand 
 
     protected override performUpdate(oldRoot: GModelRoot, newRoot: GModelRoot, context: CommandExecutionContext): any {
         // Asked before the anchor takes its answer: a toggle's answer is the
-        // anchor's to scroll, and the follow leaves it alone.
-        this.followed = this.viewFollow?.follow(oldRoot, newRoot);
+        // anchor's to scroll, and the follow leaves it alone. Only in the
+        // same view: another view's model adds every node it has.
+        const sameView = oldRoot.id === newRoot.id && modelViewportKey(oldRoot) === modelViewportKey(newRoot);
+        this.followed = sameView ? this.viewFollow?.follow(oldRoot, newRoot) : undefined;
         this.anchored = this.anchor?.take(newRoot, oldRoot);
         if (this.anchored) {
             this.followed = undefined;

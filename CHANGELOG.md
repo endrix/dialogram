@@ -352,14 +352,17 @@ platform API version.
   the drawing grows; the view kept its scroll and zoom, so the node added,
   or one the reader was looking at, landed past the edge of the canvas.
   When a model replaces the one drawn in the same view, the view now keeps
-  in sight the nodes the reader saw whole, wherever they went, and what the
-  model adds (a node, both ends of an edge). It pans just far enough, a
+  in sight the nodes the reader saw (their middle in sight), wherever they
+  went, and what the model adds (a node, both ends of an edge). It pans
+  just far enough, a
   margin inside the part of the canvas no overlay covers, and zooms out
   only when that does not fit, never in and no further than the zoom the
-  nodes' names are drawn at; past that it brings in what was added alone.
-  All in sight already, nothing moves. Not followed: the first view, a view
-  navigated to, a toggle's answer (its anchor keeps the node pressed under
-  the pointer) and the answer to the reader's own move or resize of a node
+  nodes' names are drawn at. Past that it brings in what was added alone,
+  else the added node nearest the view, else (nothing added) the middle of
+  what was seen. All in sight already, nothing moves. Not followed: the
+  first view, a view navigated to, a toggle's answer (its anchor keeps the
+  node pressed under the pointer), and the nodes the reader moved or
+  resized, with those that hold them, up to the model that answers the move
   (`view-follow.ts`, `ViewFollow`). The base module now binds the update
   command, so every product follows, not only those that load the toggles.
 - **The diagram could open on a helper unit where a name only looked

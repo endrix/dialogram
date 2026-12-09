@@ -10,25 +10,28 @@
  *
  * So the view follows, as little as it can:
  *
- * - It keeps in sight the nodes the reader saw whole before the model came,
- *   wherever the new model puts them, and what the model adds: a new node,
- *   and both ends of a new edge.
- * - When all of that is in sight already, nothing moves. That is the usual
- *   case: a run's overlay, a save, an edit where the reader is looking.
+ * - It keeps in sight the nodes the reader saw before the model came (those
+ *   with their middle in sight), wherever the new model puts them, and what
+ *   the model adds: a new node, and both ends of a new edge.
+ * - When all of that is still in sight as it was (a node seen whole still
+ *   whole, one seen in part still with its middle in sight), nothing moves.
+ *   That is the usual case: a run's overlay, a save, an edit where the
+ *   reader is looking.
  * - Otherwise the view pans just far enough to bring it in, a margin inside
  *   the part of the canvas no overlay covers (the palette, the chat card).
  *   It zooms out only when that does not fit at the zoom there is, and never
  *   zooms in.
- * - It zooms out no further than the zoom from which the nodes' names are
- *   drawn (`NAME_ZOOM`), or than the zoom there is when that is already
- *   lower: the names the reader was reading stay. Past that, it brings in
- *   what was added alone (or, when nothing was added, the middle of what
- *   was seen), at the zoom that takes.
+ * - It never zooms out further than the zoom from which the nodes' names
+ *   are drawn (`NAME_ZOOM`), or than the zoom there is when that is already
+ *   lower: the names the reader was reading stay. When what it keeps in
+ *   sight does not fit at that zoom, it brings in what was added alone; when
+ *   that does not fit either, the added node nearest the view; and when
+ *   nothing was added, the middle of what was seen.
  *
  * Which models it follows is the caller's to say (`ViewFollow`): not the
  * first view of a view, nor a view navigated to, nor the answer to a toggle
- * (toggle-anchor.ts keeps the node pressed under the pointer), nor the answer
- * to the reader's own move of a node.
+ * (toggle-anchor.ts keeps the node pressed under the pointer), nor what the
+ * reader's own move of a node changes.
  *
  * The geometry here is plain, in the model's units and the canvas's pixels,
  * and tested alone.
@@ -131,6 +134,16 @@ export function drawingOf(root: unknown): Drawing {
     return { nodes, edges };
 }
 
+/** `drawing` without the nodes `left` names (and the edges that end on one). */
+export function withoutNodes(drawing: Drawing, left: ReadonlySet<string>): Drawing {
+    if (left.size === 0) {
+        return drawing;
+    }
+    const nodes = new Map([...drawing.nodes].filter(([id]) => !left.has(id)));
+    const edges = new Map([...drawing.edges].filter(([, ends]) => !ends.some(end => left.has(end))));
+    return { nodes, edges };
+}
+
 /** The union of boxes; nothing for none. */
 export function unionOf(boxes: readonly Rect[]): Rect | undefined {
     if (boxes.length === 0) {
@@ -151,6 +164,13 @@ export function unionOf(boxes: readonly Rect[]): Rect | undefined {
 
 /** Within half a unit, as Sprotty's `almostEquals` reads a place. */
 const SLACK = 0.5;
+
+/** Whether the middle of `box` is in `frame`: more of it seen than not. */
+function middleIn(box: Rect, frame: Rect): boolean {
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    return x >= frame.x - SLACK && y >= frame.y - SLACK && x <= frame.x + frame.width + SLACK && y <= frame.y + frame.height + SLACK;
+}
 
 function inside(box: Rect, frame: Rect): boolean {
     return box.x >= frame.x - SLACK && box.y >= frame.y - SLACK
@@ -192,20 +212,31 @@ export function movedOrAdded(before: Drawing, after: Drawing): boolean {
     return false;
 }
 
+/** A node the reader saw: where it is now, and whether it was seen whole. */
+export interface Kept {
+    box: Rect;
+    whole: boolean;
+}
+
 /** What the view must keep in sight once `after` replaces `before`. */
 export interface InSight {
-    /** The nodes seen whole before, where they are now. */
-    kept: Rect[];
+    /**
+     * The nodes seen before, where they are now: those whose middle was in
+     * sight. A node's box can be larger than what its view draws (a
+     * boundary's box holds room for its name), so a node drawn whole at the
+     * edge may have its box cut.
+     */
+    kept: Kept[];
     /** The nodes added, and the ends of the edges added. */
     added: Rect[];
 }
 
 export function keptInSight(before: Drawing, after: Drawing, seen: Rect): InSight {
-    const kept: Rect[] = [];
+    const kept: Kept[] = [];
     for (const [id, box] of before.nodes) {
         const now = after.nodes.get(id);
-        if (now && inside(box, seen)) {
-            kept.push(now);
+        if (now && middleIn(box, seen)) {
+            kept.push({ box: now, whole: inside(box, seen) });
         }
     }
     const addedIds = new Set<string>();
@@ -266,6 +297,20 @@ function bringIn(box: Rect, viewport: FollowedViewport, area: Rect, inner: Rect,
     };
 }
 
+/** Those of `boxes` not in sight; all of them when every one is. */
+function outOfSight(boxes: readonly Rect[], seen: Rect): readonly Rect[] {
+    const out = boxes.filter(box => !inside(box, seen));
+    return out.length > 0 ? out : boxes;
+}
+
+/** Of `boxes` (one at least), the one whose middle is nearest the middle of `seen`. */
+function nearest(boxes: readonly Rect[], seen: Rect): Rect {
+    const middle = (box: Rect) => ({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    const to = middle(seen);
+    const distance = (box: Rect) => Math.hypot(middle(box).x - to.x, middle(box).y - to.y);
+    return boxes.reduce((best, box) => (distance(box) < distance(best) ? box : best));
+}
+
 export interface FollowInput {
     before: Drawing;
     after: Drawing;
@@ -289,17 +334,19 @@ export function followViewport(input: FollowInput): FollowedViewport | undefined
         return undefined;
     }
     const seen = seenThrough(area, viewport);
-    const { kept, added } = keptInSight(before, after, seen);
-    if ([...kept, ...added].every(box => inside(box, seen))) {
+    const { kept: keptNodes, added } = keptInSight(before, after, seen);
+    // Still seen as it was (whole, or its middle), and all that was added in sight: the view stays.
+    if (keptNodes.every(node => (node.whole ? inside(node.box, seen) : middleIn(node.box, seen))) && added.every(box => inside(box, seen))) {
         return undefined;
     }
+    const kept = keptNodes.map(node => node.box);
     const margin = Math.max(0, Math.min(input.margin ?? FIT_MARGIN, area.width / 4, area.height / 4));
     const inner = { x: area.x + margin, y: area.y + margin, width: area.width - 2 * margin, height: area.height - 2 * margin };
     const minZoom = input.minZoom !== undefined && input.minZoom > 0 ? input.minZoom : 0;
     const floor = Math.max(minZoom, Math.min(viewport.zoom, NAME_ZOOM));
-    const all = unionOf([...kept, ...added])!;
-    const followed = bringIn(all, viewport, area, inner, floor, false)
-        ?? bringIn(unionOf(added.length > 0 ? added : kept)!, viewport, area, inner, minZoom, true);
+    const followed = bringIn(unionOf([...kept, ...added])!, viewport, area, inner, floor, false)
+        ?? (added.length > 0 ? bringIn(unionOf(added)!, viewport, area, inner, floor, false) : undefined)
+        ?? bringIn(added.length > 0 ? nearest(outOfSight(added, seen), seen) : unionOf(kept)!, viewport, area, inner, floor, true);
     if (!followed) {
         return undefined;
     }
@@ -312,6 +359,52 @@ export function followViewport(input: FollowInput): FollowedViewport | undefined
 /** How long the answer to the reader's own move is waited for: a large view takes a while to answer. */
 export const OWN_MOVE_ANSWER_MS = 30_000;
 
+/** A move or resize of the reader's own, until the model that answers it. */
+interface OwnMove {
+    /** The elements moved or resized, and where each was asked to go, in its parent. */
+    wanted: Map<string, Point | undefined>;
+    at: number;
+}
+
+/** The ids of `ids`' elements in `root` and of every element that holds one. */
+function withHolders(root: unknown, ids: Iterable<string>): Set<string> {
+    const parents = new Map<string, string>();
+    const walk = (element: any, parent: string | undefined): void => {
+        if (!element || typeof element !== 'object') {
+            return;
+        }
+        const id = typeof element.id === 'string' ? element.id : undefined;
+        if (id !== undefined && parent !== undefined) {
+            parents.set(id, parent);
+        }
+        for (const child of element.children ?? []) {
+            walk(child, id);
+        }
+    };
+    walk(root, undefined);
+    const held = new Set<string>();
+    for (const id of ids) {
+        for (let at: string | undefined = id, steps = 0; at !== undefined && steps < 64; at = parents.get(at), steps++) {
+            held.add(at);
+        }
+    }
+    return held;
+}
+
+/** Whether `root` puts every element `move` names where the reader asked it to go: the move's answer. */
+function answers(root: any, move: OwnMove): boolean {
+    for (const [id, wanted] of move.wanted) {
+        const element = root?.index?.getById?.(id);
+        if (!element) {
+            return false;
+        }
+        if (wanted && (Math.abs(finite(element.position?.x) - wanted.x) > SLACK || Math.abs(finite(element.position?.y) - wanted.y) > SLACK)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 type ViewportRoot = { type?: string; zoom?: number; scroll?: Point };
 
 /**
@@ -323,10 +416,14 @@ type ViewportRoot = { type?: string; zoom?: number; scroll?: Point };
  * Not followed:
  * - a model while the view waits for its first view, which is its own;
  * - the answer to a toggle, which the toggle's anchor scrolls;
- * - the answer to the reader's own move or resize of a node (a
- *   `ChangeBoundsOperation`, which this hears): what the reader put
- *   somewhere stays where they put it, and so does the view, even with the
- *   node half off the canvas or a group grown past its edge.
+ * - what the reader's own move or resize of a node changes (a
+ *   `ChangeBoundsOperation`, which this hears): the nodes moved and those
+ *   that hold them (a group grown to fit) are left out of what the view
+ *   follows until the model that answers the move, included. What the
+ *   reader put somewhere stays where they put it, and so does the view,
+ *   even with the node half off the canvas or a group grown past its edge.
+ *   Another model in between (a run's overlay, an agent's edit) is followed
+ *   for the rest.
  */
 @injectable()
 export class ViewFollow implements IActionHandler {
@@ -339,12 +436,16 @@ export class ViewFollow implements IActionHandler {
     @inject(ToggleAnchor) @optional()
     protected readonly anchor?: ToggleAnchor;
 
-    /** When the reader last moved or resized something, until the model that answers it. */
-    private ownMoveAt: number | undefined;
+    /** The reader's last move or resize, until the model that answers it. */
+    private ownMove: OwnMove | undefined;
 
     handle(action: Action): void {
-        if (action.kind === ChangeBoundsOperation.KIND) {
-            this.ownMoveAt = Date.now();
+        if (ChangeBoundsOperation.is(action)) {
+            const wanted = new Map<string, Point | undefined>();
+            for (const bounds of action.newBounds ?? []) {
+                wanted.set(bounds.elementId, bounds.newPosition ? { x: bounds.newPosition.x, y: bounds.newPosition.y } : undefined);
+            }
+            this.ownMove = { wanted, at: Date.now() };
         }
     }
 
@@ -353,13 +454,18 @@ export class ViewFollow implements IActionHandler {
      * or nothing when it stays.
      */
     follow(oldRoot: unknown, newRoot: unknown): FollowedViewport | undefined {
-        const ownMove = this.ownMoveAt;
-        this.ownMoveAt = undefined;
-        if (ownMove !== undefined && Date.now() - ownMove <= OWN_MOVE_ANSWER_MS) {
-            return undefined;
+        let moved: ReadonlySet<string> = new Set();
+        const ownMove = this.ownMove;
+        if (ownMove && Date.now() - ownMove.at > OWN_MOVE_ANSWER_MS) {
+            this.ownMove = undefined;
+        } else if (ownMove) {
+            moved = new Set([...withHolders(oldRoot, ownMove.wanted.keys()), ...withHolders(newRoot, ownMove.wanted.keys())]);
+            if (answers(newRoot, ownMove)) {
+                this.ownMove = undefined;
+            }
         }
         const old = oldRoot as ViewportRoot | undefined;
-        if (!old || old.type === 'NONE' || typeof old.zoom !== 'number' || !old.scroll) {
+        if (!old || oldRoot === newRoot || old.type === 'NONE' || typeof old.zoom !== 'number' || !old.scroll) {
             return undefined;
         }
         if (this.initialViewport?.waiting() || this.anchor?.awaits(newRoot)) {
@@ -369,8 +475,8 @@ export class ViewFollow implements IActionHandler {
         if (!canvas) {
             return undefined;
         }
-        const before = drawingOf(oldRoot);
-        const after = drawingOf(newRoot);
+        const before = withoutNodes(drawingOf(oldRoot), moved);
+        const after = withoutNodes(drawingOf(newRoot), moved);
         // A run's overlay, a save: nothing to bring in, and the overlays are not measured.
         if (!movedOrAdded(before, after)) {
             return undefined;
