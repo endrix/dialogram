@@ -8,6 +8,42 @@ platform API version.
 
 ### Added
 
+- **The end of a run, told to the product** (`DiagramProfileHandle.onDidEndRun`).
+  It fires for each run the profile's run driver started (the run command,
+  the diagram's run button, the chat's `run_workflow`) as soon as the
+  process has ended and the diagram shows the end: the file, the graph that
+  ran, `clean`, `failed` or `stopped`, the run's folder and, for a failure,
+  its headline. Before it a product heard of a clean end only when the run
+  command returned, after the person closed "Workflow run finished.". A run
+  started outside the IDE that a diagram follows is not told. The driver
+  tells it through `DiagramRunHost.runEnded`. Both are optional and
+  additive: the API stays at 0.9.0, and a product checks for the event
+  before subscribing.
+- **Installing a product's Python tool from PyPI**
+  (`@dialogram/sidecar-toolkit/python-tool-install-host`,
+  `PythonToolInstaller`). It runs pip in a terminal of its own, with the
+  Python of the workspace: one picked with its Choose another Python (kept
+  for the workspace), else the interpreter the Python extension selected,
+  else `python.defaultInterpreterPath`, else `python3`. It finds what pip
+  installed in the scripts folder pip wrote to (the interpreter's own or,
+  after pip's `--user` fallback, `~/.local/bin`), and writes the product's
+  command settings (`<ns>.cliCommand`, `<ns>.sidecarCommand`, any the
+  product names) when the `PATH` does not find the installed tool: only
+  those that do not name it already and whose script pip installed, asking
+  first when the person set one to another. It checks the install by
+  running the first command as a run starts it (`-m <module>` when the
+  setting names a Python interpreter and the command gives its
+  `pythonModule`), tells each check (`onDidCheck`), and checks again on a
+  change of that setting, on the focus, and when a terminal closes. A
+  product gives the package spec, the settings and its names; nothing else
+  of it is in the module. A product imports the module by its path and
+  bundles it: it needs no platform API and imports nothing of the
+  platform's DI, so it works before the platform is up or when the platform
+  found has another API version. The path resolves in a bundle built with
+  `dialogramBuild` or `dialogramAlias`; a product with a resolver of its
+  own maps `@dialogram/sidecar-toolkit/<path>` to
+  `packages/sidecar-toolkit/src/<path>.ts`, and its tsconfig `paths` too.
+
 - **A product may name no workspace connectors file**
   (`AcpConnectorFiles.workspace` is optional). A product that opens files
   from anywhere, such as a viewer, declares its chat's connector with the

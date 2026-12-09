@@ -4,6 +4,7 @@ export {
     type DiagramStorageOptions,
     type DiagramChatConfig,
     type DiagramRunHost,
+    type DiagramRunEnd,
     type DiagramRunDriverFactory,
     type DiagramLiveOverlaySource,
     type DiagramStatusSource,

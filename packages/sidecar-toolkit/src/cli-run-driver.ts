@@ -250,6 +250,21 @@ export interface CliRunDriverHost {
      *  `sourceUri` (`choices` as buttons): the button pressed, none when
      *  declined, `undefined` when no chat can ask -- then a VS Code prompt does. */
     confirmInChat?(confirm: { title: string; text: string; choices: string[] }, sourceUri: string): Promise<{ choice?: string } | undefined>;
+    /** Told as soon as a run this driver started has ended, before the person
+     *  is told: the platform's `DiagramRunHost.runEnded`, which products hear
+     *  on their profile handle. Optional: a platform older than it has none. */
+    runEnded?(end: RunEndNotice): void;
+}
+
+/** How a run ended, for the platform: the structural twin of its `DiagramRunEnd`. */
+export interface RunEndNotice {
+    /** The file of the diagram the run was started on (`vscode.Uri.toString()`). */
+    sourceUri: string;
+    /** The graph of the file that ran, when the run named one. */
+    scope?: string;
+    outcome: 'clean' | 'failed' | 'stopped';
+    runDir?: string;
+    headline?: string;
 }
 
 /** Subscription handle returned by the driver's live-overlay APIs. */
@@ -263,6 +278,15 @@ interface StreamDiscovery {
     sourcePath?: string;
     host?: string;
     port: number;
+}
+
+/** The queue trace a run wrote into its folder, if it wrote one. */
+async function queueTraceIn(runDir: string | undefined): Promise<string | undefined> {
+    if (!runDir) {
+        return undefined;
+    }
+    const queueTracePath = path.join(runDir, 'run.wf-queues.json');
+    return (await fileExists(queueTracePath)) ? queueTracePath : undefined;
 }
 
 async function readStreamDiscovery(filePath: string): Promise<StreamDiscovery | undefined> {
@@ -909,23 +933,6 @@ export class CliRunDriver {
         return latest?.outDir;
     }
 
-    private async findLatestQueueTracePath(opts: {
-        baseOutDir: string;
-        sourcePath: string;
-        startedAfterMs: number;
-        workflowName?: string;
-    }): Promise<string | undefined> {
-        const runDir = await this.findLatestRunDir(opts);
-        if (!runDir) {
-            return undefined;
-        }
-
-        const queueTracePath = path.join(runDir, 'run.wf-queues.json');
-        if (!(await fileExists(queueTracePath))) {
-            return undefined;
-        }
-        return queueTracePath;
-    }
 
     private async spawnRun(
         inv: WorkflowCliInvocation,
@@ -1077,9 +1084,27 @@ export class CliRunDriver {
         }
     }
 
-    private tellRunEnd(end: RunEnd): void {
+    /** Tells the chat's waits, and the platform, how the run of `run` ended: one that throws keeps none of the others from hearing it. */
+    private tellRunEnd(end: RunEnd, run: { sourceUri: vscode.Uri; workflowName?: string }): void {
         for (const listener of [...this.runEndListeners]) {
-            listener(end);
+            try {
+                listener(end);
+            } catch {
+                // A wait that failed is its own; the run has ended all the same.
+            }
+        }
+        if (this.host.runEnded) {
+            try {
+                this.host.runEnded({
+                    sourceUri: run.sourceUri.toString(),
+                    ...(run.workflowName ? { scope: run.workflowName } : {}),
+                    outcome: end.kind,
+                    ...(end.kind !== 'stopped' && end.runDir ? { runDir: end.runDir } : {}),
+                    ...(end.kind === 'failed' ? { headline: end.headline } : {})
+                });
+            } catch {
+                // What a product does with the end is its own; the run has ended all the same.
+            }
         }
     }
 
@@ -1641,7 +1666,7 @@ export class CliRunDriver {
         stopStream();
 
         if (stopRequested) {
-            this.tellRunEnd({ kind: 'stopped' });
+            this.tellRunEnd({ kind: 'stopped' }, { sourceUri, workflowName });
             vscode.window.showInformationMessage('Workflow run canceled.');
             return { ok: false, canceled: true };
         }
@@ -1662,7 +1687,7 @@ export class CliRunDriver {
                 this.failedRuns.set(sourceUri.fsPath, { sourceUri, workflowName, runDir, failure });
                 this.lastFailedFile = sourceUri.fsPath;
             }
-            this.tellRunEnd({ kind: 'failed', headline: failureHeadline(failure, exitCode), runDir });
+            this.tellRunEnd({ kind: 'failed', headline: failureHeadline(failure, exitCode), runDir }, { sourceUri, workflowName });
             void this.reportFailure({ sourceUri, workflowName, failure, exitCode, stderrTail, runDir, output });
             return { error: failureHeadline(failure, exitCode) };
         }
@@ -1672,18 +1697,15 @@ export class CliRunDriver {
         // It ran clean: nothing left to resume for it.
         this.failedRuns.delete(sourceUri.fsPath);
 
-        const queueTracePath = await this.findLatestQueueTracePath({
+        // One read of the run log: the run's folder, and the queue trace in it.
+        const runDir = await this.findLatestRunDir({
             baseOutDir: runOutDir,
             sourcePath: sourceUri.fsPath,
             startedAfterMs: runStartedAtMs,
             workflowName
         });
-        if (this.runEndListeners.size > 0) {
-            this.tellRunEnd({
-                kind: 'clean',
-                runDir: await this.findLatestRunDir({ baseOutDir: runOutDir, sourcePath: sourceUri.fsPath, startedAfterMs: runStartedAtMs, workflowName })
-            });
-        }
+        const queueTracePath = await queueTraceIn(runDir);
+        this.tellRunEnd({ kind: 'clean', runDir }, { sourceUri, workflowName });
 
         if (queueTracePath) {
             const openAction = 'Open Queue Trace';
