@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { TogglePortBusOperation, ToggleNodeOpenOperation, WorkflowDiagramMetadata } from '@dialogram/shared';
 import { ViewportAnimation } from '@eclipse-glsp/sprotty';
-import { ToggleAnchor, absolutePosition, anchoredScroll, toggledIn } from '../src/toggle-anchor';
+import { TOGGLE_ANCHOR_TIMEOUT_MS, ToggleAnchor, absolutePosition, anchoredScroll, toggledIn } from '../src/toggle-anchor';
 import { AnchoredUpdateModelCommand, carryAcross } from '../src/anchored-update-model-command';
 import { PORT_BUS_TOGGLE_ATTR, PortBusToggleMouseListener } from '../src/port-bus-toggle';
 import { NODE_OPEN_TOGGLE_ATTR, NodeOpenToggleMouseListener } from '../src/node-open-toggle';
@@ -77,6 +77,27 @@ describe('keeping a toggled node where it was on screen', () => {
             scroll: { x: 350, y: 50 }, from: { x: 195, y: 70 }, to: { x: 495, y: 70 }, pressed: 'u_prod_bus_m', id: 'u_prod_bus_m'
         });
         expect(a.take(root({ x: 900, y: 40 }, false), drawn)).toBeUndefined();
+    });
+
+    it('says whether a model is the toggle’s answer without taking it, for the follow to leave it alone', () => {
+        vi.useFakeTimers();
+        try {
+            const { anchor: a } = anchor();
+            expect(a.awaits(root({ x: 400, y: 40 }, true))).toBe(false);
+            a.remember(root({ x: 100, y: 40 }, false), 'u_prod_bus_m');
+            // The bus as it was: not the answer.
+            expect(a.awaits(root({ x: 100, y: 40 }, false))).toBe(false);
+            expect(a.awaits(root({ x: 400, y: 40 }, true))).toBe(true);
+            // Still there to take, and gone once taken.
+            expect(a.take(root({ x: 400, y: 40 }, true), root({ x: 100, y: 40 }, false))?.scroll).toEqual({ x: 300, y: 0 });
+            expect(a.awaits(root({ x: 400, y: 40 }, true))).toBe(false);
+            // A press nothing answered in time is not waited for.
+            a.remember(root({ x: 100, y: 40 }, false), 'u_prod_bus_m');
+            vi.advanceTimersByTime(TOGGLE_ANCHOR_TIMEOUT_MS + 1);
+            expect(a.awaits(root({ x: 400, y: 40 }, true))).toBe(false);
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it('scrolls in the animation that moves the nodes, or at once when the update is not animated', () => {

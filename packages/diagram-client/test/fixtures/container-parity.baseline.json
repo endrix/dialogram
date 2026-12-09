@@ -487,6 +487,11 @@
         "to": "AnchoredUpdateModelCommand"
     },
     {
+        "id": "FeedbackAwareUpdateModelCommand",
+        "op": "bind",
+        "to": "AnchoredUpdateModelCommand"
+    },
+    {
         "model": "StateNode",
         "op": "modelElement",
         "typeId": "node:state",
@@ -501,6 +506,11 @@
     {
         "handler": "ViewOptionsService",
         "kind": "dialogram.viewOptionsChanged",
+        "op": "actionHandler"
+    },
+    {
+        "handler": "ViewFollow",
+        "kind": "changeBounds",
         "op": "actionHandler"
     },
     {
@@ -553,6 +563,12 @@
     },
     {
         "id": "ViewOptionsService",
+        "op": "bind",
+        "scope": "singleton",
+        "to": "self"
+    },
+    {
+        "id": "ViewFollow",
         "op": "bind",
         "scope": "singleton",
         "to": "self"

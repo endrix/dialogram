@@ -11,6 +11,7 @@
  * What it binds:
  *  - logging (ConsoleLogger @ warn),
  *  - viewport preservation across model refresh (ViewportPreservingSetModelCommand),
+ *    and the view following a model that moves things out of sight (ViewFollow),
  *  - initial-viewport centering + post-edit selection polish,
  *  - the diagram grid startup,
  *  - copy/paste with post-paste selection,
@@ -40,12 +41,14 @@ import {
     FitToScreenCommand,
     CenterCommand,
     SetModelCommand,
+    FeedbackAwareUpdateModelCommand,
     ComputedBoundsApplicator,
     DefaultPngDiagramExporter,
     DefaultSvgDiagramExporter,
     type DiagramExporter,
     ToolPalette
 } from '@eclipse-glsp/client';
+import { ChangeBoundsOperation } from '@eclipse-glsp/protocol';
 import { EXECUTION_OVERLAY_ACTION_KIND } from '@dialogram/shared';
 import { PostEditSelectionService } from './post-edit-selection-service';
 import { WorkflowCopyPasteHandler } from './copy-paste-handler';
@@ -70,6 +73,8 @@ import { ViewOptionsService } from './view-options';
 import { ViewOptionsChangedAction } from '@dialogram/shared';
 import { DiagramSurfaceHost, SurfaceClickListener } from './diagram-surface-host';
 import { HiddenRenderRecord, SurfaceAwareCenterCommand } from './viewport-content';
+import { ViewFollow } from './view-follow';
+import { AnchoredUpdateModelCommand } from './anchored-update-model-command';
 
 /**
  * The neutral base bindings shared by all diagram-client consumers. Loaded first
@@ -105,6 +110,20 @@ export const diagramBaseModule = new ContainerModule((bind, unbind, isBound, reb
 
     // Preserve viewport across model refreshes (prevents viewport jump on save-triggered reload).
     rebind(SetModelCommand).to(ViewportPreservingSetModelCommand);
+
+    // The view follows a model that moves what the reader saw, or adds
+    // something, out of sight (view-follow.ts): the set command above and
+    // the update command here ask it, in every product. It hears the
+    // reader's own moves, whose answers it does not follow. The update
+    // command is the one a toggle's anchor scrolls too (bindToggleAnchor
+    // binds the same).
+    bind(ViewFollow).toSelf().inSingletonScope();
+    configureActionHandler(context, ChangeBoundsOperation.KIND, ViewFollow);
+    if (isBound(FeedbackAwareUpdateModelCommand)) {
+        rebind(FeedbackAwareUpdateModelCommand).to(AnchoredUpdateModelCommand);
+    } else {
+        bind(FeedbackAwareUpdateModelCommand).to(AnchoredUpdateModelCommand);
+    }
 
     // Fit draws the diagram where the palette and the canvas's buttons leave it free.
     rebind(FitToScreenCommand).to(FitClearOfOverlaysCommand);

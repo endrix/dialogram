@@ -9,6 +9,7 @@ import { InitialViewportService } from './initial-viewport-service';
 import { VIEW_ARG } from './network-navigation-target';
 import { VIEWPORT_KEY_ARG } from '@dialogram/shared';
 import { carryMeasuredCanvas } from './canvas-in-sight';
+import { ViewFollow } from './view-follow';
 
 type RootArgs = {
     sourceUri?: string;
@@ -74,7 +75,10 @@ type ViewportRoot = { zoom?: number; scroll?: { x: number; y: number } };
 /**
  * Where the new model's viewport should be, decided across a `SetModelAction`:
  *
- * - the same view refreshed (a save, a run, a live preview): kept as it is;
+ * - the same view refreshed (a save, a run, a live preview, an agent's
+ *   edit): kept as it is, unless `follow` says where to go: it does when
+ *   the new model moves what the reader saw, or adds something, out of
+ *   sight (view-follow.ts);
  * - a view navigated to that this editor showed before: back where it was left;
  * - a view never shown here: centered (returns `'center'`).
  *
@@ -84,7 +88,8 @@ type ViewportRoot = { zoom?: number; scroll?: { x: number; y: number } };
 export function settleViewport(
     previousRoot: ViewportRoot,
     newRoot: ViewportRoot,
-    store: Map<string, Viewport>
+    store: Map<string, Viewport>,
+    follow?: (previousRoot: ViewportRoot, newRoot: ViewportRoot) => Viewport | undefined
 ): 'center' | undefined {
     const previousKey = modelViewportKey(previousRoot);
     const nextKey = modelViewportKey(newRoot);
@@ -95,6 +100,11 @@ export function settleViewport(
         if (hasViewport(previousRoot) && hasViewport(newRoot)) {
             newRoot.zoom = previousRoot.zoom;
             newRoot.scroll = { ...previousRoot.scroll };
+            const followed = follow?.(previousRoot, newRoot);
+            if (followed) {
+                newRoot.zoom = followed.zoom;
+                newRoot.scroll = { ...followed.scroll };
+            }
         }
         return undefined;
     }
@@ -138,6 +148,13 @@ export class ViewportPreservingSetModelCommand extends FeedbackAwareSetModelComm
     @inject(InitialViewportService)
     protected readonly initialViewport!: InitialViewportService;
 
+    // The view follows a model that moves what the reader saw, or adds
+    // something, out of sight (view-follow.ts). The base binds it; a
+    // container built without it keeps the viewport as it was.
+    @optional()
+    @inject(ViewFollow)
+    protected readonly viewFollow?: ViewFollow;
+
     override execute(context: CommandExecutionContext): GModelRoot {
         // Always-on webview breadcrumb: first model render. `performance.now()` is ms since the
         // webview document began loading, so this is the wall-clock time to first paintable model —
@@ -168,7 +185,8 @@ export class ViewportPreservingSetModelCommand extends FeedbackAwareSetModelComm
 
         this.workflowNavUi?.onModelChanged(newRoot);
 
-        if (settleViewport(previousRoot, newRoot, viewportsByView) === 'center') {
+        const follow = (previous: unknown, next: unknown) => this.viewFollow?.follow(previous, next);
+        if (settleViewport(previousRoot, newRoot, viewportsByView, follow) === 'center') {
             this.initialViewport.arm(newRoot);
         }
 

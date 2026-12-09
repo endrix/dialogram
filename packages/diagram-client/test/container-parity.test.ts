@@ -62,6 +62,10 @@
  * So is `IDiagramStartup -> SvgExportStartup`, which records the dispatcher and the
  * model's root for the export, which redraws the whole diagram for full detail and
  * puts the view back (svg-export-command.ts).
+ * So is the view's follow (view-follow.ts): `ViewFollow` bound to itself and as the handler
+ * of `changeBounds` (the reader's own move, whose answer it does not follow), and GLSP's
+ * update command bound to `AnchoredUpdateModelCommand` by the base as well, so every
+ * product follows; the toggles' module binds the same once more, in this recording.
  * The oracle still does its job: it fails on any binding this composition gains
  * or loses, and updating the fixture is the deliberate act of accepting one.
  * Regenerate it only after confirming the diff contains exactly the bindings the
