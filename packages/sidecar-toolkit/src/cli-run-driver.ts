@@ -42,6 +42,7 @@ import { resumeStepFor } from './resume-at-step.js';
 import { appendTail, failureHeadline, failureWhere, fixTask, type FixTask, type RunFailure } from './run-failure.js';
 import { requestWorkflowStop, spawnWorkflowProcess, type WorkflowCliInvocation } from './process-control.js';
 import { probeStream, RunStreamForwarder } from './run-stream-forwarder.js';
+import { streamLogKind } from './run-event-stream-client.js';
 
 type RunWorkflowArgs = {
     sourceUri?: string;
@@ -1527,6 +1528,7 @@ export class CliRunDriver {
         // paste captures them — the extension host relays console.log). Every hop
         // of the run-stream pipeline logs, mirroring the client-side `[wf-lang
         // overlay]` breadcrumbs, so the dying hop is visible with zero inference.
+        const streamFailuresShown = new Set<string>();
         const hostLog = (message: string): void => {
             // eslint-disable-next-line no-console
             console.log(`[wf-lang overlay] host: ${message}`);
@@ -1548,9 +1550,20 @@ export class CliRunDriver {
                     this.host.overlay.emitEvents(sourceUri.toString(), events);
                 },
                 onEvent: (event) => hostLog(`SSE event #${++streamEventCount} type=${String(event.type)}`),
+                // The stream's own breadcrumbs (discovery, connect) are the
+                // host log's: in the run's output they stood among what the run
+                // printed. A failure is the reader's too, the reason the live
+                // view stays empty: shown once while the stream is down (each
+                // retry says it again), and again after it has connected.
                 onLog: (m) => {
                     hostLog(m);
-                    output.appendLine(`[wf-lang ${m}`);
+                    const kind = streamLogKind(m);
+                    if (kind === 'connected') {
+                        streamFailuresShown.clear();
+                    } else if (kind === 'failure' && !streamFailuresShown.has(m)) {
+                        streamFailuresShown.add(m);
+                        output.appendLine(m);
+                    }
                 },
             });
             streamForwarder.start();

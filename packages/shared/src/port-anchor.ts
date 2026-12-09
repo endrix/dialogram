@@ -47,6 +47,24 @@ export function normalizePortSide(value: unknown): PortSide | undefined {
 }
 
 /**
+ * `'NORTH'` or `'SOUTH'` from a producer's value in either case, for a port
+ * on the top or the bottom edge of a node whose flow runs down (`stockNode`
+ * with `direction: 'DOWN'`); anything else is nothing. The views, the
+ * placing of port names, the layout's port side and a frame's geometry
+ * (`group-geometry.ts`) read it. The anchors and the rerouters (avoid
+ * overlaps, libavoid, saved routes) route across, and take such a port by
+ * its direction, as `normalizePortSide` does not name it: a product that
+ * draws one routes with the layout.
+ */
+export function verticalPortSide(value: unknown): 'NORTH' | 'SOUTH' | undefined {
+    if (typeof value !== 'string') {
+        return undefined;
+    }
+    const upper = value.toUpperCase();
+    return upper === 'NORTH' || upper === 'SOUTH' ? upper : undefined;
+}
+
+/**
  * Which side of its node a port sits on.
  *
  * An explicit `side` wins: it is the producer placing the port with its bundle

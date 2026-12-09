@@ -390,6 +390,8 @@ export function framePinLabelWidth(name: string): number {
 
 const FRAME_PIN_FONT_PX = 11;
 const FRAME_PIN_LABEL_GAP_PX = 6;
+/** The row a pin's name takes on a frame whose flow runs down: under the band, or over the bottom line. */
+const FRAME_PIN_ROW_PX = 16;
 
 /**
  * One of an open node's own ports, on its frame: a boundary port like those
@@ -397,12 +399,17 @@ const FRAME_PIN_LABEL_GAP_PX = 6;
  * that says what the port said on the node (its name, type and role; the
  * client draws the name inside the frame, above the wire, and a clock's wedge
  * at the frame for the role `clock`). It is there whether or not an edge ends
- * on it.
+ * on it. Where the flow runs down (`direction`), an input is on the top and
+ * an output on the bottom, its name beside the wire.
  */
-export function framePin(portId: string, pin: { name: string; direction?: string; type?: string; role?: string }): GPort {
+export function framePin(
+    portId: string,
+    pin: { name: string; direction?: string; type?: string; role?: string },
+    direction: 'RIGHT' | 'DOWN' = 'RIGHT'
+): GPort {
     const size = WorkflowDiagramConstants.GROUP_BOUNDARY_PORT_SIZE_PX;
     const output = pin.direction === 'out';
-    const side = output ? 'EAST' : 'WEST';
+    const side = direction === 'DOWN' ? (output ? 'SOUTH' : 'NORTH') : output ? 'EAST' : 'WEST';
     // Its role, as a port of a node closed says it (`port-role-<role>`), for the
     // producer's stylesheet; a word that is no class name is none.
     const role = typeof pin.role === 'string' && /^[a-z][a-z0-9-]*$/.test(pin.role) ? [`port-role-${pin.role}`] : [];
@@ -435,7 +442,12 @@ export interface FrameRoom {
     /** Beside its members, for the names of its pins. */
     left: number;
     right: number;
-    /** Under its members, for the pins no edge ends on. */
+    /** Over its members, for the names of its pins on the top (a flow that runs down). */
+    top: number;
+    /**
+     * Under its members, for the pins no edge ends on, or for the names of
+     * its pins on the bottom (a flow that runs down).
+     */
     bottom: number;
     /** The least width its title needs. */
     width: number;
@@ -445,7 +457,7 @@ export interface FrameRoom {
 export function frameRoomOf(group: { args?: unknown }): FrameRoom {
     const room = (group.args as Record<string, unknown> | undefined)?.[WorkflowDiagramMetadata.FRAME_ROOM] as Partial<FrameRoom> | undefined;
     const of = (value: unknown): number => typeof value === 'number' && value > 0 ? value : 0;
-    return { left: of(room?.left), right: of(room?.right), bottom: of(room?.bottom), width: of(room?.width) };
+    return { left: of(room?.left), right: of(room?.right), top: of(room?.top), bottom: of(room?.bottom), width: of(room?.width) };
 }
 
 /** The width a frame's title takes, after its toggle: as the client draws it (11px, semibold). */
@@ -458,7 +470,10 @@ function frameTitleWidth(title: string): number {
  * a title of its producer's, says the room it keeps (`FRAME_ROOM`) and lays
  * out with it, whichever way it lays out (in rows too). A pin no edge ends
  * on is marked (`FRAME_PIN_UNWIRED`): the layout does not place it, the frame
- * does, in the room under its members.
+ * does, in the room under its members. A pin on the top or the bottom (a
+ * flow that runs down) is placed by the layout, wired or not: its name, beside
+ * its wire, takes a row under the band or over the bottom line, and the pins
+ * of an edge are as far apart as the widest name.
  */
 export function settleFrames(children: GModelElement[]): void {
     const ends = new Set<string>();
@@ -479,15 +494,24 @@ export function settleFrames(children: GModelElement[]): void {
     const header = WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX;
     const pad = WorkflowDiagramConstants.GROUP_PADDING_PX;
     for (const frame of frames) {
-        const room: FrameRoom = { left: 0, right: 0, bottom: 0, width: 0 };
+        const room: FrameRoom = { left: 0, right: 0, top: 0, bottom: 0, width: 0 };
         const unwired = { WEST: 0, EAST: 0 };
+        let named = { top: false, bottom: false };
+        let apart = 0;
         for (const pin of frame.children ?? []) {
             const args = pin.args as Record<string, unknown> | undefined;
             if (args?.[WorkflowDiagramMetadata.FRAME_PIN] !== true) {
                 continue;
             }
-            const side = args[WorkflowDiagramMetadata.PORT_SIDE] === 'EAST' ? 'EAST' : 'WEST';
             const width = framePinLabelWidth(String(args[WorkflowDiagramMetadata.PORT_NAME] ?? ''));
+            const vertical = args[WorkflowDiagramMetadata.PORT_SIDE] === 'NORTH' || args[WorkflowDiagramMetadata.PORT_SIDE] === 'SOUTH';
+            if (vertical) {
+                named = args[WorkflowDiagramMetadata.PORT_SIDE] === 'NORTH' ? { ...named, top: true } : { ...named, bottom: true };
+                apart = Math.max(apart, width);
+                delete args[WorkflowDiagramMetadata.FRAME_PIN_UNWIRED];
+                continue;
+            }
+            const side = args[WorkflowDiagramMetadata.PORT_SIDE] === 'EAST' ? 'EAST' : 'WEST';
             if (side === 'EAST') {
                 room.right = Math.max(room.right, width);
             } else {
@@ -501,11 +525,13 @@ export function settleFrames(children: GModelElement[]): void {
                 delete args[WorkflowDiagramMetadata.FRAME_PIN_UNWIRED];
             }
         }
-        room.bottom = Math.max(unwired.WEST, unwired.EAST) * WorkflowDiagramConstants.FRAME_PIN_PITCH_PX;
+        room.bottom = Math.max(unwired.WEST, unwired.EAST) * WorkflowDiagramConstants.FRAME_PIN_PITCH_PX
+            + (named.bottom ? FRAME_PIN_ROW_PX : 0);
+        room.top = named.top ? FRAME_PIN_ROW_PX : 0;
         if (frame.cssClasses?.includes(WorkflowDiagramCss.GROUP_TITLED)) {
             room.width = frameTitleWidth(String((frame.args as Record<string, unknown>)[WorkflowDiagramMetadata.GROUP_LABEL] ?? ''));
         }
-        if (room.left + room.right + room.bottom + room.width === 0) {
+        if (room.left + room.right + room.top + room.bottom + room.width === 0) {
             if (frame.args) {
                 delete (frame.args as Record<string, unknown>)[WorkflowDiagramMetadata.FRAME_ROOM];
             }
@@ -515,9 +541,10 @@ export function settleFrames(children: GModelElement[]): void {
         frame.layoutOptions = {
             ...(frame.layoutOptions ?? groupLayoutOptions()),
             'elk.nodeSize.minimum': `(${Math.max(WorkflowDiagramConstants.GROUP_MIN_WIDTH_PX, room.width)},${WorkflowDiagramConstants.GROUP_MIN_HEIGHT_PX + room.bottom})`,
-            'elk.padding': `[top=${header + pad},left=${pad + room.left},bottom=${pad + room.bottom},right=${pad + room.right}]`,
+            'elk.padding': `[top=${header + pad + room.top},left=${pad + room.left},bottom=${pad + room.bottom},right=${pad + room.right}]`,
             // The pins an edge ends on stay above the room of those none does.
-            'elk.spacing.portsSurrounding': `[top=${header + pad / 2},left=0,bottom=${pad / 2 + room.bottom},right=0]`
+            'elk.spacing.portsSurrounding': `[top=${header + pad / 2},left=0,bottom=${pad / 2 + room.bottom},right=0]`,
+            ...(apart > 0 ? { 'elk.spacing.portPort': String(apart) } : {})
         };
     }
 }

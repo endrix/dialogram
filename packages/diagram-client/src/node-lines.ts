@@ -22,11 +22,18 @@ const INSET_PX = 1;
 /** The body's corner radius, less the inset. */
 const CORNER_PX = 3;
 
+/** What a line's kind must be to be a class (`node-line-<kind>`), as the server checks it. */
+const CLASS_NAME = /^[a-z][a-z0-9-]*$/;
+
 /** The lines of a node; none for a node without, or with something else in their place. */
 export function nodeLinesOf(node: { args?: Record<string, unknown> }): NodeLine[] {
     const raw = node.args?.[WorkflowDiagramMetadata.NODE_LINES];
+    // A kind is a class of the line's band and text: none that is no class
+    // name (a product's own model is not checked by the server).
     return Array.isArray(raw)
-        ? raw.filter((line): line is NodeLine => !!line && typeof (line as NodeLine).text === 'string')
+        ? raw
+              .filter((line): line is NodeLine => !!line && typeof (line as NodeLine).text === 'string')
+              .map(line => (line.kind === undefined || CLASS_NAME.test(line.kind) ? line : { text: line.text }))
         : [];
 }
 
@@ -36,18 +43,21 @@ export function nodeLinesHeight(lines: readonly NodeLine[]): number {
 }
 
 /**
- * The drawing of a node's lines, for a body `width` by `bodyHeight`: per
- * line its band and its text.
+ * The drawing of a node's lines, for a body `width` wide, the lines ending
+ * at `bottom`: per line its band and its text. The last band is rounded as
+ * the body's bottom is, unless the lines end above it (`atBottom`).
  */
-export function renderNodeLines(lines: readonly NodeLine[], width: number, bodyHeight: number): VNode[] {
+export function renderNodeLines(lines: readonly NodeLine[], width: number, bottom: number, atBottom = true): VNode[] {
     const lineHeight = WorkflowDiagramConstants.NODE_LINE_HEIGHT_PX;
-    const top = bodyHeight - nodeLinesHeight(lines);
+    const top = bottom - nodeLinesHeight(lines);
     const left = INSET_PX;
     const right = width - INSET_PX;
     return lines.flatMap((line, index) => {
         const y = top + index * lineHeight;
         const kind = line.kind ? { [`node-line-${line.kind}`]: true } : {};
-        const last = index === lines.length - 1;
+        // The last band is the body's bottom, rounded as it is, unless
+        // something is drawn under the lines (`atBottom`).
+        const last = atBottom && index === lines.length - 1;
         const bottom = last ? y + lineHeight - INSET_PX : y + lineHeight;
         const band = last
             ? `M${left},${y} H${right} V${bottom - CORNER_PX} A${CORNER_PX},${CORNER_PX} 0 0 1 ${right - CORNER_PX},${bottom}`

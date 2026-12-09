@@ -11,6 +11,7 @@ import { promises as fs } from 'node:fs';
 import { URI } from 'vscode-uri';
 import { unqualifiedName, WorkflowDiagramMetadata, type WorkflowRelationshipInfo, type WorkflowCallerReference } from '@dialogram/shared';
 import { countParenDelta, escapeRegExp, stripPythonCommentsAndStrings } from './python-text';
+import { blankCommentsAndStrings, namesCalledIn, topLevelDefinitions } from './python-calls';
 import { collectPythonFilesUnderRoots, fileExists, findPackageRootForFile } from './source-files';
 
 export type { WorkflowRelationshipInfo, WorkflowCallerReference };
@@ -537,24 +538,40 @@ export function analyzeWorkflowRelationships(sourceText: string): WorkflowRelati
         clearPendingDecorators();
     }
 
-    // Each callee's call-site pattern depends only on the callee name, not the caller, so compile
-    // the regexes once up front instead of rebuilding them inside the caller loop. This turns an
-    // O(callers × callees) stream of `new RegExp` compilations into O(callees); the match results
-    // are byte-identical to the previous per-iteration construction.
-    const calleePatterns = new Map<string, RegExp>(
-        workflowNames.map(callee => [callee, new RegExp(`\\b${escapeRegExp(callee)}\\s*\\(`)])
-    );
-    for (let index = 0; index < definitions.length; index += 1) {
-        const caller = definitions[index];
-        const bodyEnd = index + 1 < definitions.length ? definitions[index + 1].defLine : lines.length;
-        const bodyText = stripPythonCommentsAndStrings(lines.slice(caller.defLine + 1, bodyEnd).join('\n'));
-        for (const callee of workflowNames) {
-            if (callee === caller.name) {
+    // Who calls whom, as the runtime counts it: a bare `name(...)` in the
+    // unit's own block (not `obj.name(...)`, not a name the unit binds
+    // itself), or in a plain function of the file the unit calls, followed as
+    // far as it goes. A call at the top of the module makes no caller.
+    const blanked = blankCommentsAndStrings(sourceText).split(/\r?\n/);
+    const wanted = new Set(workflowNames);
+    // A unit the names above leave out (an `async def` or a class) is a node
+    // of its caller too: its own calls are not followed as a plain function's.
+    const topLevel = topLevelDefinitions(blanked, hasWorkflowDecorator);
+    const callsMemo = new Map<string, Set<string>>();
+    const callsOf = (name: string): Set<string> => {
+        let calls = callsMemo.get(name);
+        if (!calls) {
+            const definition = topLevel.get(name);
+            calls = !definition || definition.unit ? new Set() : namesCalledIn(blanked, definition.line);
+            callsMemo.set(name, calls);
+        }
+        return calls;
+    };
+    for (const caller of definitions) {
+        const seen = new Set<string>();
+        const pending = [...namesCalledIn(blanked, caller.defLine)];
+        while (pending.length > 0) {
+            const callee = pending.pop()!;
+            if (seen.has(callee)) {
                 continue;
             }
-            const callPattern = calleePatterns.get(callee)!;
-            if (callPattern.test(bodyText) && !callersByWorkflow[callee].includes(caller.name)) {
-                callersByWorkflow[callee].push(caller.name);
+            seen.add(callee);
+            if (wanted.has(callee)) {
+                if (callee !== caller.name && !callersByWorkflow[callee].includes(caller.name)) {
+                    callersByWorkflow[callee].push(caller.name);
+                }
+            } else {
+                pending.push(...callsOf(callee));
             }
         }
     }
@@ -566,12 +583,33 @@ export function analyzeWorkflowRelationships(sourceText: string): WorkflowRelati
     };
 }
 
-export function pickDefaultWorkflowName(filePath: string, workflowNames: string[]): string | undefined {
+/**
+ * The unit a file opens on when none is asked for: its only entry
+ * (`entryWorkflowNames`, the units no other of the file's calls), as a run of
+ * the file takes it. With several entries, which a run asks to choose
+ * between, the entry named as the file, else the first entry by name, as the
+ * runtime draws the file; with none told, the unit named as the file, else the
+ * first. A file that writes a helper unit before the unit calling it opened
+ * on the helper, and the run showed on a diagram of something else.
+ */
+export function pickDefaultWorkflowName(
+    filePath: string,
+    workflowNames: string[],
+    entryWorkflowNames?: string[]
+): string | undefined {
     if (workflowNames.length === 0) {
         return undefined;
     }
 
+    const entries = (entryWorkflowNames ?? []).filter(name => workflowNames.includes(name));
+    if (entries.length === 1) {
+        return entries[0];
+    }
+
     const baseName = path.basename(filePath, path.extname(filePath));
+    if (entries.length > 1) {
+        return entries.find(name => name === baseName) ?? [...entries].sort()[0];
+    }
     const baseNameMatch = workflowNames.find(name => name === baseName);
     if (baseNameMatch) {
         return baseNameMatch;

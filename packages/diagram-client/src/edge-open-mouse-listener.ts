@@ -25,13 +25,59 @@ function lastTokenAsPath(value: unknown): string | undefined {
     return undefined;
 }
 
-function fileUriFromFsPath(fsPath: string): string {
+/**
+ * The last token as something to open: a `file:` or web (`http(s)://`) URI,
+ * or an absolute path (POSIX, a Windows drive, a UNC share, with either
+ * slash). A token carried as text, a word or a sentence, opens nothing, and
+ * the edge offers no Open for it: opened as a path it was a file that does
+ * not exist. A producer hands a file over as its resolved path (a file
+ * port's token, or a value too big for the overlay as the JSON file it
+ * wrote), so a relative path is taken as text. So is one that reads as a sentence:
+ * a space right after a slash ('C:/ is full'), or in the first name of a
+ * POSIX path ('/plan the next step'), which a root folder does not have. The
+ * client cannot see the disk, and a path otherwise may hold spaces.
+ */
+export function openableTokenPath(value: unknown): string | undefined {
+    const token = lastTokenAsPath(value)?.trim();
+    if (!token || /[\r\n]/.test(token)) {
+        return undefined;
+    }
+    if (/^(file|https?):\/\/\S/i.test(token)) {
+        return token;
+    }
+    if (/[\\/]\s/.test(token)) {
+        return undefined;
+    }
+    const share = /^(\\\\|\/\/)[^\\/\s]/.test(token);
+    const drive = /^[A-Za-z]:[\\/]/.test(token);
+    const posix = /^\/[^/\s]/.test(token) && !/^\/[^/]*\s/.test(token);
+    return share || drive || posix ? token : undefined;
+}
+
+/** A path's names, each encoded: a `#` or `?` in a name is not a fragment or a query. */
+function encodedPath(names: string[]): string {
+    return names.map(encodeURIComponent).join('/');
+}
+
+/**
+ * The URI to open for a token {@link openableTokenPath} took: a URI as it is,
+ * a POSIX path `file:///...`, a Windows drive `file:///C:/...`, a UNC share
+ * `file://server/share/...`. A backslash separates names in the last two
+ * only: in a POSIX name it is a character.
+ */
+export function fileUriFromFsPath(fsPath: string): string {
     const p = fsPath.trim();
-    if (p.startsWith('file:')) {
+    if (/^(file|https?):/i.test(p)) {
         return p;
     }
-    const encoded = encodeURI(p);
-    return encoded.startsWith('/') ? `file://${encoded}` : encoded;
+    if (/^(\\\\|\/\/)/.test(p)) {
+        const [host, ...names] = p.slice(2).split(/[\\/]/);
+        return `file://${host}/${encodedPath(names)}`;
+    }
+    if (/^[A-Za-z]:[\\/]/.test(p)) {
+        return `file:///${p.slice(0, 2)}/${encodedPath(p.slice(3).split(/[\\/]/))}`;
+    }
+    return `file://${encodedPath(p.split('/'))}`;
 }
 
 function findContainingEdge(element: GModelElement | undefined): GModelElement | undefined {
@@ -45,9 +91,9 @@ function findContainingEdge(element: GModelElement | undefined): GModelElement |
     return undefined;
 }
 
-function edgeHasViewerToken(edge: GModelElement): boolean {
+function edgeHasOpenableToken(edge: GModelElement): boolean {
     const args = (edge as unknown as { args?: Args }).args;
-    return lastTokenAsPath(args?.[WorkflowDiagramMetadata.VIEWER_LAST_TOKEN]) !== undefined;
+    return openableTokenPath(args?.[WorkflowDiagramMetadata.VIEWER_LAST_TOKEN]) !== undefined;
 }
 
 function toDiagramPoint(event: MouseEvent): { x: number; y: number } | undefined {
@@ -149,7 +195,7 @@ export class EdgeOpenMouseListener extends MouseListener implements Ranked {
 
     override mouseOver(target: GModelElement, event: MouseEvent): (Action | Promise<Action>)[] {
         const edge = findContainingEdge(target);
-        if (!edge || !edgeHasViewerToken(edge)) {
+        if (!edge || !edgeHasOpenableToken(edge)) {
             return [];
         }
             if (hasEdgeOpenButtonTarget(event)) {
@@ -163,7 +209,7 @@ export class EdgeOpenMouseListener extends MouseListener implements Ranked {
 
     override mouseMove(target: GModelElement, event: MouseEvent): (Action | Promise<Action>)[] {
         const edge = findContainingEdge(target);
-        if (!edge || !edgeHasViewerToken(edge)) {
+        if (!edge || !edgeHasOpenableToken(edge)) {
             return [];
         }
             if (hasEdgeOpenButtonTarget(event)) {
@@ -202,14 +248,14 @@ export class EdgeOpenMouseListener extends MouseListener implements Ranked {
         }
 
         const args = (edge as unknown as { args?: Args }).args;
-        const tokenPath = lastTokenAsPath(args?.[WorkflowDiagramMetadata.VIEWER_LAST_TOKEN]);
+        const tokenPath = openableTokenPath(args?.[WorkflowDiagramMetadata.VIEWER_LAST_TOKEN]);
         if (!tokenPath) {
             return [
                 NavigateToExternalTargetAction.create({
                     uri: 'file:///',
                     args: {
                         [VIEWER_ACTION_ARG]: 'error',
-                        [VIEWER_MESSAGE_ARG]: 'Edge open: missing last token (run the workflow first).'
+                        [VIEWER_MESSAGE_ARG]: 'Edge open: the last token on this edge is not a file to open.'
                     }
                 })
             ];

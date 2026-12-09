@@ -28,6 +28,7 @@ import {
     type IView,
     type IViewArgs
 } from '@eclipse-glsp/client';
+import { shapeInView } from './canvas-in-sight';
 import {
     WorkflowDiagramConstants,
     WorkflowDiagramMetadata,
@@ -230,7 +231,7 @@ function initialOutline(width: number, height: number, radius: number): VNode {
 @injectable()
 export class StateNodeView extends ShapeView {
     override render(node: Readonly<StateNode>, context: RenderingContext, _args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
         const { width, height } = node.size;

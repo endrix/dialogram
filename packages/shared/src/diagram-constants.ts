@@ -78,6 +78,9 @@ export const WorkflowDiagramConstants = {
     NODE_LINE_MAX_CHARS: 48,
     /** The most lines a node draws. */
     NODE_LINE_MAX_COUNT: 6,
+    /** The most lines a node draws in its middle (`meta.body`), a long one
+     *  broken onto several. */
+    NODE_BODY_MAX_LINES: 12,
 
     /** What a node says, in a paragraph in its body (`meta.summary`,
      *  node-summary.ts): a clause's rule, a step's purpose. In the UI font,

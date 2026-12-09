@@ -18,6 +18,15 @@ platform API version.
   only the user's file is watched, and a connector that is not known is
   said with the user's file alone. A declaration that names both files
   reads both, as before.
+- **Lines in a node's middle** (`meta.body`): a column centred between the
+  names of its inputs and of its outputs (under the inputs' and over the
+  outputs' where the flow runs down), its lines from its left edge, in the
+  fixed-width font of a node's lines, in the place of the family's mark. The
+  node is wider between its names by the column, and taller when the column
+  has more lines than the node has rows. A long line is broken onto the next
+  after a space or a comma rather than cut, up to `NODE_BODY_MAX_LINES`, the
+  last ending in an ellipsis. A line's kind is the product's to colour
+  (`text.node-body-text.node-body-<kind>`).
 - **The stock node and frame for a product's own server** (`stockNode`,
   `stockFrame` and `framePin` from `@dialogram/diagram-server`). A product
   that builds its own model draws a node as every producer's is drawn: the
@@ -334,6 +343,96 @@ platform API version.
 
 ### Fixed
 
+- **An agent asked to edit its chat's file answered that it had no session
+  for it.** The diagram tools' `session-info` listed each session as an id
+  and a diagram type, its file only in the structured part, which an agent's
+  client need not show the model; with another diagram open, or a diagram
+  type named after another language than the file's, the agent could not tell
+  which session drew its file. Each line now names the file
+  (`- <sessionId>: <path> (<type>, read-only, dirty)`), and the chat's
+  tool hint names the chat's own file as the one to act on.
+- **A file opens on its entry unit, not the helper it calls.** A file that
+  writes a helper unit before the unit calling it opened on the helper,
+  the first, while a run of the file takes the entry: the run showed on a
+  diagram of something else. The default is now the file's only entry
+  (the unit no other of its own calls), as a run takes it, then the unit
+  named as the file, then the first. `GraphSourceAnalysis.pickDefaultWorkflowName`
+  takes the entries as an optional third argument. Who calls whom is read
+  as the runtime counts it: a bare call in the unit's own block, or in a
+  plain function of the file it calls, not `obj.name(...)`, not a name the
+  unit binds itself, and not code written after the unit.
+- **The chat's agent names an edge by its ends.** Listing the diagram's
+  elements, it saw each edge as an id and a type (the model has no label
+  for an edge), and could delete one only by dumping the model for its id.
+  An edge is now labelled with its ends as `create-edges` takes them,
+  `splitter.Out -> joiner.In` (a diagram port by its name alone, a
+  transition by its states), and `delete-elements` takes an edge by that
+  name, as it takes a node by its name. A name several edges share (views
+  of two instances) is answered with their ids.
+- **An edge offers Open only for a file.** A run's last token on a wire is
+  the value itself when it is text (wfpy keeps a string as it is), and the
+  edge offered Open for it all the same: 'plan' was opened as a file that
+  does not exist. Open is now offered for a token that is a `file:` or web
+  link or an absolute path, and not for one that reads as a sentence ('/plan
+  the next step', 'C:/ is full') (`openableTokenPath`). The tooltip still
+  shows any token.
+  The URI it opens is a real one for a Windows drive (`file:///C:/...`) and
+  a UNC share (`file://server/share/...`), which came out as `C:%5C...`,
+  and a `#` or `?` in a name stays in the name.
+- **The running-agents bar shows an agent's outputs, not their JSON.** An
+  agent answers with its outputs object, and the bar showed it as streamed:
+  `{"outputs": {...}}`. Once the agent is done it is read as the chat
+  reads it, one heading per port (`formatAgentOutputs`), from its top.
+- **No run token in the logs, nor the stream's breadcrumbs in the run's
+  output.** The event stream's log wrote its URL with the run's bearer
+  token (`?token=`), and the run driver copied every line of it into the
+  run's output, among what the run printed. The token is written `***`
+  (`urlForLog`), and the stream's breadcrumbs go to the host log only. A
+  failure (a connection refused, an answer that is not 200) is still shown
+  in the run's output, once while the stream is down (`streamLogKind`).
+- **A renamed node keeps the routes of its edges.** The layout keeps an
+  edge's route under the names of its two ends (`from|outPort|to|inPort`),
+  and a rename moved the node's position but not those routes. On the next
+  load the edges of the renamed node had no route and were drawn straight
+  (an edge without a saved route is left so: it may have been cleared on
+  purpose). `renameNode` now renames the node at either end of every route
+  key, its position and its open bundles, also for a node that has routes
+  but no saved position. A key that is an AST path alone names no node and
+  is left as it is, and so are the routes when either name is `boundary`,
+  the spelling of a boundary end. The rename is an edit of the layout file
+  as it stands, in one serialized write: it no longer drops a save of
+  another network of the same file that was waiting on its debounce.
+- **No "Could not retrieve element" toast after the file changes under a
+  node.** GLSP starts every reload again at model revision 0, so a bounds
+  report measured on the model before a reload (late, or one of two
+  reloads in quick succession) passed as a measurement of the new one. Its
+  sizes were applied to the elements both models have, it counted as a
+  settling pass, and it named elements the new model has not (a node the
+  file no longer has, its header). GLSP's `index.get` threw on those, and
+  the error reached the user as a toast ("Could not retrieve element with
+  id: 'translate_label_name_header'"). A reload now counts on from the
+  model before it, so such a report is turned away by its revision. An id
+  the model has not is passed over wherever the server looks up one the
+  client sent (bounds, alignments, routes, the edge check, a copy).
+- **Nodes no longer vanish when the diagram is drawn anew.** Each model set
+  (a reload, every step of a run's overlay: its start, each agent's end, its
+  end; an edit of the agent chat) left every node out of its first render
+  and kept the wires, for 20 ms to 250 ms, once 3.9 s: the new root's canvas
+  is not measured (-1 × -1) until Sprotty measures it after that render,
+  and `isVisible` held each node against it. A node is now held against
+  the canvas the root before it was drawn on until the new one is measured
+  (`canvasInSight`, `shapeInView`), and so is a wire; an editor's first
+  model, against the empty model it starts with, if that was measured.
+  With no canvas ever measured a node is left out as before, so a large
+  graph's first render draws nothing; with one measured at 0 × 0 (a
+  webview measured while hidden) it is drawn, as a wire is. A product's
+  own node view culls the same way with `shapeInView(node, context)` in
+  place of `this.isVisible(node, context)`.
+- **The chat's model list can be opened before a first message.** Since the
+  agent starts at the chat's first use, the list held only "Default model"
+  until a message was sent, so a model (and its provider) could not be
+  chosen first. Opening the list is now a use: the agent starts
+  ("Connecting…") and its models fill the list.
 - **A second editor of a file follows the chat's agent.** A file open in two
   editors has two chat panels, and what the host said went to the one that
   had spoken last. So the other kept "Not started" and no model while the

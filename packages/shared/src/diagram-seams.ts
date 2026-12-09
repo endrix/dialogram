@@ -44,7 +44,7 @@ export interface WorkflowCallerReference {
  */
 export interface GraphSourceAnalysis {
     findPackageRootForFile(filePath: string): Promise<string | undefined>;
-    pickDefaultWorkflowName(filePath: string, workflowNames: string[]): string | undefined;
+    pickDefaultWorkflowName(filePath: string, workflowNames: string[], entryWorkflowNames?: string[]): string | undefined;
     resolveWorkflowDefinitionRange(
         sourceText: string,
         workflowName: string
@@ -634,6 +634,21 @@ export interface NodeLine {
     text: string;
     /** What kind of line, for the product's stylesheet: `node-line-<kind>`. */
     kind?: string;
+}
+
+/**
+ * The lines in a node's middle (`meta.body`), where the server put them: a
+ * column `width` wide, its first line's top at `top`, centred between `left`
+ * from the node's left edge and `right` from its right edge (the room its
+ * inputs' and its outputs' names take). A producer gives the lines as it
+ * wants them broken: an operation's attributes, one to a line.
+ */
+export interface NodeBody {
+    lines: NodeLine[];
+    top: number;
+    left: number;
+    right: number;
+    width: number;
 }
 
 /**

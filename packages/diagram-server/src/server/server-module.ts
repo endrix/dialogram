@@ -23,7 +23,7 @@ import {
 } from '@eclipse-glsp/server';
 import { NodeActionDispatchScope } from '@eclipse-glsp/server/node';
 import { configureELKLayoutModule, ElkFactory, ElementFilter, LayoutConfigurator, GlspElkLayoutEngine } from '@eclipse-glsp/layout-elk';
-import { NodeMcpServerModule } from '@eclipse-glsp/server-mcp/lib/node';
+import { FileNamingMcpServerModule } from './session-info-names-files';
 import { ContainerModule, interfaces } from 'inversify';
 import type { EditStrategy, DiagramModelSource, LoadPhaseWords } from '@dialogram/shared';
 import { WorkflowDiagramModule } from './diagram-glsp-module';
@@ -370,7 +370,8 @@ export function createWorkflowServerModules(
     // the loopback HTTP server lazily on the first `initialize` carrying an `mcpServer` config.
     const serverModules: ServerModule[] = [appModule as unknown as ServerModule, serverModule];
     if (mcpEnabled) {
-        const nodeMcpServerModule = new NodeMcpServerModule({});
+        // `session-info` names the file of each session (session-info-names-files.ts).
+        const nodeMcpServerModule = new FileNamingMcpServerModule({});
         serverModules.push(nodeMcpServerModule as unknown as ServerModule);
     }
     return serverModules;

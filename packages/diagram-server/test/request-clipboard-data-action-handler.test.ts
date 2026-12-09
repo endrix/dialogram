@@ -13,7 +13,7 @@ function modelStateWith(elements: Record<string, any>, sourceUri?: string) {
     return {
         sourceUri,
         get: (key: string) => (key === WORKFLOW_NETWORK_MODEL_KEY ? { documentUri: sourceUri } : undefined),
-        index: { get: (id: string) => elements[id] }
+        index: { get: (id: string) => elements[id], find: (id: string) => elements[id] }
     };
 }
 

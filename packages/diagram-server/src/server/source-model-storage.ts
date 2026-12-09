@@ -711,7 +711,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             : undefined;
         const defaultWorkflowName = requestedWorkflowName
             ? undefined
-            : this.ensureModelSource()?.analysis?.pickDefaultWorkflowName(filePath, localWorkflowNames);
+            : this.ensureModelSource()?.analysis?.pickDefaultWorkflowName(
+                filePath,
+                localWorkflowNames,
+                workflowRelationshipInfo.entryWorkflowNames
+            );
         const selectedWorkflowName = requestedWorkflowName ?? defaultWorkflowName;
 
         const workflowName = selectedWorkflowName
@@ -1334,7 +1338,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // breadcrumb) — no node/edge/position change — so this redelivery must run the
             // agent-context-only fast path: it re-applies the overlay off the warm plan cache and
             // skips the RequestBounds round-trip. The default full path re-submits the model mid-open,
-            // which resets the model revision and invalidates the persisted-layout first render's
+            // which gives the model a new revision and invalidates the persisted-layout first render's
             // in-flight ComputedBounds — the diagram re-lays out and loses the stored layout (blank
             // spaces) until the user runs auto-layout. Without this flag the handler defaults
             // `agentContextOnly` to false and pays that full reload.

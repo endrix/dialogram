@@ -38,21 +38,23 @@ import {
     WorkflowNode,
     StructureIfNode
 } from './model';
-import { EDGE_OPEN_ANCHOR_X_ARG, EDGE_OPEN_ANCHOR_Y_ARG } from './edge-open-mouse-listener';
+import { EDGE_OPEN_ANCHOR_X_ARG, EDGE_OPEN_ANCHOR_Y_ARG, openableTokenPath } from './edge-open-mouse-listener';
 import { PORT_BUS_TOGGLE_ATTR } from './port-bus-toggle';
 import { clientBehavior } from './profile';
 import { captionIsShared, carriedTextOf } from './edge-caption-sharing';
 import { isEdgeHiddenForDrag, isIncidentEdgeInActiveDrag, routeReachesPorts } from './elk-live-drag-router';
-import { isBoundaryNodeType, BoundaryPortGeometry, SymbolGeometry, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, normalizePortSide } from '@dialogram/shared';
+import { isBoundaryNodeType, BoundaryPortGeometry, SymbolGeometry, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, nodePortRowsOf, normalizePortSide, verticalPortSide } from '@dialogram/shared';
 import { renderSymbolBody, symbolPinsOf } from './symbol-views';
 import { NODE_OPEN_TOGGLE_RADIUS_PX, nodeOpenToggle, openTitleOf } from './node-open-toggle';
 import { nodeLinesHeight, nodeLinesOf, renderNodeLines } from './node-lines';
 import { nodeSummaryOf, renderNodeSummary } from './node-summary';
+import { nodeBodyOf, renderNodeBody } from './node-body';
 import { listRowOf, renderListRow } from './list-row-view';
 import { GROUP_INITIAL_MARK_ROOM_PX, groupInitialMark, isGroupInitial } from './group-initial-mark';
 import { isDrawnBackwards } from './feedback-direction';
 import { nameLinesOf, nodeHeaderHeight } from './header-name-lines';
 import { edgeRoleClasses } from './edge-role-classes';
+import { boxOnCanvas, canvasInSight, shapeInView } from './canvas-in-sight';
 import { WorkflowDiagramConstants, estimatePinLabelBox, estimatePortLabelSize, headerHeight, portLabelParts } from '@dialogram/shared';
 
 /** Walk to the model root; the drag-active window is tracked per root. */
@@ -243,7 +245,7 @@ function renderNodeCenterIcon(
 @injectable()
 export class StructureIfNodeView extends ShapeView {
     override render(node: Readonly<StructureIfNode>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
 
@@ -295,7 +297,7 @@ export class StructureIfNodeView extends ShapeView {
 @injectable()
 export class StructureForeachNodeView extends ShapeView {
     override render(node: Readonly<any>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
 
@@ -349,7 +351,7 @@ export class StructureForeachNodeView extends ShapeView {
 @injectable()
 export class GroupNodeView extends ShapeView {
     override render(node: Readonly<any>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
 
@@ -722,22 +724,34 @@ export class GroupBoundaryPortView extends ShapeView {
             const name = String(args[WorkflowDiagramMetadata.PORT_NAME] ?? '');
             const output = args[WorkflowDiagramMetadata.PORT_DIRECTION] === 'output';
             const clock = args[WorkflowDiagramMetadata.PORT_ROLE] === 'clock';
+            const vertical = verticalPortSide(args[WorkflowDiagramMetadata.PORT_SIDE]);
             const y = height / 2;
             // Inside the frame: to the right of an input's dot, to the left of
             // an output's, and above the line, where the wire inside runs on
             // from the dot. A clock's wedge is on the line, at the frame.
             const inward = output ? -1 : 1;
             const x = (output ? 0 : width) + inward * 3;
-            if (clock) {
+            if (clock && !vertical) {
                 extras.push(svg('path', {
                     class: { 'frame-pin-clock': true },
                     attrs: { d: `M ${x} ${y - 5} L ${x + inward * 7} ${y} L ${x} ${y + 5}` }
                 }));
             }
-            extras.push(svg('text', {
-                class: { 'frame-pin-label': true, 'frame-pin-label-output': output },
-                attrs: { x: x + inward * 2, y: y - 7 }
-            }, name));
+            extras.push(vertical
+                // On the top or the bottom (a flow that runs down): to the
+                // right of the wire, an input's under the frame's band, an
+                // output's over its bottom line.
+                ? svg('text', {
+                    class: { 'frame-pin-label': true },
+                    attrs: {
+                        x: width / 2 + 5,
+                        y: vertical === 'NORTH' ? y + WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX + 12 : y - 6
+                    }
+                }, name)
+                : svg('text', {
+                    class: { 'frame-pin-label': true, 'frame-pin-label-output': output },
+                    attrs: { x: x + inward * 2, y: y - 7 }
+                }, name));
         }
         return svg('g', {
             class: { [WorkflowDiagramCss.GROUP_BOUNDARY_PORT]: true, [WorkflowDiagramCss.GROUP_FRAME_PIN]: pin },
@@ -814,7 +828,7 @@ function validDimension(value: number | undefined, defaultValue: number): number
 @injectable()
 export class HeaderCompartmentView extends ShapeView {
     override render(node: Readonly<GCompartment>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
         
@@ -1016,18 +1030,28 @@ function renderEntityNode(
     const { height: bodyHeight, footerLabel } = getNodeBody(node as any, { width, height });
     const lines = nodeLinesOf(node as any);
     const summary = nodeSummaryOf(node as any);
+    const middle = nodeBodyOf(node as any);
+    // Where the flow runs down, the rows of the ports' names: the inputs'
+    // under the header, the outputs' under the lines.
+    const portRows = nodePortRowsOf((node as any).args);
     // The body above the lines: where the family's mark is centred, under a
     // header as tall as the name's lines, or what the node says in its place.
-    const openHeight = bodyHeight - nodeLinesHeight(lines);
-    const marked = summary.length === 0;
-    const headerH = nodeHeaderHeight(node as any);
+    const linesBottom = bodyHeight - portRows.bottom;
+    const openHeight = linesBottom - nodeLinesHeight(lines);
+    const marked = summary.length === 0 && !middle;
+    const headerH = nodeHeaderHeight(node as any) + portRows.top;
+    // Under a node whose outputs leave from its bottom edge, the type is at
+    // its end, clear of the edges that leave from the middle.
+    const footerAtEnd = portRows.bottom > 0;
     const footerLabelNode = footerLabel
         ? svg('text', {
             class: { 'type-footer-label': true },
+            // Inline: the stock `text` rule centres every text.
+            ...(footerAtEnd ? { style: { 'text-anchor': 'end' } } : {}),
             attrs: {
-                x: width / 2,
+                x: footerAtEnd ? width - WorkflowDiagramConstants.NODE_LINE_PADDING_PX : width / 2,
                 y: bodyHeight + WorkflowDiagramConstants.NODE_FOOTER_LABEL_GAP_PX,
-                'text-anchor': 'middle',
+                'text-anchor': footerAtEnd ? 'end' : 'middle',
                 'dominant-baseline': 'hanging'
             }
         }, footerLabel)
@@ -1061,8 +1085,9 @@ function renderEntityNode(
         // node that is its header and its lines has none.
         ...(marked && family?.icon && markFits(openHeight, headerH) ? [renderNodeCenterIcon(family, width, openHeight, headerH)] : []),
         ...(marked && family?.image && markFits(openHeight, headerH) ? renderNodeCenterImage(family, width, openHeight, headerH) : []),
+        ...renderNodeBody(middle, width),
         ...renderNodeSummary(summary, openHeight),
-        ...renderNodeLines(lines, width, bodyHeight),
+        ...renderNodeLines(lines, width, linesBottom, portRows.bottom === 0),
         ...context.renderChildren(node),
         ...(footerLabelNode ? [footerLabelNode] : [])
     );
@@ -1072,7 +1097,7 @@ function renderEntityNode(
 @injectable()
 export class ActorNodeView extends ShapeView {
     override render(node: Readonly<ActorNode>, context: RenderingContext, _args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
         return renderEntityNode(node, context, () => ({ 'actor-node': true }));
@@ -1083,7 +1108,7 @@ export class ActorNodeView extends ShapeView {
 @injectable()
 export class ExternalActorNodeView extends ShapeView {
     override render(node: Readonly<WorkflowNode>, context: RenderingContext, _args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
         return renderEntityNode(node, context, family => ({
@@ -1098,7 +1123,7 @@ export class ExternalActorNodeView extends ShapeView {
 @injectable()
 export class NetworkNodeView extends ShapeView {
     override render(node: Readonly<NetworkNode>, context: RenderingContext, _args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
         return renderEntityNode(node, context, () => ({ 'network-node': true }));
@@ -1144,6 +1169,23 @@ function boundaryMirrored(node: unknown, isInput: boolean): boolean {
 function portSideOf(port: unknown, fallbackEast: boolean): 'WEST' | 'EAST' {
     return normalizePortSide((port as { args?: Record<string, unknown> })?.args?.[WorkflowDiagramMetadata.PORT_SIDE])
         ?? (fallbackEast ? 'EAST' : 'WEST');
+}
+
+/** The top or the bottom edge, for a port of a node whose flow runs down (`cal:portSide`); else nothing. */
+function verticalSideOf(port: unknown): 'NORTH' | 'SOUTH' | undefined {
+    return verticalPortSide((port as { args?: Record<string, unknown> })?.args?.[WorkflowDiagramMetadata.PORT_SIDE]);
+}
+
+/**
+ * The square a press on a port lands in, inward from the edge the port sits
+ * on, so that an edge's end is not drawn away from the dot.
+ */
+function portHitArea(port: unknown, width: number, height: number, size: number, fallbackEast: boolean): { x: number; y: number } {
+    const vertical = verticalSideOf(port);
+    if (vertical) {
+        return { x: (width - size) / 2, y: vertical === 'SOUTH' ? height - size : 0 };
+    }
+    return { x: portSideOf(port, fallbackEast) === 'EAST' ? width - size : 0, y: (height - size) / 2 };
 }
 
 /** A boundary node that stands for a bundle of the unit's ports: its port and bus args. */
@@ -1303,7 +1345,7 @@ function boundaryPort(
 @injectable()
 export class BoundaryInputNodeView extends ShapeView {
     override render(node: Readonly<BoundaryInputNode>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
 
@@ -1339,7 +1381,7 @@ export class BoundaryInputNodeView extends ShapeView {
 @injectable()
 export class BoundaryOutputNodeView extends ShapeView {
     override render(node: Readonly<BoundaryOutputNode>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
-        if (!this.isVisible(node, context)) {
+        if (!shapeInView(node, context)) {
             return undefined;
         }
 
@@ -1434,8 +1476,7 @@ export class WorkflowInputPortView extends ShapeView {
         // which makes connections (and thus labels) look "far" from the visible port.
         // For input ports (left side), expand inward (to the right) — or to the
         // left when the producer placed this input on the east side with its bundle.
-        const hitX = portSideOf(port, false) === 'EAST' ? portWidth - hitSize : 0;
-        const hitY = (portHeight - hitSize) / 2;
+        const { x: hitX, y: hitY } = portHitArea(port, portWidth, portHeight, hitSize, false);
         
         const children: VNode[] = [
             svg('rect', {
@@ -1506,8 +1547,7 @@ export class WorkflowOutputPortView extends ShapeView {
         // For output ports (right side), expand inward (to the left) so the hit area right edge
         // matches the visible port right edge — or to the right when the producer placed
         // this output on the west side with its bundle.
-        const hitX = portSideOf(port, true) === 'EAST' ? portWidth - hitSize : 0;
-        const hitY = (portHeight - hitSize) / 2;
+        const { x: hitX, y: hitY } = portHitArea(port, portWidth, portHeight, hitSize, true);
         
         const children: VNode[] = [
             svg('rect', {
@@ -1568,9 +1608,10 @@ export const ROUTE_IN_VIEW_MARGIN_PX = 48;
  * edge's ancestors to the canvas (the root's step applies the scroll and the
  * zoom), against the canvas's own and a margin round it: a wire is more than
  * its route (its stroke, its arrowhead, the caption beside it), and those of
- * a wire a few pixels out would vanish while still in sight. Yes whenever it
- * cannot be said (the hidden render, a canvas not measured yet), so nothing
- * is ever left out for want of knowing.
+ * a wire a few pixels out would vanish while still in sight. A new root not
+ * measured yet is held against the canvas the root before it was drawn on
+ * (`canvasInSight`). Yes whenever it cannot be said (the hidden render, no
+ * canvas measured yet), so nothing is ever left out for want of knowing.
  */
 export function routeInView(
     edge: unknown,
@@ -1580,8 +1621,8 @@ export function routeInView(
     if (context?.targetKind === 'hidden' || route.length === 0) {
         return true;
     }
-    const canvas = (edge as { root?: { canvasBounds?: { width: number; height: number } } }).root?.canvasBounds;
-    if (!canvas || !(canvas.width > 0) || !(canvas.height > 0)) {
+    const canvas = canvasInSight((edge as { root?: unknown }).root);
+    if (!canvas) {
         return true;
     }
     let minX = Infinity;
@@ -1597,14 +1638,7 @@ export function routeInView(
     if (![minX, minY, maxX, maxY].every(Number.isFinite)) {
         return true;
     }
-    let box = { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-    let parent = (edge as { parent?: unknown }).parent as { localToParent?: (b: typeof box) => typeof box; parent?: unknown } | undefined;
-    while (parent) {
-        if (typeof parent.localToParent === 'function') {
-            box = parent.localToParent(box);
-        }
-        parent = parent.parent as typeof parent;
-    }
+    const box = boxOnCanvas({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, (edge as { parent?: unknown }).parent);
     const margin = ROUTE_IN_VIEW_MARGIN_PX;
     return box.x <= canvas.width + margin && box.x + box.width >= -margin
         && box.y <= canvas.height + margin && box.y + box.height >= -margin;
@@ -1972,6 +2006,9 @@ export class WorkflowEdgeView extends PolylineEdgeView {
             : undefined;
 
         const hasViewerToken = !!viewerLastTokenText;
+        // Open is offered for a token that is a file; one carried as text is
+        // read in the tooltip.
+        const canOpenToken = openableTokenPath(viewerLastToken) !== undefined;
         const tooltipLines = [
             endpointLine,
             carriedText && !carriedWritten ? carriedText : undefined,
@@ -2049,13 +2086,13 @@ export class WorkflowEdgeView extends PolylineEdgeView {
                     } : {})
                 }
             }),
-            ...(captions && hasViewerToken ? this.renderEdgeOpenButton(workflowEdge as any, normalizedSegments as any) : []),
-            ...(captions && queueSize !== undefined ? this.renderEdgeQueueSizeBadge(normalizedSegments as any, queueSize, hasViewerToken) : []),
+            ...(captions && canOpenToken ? this.renderEdgeOpenButton(workflowEdge as any, normalizedSegments as any) : []),
+            ...(captions && queueSize !== undefined ? this.renderEdgeQueueSizeBadge(normalizedSegments as any, queueSize, canOpenToken) : []),
             ...(captions && carriedText && carriedWritten
                 ? this.renderEdgeCarriedLabel(
                     normalizedSegments as any,
                     carriedText,
-                    hasViewerToken || queueSize !== undefined
+                    canOpenToken || queueSize !== undefined
                 )
                 : []),
             // Endpoint index labels for list/entity indexing (e.g. bf[0].In)
@@ -2602,6 +2639,8 @@ export class WorkflowLabelView implements IView {
             // which edge the port sits on, which is its direction unless the producer
             // placed it with its bundle (`cal:portSide`).
             const isOutput = portSideOf(parentPort, direction === 'output' || isOutputByType) === 'EAST';
+            // On the top or the bottom edge, the name is centred in its column.
+            const centred = verticalSideOf(parentPort) !== undefined;
 
             // Input labels: do not add extra inner padding. The label box already has a
             // PORT_LABEL_GAP_PX from the port marker; additional inset makes inputs look
@@ -2635,7 +2674,7 @@ export class WorkflowLabelView implements IView {
             const pinBox = symbolPin ? estimatePinLabelBox(parentPort, label as any) : undefined;
             const labelW = labelWRaw > 0 ? labelWRaw : pinBox ? pinBox.width : estimate.width + slot;
             const labelH = labelHRaw > 0 ? labelHRaw : (pinBox ?? estimate).height;
-            const textX = isOutput ? labelW - slot : slot;
+            const textX = centred ? labelW / 2 : isOutput ? labelW - slot : slot;
             const textY = Math.round(labelH / 2);
             // The slot is drawn, not only left: the client measures a label by
             // what it draws, and a slot with nothing in it would be measured
@@ -2668,13 +2707,13 @@ export class WorkflowLabelView implements IView {
                     // styles set `text-anchor: middle`, which breaks our output label anchoring
                     // (x = labelWidth + text-anchor:end). Force via inline style.
                     style: {
-                        'text-anchor': isOutput ? 'end' : 'start'
+                        'text-anchor': centred ? 'middle' : isOutput ? 'end' : 'start'
                     },
                     attrs: {
                         x: textX,
                         y: textY,
                         'data-cal-label-id': (label as any).id ?? undefined,
-                        'text-anchor': isOutput ? 'end' : 'start',
+                        'text-anchor': centred ? 'middle' : isOutput ? 'end' : 'start',
                         // Vertically center glyphs within the label box.
                         'dominant-baseline': 'middle'
                     }

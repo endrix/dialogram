@@ -1564,6 +1564,19 @@ body.vscode-high-contrast-light .node-center-image-light {
     pointer-events: none;
 }
 
+/* The lines in a node's middle (`meta.body`, node-body.ts): a column between
+   its inputs' names and its outputs', centred, its lines from its left edge,
+   in the font of a node's lines. A product colours the kinds it knows
+   (`text.node-body-text.node-body-<kind>`, to outrank this rule). The text
+   is `zoom-detail`: drawn only close in. */
+.sprotty text.node-body-text {
+    fill: var(--vscode-descriptionForeground, #8b8b8b);
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 10px;
+    text-anchor: start;
+    pointer-events: none;
+}
+
 /* What a node says (`meta.summary`, node-summary.ts): a paragraph in its
    body, in the UI font at SUMMARY_FONT_SIZE_PX, a code span in the editor's.
    The text is `zoom-detail`: drawn only close in. */
@@ -3413,6 +3426,10 @@ details[open] > summary .agent-chat-expand-arrow {
 .wf-rab-reasoning > summary { cursor: pointer; font-size: 11px; opacity: 0.8; }
 .wf-rab-text { white-space: pre-wrap; word-break: break-word; font-size: 11.5px; line-height: 1.4; }
 .wf-rab-text.stream { max-height: 160px; overflow-y: auto; }
+/* An agent's outputs as Markdown (the chat's .chat-run-outputs rules): the
+   markup's own line breaks are not text. */
+.wf-rab-text.wf-rab-outputs { white-space: normal; max-height: 160px; overflow-y: auto; }
+.wf-rab-text.wf-rab-outputs > :first-child { margin-top: 0; }
 @keyframes wf-rab-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 
 /* ── Buses ───────────────────────────────────────────────────────────────

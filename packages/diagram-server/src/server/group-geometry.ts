@@ -30,7 +30,7 @@
  * ports where the routes expect them.
  */
 import { GEdge, GModelElement, GModelRoot, GNode, GPort } from '@eclipse-glsp/server';
-import { WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, verticalPortSide } from '@dialogram/shared';
 import { frameRoomOf } from '../model/group-edges';
 import { buildEdgeSignatureCounts, edgeRouteKeyFor } from '../routing/persisted-edge-routes';
 
@@ -201,12 +201,16 @@ export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Poin
         const below = framed ? pad / 2 + room.bottom + pad + room.bottom : pad;
         const origin = absolutePosition(group);
         const crossings: Array<{ port: GPort; size: Size; entering: boolean; at?: Point; inner?: GModelElement }> = [];
+        // A pin on the top or the bottom of a frame whose flow runs down: on
+        // its line, where its route crossed it.
+        const verticals: Array<{ port: GPort; size: Size; north: boolean; at?: Point }> = [];
         for (const port of group.children) {
             if (!(port instanceof GPort) || port.type !== WorkflowDiagramTypes.PORT_GROUP_BOUNDARY || isUnwiredPin(port)) {
                 continue;
             }
             const size = sizeOf(port) ?? { width: portSize, height: portSize };
-            const entering = (port as any).args?.[WorkflowDiagramMetadata.PORT_SIDE] !== 'EAST';
+            const vertical = verticalPortSide((port as any).args?.[WorkflowDiagramMetadata.PORT_SIDE]);
+            const entering = vertical ? vertical === 'NORTH' : (port as any).args?.[WorkflowDiagramMetadata.PORT_SIDE] !== 'EAST';
             // The piece inside the group: from this port (edges enter by it)
             // or to it (edges leave by it). Its saved route touches the port
             // at the port's anchor: the left edge of the port box on the left
@@ -224,6 +228,10 @@ export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Poin
                         break;
                     }
                 }
+            }
+            if (vertical) {
+                verticals.push({ port, size, north: entering, at });
+                continue;
             }
             const inner = inside ? byId.get(entering ? inside.targetId : inside.sourceId) : undefined;
             crossings.push({ port, size, entering, at, inner });
@@ -279,6 +287,12 @@ export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Poin
             const y = Math.min(Math.max(centre, minY), Math.max(minY, maxY)) - box.height / 2;
             const x = entering ? -box.width / 2 : group.size.width - box.width / 2;
             port.position = { x, y };
+            port.size = box;
+        }
+        for (const { port, size: box, north, at } of verticals) {
+            const centre = at ? at.x - origin.x : (port.position?.x ?? 0) + box.width / 2;
+            const x = Math.min(Math.max(centre, 0), group.size.width) - box.width / 2;
+            port.position = { x, y: north ? -box.height / 2 : group.size.height - box.height / 2 };
             port.size = box;
         }
         placeUnwiredPins(group);
@@ -375,10 +389,17 @@ export function growGroupsToFit(node: GNode): GNode[] {
         }
         parent.size = { width: Math.max(current.width, neededWidth), height: Math.max(current.height, neededHeight) };
         for (const port of parent.children) {
-            if (port instanceof GPort && port.type === WorkflowDiagramTypes.PORT_GROUP_BOUNDARY
-                && (port as any).args?.[WorkflowDiagramMetadata.PORT_SIDE] === 'EAST') {
+            if (!(port instanceof GPort) || port.type !== WorkflowDiagramTypes.PORT_GROUP_BOUNDARY) {
+                continue;
+            }
+            const side = (port as any).args?.[WorkflowDiagramMetadata.PORT_SIDE];
+            if (side === 'EAST') {
                 const portWidth = sizeOf(port)?.width ?? WorkflowDiagramConstants.GROUP_BOUNDARY_PORT_SIZE_PX;
                 port.position = { x: parent.size.width - portWidth / 2, y: port.position?.y ?? 0 };
+            } else if (verticalPortSide(side) === 'SOUTH') {
+                // On the bottom of a frame whose flow runs down: on its new bottom line.
+                const portHeight = sizeOf(port)?.height ?? WorkflowDiagramConstants.GROUP_BOUNDARY_PORT_SIZE_PX;
+                port.position = { x: port.position?.x ?? 0, y: parent.size.height - portHeight / 2 };
             }
         }
         grown.push(parent);
