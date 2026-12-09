@@ -46,6 +46,8 @@ export interface AcpConnectorFiles {
      * chat starts in: the connectors are the known ones and the user's file.
      * For a product that opens files from anywhere, such as a viewer, where a
      * file's own folder must not be able to bring a connector or replace one.
+     * What the agent's program reads of that folder itself (its own config,
+     * such as opencode's `opencode.json`) is the program's.
      */
     workspace?: string;
 }
@@ -87,7 +89,7 @@ export interface LoadAcpConnectorsOptions {
     files: AcpConnectorFiles;
     /** Where the workspace file is looked for: the source file's directory. */
     workspaceDir: string;
-    /** Overrides, for tests: the two files resolved, and the PATH to probe.
+    /** Overrides, for tests: the files resolved, and the PATH to probe.
      *  `workspaceFile` stands for the declared workspace file, so it is not
      *  read when the declaration names none. */
     userFile?: string;

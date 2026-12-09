@@ -17,7 +17,9 @@ platform API version.
   built-in). The known connectors and the user's file are read as before;
   only the user's file is watched, and a connector that is not known is
   said with the user's file alone. A declaration that names both files
-  reads both, as before.
+  reads both, as before. What the agent's program reads of that folder
+  itself (opencode's own `opencode.json`) is the program's. The sidecar
+  profile's `acpConnectorFiles.workspace` is optional too.
 - **Lines in a node's middle** (`meta.body`): a column centred between the
   names of its inputs and of its outputs (under the inputs' and over the
   outputs' where the flow runs down), its lines from its left edge, in the
