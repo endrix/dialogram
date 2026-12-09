@@ -8,6 +8,14 @@ platform API version.
 
 ### Added
 
+- **A product names its diagram editors in its `package.json`**, as
+  `"dialogram": { "diagramEditors": ["<viewType>", …] }`. A platform reads
+  the key from every installed extension, again when the extensions change,
+  beside the profiles activated on it. A product with a platform of its own
+  knows the diagram editors of the others that way: opening a file never
+  lands in one of them in place of the file's text editor. Without the key,
+  only the profiles activated on the platform count, as before.
+
 - **The end of a run, told to the product** (`DiagramProfileHandle.onDidEndRun`).
   It fires for each run the profile's run driver started (the run command,
   the diagram's run button, the chat's `run_workflow`) as soon as the

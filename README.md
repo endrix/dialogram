@@ -201,6 +201,18 @@ and the GLSP packages. The complete recipe (starter wiring, DOM anchors,
 CSP, esbuild options, timing constraints) is in
 [`packages/diagram-client/README.md`](packages/diagram-client/README.md).
 
+A product with a platform of its own names its diagram editors in its
+`package.json`, so that the platform of every other product knows them:
+
+```json
+"dialogram": { "diagramEditors": ["myproduct.diagram"] }
+```
+
+The view types are those of its `customEditors` that draw a diagram. A
+platform reads the key from every installed extension, beside the profiles
+activated on it. Opening a file never lands in another product's diagram
+editor in place of the file's text editor.
+
 ## The `DiagramProfile` contract
 
 `packages/extension-core/src/api.ts` is the single source of truth
