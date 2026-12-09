@@ -213,7 +213,15 @@ const AS_THE_RUNTIME_COUNTS: Array<[string, string, string[]]> = [
     ["a name the module gives a unit", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    short()\n\nshort = helper\n", ["main"]],
     ["a function defined under try", "@workflow\ndef helper():\n    pass\n\ntry:\n    def _go():\n        return helper()\nexcept ImportError:\n    pass\n\n@workflow\ndef support():\n    _go()\n", ["support"]],
     ["a function defined under if", "@workflow\ndef helper():\n    pass\n\nif True:\n    def _go():\n        return helper()\n\n@workflow\ndef support():\n    _go()\n", ["support"]],
-    ["a walrus in a comprehension binds in the function", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main(xs=()):\n    [(helper := x) for x in xs]\n    helper()\n", ["helper","main"]]
+    ["a walrus in a comprehension binds in the function", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main(xs=()):\n    [(helper := x) for x in xs]\n    helper()\n", ["helper","main"]],
+    ["a lambda's parameter ends at its statement's semicolon", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    f = lambda helper: 1; helper()\n", ["main"]],
+    ["a class's own name does not reach a comprehension in its body", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    class K:\n        helper = None\n        xs = [helper() for _ in range(3)]\n", ["main"]],
+    ["a class's own name does not reach a lambda in its body", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    class K:\n        helper = None\n        f = lambda: helper()\n", ["main"]],
+    ["an alias rebound at the module's top", "@workflow\ndef helper():\n    pass\n\ndef make():\n    return None\n\n@workflow\ndef main():\n    short()\n\nshort = helper\nshort = make()\n", ["helper","main"]],
+    ["a walrus in a lambda binds in the lambda", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    f = lambda: (helper := 1)\n    helper()\n", ["main"]],
+    ["a function defined in a loop at the module's top", "@workflow\ndef helper():\n    pass\n\nwhile True:\n    def _go():\n        return helper()\n    break\n\n@workflow\ndef support():\n    _go()\n", ["support"]],
+    ["a function defined in a loop's else", "@workflow\ndef helper():\n    pass\n\nfor _ in ():\n    pass\nelse:\n    def _go():\n        return helper()\n\n@workflow\ndef support():\n    _go()\n", ["support"]],
+    ["a nested function's return annotation with brackets", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    def inner(a) -> T(x, helper):\n        return helper()\n", ["main"]]
 ];
 
 describe('the entries, as the runtime finds them', () => {

@@ -262,8 +262,17 @@ interface Logical {
  * (but for the first iterable, read outside), a lambda's parameters in its
  * body. A call by such a name there calls what it binds, not the module's.
  */
-function expressionScopes(text: string): Array<{ names: Set<string>; from: number; to: number; except?: [number, number] }> {
-    const scopes: Array<{ names: Set<string>; from: number; to: number; except?: [number, number] }> = [];
+interface ExpressionScope {
+    kind: 'comprehension' | 'lambda';
+    names: Set<string>;
+    from: number;
+    to: number;
+    /** A comprehension's first iterable, read in the scope around it. */
+    except?: [number, number];
+}
+
+function expressionScopes(text: string): ExpressionScope[] {
+    const scopes: ExpressionScope[] = [];
     const depthAt: number[] = [];
     const closeOf = new Map<number, number>();
     const stack: number[] = [];
@@ -321,10 +330,11 @@ function expressionScopes(text: string): Array<{ names: Set<string>; from: numbe
                 firstIterable = [inMark.at + 2, next ? next.at : close];
             }
         });
-        scopes.push({ names, from: open, to: close, except: firstIterable });
+        scopes.push({ kind: 'comprehension', names, from: open, to: close, except: firstIterable });
     }
     // A lambda: its parameters, in its body, which ends at a comma or a
-    // closing bracket of its own level, or at a comprehension's `for`.
+    // closing bracket of its own level, at a comprehension's `for`, or at
+    // the `;` ending its statement.
     for (const match of text.matchAll(/(?<![\w.])lambda\b/g)) {
         const at = match.index!;
         const level = depthAt[at] ?? 0;
@@ -336,31 +346,54 @@ function expressionScopes(text: string): Array<{ names: Set<string>; from: numbe
         while (
             end < text.length &&
             !(depthAt[end] < level) &&
-            !(depthAt[end] === level && (text[end] === ',' || ')]}'.includes(text[end]) || keywordAt(end, 'for')))
+            !(depthAt[end] === level && (text[end] === ',' || ')]}'.includes(text[end]) || keywordAt(end, 'for'))) &&
+            text[end] !== ';'
         ) {
             end += 1;
         }
-        scopes.push({ names: new Set(parameterNames(text.slice(at + 6, colon))), from: colon, to: end });
+        scopes.push({ kind: 'lambda', names: new Set(parameterNames(text.slice(at + 6, colon))), from: colon, to: end });
     }
     return scopes;
 }
 
-/** The module names `text`, read in a scope where `shadow` is bound, calls: into `called`. */
-function collectCalls(text: string, shadow: ReadonlySet<string>, called: Set<string>): void {
+/**
+ * The module names `text` calls, into `called`: read in a scope where
+ * `shadow` is bound, and inside a comprehension or a lambda of it where
+ * `inner` is (in a class's body, not the class's own names).
+ */
+function collectCalls(text: string, shadow: ReadonlySet<string>, inner: ReadonlySet<string>, called: Set<string>): void {
     const local = expressionScopes(text);
     for (const match of text.matchAll(/(?<![\w.])([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)) {
         const name = match[1];
         const at = match.index!;
-        if (KEYWORDS.has(name) || shadow.has(name)) {
+        if (KEYWORDS.has(name)) {
             continue;
         }
-        const bound = local.some(scope =>
-            scope.names.has(name) && at > scope.from && at < scope.to &&
-            !(scope.except && at >= scope.except[0] && at < scope.except[1]));
-        if (!bound) {
+        const around = local.filter(scope =>
+            at > scope.from && at < scope.to && !(scope.except && at >= scope.except[0] && at < scope.except[1]));
+        const hidden = around.length === 0
+            ? shadow.has(name)
+            : inner.has(name) || around.some(scope => scope.names.has(name));
+        if (!hidden) {
             called.add(name);
         }
     }
+}
+
+/** The index of the bracket closing the one at `open`, or -1. */
+function closingBracket(text: string, open: number): number {
+    let depth = 0;
+    for (let at = open; at < text.length; at += 1) {
+        if ('([{'.includes(text[at])) {
+            depth += 1;
+        } else if (')]}'.includes(text[at])) {
+            depth -= 1;
+            if (depth === 0) {
+                return at;
+            }
+        }
+    }
+    return -1;
 }
 
 /**
@@ -398,8 +431,8 @@ function scanScope(
         const colon = headerColon(trimmed);
         const header = colon >= 0 ? trimmed.slice(0, colon) : trimmed;
         const open = header.indexOf('(');
-        const close = header.lastIndexOf(')');
-        const inParens = open >= 0 && close > open ? header.slice(open + 1, close) : '';
+        const close = open >= 0 ? closingBracket(header, open) : -1;
+        const inParens = close > open ? header.slice(open + 1, close) : '';
         // Defaults, annotations and bases are read where the definition is.
         readHere.push(inParens, close >= 0 ? header.slice(close + 1) : '');
         const block: Logical[] = [];
@@ -426,9 +459,13 @@ function scanScope(
         for (const match of text.matchAll(/\bas\s+([A-Za-z_][A-Za-z0-9_]*)/g)) {
             bound.add(match[1]);
         }
-        // `:=` binds in the function around a comprehension, so here.
+        // `:=` binds in the function around a comprehension, so here; not
+        // in a lambda, which is a function of its own.
+        const lambdas = expressionScopes(text).filter(scope => scope.kind === 'lambda');
         for (const match of text.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\s*:=/g)) {
-            bound.add(match[1]);
+            if (!lambdas.some(scope => match.index! > scope.from && match.index! < scope.to)) {
+                bound.add(match[1]);
+            }
         }
         for (const match of text.matchAll(/(?:^|;)\s*import\s+([^;]+)/g)) {
             match[1].split(',').forEach(each => bound.add(each.trim().split(/\s+as\s+/).pop()!.split('.')[0]));
@@ -447,8 +484,11 @@ function scanScope(
     }
     const shadow = new Set<string>([...inherited, ...bound]);
     declaredGlobal.forEach(name => shadow.delete(name));
+    // A comprehension or a lambda in a class's body is a scope of its own,
+    // which the class's names do not reach, as they do not reach a method.
+    const inner = kind === 'class' ? inherited : shadow;
     for (const text of [...own, ...readHere]) {
-        collectCalls(text, shadow, called);
+        collectCalls(text, shadow, inner, called);
     }
     const forNested = kind === 'class' ? inherited : shadow;
     for (const scope of nested) {
@@ -504,8 +544,8 @@ export function namesCalledIn(lines: string[], headerLine: number): Set<string> 
     const colon = headerColon(headerText);
     const signature = colon >= 0 ? headerText.slice(0, colon) : headerText;
     const open = signature.indexOf('(');
-    const close = signature.lastIndexOf(')');
-    const params = !isClass && open >= 0 && close > open ? parameterNames(signature.slice(open + 1, close)) : [];
+    const close = open >= 0 ? closingBracket(signature, open) : -1;
+    const params = !isClass && close > open ? parameterNames(signature.slice(open + 1, close)) : [];
     // A one-line definition has its block after the header's colon.
     const inline = colon >= 0 ? headerText.slice(colon + 1) : '';
     if (inline.trim() !== '') {
@@ -518,9 +558,9 @@ export function namesCalledIn(lines: string[], headerLine: number): Set<string> 
 
 /**
  * The statements run at the module's top, by their first line: its own, and
- * those in the blocks of an `if`, `try` or `with` there (a definition guarded
- * by a version or an import check is still the module's), not in a loop's or
- * a definition's.
+ * those in the blocks of an `if`, `try`, `with` or loop there (a definition
+ * guarded by a version or an import check is still the module's), not in a
+ * definition's.
  */
 function moduleStatements(lines: string[]): Array<{ line: number; indent: number }> {
     const found: Array<{ line: number; indent: number }> = [];
@@ -543,7 +583,7 @@ function moduleStatements(lines: string[]): Array<{ line: number; indent: number
             found.push({ line: index, indent });
         }
         if (COMPOUND.test(text)) {
-            blocks.push({ indent, guard: /^(?:if|elif|else|try|except|finally|with|async\s+with)\b/.test(text) });
+            blocks.push({ indent, guard: !/^(?:async\s+)?(?:def|class)\b/.test(text) });
         }
     });
     return found;
@@ -583,12 +623,29 @@ export function topLevelDefinitions(
 
 /**
  * The names the module gives another name at its top (`short = helper`), as
- * written: a call to `short` calls `helper`.
+ * written: a call to `short` calls `helper`, until `short` is bound again.
  */
 export function moduleAliases(lines: string[]): Map<string, string> {
     const aliases = new Map<string, string>();
     for (const { line } of moduleStatements(lines)) {
-        const match = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(lines[line].trim());
+        const text = lines[line].trim();
+        const rebound = new Set<string>();
+        const definition = /^(?:async\s+)?(?:def|class)\s+([A-Za-z_][A-Za-z0-9_]*)/.exec(text);
+        if (definition) {
+            rebound.add(definition[1]);
+        } else if (/^(?:import|from)\b/.test(text)) {
+            for (const match of text.matchAll(/(?:\bimport\s+|,\s*)([A-Za-z_][\w.]*)(?:\s+as\s+([A-Za-z_]\w*))?/g)) {
+                rebound.add(match[2] ?? match[1].split('.')[0]);
+            }
+        } else {
+            bindStatement(text, rebound);
+            const loop = /^(?:async\s+)?for\s+(.+?)\s+in\b/.exec(text);
+            if (loop) {
+                targetNames(loop[1]).forEach(name => rebound.add(name));
+            }
+        }
+        rebound.forEach(name => aliases.delete(name));
+        const match = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([A-Za-z_][A-Za-z0-9_]*)\s*$/.exec(text);
         if (match && !KEYWORDS.has(match[2])) {
             aliases.set(match[1], match[2]);
         }
