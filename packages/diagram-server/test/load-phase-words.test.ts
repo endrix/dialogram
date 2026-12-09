@@ -13,6 +13,7 @@ import {
 } from '@dialogram/shared';
 import { LoadProgressReporter } from '../src/server/load-progress';
 import { WorkflowSourceModelStorage } from '../src/server/source-model-storage';
+import { DEFAULT_DIAGNOSTIC_COLLECTION, disposeGraphDiagnostics } from '../src/server/graph-diagnostics';
 import { WorkflowModelSubmissionHandler } from '../src/server/diagram-action-handlers';
 
 /**
@@ -166,5 +167,39 @@ describe('the name a graph diagnostic carries', () => {
     it('is the platform\'s word, as before, when the host names no product', async () => {
         const [diagnostic] = await publish(undefined, '/w/unnamed.dsl');
         expect(diagnostic.source).toBe('workflow');
+    });
+});
+
+describe('the Problems collection of a graph diagnostic', () => {
+    async function publish(diagnosticCollection: string | undefined, file: string): Promise<void> {
+        const storage = new WorkflowSourceModelStorage() as any;
+        storage.diagnosticCollection = diagnosticCollection;
+        await storage.publishGraphDiagnostics([{ message: 'unknown port', severity: 'error', startLine: 3 }], file);
+    }
+    const held = (collection: string, file: string): vscode.Diagnostic[] | undefined =>
+        vscode.languages.createDiagnosticCollection(collection).get(vscode.Uri.file(file)) as vscode.Diagnostic[] | undefined;
+
+    it('is the product\'s own, so that two products never share one', async () => {
+        await publish('first-graph', '/w/first.dsl');
+        await publish('second-graph', '/w/second.dsl');
+
+        expect(held('first-graph', '/w/first.dsl')).toHaveLength(1);
+        expect(held('second-graph', '/w/second.dsl')).toHaveLength(1);
+        expect(held('first-graph', '/w/second.dsl')).toBeUndefined();
+        expect(held(DEFAULT_DIAGNOSTIC_COLLECTION, '/w/first.dsl')).toBeUndefined();
+    });
+
+    it('is the platform\'s, as before, when the host names none', async () => {
+        await publish(undefined, '/w/plain.dsl');
+        expect(held('workflow-graph', '/w/plain.dsl')).toHaveLength(1);
+    });
+
+    it('goes, with what it holds, when its product ends', async () => {
+        await publish('ending-graph', '/w/ending.dsl');
+        disposeGraphDiagnostics('ending-graph');
+        expect(held('ending-graph', '/w/ending.dsl')).toBeUndefined();
+        // A later publish makes it again.
+        await publish('ending-graph', '/w/ending.dsl');
+        expect(held('ending-graph', '/w/ending.dsl')).toHaveLength(1);
     });
 });

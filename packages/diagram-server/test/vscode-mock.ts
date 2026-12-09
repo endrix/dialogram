@@ -91,6 +91,11 @@ export class DiagnosticCollection {
     clear(): void {
         this.store.clear();
     }
+
+    dispose(): void {
+        this.store.clear();
+        diagnosticCollections.delete(this.name);
+    }
 }
 
 // The real Problems-panel collection is process-global by name (see graph-diagnostics.ts); mirror
