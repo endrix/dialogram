@@ -10,8 +10,8 @@ import * as vscode from 'vscode';
 import type { DiagramProfile } from '../../api';
 import type { WorkflowEditorProvider } from '../diagram/diagram-editor-provider';
 import { diagramToolSession } from './diagram-tool-session';
-import { CORE_CHAT_SECTION } from './edit-capability';
 import type { GlspMcpClient } from './glsp-mcp-client';
+import { platformChatSetting } from './platform-chat-settings';
 import type { ChatCommandContribution } from './slash-commands';
 
 /**
@@ -46,6 +46,8 @@ export interface UntangleCommandDeps {
     /** The diagram's GLSP-MCP tools, which the agent untangles with. */
     tools: Pick<GlspMcpClient, 'callTool'>;
     getEditorProvider(): WorkflowEditorProvider | undefined;
+    /** The product's chat settings section (`<ns>.chat`), where `useGlspMcp` is read first. */
+    chatSection?: string;
 }
 
 /**
@@ -55,11 +57,12 @@ export interface UntangleCommandDeps {
  * Apply, no Free Ports, no layout file to keep a try in).
  */
 export function platformChatCommands(
-    profile: Pick<DiagramProfile, 'serverDiagramModule'>,
+    profile: Pick<DiagramProfile, 'serverDiagramModule'> & Partial<Pick<DiagramProfile, 'settingsNamespace'>>,
     tools: UntangleCommandDeps['tools'] | undefined,
     getEditorProvider: UntangleCommandDeps['getEditorProvider']
 ): ChatCommandContribution[] {
-    return tools && !profile.serverDiagramModule ? [createUntangleCommand({ tools, getEditorProvider })] : [];
+    const chatSection = profile.settingsNamespace ? `${profile.settingsNamespace}.chat` : undefined;
+    return tools && !profile.serverDiagramModule ? [createUntangleCommand({ tools, getEditorProvider, chatSection })] : [];
 }
 
 export function createUntangleCommand(deps: UntangleCommandDeps): ChatCommandContribution {
@@ -69,7 +72,7 @@ export function createUntangleCommand(deps: UntangleCommandDeps): ChatCommandCon
         modes: ['build'],
         handler: async (_args, ctx) => {
             // The per-user rollback of the diagram's tools holds for the command as for the agent.
-            if (!vscode.workspace.getConfiguration(CORE_CHAT_SECTION).get<boolean>('useGlspMcp', true)) {
+            if (!platformChatSetting(deps.chatSection, 'useGlspMcp')) {
                 return { success: false, error: "The agent untangles with the diagram's tools, which are turned off here." };
             }
             // The diagram of the editor whose panel sent the command, whatever
