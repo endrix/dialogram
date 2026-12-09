@@ -347,6 +347,18 @@ platform API version.
 
 ### Fixed
 
+- **The diagram could open on a helper unit where a name only looked
+  bound.** Who calls whom in a Python file (`python-calls.ts`) counted a call
+  out whenever the caller bound the name anywhere in its definition: a
+  comprehension's or a lambda's own name, a nested function's parameter or a
+  class attribute hid a call made beside it, and a call in the unit's own
+  decorator or default counted as the unit's. A call now counts in the scope
+  Python gives it, as the runtime counts it (huawei-csl/wfpy#108): a name
+  hides a call in its own scope and in the functions inside it, a class's
+  names do not reach its methods, and decorators and defaults are read where
+  the definition is. A call by a name the module gives a unit
+  (`short = helper`) calls the unit, and a function defined under an `if`,
+  `try` or `with` at the module's top is followed too.
 - **An agent asked to edit its chat's file answered that it had no session
   for it.** The diagram tools' `session-info` listed each session as an id
   and a diagram type, its file only in the structured part, which an agent's

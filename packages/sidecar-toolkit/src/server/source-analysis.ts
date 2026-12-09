@@ -11,7 +11,7 @@ import { promises as fs } from 'node:fs';
 import { URI } from 'vscode-uri';
 import { unqualifiedName, WorkflowDiagramMetadata, type WorkflowRelationshipInfo, type WorkflowCallerReference } from '@dialogram/shared';
 import { countParenDelta, escapeRegExp, stripPythonCommentsAndStrings } from './python-text';
-import { blankCommentsAndStrings, namesCalledIn, topLevelDefinitions } from './python-calls';
+import { blankCommentsAndStrings, moduleAliases, namesCalledIn, topLevelDefinitions } from './python-calls';
 import { collectPythonFilesUnderRoots, fileExists, findPackageRootForFile } from './source-files';
 
 export type { WorkflowRelationshipInfo, WorkflowCallerReference };
@@ -541,25 +541,37 @@ export function analyzeWorkflowRelationships(sourceText: string): WorkflowRelati
     // Who calls whom, as the runtime counts it: a bare `name(...)` in the
     // unit's own block (not `obj.name(...)`, not a name the unit binds
     // itself), or in a plain function of the file the unit calls, followed as
-    // far as it goes. A call at the top of the module makes no caller.
+    // far as it goes. A call at the top of the module makes no caller; a call
+    // by another name the module gives a unit (`short = helper`) calls it.
     const blanked = blankCommentsAndStrings(sourceText).split(/\r?\n/);
     const wanted = new Set(workflowNames);
     // A unit the names above leave out (an `async def` or a class) is a node
     // of its caller too: its own calls are not followed as a plain function's.
     const topLevel = topLevelDefinitions(blanked, hasWorkflowDecorator);
-    const callsMemo = new Map<string, Set<string>>();
-    const callsOf = (name: string): Set<string> => {
+    const aliases = moduleAliases(blanked);
+    const resolved = (name: string): string => {
+        const seen = new Set([name]);
+        let target = name;
+        while (!wanted.has(target) && !topLevel.has(target) && aliases.has(target) && !seen.has(aliases.get(target)!)) {
+            target = aliases.get(target)!;
+            seen.add(target);
+        }
+        return target;
+    };
+    const calledFrom = (line: number): string[] => [...namesCalledIn(blanked, line)].map(resolved);
+    const callsMemo = new Map<string, string[]>();
+    const callsOf = (name: string): string[] => {
         let calls = callsMemo.get(name);
         if (!calls) {
             const definition = topLevel.get(name);
-            calls = !definition || definition.unit ? new Set() : namesCalledIn(blanked, definition.line);
+            calls = !definition || definition.unit ? [] : calledFrom(definition.line);
             callsMemo.set(name, calls);
         }
         return calls;
     };
     for (const caller of definitions) {
         const seen = new Set<string>();
-        const pending = [...namesCalledIn(blanked, caller.defLine)];
+        const pending = calledFrom(caller.defLine);
         while (pending.length > 0) {
             const callee = pending.pop()!;
             if (seen.has(callee)) {
