@@ -5,8 +5,10 @@
  * A file of its own: the module is loaded once per process.
  */
 import { describe, expect, it } from 'vitest';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
-import { isLibavoidAvailable, libavoidCandidateDirs, useLibavoidFrom } from '../src/routing/libavoid-router';
+import { isLibavoidAvailable, libavoidCandidateDirs, libavoidLoadedFrom, useLibavoidFrom } from '../src/routing/libavoid-router';
 
 const vendored = path.resolve(__dirname, '../../../vendor/libavoid');
 
@@ -23,17 +25,23 @@ describe('libavoid from a folder the activation names', () => {
         expect(after.slice(fromEnv + 1)).toEqual(before.slice(fromEnv));
     });
 
-    it('loads from a named folder that has it', async () => {
+    it('loads from a named folder that has it, before the folders of the bundle', async () => {
+        // A product's `dist/libavoid`: the two files the contract puts there, in no folder the bundle knows.
+        const product = fs.mkdtempSync(path.join(os.tmpdir(), 'libavoid-given-'));
+        for (const file of ['libavoid-node.mjs', 'libavoid.wasm']) {
+            fs.copyFileSync(path.join(vendored, file), path.join(product, file));
+        }
         const saved = process.env.WORKFLOW_DIAGRAM_LIBAVOID_DIR;
         delete process.env.WORKFLOW_DIAGRAM_LIBAVOID_DIR;
         try {
-            useLibavoidFrom(vendored);
-            expect(libavoidCandidateDirs()).toContain(vendored);
+            useLibavoidFrom(product);
             expect(await isLibavoidAvailable()).toBe(true);
+            expect(libavoidLoadedFrom()).toBe(product);
         } finally {
             if (saved !== undefined) {
                 process.env.WORKFLOW_DIAGRAM_LIBAVOID_DIR = saved;
             }
+            fs.rmSync(product, { recursive: true, force: true });
         }
     });
 });

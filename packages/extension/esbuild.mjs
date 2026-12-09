@@ -135,7 +135,14 @@ const glspClientCtx = await esbuild.context(dialogramBuild({
 }, {
     ...platform,
     onWritten: () => {
-        copyDialogramAssets({ to: __dirname, stockClient: true, libavoid: false, license: false });
+        try {
+            copyDialogramAssets({ to: __dirname, stockClient: true, libavoid: false, license: false });
+        } catch (error) {
+            // dist/webview would keep the client of an earlier build: the build fails.
+            process.exitCode = 1;
+            console.error(`${getTime()}The stock client was built but not copied into dist/webview: ${error instanceof Error ? error.message : error}`);
+            return;
+        }
         platform.onWritten();
     }
 }));

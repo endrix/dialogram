@@ -1,8 +1,10 @@
 /**
  * The stock webview bundle's entry point: the stock diagram, nothing added.
  *
- * Built into `dist/webview/diagram-client.{js,css}` and served for every
- * profile without `clientAssets`. A product's own bundle is this file with its
+ * Built into this package's `dist/diagram-client.{js,css}`, copied to
+ * `dist/webview/diagram-client.{js,css}` of the extension that serves it
+ * (scripts/dialogram-assets.mjs), and served for every profile without
+ * `clientAssets`. A product's own bundle is this file with its
  * feature modules passed to `startStockDiagram` and its stylesheet imported
  * last (see `stock-starter.ts`).
  *

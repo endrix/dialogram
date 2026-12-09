@@ -273,7 +273,10 @@ platform API version.
   copies them from a Dialogram checkout into the folder of a product, and
   writes only a file whose bytes changed. The stock client is now built into
   `packages/diagram-client/dist`, and the Dialogram extension copies it and
-  libavoid through the helper, so its VSIX holds the same files. The
+  libavoid through the helper, so its VSIX holds the same files as before
+  (its own license stays the VSIX's `LICENSE.txt`, not
+  `dist/dialogram-LICENSE`). A build that writes the client but cannot copy
+  it fails. The
   diagram server looks for libavoid in the assets' `dist/libavoid` first
   (`useLibavoidFrom`), then beside its bundle as before.
 
