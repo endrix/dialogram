@@ -21,6 +21,9 @@
  *   the part of the canvas no overlay covers (the palette, the chat card).
  *   It zooms out only when that does not fit at the zoom there is, and never
  *   zooms in.
+ * - When it zooms out, it centres what it keeps in sight in that part of the
+ *   canvas, as Fit does. The view moves anyway then, and the shortest move
+ *   left the drawing against one edge with the room on the other side.
  * - It never zooms out further than the zoom from which the nodes' names
  *   are drawn (`NAME_ZOOM`), or than the zoom there is when that is already
  *   lower: the names the reader was reading stay. When what it keeps in
@@ -41,7 +44,7 @@ import { TYPES, limitViewport, type IActionHandler, type ViewerOptions } from '@
 import { ChangeBoundsOperation, type Action } from '@eclipse-glsp/protocol';
 import { canvasInSight } from './canvas-in-sight';
 import { overlaysOn } from './canvas-overlays';
-import { FIT_MARGIN, largestFreeArea, type Rect } from './fit-geometry';
+import { FIT_MARGIN, largestFreeArea, viewportCentredIn, type Rect } from './fit-geometry';
 import { InitialViewportService } from './initial-viewport-service';
 import { ToggleAnchor } from './toggle-anchor';
 import { NAME_ZOOM } from './zoom-detail';
@@ -165,6 +168,9 @@ export function unionOf(boxes: readonly Rect[]): Rect | undefined {
 /** Within half a unit, as Sprotty's `almostEquals` reads a place. */
 const SLACK = 0.5;
 
+/** Two zooms closer than this are the same zoom. */
+const ZOOM_SLACK = 1e-6;
+
 /** Whether the middle of `box` is in `frame`: more of it seen than not. */
 function middleIn(box: Rect, frame: Rect): boolean {
     const x = box.x + box.width / 2;
@@ -257,11 +263,15 @@ export function keptInSight(before: Drawing, after: Drawing, seen: Rect): InSigh
 /**
  * `box` brought into `inner` (the canvas's pixels): at the zoom there is, or
  * lower if it does not fit, but not below `floor`; nothing when it would
- * have to go lower, unless `force`, which takes `floor` and centres what
- * does not fit. The zoom turns about the middle of `area`; then the view
- * pans, on each axis, only as far as it must.
+ * have to go lower, unless `force`, which takes `floor`.
+ *
+ * At the zoom there is, the view pans, on each axis, only as far as it
+ * must, and centres what does not fit. At a lower zoom, `box` is centred in
+ * `inner` on both axes, as Fit centres the drawing: the view moves anyway,
+ * and a pan as short as it can be would leave `box` against one edge, with
+ * the room the zoom made on the other side.
  */
-function bringIn(box: Rect, viewport: FollowedViewport, area: Rect, inner: Rect, floor: number, force: boolean): FollowedViewport | undefined {
+function bringIn(box: Rect, viewport: FollowedViewport, inner: Rect, floor: number, force: boolean): FollowedViewport | undefined {
     let zoom = Math.min(
         viewport.zoom,
         box.width > 0 ? inner.width / box.width : Infinity,
@@ -273,8 +283,11 @@ function bringIn(box: Rect, viewport: FollowedViewport, area: Rect, inner: Rect,
         }
         zoom = Math.min(viewport.zoom, floor);
     }
-    const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
-    const pivot = { x: viewport.scroll.x + middle.x / viewport.zoom, y: viewport.scroll.y + middle.y / viewport.zoom };
+    if (viewport.zoom - zoom >= ZOOM_SLACK) {
+        return viewportCentredIn(box, inner, zoom);
+    }
+    // Lower by less than the slack: the zoom there is.
+    zoom = viewport.zoom;
     const along = (scroll: number, start: number, size: number, from: number, extent: number): number => {
         if (size * zoom > extent + SLACK) {
             return start + size / 2 - (from + extent / 2) / zoom;
@@ -290,8 +303,8 @@ function bringIn(box: Rect, viewport: FollowedViewport, area: Rect, inner: Rect,
     };
     return {
         scroll: {
-            x: along(pivot.x - middle.x / zoom, box.x, box.width, inner.x, inner.width),
-            y: along(pivot.y - middle.y / zoom, box.y, box.height, inner.y, inner.height)
+            x: along(viewport.scroll.x, box.x, box.width, inner.x, inner.width),
+            y: along(viewport.scroll.y, box.y, box.height, inner.y, inner.height)
         },
         zoom
     };
@@ -344,13 +357,13 @@ export function followViewport(input: FollowInput): FollowedViewport | undefined
     const inner = { x: area.x + margin, y: area.y + margin, width: area.width - 2 * margin, height: area.height - 2 * margin };
     const minZoom = input.minZoom !== undefined && input.minZoom > 0 ? input.minZoom : 0;
     const floor = Math.max(minZoom, Math.min(viewport.zoom, NAME_ZOOM));
-    const followed = bringIn(unionOf([...kept, ...added])!, viewport, area, inner, floor, false)
-        ?? (added.length > 0 ? bringIn(unionOf(added)!, viewport, area, inner, floor, false) : undefined)
-        ?? bringIn(added.length > 0 ? nearest(outOfSight(added, seen), seen) : unionOf(kept)!, viewport, area, inner, floor, true);
+    const followed = bringIn(unionOf([...kept, ...added])!, viewport, inner, floor, false)
+        ?? (added.length > 0 ? bringIn(unionOf(added)!, viewport, inner, floor, false) : undefined)
+        ?? bringIn(added.length > 0 ? nearest(outOfSight(added, seen), seen) : unionOf(kept)!, viewport, inner, floor, true);
     if (!followed) {
         return undefined;
     }
-    const same = Math.abs(followed.zoom - viewport.zoom) < 1e-6
+    const same = Math.abs(followed.zoom - viewport.zoom) < ZOOM_SLACK
         && Math.abs(followed.scroll.x - viewport.scroll.x) < SLACK / viewport.zoom
         && Math.abs(followed.scroll.y - viewport.scroll.y) < SLACK / viewport.zoom;
     return same ? undefined : followed;
