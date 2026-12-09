@@ -43,7 +43,12 @@ export function diagramEditorsOf(packageJSON: unknown): string[] {
     return Array.isArray(declared) ? declared.filter((viewType): viewType is string => typeof viewType === 'string' && viewType !== '') : [];
 }
 
-/** The diagram editors the installed extensions name, read once and again after the extensions change. */
+/**
+ * The diagram editors the installed extensions name, read once and again
+ * after the extensions change. `vscode.extensions.all` lists the extensions
+ * of this extension host only: a product running in another host (a UI
+ * extension beside a remote workspace) is not seen.
+ */
 let declaredViewTypes: Set<string> | undefined;
 let watchingExtensions = false;
 

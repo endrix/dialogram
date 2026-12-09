@@ -154,16 +154,16 @@ describe('an open, through the window’s own tabs', () => {
     });
 });
 
-
 describe('the diagram editors of other products', () => {
     const window = vscode.window as unknown as { tabGroups?: unknown };
     const before = window.tabGroups;
+    const extensionsBefore = (vscode as any).extensions;
     let changed: (() => void) | undefined;
     afterEach(() => {
         window.tabGroups = before;
+        (vscode as any).extensions = extensionsBefore;
         // The next read finds the extensions as the next test sets them.
         changed?.();
-        delete (vscode as any).extensions;
     });
 
     /** The window with `tabs` in the group beside the active one. */
@@ -213,6 +213,7 @@ describe('the diagram editors of other products', () => {
 
     it('are none without a manifest that names any, as before', () => {
         // No `vscode.extensions` at all: the profiles here decide alone.
+        (vscode as any).extensions = undefined;
         beside(custom('/w/x.py', 'unknown.diagram'));
         expect(openColumnFor(uri('/w/x.py'), { default: true })).toBe(2);
     });
