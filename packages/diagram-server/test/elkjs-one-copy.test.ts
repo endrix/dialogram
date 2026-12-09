@@ -24,7 +24,9 @@ const root = path.resolve(__dirname, '../../..');
 describe('elkjs in the platform', () => {
     it('is one copy, for the platform and for GLSP', () => {
         const platform = here.resolve('elkjs/package.json');
-        const glsp = createRequire(here.resolve('@eclipse-glsp/layout-elk/package.json')).resolve('elkjs/package.json');
+        // GLSP's layout module as the package that declares it finds it.
+        const client = createRequire(path.join(root, 'packages/diagram-client/package.json'));
+        const glsp = createRequire(client.resolve('@eclipse-glsp/layout-elk/package.json')).resolve('elkjs/package.json');
         expect(glsp).toBe(platform);
     });
 
