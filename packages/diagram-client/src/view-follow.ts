@@ -17,10 +17,10 @@
  *   whole, one seen in part still with its middle in sight), nothing moves.
  *   That is the usual case: a run's overlay, a save, an edit where the
  *   reader is looking.
- * - Otherwise the view pans just far enough to bring it in, a margin inside
- *   the part of the canvas no overlay covers (the palette, the chat card).
- *   It zooms out only when that does not fit at the zoom there is, and never
- *   zooms in.
+ * - Otherwise it brings that in, a margin inside the part of the canvas no
+ *   overlay covers (the palette, the chat card). When that fits at the zoom
+ *   there is, the view pans just far enough. It zooms out only when it does
+ *   not fit, and never zooms in.
  * - When it zooms out, it centres what it keeps in sight in that part of the
  *   canvas, as Fit does. The view moves anyway then, and the shortest move
  *   left the drawing against one edge with the room on the other side.
