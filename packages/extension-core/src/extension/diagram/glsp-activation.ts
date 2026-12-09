@@ -390,7 +390,13 @@ export async function activateGlspIntegration(
     console.log('[Workflow GLSP] Creating GLSP server...');
 
     // Lazy import to avoid loading modules at extension activation time
-    const { createWorkflowGlspVscodeServer, disposeElkServers, disposeGraphDiagnostics, flushLayoutPersistence } = await import('@dialogram/diagram-server');
+    const { createWorkflowGlspVscodeServer, disposeElkServers, disposeGraphDiagnostics, flushLayoutPersistence, useLibavoidFrom } = await import('@dialogram/diagram-server');
+    // The server's edge router, from where the product's assets are (the asset
+    // contract: `dist/libavoid`), before the folder of the platform's bundle.
+    const assets = assetsUri ?? context.extensionUri;
+    if (assets?.scheme === 'file') {
+        useLibavoidFrom(vscode.Uri.joinPath(assets, 'dist', 'libavoid').fsPath);
+    }
     // What this activation starts in the process is its own: its ELK servers,
     // its layout saves, its Problems collection. Another product activated on
     // the same platform module keeps its own when this one ends.
