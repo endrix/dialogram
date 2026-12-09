@@ -11,24 +11,30 @@
  * So the view follows, as little as it can:
  *
  * - It keeps in sight the nodes the reader saw before the model came (those
- *   with their middle in sight), wherever the new model puts them, and what
- *   the model adds: a new node, and both ends of a new edge.
- * - When all of that is still in sight as it was (a node seen whole still
- *   whole, one seen in part still with its middle in sight), nothing moves.
- *   That is the usual case: a run's overlay, a save, an edit where the
- *   reader is looking.
- * - Otherwise it brings that in, a margin inside the part of the canvas no
- *   overlay covers (the palette, the chat card). When that fits at the zoom
- *   there is, the view pans just far enough. It zooms out only when it does
- *   not fit, and never zooms in.
+ *   with their middle on the canvas), wherever the new model puts them, and
+ *   what the model adds: a new node, and both ends of a new edge. A node
+ *   beside an overlay (the palette button) or under one (the chat card)
+ *   counts too.
+ * - When all of that is still in sight as it was, nothing moves: a node seen
+ *   whole clear of the overlays is still whole there, one seen in part still
+ *   has its middle there, and one that was beside or under an overlay is
+ *   still on the canvas as it was (whole, or its middle). That is the usual
+ *   case: a run's overlay, a save, an edit where the reader is looking. A
+ *   node left under the chat card does not move the view at every edit.
+ * - Otherwise it brings all of it in, a margin inside the part of the canvas
+ *   no overlay covers (the palette, the chat card), so that no node it keeps
+ *   ends up under an overlay. When that fits at the zoom there is, the view
+ *   pans just far enough. It zooms out only when it does not fit, and never
+ *   zooms in.
  * - When it zooms out, it centres what it keeps in sight in that part of the
  *   canvas, as Fit does. The view moves anyway then, and the shortest move
  *   left the drawing against one edge with the room on the other side.
  * - It never zooms out further than the zoom from which the nodes' names
  *   are drawn (`NAME_ZOOM`), or than the zoom there is when that is already
  *   lower: the names the reader was reading stay. When what it keeps in
- *   sight does not fit at that zoom, it brings in what was added alone; when
- *   that does not fit either, the added node nearest the view; and when
+ *   sight does not fit at that zoom, it leaves out the nodes that were
+ *   beside or under an overlay; when that does not fit either, it brings in
+ *   what was added alone; then the added node nearest the view; and when
  *   nothing was added, the middle of what was seen.
  *
  * Which models it follows is the caller's to say (`ViewFollow`): not the
@@ -218,17 +224,26 @@ export function movedOrAdded(before: Drawing, after: Drawing): boolean {
     return false;
 }
 
-/** A node the reader saw: where it is now, and whether it was seen whole. */
+/** A node the reader saw: where it is now, and how it was seen. */
 export interface Kept {
     box: Rect;
+    /**
+     * Seen whole: clear of the overlays when it was `clear`, on the canvas
+     * when not.
+     */
     whole: boolean;
+    /**
+     * Its middle clear of the overlays. When not, it was on the canvas beside
+     * an overlay or under one.
+     */
+    clear: boolean;
 }
 
 /** What the view must keep in sight once `after` replaces `before`. */
 export interface InSight {
     /**
-     * The nodes seen before, where they are now: those whose middle was in
-     * sight. A node's box can be larger than what its view draws (a
+     * The nodes seen before, where they are now: those whose middle was on
+     * the canvas. A node's box can be larger than what its view draws (a
      * boundary's box holds room for its name), so a node drawn whole at the
      * edge may have its box cut.
      */
@@ -237,12 +252,18 @@ export interface InSight {
     added: Rect[];
 }
 
-export function keptInSight(before: Drawing, after: Drawing, seen: Rect): InSight {
+/**
+ * What the view keeps in sight, `seen` being the part of the diagram clear of
+ * the overlays and `onCanvas` the part the whole canvas shows (`seen` when
+ * there are no overlays).
+ */
+export function keptInSight(before: Drawing, after: Drawing, seen: Rect, onCanvas: Rect = seen): InSight {
     const kept: Kept[] = [];
     for (const [id, box] of before.nodes) {
         const now = after.nodes.get(id);
-        if (now && middleIn(box, seen)) {
-            kept.push({ box: now, whole: inside(box, seen) });
+        if (now && middleIn(box, onCanvas)) {
+            const clear = middleIn(box, seen);
+            kept.push({ box: now, whole: inside(box, clear ? seen : onCanvas), clear });
         }
     }
     const addedIds = new Set<string>();
@@ -329,8 +350,13 @@ export interface FollowInput {
     after: Drawing;
     /** The view's, while `before` is drawn. */
     viewport: FollowedViewport;
-    /** The part of the canvas the reader sees the drawing in, in the canvas's pixels. */
+    /**
+     * The part of the canvas the reader sees the drawing in, clear of the
+     * overlays, in the canvas's pixels.
+     */
     area: Rect;
+    /** The whole canvas, in its own pixels; `area` when not given. */
+    canvas?: Rect;
     /** The smallest zoom the view takes. */
     minZoom?: number;
     /** Room kept between what is brought in and the edge of `area`, in screen pixels. */
@@ -347,19 +373,29 @@ export function followViewport(input: FollowInput): FollowedViewport | undefined
         return undefined;
     }
     const seen = seenThrough(area, viewport);
-    const { kept: keptNodes, added } = keptInSight(before, after, seen);
-    // Still seen as it was (whole, or its middle), and all that was added in sight: the view stays.
-    if (keptNodes.every(node => (node.whole ? inside(node.box, seen) : middleIn(node.box, seen))) && added.every(box => inside(box, seen))) {
+    const onCanvas = input.canvas && input.canvas.width > 0 && input.canvas.height > 0 ? seenThrough(input.canvas, viewport) : seen;
+    const { kept: keptNodes, added } = keptInSight(before, after, seen, onCanvas);
+    // Still seen as it was, and all that was added in sight: the view stays.
+    const asItWas = (node: Kept): boolean => {
+        const frame = node.clear ? seen : onCanvas;
+        return node.whole ? inside(node.box, frame) : middleIn(node.box, frame);
+    };
+    if (keptNodes.every(asItWas) && added.every(box => inside(box, seen))) {
         return undefined;
     }
     const kept = keptNodes.map(node => node.box);
+    const clearKept = keptNodes.filter(node => node.clear).map(node => node.box);
     const margin = Math.max(0, Math.min(input.margin ?? FIT_MARGIN, area.width / 4, area.height / 4));
     const inner = { x: area.x + margin, y: area.y + margin, width: area.width - 2 * margin, height: area.height - 2 * margin };
     const minZoom = input.minZoom !== undefined && input.minZoom > 0 ? input.minZoom : 0;
     const floor = Math.max(minZoom, Math.min(viewport.zoom, NAME_ZOOM));
+    // What was beside or under an overlay is left out first, then what was seen.
     const followed = bringIn(unionOf([...kept, ...added])!, viewport, inner, floor, false)
+        ?? (clearKept.length < kept.length && clearKept.length + added.length > 0
+            ? bringIn(unionOf([...clearKept, ...added])!, viewport, inner, floor, false)
+            : undefined)
         ?? (added.length > 0 ? bringIn(unionOf(added)!, viewport, inner, floor, false) : undefined)
-        ?? bringIn(added.length > 0 ? nearest(outOfSight(added, seen), seen) : unionOf(kept)!, viewport, inner, floor, true);
+        ?? bringIn(added.length > 0 ? nearest(outOfSight(added, seen), seen) : unionOf(clearKept.length > 0 ? clearKept : kept)!, viewport, inner, floor, true);
     if (!followed) {
         return undefined;
     }
@@ -494,13 +530,15 @@ export class ViewFollow implements IActionHandler {
         if (!movedOrAdded(before, after)) {
             return undefined;
         }
-        const area = largestFreeArea(canvas, overlaysOn(canvas)) ?? { x: 0, y: 0, width: canvas.width, height: canvas.height };
+        const whole = { x: 0, y: 0, width: canvas.width, height: canvas.height };
+        const area = largestFreeArea(canvas, overlaysOn(canvas)) ?? whole;
         const options = this.viewerOptions;
         const followed = followViewport({
             before,
             after,
             viewport: { scroll: { ...old.scroll }, zoom: old.zoom },
             area,
+            canvas: whole,
             minZoom: options?.zoomLimits?.min
         });
         if (!followed) {
