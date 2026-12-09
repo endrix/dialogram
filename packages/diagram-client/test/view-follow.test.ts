@@ -123,14 +123,25 @@ describe('what of a model the view follows', () => {
         const { kept, added } = keptInSight(drawingOf(before), drawingOf(after), seen);
         // `b` was mostly past the edge: not kept. `e`, cut but with its middle in sight, is.
         expect(kept).toEqual([
-            { box: { x: 10, y: 0, width: 100, height: 60 }, whole: true },
-            { box: { x: 300, y: 300, width: 100, height: 60 }, whole: true },
-            { box: { x: 720, y: 200, width: 100, height: 60 }, whole: false }
+            { box: { x: 10, y: 0, width: 100, height: 60 }, whole: true, clear: true },
+            { box: { x: 300, y: 300, width: 100, height: 60 }, whole: true, clear: true },
+            { box: { x: 720, y: 200, width: 100, height: 60 }, whole: false, clear: true }
         ]);
         expect(added).toEqual([
             { x: 900, y: 400, width: 100, height: 60 },
             { x: 300, y: 300, width: 100, height: 60 },
             { x: 760, y: 0, width: 100, height: 60 }
+        ]);
+    });
+
+    it('keeps a node beside or under an overlay, its middle on the canvas, as not clear', () => {
+        // The chat card covers the bottom 200 px of the canvas.
+        const before = model({ a: [100, 100], under: [300, 450], gone: [300, 700] });
+        const after = model({ a: [100, 100], under: [300, 460], gone: [300, 700] });
+        const { kept } = keptInSight(drawingOf(before), drawingOf(after), seenThrough({ x: 0, y: 0, width: 800, height: 400 }, view(1)), seenThrough(AREA, view(1)));
+        expect(kept).toEqual([
+            { box: { x: 100, y: 100, width: 100, height: 60 }, whole: true, clear: true },
+            { box: { x: 300, y: 460, width: 100, height: 60 }, whole: false, clear: false }
         ]);
     });
 
@@ -291,6 +302,62 @@ describe('where the view follows to', () => {
         // A pan, as short as it can be: the node at the right edge, a margin in.
         expect(onCanvas(after, 'far', followed).right).toBeCloseTo(800 - MARGIN);
         expect(NAME_ZOOM).toBeLessThan(1);
+    });
+
+    describe('with overlays on the canvas', () => {
+        const followOn = (before: any, after: any, viewport: FollowedViewport, area: typeof AREA) =>
+            followViewport({ before: drawingOf(before), after: drawingOf(after), viewport, area, canvas: AREA, margin: MARGIN });
+        // The chat card covers the canvas under the top 250 px.
+        const aboveCard = { x: 0, y: 0, width: 800, height: 250 };
+
+        it('keeps in sight a node the reader saw beside the palette, outside the free area', () => {
+            // The palette button: the free area starts 50 px from the left.
+            const area = { x: 50, y: 0, width: 750, height: 600 };
+            const before = model({ brief: [0, 200, 60, 30], a: [200, 200], b: [500, 200] }, [['brief', 'a'], ['a', 'b']]);
+            const after = model({ brief: [0, 200, 60, 30], a: [200, 200], b: [500, 200], c: [1100, 200] }, [['brief', 'a'], ['a', 'b'], ['b', 'c']]);
+            const followed = followOn(before, after, view(1), area)!;
+            expect(['brief', 'a', 'b', 'c'].every(id => inView(after, id, followed, area))).toBe(true);
+            // Seen in the free area alone, it was left out of sight past the left edge.
+            const inFreeAreaAlone = follow(before, after, view(1), area)!;
+            expect(onCanvas(after, 'brief', inFreeAreaAlone).right).toBeLessThan(0);
+        });
+
+        it('brings back a node the edit moves under the chat card', () => {
+            const area = { x: 0, y: 0, width: 800, height: 400 };
+            const before = model({ a: [100, 100], b: [400, 100] });
+            const after = model({ a: [100, 100], b: [400, 450] });
+            const followed = followOn(before, after, view(1), area)!;
+            expect(inView(after, 'a', followed, area) && inView(after, 'b', followed, area)).toBe(true);
+        });
+
+        it('brings out from under the card what was under it, with a node added under it, instead of cutting it', () => {
+            // A chain the card hides, and a node the server parks under the drawing, under the card too.
+            const before = model({ in: [100, 300, 40, 30], summary: [300, 280], out: [600, 300, 40, 30] }, [['in', 'summary'], ['summary', 'out']]);
+            const after = model({ in: [100, 300, 40, 30], summary: [300, 280], out: [600, 300, 40, 30], translate: [100, 520] }, [['in', 'summary'], ['summary', 'out']]);
+            const followed = followOn(before, after, view(1), aboveCard)!;
+            expect(['in', 'summary', 'out', 'translate'].every(id => inView(after, id, followed, aboveCard))).toBe(true);
+            // Seen in the free area alone, the chain was not kept, and the pan to the new node cut `summary`.
+            const inFreeAreaAlone = follow(before, after, view(1), aboveCard)!;
+            expect(onCanvas(after, 'summary', inFreeAreaAlone).top).toBeLessThan(0);
+        });
+
+        it('stays when a node under the card stays under it, so the card does not move the view at every edit', () => {
+            const area = { x: 0, y: 0, width: 800, height: 400 };
+            const before = model({ a: [100, 100], under: [300, 450] });
+            const after = model({ a: [100, 100], under: [310, 460], c: [500, 100] });
+            expect(followOn(before, after, view(1), area)).toBeUndefined();
+        });
+
+        it('leaves out what was under the card first when all of it would take a zoom below the names', () => {
+            const area = { x: 0, y: 0, width: 800, height: 400 };
+            const before = model({ a: [100, 100], under: [100, 450] });
+            // The new layout puts `under` far below, and adds `c` past the right edge.
+            const after = model({ a: [100, 100], under: [100, 2000], c: [900, 100] }, [['a', 'c']]);
+            const followed = followOn(before, after, view(1), area)!;
+            expect(followed.zoom).toBeGreaterThanOrEqual(NAME_ZOOM);
+            expect(inView(after, 'a', followed, area) && inView(after, 'c', followed, area)).toBe(true);
+            expect(inView(after, 'under', followed, area)).toBe(false);
+        });
     });
 
     it('keeps what it brings in clear of what covers the canvas: inside the area the reader sees', () => {
