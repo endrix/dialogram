@@ -141,7 +141,7 @@ describe('what of a model the view follows', () => {
         const { kept } = keptInSight(drawingOf(before), drawingOf(after), seenThrough({ x: 0, y: 0, width: 800, height: 400 }, view(1)), seenThrough(AREA, view(1)));
         expect(kept).toEqual([
             { box: { x: 100, y: 100, width: 100, height: 60 }, whole: true, clear: true },
-            { box: { x: 300, y: 460, width: 100, height: 60 }, whole: false, clear: false }
+            { box: { x: 300, y: 460, width: 100, height: 60 }, whole: true, clear: false }
         ]);
     });
 
@@ -339,6 +339,14 @@ describe('where the view follows to', () => {
             // Seen in the free area alone, the chain was not kept, and the pan to the new node cut `summary`.
             const inFreeAreaAlone = follow(before, after, view(1), aboveCard)!;
             expect(onCanvas(after, 'summary', inFreeAreaAlone).top).toBeLessThan(0);
+        });
+
+        it('follows a node seen whole beside the palette that the edit moves half off the canvas', () => {
+            const area = { x: 50, y: 0, width: 750, height: 600 };
+            const before = model({ brief: [0, 200, 60, 30], a: [200, 200] });
+            const after = model({ brief: [-25, 200, 60, 30], a: [200, 200] });
+            const followed = followOn(before, after, view(1), area)!;
+            expect(inView(after, 'brief', followed, area)).toBe(true);
         });
 
         it('stays when a node under the card stays under it, so the card does not move the view at every edit', () => {

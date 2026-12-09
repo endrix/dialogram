@@ -17,10 +17,10 @@
  *   counts too.
  * - When all of that is still in sight as it was, nothing moves: a node seen
  *   whole clear of the overlays is still whole there, one seen in part still
- *   has its middle there, and one that was beside or under an overlay still
- *   has its middle on the canvas. That is the usual case: a run's overlay, a
- *   save, an edit where the reader is looking. A node left under the chat
- *   card does not move the view at every edit.
+ *   has its middle there, and one that was beside or under an overlay is
+ *   still on the canvas as it was (whole, or its middle). That is the usual
+ *   case: a run's overlay, a save, an edit where the reader is looking. A
+ *   node left under the chat card does not move the view at every edit.
  * - Otherwise it brings all of it in, a margin inside the part of the canvas
  *   no overlay covers (the palette, the chat card), so that no node it keeps
  *   ends up under an overlay. When that fits at the zoom there is, the view
@@ -227,7 +227,10 @@ export function movedOrAdded(before: Drawing, after: Drawing): boolean {
 /** A node the reader saw: where it is now, and how it was seen. */
 export interface Kept {
     box: Rect;
-    /** Seen whole, clear of the overlays. */
+    /**
+     * Seen whole: clear of the overlays when it was `clear`, on the canvas
+     * when not.
+     */
     whole: boolean;
     /**
      * Its middle clear of the overlays. When not, it was on the canvas beside
@@ -260,7 +263,7 @@ export function keptInSight(before: Drawing, after: Drawing, seen: Rect, onCanva
         const now = after.nodes.get(id);
         if (now && middleIn(box, onCanvas)) {
             const clear = middleIn(box, seen);
-            kept.push({ box: now, whole: clear && inside(box, seen), clear });
+            kept.push({ box: now, whole: inside(box, clear ? seen : onCanvas), clear });
         }
     }
     const addedIds = new Set<string>();
@@ -373,7 +376,10 @@ export function followViewport(input: FollowInput): FollowedViewport | undefined
     const onCanvas = input.canvas && input.canvas.width > 0 && input.canvas.height > 0 ? seenThrough(input.canvas, viewport) : seen;
     const { kept: keptNodes, added } = keptInSight(before, after, seen, onCanvas);
     // Still seen as it was, and all that was added in sight: the view stays.
-    const asItWas = (node: Kept): boolean => (node.whole ? inside(node.box, seen) : middleIn(node.box, node.clear ? seen : onCanvas));
+    const asItWas = (node: Kept): boolean => {
+        const frame = node.clear ? seen : onCanvas;
+        return node.whole ? inside(node.box, frame) : middleIn(node.box, frame);
+    };
     if (keptNodes.every(asItWas) && added.every(box => inside(box, seen))) {
         return undefined;
     }
