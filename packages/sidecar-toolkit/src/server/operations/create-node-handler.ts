@@ -884,9 +884,15 @@ export class CreateNodeOperationHandler extends OperationHandler {
         return [defaultRoot];
     }
 
+    /**
+     * By product too: discovery reads the source with the product's own
+     * decorator variants, so two products scanning one folder (two Python
+     * products in one workspace) find different types there, and the cache
+     * is shared by every product the module serves.
+     */
     private projectTypeCacheKey(scanRoots: string[], requestedKind: WorkflowTypeKind): string {
         const normalizedRoots = scanRoots.map(root => path.resolve(root)).sort();
-        return `${requestedKind}::${normalizedRoots.join('::')}`;
+        return `${this.sidecar.settingsNamespace()}::${requestedKind}::${normalizedRoots.join('::')}`;
     }
 
     private typeListCacheKey(sourceUri: string, requestedKind: WorkflowTypeKind): string {

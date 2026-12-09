@@ -390,9 +390,14 @@ export async function activateGlspIntegration(
     console.log('[Workflow GLSP] Creating GLSP server...');
 
     // Lazy import to avoid loading modules at extension activation time
-    const { createWorkflowGlspVscodeServer, disposeElkServers, flushLayoutPersistence } = await import('@dialogram/diagram-server');
+    const { createWorkflowGlspVscodeServer, disposeElkServers, disposeGraphDiagnostics, flushLayoutPersistence } = await import('@dialogram/diagram-server');
+    // What this activation starts in the process is its own: its ELK servers,
+    // its layout saves, its Problems collection. Another product activated on
+    // the same platform module keeps its own when this one ends.
+    const owner = { activation: profile.key };
+    const diagnosticCollection = `${profile.key}-graph`;
     // A layout change made just before the window closes is still on its debounce timer.
-    context.subscriptions.push({ dispose: () => void flushLayoutPersistence() });
+    context.subscriptions.push({ dispose: () => void flushLayoutPersistence(owner) });
 
     // GLSP-MCP opt-in gate. When on, load the MCP DI modules (bridging the profile's
     // read-only chat tools into diagram-scope MCP tools) AND send the wire-level
@@ -442,7 +447,7 @@ export async function activateGlspIntegration(
         console.warn(`[dialogram] ${profile.settingsNamespace}.${former} is read while ${profile.settingsNamespace}.${key} is not set; it is deprecated, use ${profile.settingsNamespace}.${key}`);
     }
     if (elkServer) {
-        context.subscriptions.push({ dispose: () => disposeElkServers() });
+        context.subscriptions.push({ dispose: () => disposeElkServers(owner) });
     }
 
     // Create the GLSP server (runs in the extension process). Every product
@@ -482,7 +487,9 @@ export async function activateGlspIntegration(
         loadPhaseWords: profile.loadPhaseWords,
         // The Problems panel names the product a diagnostic came from: its
         // display name, which also heads its output channels.
-        diagnosticSource: profile.displayName
+        diagnosticSource: profile.displayName,
+        diagnosticCollection,
+        owner
     });
 
     // Start the server
@@ -1143,6 +1150,10 @@ export async function activateGlspIntegration(
         log: message => console.warn(message)
     });
     editorProvider.outlineHost = outline;
+
+    // The product's Problems collection goes when it ends: last among what
+    // the activation registered, after the editors that load into it.
+    context.subscriptions.push({ dispose: () => disposeGraphDiagnostics(diagnosticCollection) });
 
     // Composite disposable for cleanup, kept internal to the handle below.
     const disposable = vscode.Disposable.from(

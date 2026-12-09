@@ -829,6 +829,41 @@ describe('the ELK factory a diagram server gets', () => {
         expect(sharedElkServerProcess(options)).not.toBe(sharedElkServerProcess({ ...options, javaOpts: '-Xmx4g' }));
         disposeElkServers();
     });
+
+    it('stops, when an activation ends, the processes only it used, not those of another product', () => {
+        const first = {};
+        const second = {};
+        const own = { engine: 'auto' as const, jar: '/first.jar' };
+        const shared = { engine: 'auto' as const, jar: '/shared.jar' };
+        const other = { engine: 'auto' as const, jar: '/second.jar' };
+        const ownProcess = sharedElkServerProcess(own, first);
+        const sharedProcess = sharedElkServerProcess(shared, first);
+        expect(sharedElkServerProcess(shared, second)).toBe(sharedProcess);
+        const otherProcess = sharedElkServerProcess(other, second);
+        const ownerless = sharedElkServerProcess({ engine: 'auto', jar: '/no-owner.jar' });
+        // Asked for without an owner, then by an activation that ends: the first caller still uses it.
+        const alsoOwnerless = sharedElkServerProcess({ engine: 'auto', jar: '/both.jar' });
+        expect(sharedElkServerProcess({ engine: 'auto', jar: '/both.jar' }, second)).toBe(alsoOwnerless);
+        const stopped = new Set<unknown>();
+        for (const process of [ownProcess, sharedProcess, otherProcess, ownerless, alsoOwnerless]) {
+            vi.spyOn(process, 'dispose').mockImplementation(() => void stopped.add(process));
+        }
+
+        disposeElkServers(first);
+        expect([...stopped]).toEqual([ownProcess]);
+        // Asked for again, it is a new process.
+        const again = sharedElkServerProcess(own, first);
+        expect(again).not.toBe(ownProcess);
+
+        disposeElkServers(second);
+        expect(stopped).toEqual(new Set([ownProcess, sharedProcess, otherProcess]));
+
+        // A process a caller asked for without an owner ends only with a call that names none.
+        expect(stopped.has(alsoOwnerless)).toBe(false);
+        vi.spyOn(again, 'dispose').mockImplementation(() => void stopped.add(again));
+        disposeElkServers();
+        expect(stopped).toEqual(new Set([ownProcess, sharedProcess, otherProcess, ownerless, alsoOwnerless, again]));
+    });
 });
 
 describe('a layout that was refused', () => {

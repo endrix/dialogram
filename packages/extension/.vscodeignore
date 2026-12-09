@@ -4,3 +4,4 @@ esbuild.mjs
 tsconfig.json
 *.tsbuildinfo
 .vscodeignore
+**/*.map

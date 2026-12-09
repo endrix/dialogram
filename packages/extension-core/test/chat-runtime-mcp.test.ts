@@ -1,7 +1,7 @@
 /**
  * GLSP-MCP wiring. When the profile opts into GLSP-MCP and surfaces a loopback
  * URL, the chat runtime hands opencode the GLSP-MCP http descriptor, gated by the
- * per-user `<ns>.chat.useGlspMcp` rollback setting. Post-0.6.0 cutover there is no
+ * per-user `useGlspMcp` rollback setting (`<ns>.chat`, else `dialogram.chat`). Post-0.6.0 cutover there is no
  * legacy stdio path: `mcpServersProvider` only ever yields http descriptors
  * (GLSP-MCP + in-process registry), never a `command`/`args` (stdio) descriptor.
  */
@@ -61,9 +61,9 @@ describe('ChatRuntime GLSP-MCP parallel-run', () => {
         runtime.dispose();
     });
 
-    it('reads the useGlspMcp rollback setting from the core dialogram.chat section', () => {
+    it('falls back to the useGlspMcp rollback setting of the core dialogram.chat section', () => {
         // The mock answers `false` only for the core section: a reader that
-        // asked the profile's own section instead would get the default and
+        // asked the profile's own section alone would get the default and
         // keep advertising the server.
         vi.spyOn(vscode.workspace, 'getConfiguration').mockImplementation(((section?: string) => ({
             get: (key: string, def?: unknown) => (section === 'dialogram.chat' && key === 'useGlspMcp' ? false : def)
@@ -75,6 +75,23 @@ describe('ChatRuntime GLSP-MCP parallel-run', () => {
         const servers = providerOf(runtime)('file:///a.py');
         expect(servers.some(s => s.type === 'http')).toBe(false);
         runtime.dispose();
+    });
+
+    it('reads the product\'s own useGlspMcp first, over the core one', () => {
+        // Set in both: the product's `test.chat` key decides.
+        vi.spyOn(vscode.workspace, 'getConfiguration').mockImplementation(((section?: string) => ({
+            get: (key: string, def?: unknown) => (key !== 'useGlspMcp' ? def : section === 'test.chat' ? true : section === 'dialogram.chat' ? false : def)
+        })) as any);
+        const on = makeRuntime({ glspMcpEnabled: true, mcpServerUrl: 'http://127.0.0.1:9/mcp' });
+        expect(providerOf(on)('file:///a.py').some(s => s.type === 'http' && s.url === 'http://127.0.0.1:9/mcp')).toBe(true);
+        on.dispose();
+        vi.restoreAllMocks();
+        vi.spyOn(vscode.workspace, 'getConfiguration').mockImplementation(((section?: string) => ({
+            get: (key: string, def?: unknown) => (section === 'test.chat' && key === 'useGlspMcp' ? false : def)
+        })) as any);
+        const off = makeRuntime({ glspMcpEnabled: true, mcpServerUrl: 'http://127.0.0.1:9/mcp' });
+        expect(providerOf(off)('file:///a.py').some(s => s.type === 'http' && s.url === 'http://127.0.0.1:9/mcp')).toBe(false);
+        off.dispose();
     });
 
     it('does not advertise an empty GLSP-MCP url', () => {

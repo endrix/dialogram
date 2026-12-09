@@ -44,7 +44,7 @@ import { LayoutPreview } from '../operations/layout-preview';
 import { DIAGRAM_CHAT_HOST, type DiagramChatHost } from './diagram-chat-host';
 import { OUT_OF_BAND_WRITE_SINK, type OutOfBandWriteSink } from './out-of-band-writes';
 import { LoadCancellation } from './load-cancellation';
-import { DIAGNOSTIC_SOURCE } from './graph-diagnostics';
+import { DIAGNOSTIC_COLLECTION, DIAGNOSTIC_SOURCE } from './graph-diagnostics';
 import { createElkFactory, type ElkServerOptions } from './elk-server/index';
 import { WorkflowServerLogger } from './disposed-request-logger';
 
@@ -155,6 +155,20 @@ export function createWorkflowServerModules(
          * diagnostics: the product's name. Absent, `workflow`, as before.
          */
         diagnosticSource?: string;
+        /**
+         * The name of the Problems collection the graph's diagnostics go
+         * in: one per product, so that two products on one copy of the
+         * platform never share one. Absent, `workflow-graph`, as before.
+         */
+        diagnosticCollection?: string;
+        /**
+         * The activation these servers belong to (any object, compared by
+         * identity): its ELK server processes and the debounced saves of its
+         * layout records, which `disposeElkServers(owner)` and
+         * `flushLayoutPersistence(owner)` end. Absent, they belong to no
+         * activation, and only the calls that name none end them.
+         */
+        owner?: object;
     }
 ): ServerModule[] {
     const serverModule = new ServerModule();
@@ -180,7 +194,7 @@ export function createWorkflowServerModules(
     // elkjs. With elkjs chosen it sends none, and still refuses the layout
     // elkjs would hold the host for.
     if (options?.elkServer) {
-        const elkFactory = createElkFactory(elkDefaults, options.elkServer);
+        const elkFactory = createElkFactory(elkDefaults, options.elkServer, options.owner);
         additionalModules.push(new ContainerModule((_bind, _unbind, _isBound, rebind) => {
             rebind(ElkFactory).toConstantValue(elkFactory);
         }));
@@ -216,8 +230,9 @@ export function createWorkflowServerModules(
     // (extension-core `viewOptionsStoreOf`), so a consumer module's own binding of the options
     // must not turn the record off for the sessions alone.
     const persistLayoutRecord = options?.storageOptions?.keepLayoutRecord !== false;
+    const layoutOwner = options?.owner;
     const layoutPersistenceModule = new ContainerModule((bind) => {
-        bind(LayoutPersistenceService).toConstantValue(new LayoutPersistenceService(undefined, { persist: persistLayoutRecord }));
+        bind(LayoutPersistenceService).toConstantValue(new LayoutPersistenceService(undefined, { persist: persistLayoutRecord, owner: layoutOwner }));
     });
     additionalModules.push(layoutPersistenceModule);
 
@@ -291,6 +306,7 @@ export function createWorkflowServerModules(
     const outOfBandWrites = options?.outOfBandWrites;
     const loadPhaseWords = options?.loadPhaseWords;
     const diagnosticSource = options?.diagnosticSource?.trim() || undefined;
+    const diagnosticCollection = options?.diagnosticCollection?.trim() || undefined;
     additionalModules.push(
         new ContainerModule((bind, _unbind, isBound) => {
             if (loadProgress && !isBound(LOAD_PROGRESS_SINK)) {
@@ -314,6 +330,9 @@ export function createWorkflowServerModules(
             }
             if (diagnosticSource && !isBound(DIAGNOSTIC_SOURCE)) {
                 bind(DIAGNOSTIC_SOURCE).toConstantValue(diagnosticSource);
+            }
+            if (diagnosticCollection && !isBound(DIAGNOSTIC_COLLECTION)) {
+                bind(DIAGNOSTIC_COLLECTION).toConstantValue(diagnosticCollection);
             }
         })
     );
