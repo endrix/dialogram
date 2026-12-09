@@ -37,3 +37,15 @@ export {
 export { type RunQuestion, type RunAnswer } from './cli-run-driver.js';
 
 export { type CliRunResult } from './cli-invocation.js';
+
+// Installing a product's Python tool from PyPI (pip in a terminal, the
+// product's command settings pointed at what it installed). A product's
+// own code imports it by its path, `@dialogram/sidecar-toolkit/python-tool-install-host`,
+// and bundles it: it needs no platform API, and it imports nothing but
+// `vscode`, Node and `python-tool-install.ts`. Only its types are here.
+export type {
+    PythonToolCommand,
+    PythonToolFound,
+    PythonToolInstallConfig,
+    PythonToolInstallOutcome
+} from './python-tool-install-host.js';

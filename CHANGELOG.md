@@ -19,6 +19,24 @@ platform API version.
   tells it through `DiagramRunHost.runEnded`. Both are optional and
   additive: the API stays at 0.9.0, and a product checks for the event
   before subscribing.
+- **Installing a product's Python tool from PyPI**
+  (`@dialogram/sidecar-toolkit/python-tool-install-host`,
+  `PythonToolInstaller`). It runs pip in a terminal of its own, with the
+  Python of the workspace: one picked with its Choose another Python (kept
+  for the workspace), else the interpreter the Python extension selected,
+  else `python.defaultInterpreterPath`, else `python3`. It finds what pip
+  installed in the interpreter's scripts folder or, after pip's `--user`
+  fallback, in `~/.local/bin`, and writes the product's command settings
+  (`<ns>.cliCommand`, `<ns>.sidecarCommand`, any the product names) when the
+  `PATH` does not find the installed tool, asking first when the person set
+  one. It checks the install by running the first command, tells each check
+  (`onDidCheck`), and checks again on a change of that setting, on the
+  focus, and when a terminal closes. A product gives the package spec, the
+  settings and its names; nothing else of it is in the module. A product
+  imports the module by its path and bundles it: it needs no platform API
+  and imports nothing of the platform's DI, so it works before the platform
+  is up or when the platform found has another API version.
+
 - **A product may name no workspace connectors file**
   (`AcpConnectorFiles.workspace` is optional). A product that opens files
   from anywhere, such as a viewer, declares its chat's connector with the

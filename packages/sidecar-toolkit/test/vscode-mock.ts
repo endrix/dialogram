@@ -290,3 +290,43 @@ export const commands = {
 export const resetRegisteredCommands = (): void => {
     registeredCommands.clear();
 };
+
+// Added for python-tool-install-host.test.ts: the installer tells its checks
+// through a `vscode.EventEmitter`, writes settings to a `ConfigurationTarget`,
+// and asks `vscode.extensions` for the Python extension (none here).
+export class EventEmitter<T> {
+    private readonly listeners = new Set<(value: T) => void>();
+    readonly event = (listener: (value: T) => void): { dispose(): void } => {
+        this.listeners.add(listener);
+        return { dispose: () => { this.listeners.delete(listener); } };
+    };
+    fire(value: T): void {
+        for (const listener of [...this.listeners]) {
+            listener(value);
+        }
+    }
+    dispose(): void {
+        this.listeners.clear();
+    }
+}
+
+export class Disposable {
+    constructor(private readonly onDispose: () => void) {}
+    static from(...disposables: Array<{ dispose(): unknown }>): Disposable {
+        return new Disposable(() => disposables.forEach(disposable => disposable.dispose()));
+    }
+    dispose(): void {
+        this.onDispose();
+    }
+}
+
+export enum ConfigurationTarget {
+    Global = 1,
+    Workspace = 2,
+    WorkspaceFolder = 3
+}
+
+export const extensions = {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    getExtension: (_id: string): undefined => undefined
+};
