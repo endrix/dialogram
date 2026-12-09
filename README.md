@@ -255,10 +255,16 @@ outside `getGraph` (a layout streamed in after the graph is drawn). Each
 reaches every editor open on the file; a file can have two. It also
 shows a row in the outline (`revealOutlineRow(uri, { id, group, index,
 show })`) and reads and sets a file's view options with or without a
-diagram open (`getViewOptions(uri)`, `setViewOptions(uri, changes)`).
-`loading`, `revealOutlineRow`, `getViewOptions` and `setViewOptions` are
-optional: a Dialogram older than them reports the same API version without
-them, so a product checks before calling (`handle.loading?.report(...)`).
+diagram open (`getViewOptions(uri)`, `setViewOptions(uri, changes)`). And
+it tells the end of each run the profile's run driver started
+(`onDidEndRun`: the file, the graph, `clean`, `failed` or `stopped`, the
+run's folder and, for a failure, its headline), as soon as the process has
+ended and before the message that tells the person, so a product does not
+wait for that message to be closed.
+`loading`, `revealOutlineRow`, `getViewOptions`, `setViewOptions` and
+`onDidEndRun` are optional: a Dialogram older than them reports the same API
+version without them, so a product checks before calling
+(`handle.loading?.report(...)`, `handle.onDidEndRun?.(listener)`).
 What answers one webview's message, `onWebviewMessage`'s `ctx.postToWebview`,
 goes to that editor alone.
 

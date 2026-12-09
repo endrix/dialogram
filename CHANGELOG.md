@@ -8,6 +8,17 @@ platform API version.
 
 ### Added
 
+- **The end of a run, told to the product** (`DiagramProfileHandle.onDidEndRun`).
+  It fires for each run the profile's run driver started (the run command,
+  the diagram's run button, the chat's `run_workflow`) as soon as the
+  process has ended and the diagram shows the end: the file, the graph that
+  ran, `clean`, `failed` or `stopped`, the run's folder and, for a failure,
+  its headline. Before it a product heard of a clean end only when the run
+  command returned, after the person closed "Workflow run finished.". A run
+  started outside the IDE that a diagram follows is not told. The driver
+  tells it through `DiagramRunHost.runEnded`. Both are optional and
+  additive: the API stays at 0.9.0, and a product checks for the event
+  before subscribing.
 - **A product may name no workspace connectors file**
   (`AcpConnectorFiles.workspace` is optional). A product that opens files
   from anywhere, such as a viewer, declares its chat's connector with the

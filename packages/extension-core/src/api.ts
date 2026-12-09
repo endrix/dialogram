@@ -326,6 +326,31 @@ export interface DiagramRunHost {
    *  `choice` is the button pressed, absent when declined; `undefined` when no
    *  chat can ask there. */
   confirmInChat?(confirm: DiagramChatConfirm, sourceUri: string): Promise<DiagramChatConfirmAnswer | undefined>;
+  /** Tells the platform that a run the driver started has ended, as soon as
+   *  it has, before the driver says so to the person: what
+   *  {@link DiagramProfileHandle.onDidEndRun} tells the product. Absent on a
+   *  platform older than this; a driver calls it as `host.runEnded?.(end)`. */
+  runEnded?(end: DiagramRunEnd): void;
+}
+
+/**
+ * How a run ended (see {@link DiagramProfileHandle.onDidEndRun}): a run the
+ * driver started, from the run command, the diagram's run button or the
+ * chat. A run started outside the IDE, which a diagram may follow, is not
+ * told.
+ */
+export interface DiagramRunEnd {
+  /** The file of the diagram the run was started on, as `vscode.Uri.toString()` spells it. */
+  sourceUri: string;
+  /** The graph of the file that ran, when the run named one. */
+  scope?: string;
+  /** `clean`: the process ended with 0. `failed`: with another code.
+   *  `stopped`: the person stopped it. */
+  outcome: "clean" | "failed" | "stopped";
+  /** The folder the run wrote, when the driver found it. */
+  runDir?: string;
+  /** What went wrong, in a line, for a failed run. */
+  headline?: string;
 }
 
 /** A confirmation the platform puts to the person in a diagram's chat (see `DiagramRunHost.confirmInChat`). */
@@ -970,6 +995,17 @@ export interface DiagramProfileHandle extends vscode.Disposable {
     uri: string | vscode.Uri,
     changes: ViewOptionChange | ViewOptionChange[],
   ): Promise<ViewOptionGroup[]>;
+  /**
+   * Fires when a run the profile's run driver started has ended: clean,
+   * failed or stopped (see {@link DiagramRunEnd}). It fires as soon as the
+   * process has ended and the diagram shows the end, before the message
+   * that tells the person, so a product does not wait for that message to
+   * be closed. Never fires for a profile without a run driver.
+   *
+   * Absent on a Dialogram older than this, which reports the same API
+   * version: subscribe as `handle.onDidEndRun?.(listener)`.
+   */
+  onDidEndRun?: vscode.Event<DiagramRunEnd>;
 }
 
 /** A `{ type, data }` message exchanged with a consumer-owned chat webview. */

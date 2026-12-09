@@ -53,7 +53,7 @@ import { readMcpServerUrl } from './mcp-server-url';
 import { composeStorageRuntimeOptions } from './profile-storage-options';
 import { elkServerOptionsOf, formerElkServerKeysInUse, isSetIn } from './profile-elk-server-options';
 import { openReference } from './open-reference-host';
-import { type DiagramChatConfirm, type DiagramChatConfirmAnswer, type DiagramChatTask, type DiagramProfile, type DiagramRunAnswer, type DiagramRunHost, type DiagramRunQuestion } from '../../api';
+import { type DiagramChatConfirm, type DiagramChatConfirmAnswer, type DiagramChatTask, type DiagramProfile, type DiagramRunAnswer, type DiagramRunEnd, type DiagramRunHost, type DiagramRunQuestion } from '../../api';
 import {
     inPlace, isSerializedRange, openColumnFor, openWithArguments, parseSerializedRangeArg, parseShowOptionsArg, plainOpenOptions,
     registerDiagramViewType, serializedRangeToVscodeRange
@@ -288,6 +288,8 @@ interface GlspActivationState {
     chatConfirmHandler?: ChatConfirmHandler;
     /** See {@link GlspIntegrationHandle.setDiagramChatHost}. */
     diagramChatHost?: DocumentChatHost;
+    /** What the run driver tells as each of its runs ends: {@link GlspIntegrationHandle.onDidEndRun}. */
+    runEnds: vscode.EventEmitter<DiagramRunEnd>;
     context: vscode.ExtensionContext;
     profile: DiagramProfile;
     // Transient cross-file drill-down handoff, scoped to this activation (per profile instance).
@@ -341,6 +343,8 @@ export interface GlspIntegrationHandle extends vscode.Disposable {
     setDiagramChatHost(host: DocumentChatHost | undefined): void;
     /** The reader's view options, per file: what the profile handle reads and sets. */
     viewOptions: ViewOptionsHost;
+    /** Each end of a run the profile's run driver started: what the profile handle tells. */
+    onDidEndRun: vscode.Event<DiagramRunEnd>;
 }
 
 export type RunQuestionHandler = (question: DiagramRunQuestion, sourceUri: string) => Promise<DiagramRunAnswer | undefined>;
@@ -370,6 +374,7 @@ export async function activateGlspIntegration(
     const state: GlspActivationState = {
         context,
         profile,
+        runEnds: new vscode.EventEmitter<DiagramRunEnd>(),
         pendingNetworkBySourceUri: new Map(),
         pendingNavTrailBySourceUri: new Map(),
         pendingRunIdBySourceUri: new Map(),
@@ -1142,6 +1147,7 @@ export async function activateGlspIntegration(
     // Composite disposable for cleanup, kept internal to the handle below.
     const disposable = vscode.Disposable.from(
         editorProviderDisposable,
+        state.runEnds,
         glspVscodeConnector,
         executionOverlaySubscription,
         executionStatesSubscription,
@@ -1167,6 +1173,7 @@ export async function activateGlspIntegration(
             state.diagramChatHost = host;
         },
         viewOptions,
+        onDidEndRun: state.runEnds.event,
         dispose: () => disposable.dispose()
     };
 }
@@ -1685,6 +1692,14 @@ function registerCalDiagramCommands(
                 : {}),
             requestRefresh: requestRunRefresh,
             output: runOutput,
+            // A listener that throws does not stop the driver's run from ending.
+            runEnded: (end) => {
+                try {
+                    state.runEnds.fire(end);
+                } catch (error) {
+                    runOutput.appendLine(`[run end] a listener failed: ${error instanceof Error ? error.message : String(error)}`);
+                }
+            },
             useLiveOverlaySignatureSource: (source) => {
                 editorProvider.setLiveOverlaySignatureSource(source);
                 context.subscriptions.push({ dispose: () => editorProvider.setLiveOverlaySignatureSource(undefined) });

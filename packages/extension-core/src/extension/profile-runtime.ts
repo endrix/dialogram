@@ -139,6 +139,8 @@ export async function activateProfileRuntime(
     // The reader's view options, held by the host per file.
     getViewOptions: (uri) => glsp.viewOptions.get(uriString(uri)),
     setViewOptions: (uri, changes) => glsp.viewOptions.set(uriString(uri), changes),
+    // The ends of the runs the profile's run driver starts (`DiagramRunHost.runEnded`).
+    onDidEndRun: glsp.onDidEndRun,
   };
 }
 

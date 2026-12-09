@@ -250,6 +250,21 @@ export interface CliRunDriverHost {
      *  `sourceUri` (`choices` as buttons): the button pressed, none when
      *  declined, `undefined` when no chat can ask -- then a VS Code prompt does. */
     confirmInChat?(confirm: { title: string; text: string; choices: string[] }, sourceUri: string): Promise<{ choice?: string } | undefined>;
+    /** Told as soon as a run this driver started has ended, before the person
+     *  is told: the platform's `DiagramRunHost.runEnded`, which products hear
+     *  on their profile handle. Optional: a platform older than it has none. */
+    runEnded?(end: RunEndNotice): void;
+}
+
+/** How a run ended, for the platform: the structural twin of its `DiagramRunEnd`. */
+export interface RunEndNotice {
+    /** The file of the diagram the run was started on (`vscode.Uri.toString()`). */
+    sourceUri: string;
+    /** The graph of the file that ran, when the run named one. */
+    scope?: string;
+    outcome: 'clean' | 'failed' | 'stopped';
+    runDir?: string;
+    headline?: string;
 }
 
 /** Subscription handle returned by the driver's live-overlay APIs. */
@@ -1077,9 +1092,23 @@ export class CliRunDriver {
         }
     }
 
-    private tellRunEnd(end: RunEnd): void {
+    /** Tells the chat's waits, and the platform, how the run of `run` ended. */
+    private tellRunEnd(end: RunEnd, run: { sourceUri: vscode.Uri; workflowName?: string }): void {
         for (const listener of [...this.runEndListeners]) {
             listener(end);
+        }
+        if (this.host.runEnded) {
+            try {
+                this.host.runEnded({
+                    sourceUri: run.sourceUri.toString(),
+                    ...(run.workflowName ? { scope: run.workflowName } : {}),
+                    outcome: end.kind,
+                    ...(end.kind !== 'stopped' && end.runDir ? { runDir: end.runDir } : {}),
+                    ...(end.kind === 'failed' ? { headline: end.headline } : {})
+                });
+            } catch {
+                // What a product does with the end is its own; the run has ended all the same.
+            }
         }
     }
 
@@ -1641,7 +1670,7 @@ export class CliRunDriver {
         stopStream();
 
         if (stopRequested) {
-            this.tellRunEnd({ kind: 'stopped' });
+            this.tellRunEnd({ kind: 'stopped' }, { sourceUri, workflowName });
             vscode.window.showInformationMessage('Workflow run canceled.');
             return { ok: false, canceled: true };
         }
@@ -1662,7 +1691,7 @@ export class CliRunDriver {
                 this.failedRuns.set(sourceUri.fsPath, { sourceUri, workflowName, runDir, failure });
                 this.lastFailedFile = sourceUri.fsPath;
             }
-            this.tellRunEnd({ kind: 'failed', headline: failureHeadline(failure, exitCode), runDir });
+            this.tellRunEnd({ kind: 'failed', headline: failureHeadline(failure, exitCode), runDir }, { sourceUri, workflowName });
             void this.reportFailure({ sourceUri, workflowName, failure, exitCode, stderrTail, runDir, output });
             return { error: failureHeadline(failure, exitCode) };
         }
@@ -1678,11 +1707,11 @@ export class CliRunDriver {
             startedAfterMs: runStartedAtMs,
             workflowName
         });
-        if (this.runEndListeners.size > 0) {
+        if (this.runEndListeners.size > 0 || this.host.runEnded) {
             this.tellRunEnd({
                 kind: 'clean',
                 runDir: await this.findLatestRunDir({ baseOutDir: runOutDir, sourcePath: sourceUri.fsPath, startedAfterMs: runStartedAtMs, workflowName })
-            });
+            }, { sourceUri, workflowName });
         }
 
         if (queueTracePath) {

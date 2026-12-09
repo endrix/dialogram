@@ -829,7 +829,9 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             // "Fix with AI" on a failed run: a task for the diagram's chat.
             startChatTask: host.startChatTask ? (task, sourceUri) => host.startChatTask!(task, sourceUri) : undefined,
             // Resuming the run the chat fixed: confirmed in that chat.
-            confirmInChat: host.confirmInChat ? (confirm, sourceUri) => host.confirmInChat!(confirm, sourceUri) : undefined
+            confirmInChat: host.confirmInChat ? (confirm, sourceUri) => host.confirmInChat!(confirm, sourceUri) : undefined,
+            // The end of each run, for the product's profile handle (`onDidEndRun`).
+            runEnded: host.runEnded ? (end) => host.runEnded!(end) : undefined
         });
         driver.registerCommands(context);
         host.useLiveOverlaySignatureSource({

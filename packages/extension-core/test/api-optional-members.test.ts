@@ -37,6 +37,11 @@ const PRODUCT_FILES: Record<string, string> = {
                 const groups = await handle.getViewOptions(uri);
                 await handle.setViewOptions(uri, { group: groups[0].id, all: true });
             }
+            const ends = handle.onDidEndRun?.(end => {
+                const clean: boolean = end.outcome === 'clean' && end.sourceUri === uri;
+                void clean;
+            });
+            ends?.dispose();
         }
     `,
     // \`watch\` with \`affects\` and the default globs.
