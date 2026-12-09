@@ -55,6 +55,8 @@ export class AgentDispatchCreateNodesMcpToolHandler extends CreateNodesMcpToolHa
         'as args.source/args.target "nodeName.portName" to connect the node without any query-elements ' +
         'dump. With `args.createType: true`, a type the file does not have (none of that name defined ' +
         'or imported) is created first, as the palette\'s "Create new…" does, in the same undoable edit. ' +
+        'A node kind that offers choices for a new type (templates, say) takes the args of one, such as ' +
+        '`args.template`; a call without the type is told them. ' +
         'This operation modifies the source and is undoable via the editor.';
 
     // The stock handler declares CreateNodesOutputSchema and derives `createdNodes` from a

@@ -104,7 +104,33 @@ export interface CreateNodeVariantChoice {
     /** Arguments this answer contributes to `createTaskType`. */
     args?: Record<string, string>;
     followUp?: CreateNodeVariantFollowUp;
+    /**
+     * The class name a new type made with this answer is offered under
+     * (`choicesInTypePick`), made unique in the file (`Critic2`).
+     */
+    typeName?: string;
 }
+
+/**
+ * Where a variant's choices beyond its own come from: a sidecar query (bare
+ * op name) whose `diagnostic.choices` are offered after `choices`, each in
+ * the shape of a {@link CreateNodeVariantChoice} without `followUp`.
+ */
+export interface CreateNodeVariantChoicesQuery {
+    op: string;
+    args?: Record<string, unknown>;
+}
+
+/**
+ * What the profile assembler understands beyond the API version, so a
+ * product can test for it before it declares something an older platform
+ * would misread (`SidecarDialogramApi.createNodeFeatures`).
+ *
+ * - `variantChoices`: `CreateNodeVariant.choicesOp` and `choicesInTypePick`,
+ *   `CreateNodeVariantChoice.typeName`, and the arguments of a variant on an
+ *   agent's create with `createType` (`args.<name>` of a choice).
+ */
+export const CREATE_NODE_FEATURES: readonly string[] = ['variantChoices'];
 
 /**
  * One thing the sidecar found that a node can be made from.
@@ -165,6 +191,23 @@ export interface CreateNodeVariant {
     /** The question that picks between the choices. */
     prompt: string;
     choices: CreateNodeVariantChoice[];
+    /**
+     * More choices, asked of the sidecar each time the wizard opens and
+     * offered after `choices`. One with the same `args` as a choice of
+     * `choices` takes its place. When the sidecar does not list the op, or
+     * its answer fails, `choices` alone are offered.
+     */
+    choicesOp?: CreateNodeVariantChoicesQuery;
+    /**
+     * Offer each choice as a "new" row of the type pick (`$(add) <label>`),
+     * in place of one "Create new…" row and the question after the class
+     * name. Choosing a row decides the choice, and the class name box holds
+     * its `typeName`, made unique. With no choice to offer, the one "Create
+     * new…" row stays. An agent names the choice by its arguments
+     * (`args.<name>`), and one that matches no choice is refused with the
+     * list.
+     */
+    choicesInTypePick?: boolean;
     /**
      * Pick the node from what the sidecar finds, in place of the type list
      * and the choices (leave `choices` empty).

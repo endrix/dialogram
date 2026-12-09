@@ -8,6 +8,28 @@ platform API version.
 
 ### Added
 
+- **Choices of a variant from the sidecar, as the new rows of the type
+  pick** (`CreateNodeVariant.choicesOp`, `choicesInTypePick`,
+  `CreateNodeVariantChoice.typeName`). A variant may ask the sidecar for
+  more choices (`choicesOp`, the bare name of a query and its args), which
+  answers them in `diagnostic.choices` in the shape of a choice without a
+  follow-up. They are offered after its own, and one with the same `args`
+  takes the place of its own. A sidecar that does not list the query, or
+  fails it, leaves the choices as declared. With `choicesInTypePick`, each
+  choice is a "new" row of the first question (`$(add) <label>`, under a
+  "New <kind>" separator) beside the types that exist, in place of one
+  "Create new…" row and a question after the class name. The name box then
+  holds the `typeName` of the choice, made unique among the types listed
+  and the names the file defines (`Critic2`). An agent's create with
+  `args.createType` now makes the type of a variant too (it was refused for
+  any variant), with the arguments of the choice it names (`args.template`,
+  say). With `choicesInTypePick`, arguments that match no choice are refused
+  with the list, and a create without `args.type` names the choices as
+  well as the types. `create-task-type` takes an optional `template`, sent
+  to the sidecar's `createTaskType` only when given. All of it is optional
+  and additive: the API stays at 0.9.0, and the API object lists what its
+  assembler understands in `createNodeFeatures` (`variantChoices`), so a
+  product declares such a variant only on a platform that shows it.
 - **The end of a run, told to the product** (`DiagramProfileHandle.onDidEndRun`).
   It fires for each run the profile's run driver started (the run command,
   the diagram's run button, the chat's `run_workflow`) as soon as the

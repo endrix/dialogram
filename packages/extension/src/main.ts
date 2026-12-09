@@ -32,6 +32,8 @@ import {
  */
 interface SidecarAssemblyApi {
     createSidecarDiagramProfile(input: Record<string, unknown>): DiagramProfile;
+    /** What the assembler understands beyond the API version (the toolkit's `CREATE_NODE_FEATURES`). */
+    readonly createNodeFeatures: readonly string[];
 }
 
 interface PlatformModule {
@@ -44,6 +46,7 @@ interface PlatformModule {
     // DI-decorated classes share this bundle's inversify/Symbol realm — the
     // whole point of the cross-bundle DI identity fix. See platform-entry.ts.
     createSidecarDiagramProfile(input: Record<string, unknown>): DiagramProfile;
+    readonly CREATE_NODE_FEATURES?: readonly string[];
 }
 
 export function activate(context: vscode.ExtensionContext): DialogramApi & SidecarAssemblyApi {
@@ -60,6 +63,9 @@ export function activate(context: vscode.ExtensionContext): DialogramApi & Sidec
         // built and later resolved in the SAME realm (platform.cjs). Consumers
         // pass only a plain data literal across the API boundary.
         createSidecarDiagramProfile: (input) => platform.createSidecarDiagramProfile(input),
+        // Additive and optional on the consumer side: a product tests for a
+        // feature before it declares what an older platform would misread.
+        createNodeFeatures: [...(platform.CREATE_NODE_FEATURES ?? [])],
         activateDiagramProfile: async (consumerContext, profile) => {
             // The cross-extension platform API must reject build-time-library-only fields:
             // a consumer's GLSP DiagramModule would resolve in this bundle's foreign realm.

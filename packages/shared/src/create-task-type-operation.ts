@@ -14,8 +14,10 @@ import type { Action } from '@eclipse-glsp/server';
  *
  * The Python sidecar signature is `create_task_type(*, kind, name)`. The operation
  * carries the type name and, optionally, its kind (`typeKind`, a word of the
- * product's: the decorator name for wfpy); without one the handler asks for the
- * neutral task kind, as it always did.
+ * product's: the decorator name for a decorator-based language); without one
+ * the handler asks for the neutral task kind, as it always did. A `template`
+ * names what the source offers to copy the type from, and is sent only when
+ * given, so a source that offers none is asked as before.
  */
 export namespace CreateTaskTypeOperation {
     export const KIND = 'dialogram.createTaskType';
@@ -25,10 +27,17 @@ export namespace CreateTaskTypeOperation {
         name: string;
         /** The kind of type to make (`agent`, `viewer`, `workflow`, …); the task kind when absent. */
         typeKind?: string;
+        /** A template the source offers to make the type from, by its id; the source's default when absent. */
+        template?: string;
     }
 
-    export function create(args: { name: string; typeKind?: string }): Operation {
-        return { kind: KIND, name: args.name, ...(args.typeKind ? { typeKind: args.typeKind } : {}) };
+    export function create(args: { name: string; typeKind?: string; template?: string }): Operation {
+        return {
+            kind: KIND,
+            name: args.name,
+            ...(args.typeKind ? { typeKind: args.typeKind } : {}),
+            ...(args.template ? { template: args.template } : {})
+        };
     }
 
     export function is(action: unknown): action is Operation {
