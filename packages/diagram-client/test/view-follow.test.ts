@@ -186,6 +186,39 @@ describe('where the view follows to', () => {
         // Exactly as far as it takes: the drawing fills the width, margins kept.
         expect(followed.zoom).toBeCloseTo((800 - 2 * MARGIN) / (1080 - 20));
         expect(['in', 'a', 'b', 'c', 'out'].every(id => inView(after, id, followed))).toBe(true);
+        // And it is centred: as much room above it as below.
+        expect((onCanvas(after, 'a', followed).top + onCanvas(after, 'b', followed).bottom) / 2).toBeCloseTo(300);
+        expect(onCanvas(after, 'in', followed).left).toBeCloseTo(MARGIN);
+    });
+
+    it('centres what it keeps in sight in the free area when it zooms out, not against the side it was', () => {
+        // The chat card covers the bottom: the area seen is the top 400 px.
+        // The reader saw `a` and `b` at the left; an edit adds `c` far under them.
+        const area = { x: 0, y: 0, width: 800, height: 400 };
+        const before = model({ a: [100, 100], b: [100, 250] });
+        const after = model({ a: [100, 100], b: [100, 250], c: [100, 600] }, [['b', 'c']]);
+        const followed = follow(before, after, view(1), area)!;
+        expect(followed.zoom).toBeCloseTo((400 - 2 * MARGIN) / (660 - 100));
+        expect(['a', 'b', 'c'].every(id => inView(after, id, followed, area))).toBe(true);
+        // In the middle of the area, both ways: the shortest move left it at the left.
+        const a = onCanvas(after, 'a', followed);
+        const c = onCanvas(after, 'c', followed);
+        expect((a.left + a.right) / 2).toBeCloseTo(400);
+        expect((a.top + c.bottom) / 2).toBeCloseTo(200);
+    });
+
+    it('centres in an area that does not start at the corner of the canvas', () => {
+        // The outline covers the left: the area seen is right of it.
+        const area = { x: 200, y: 0, width: 600, height: 600 };
+        const before = model({ a: [300, 100], b: [500, 100] });
+        const after = model({ a: [300, 100], b: [500, 100], c: [1000, 300] }, [['b', 'c']]);
+        const followed = follow(before, after, view(1), area)!;
+        expect(followed.zoom).toBeLessThan(1);
+        const a = onCanvas(after, 'a', followed);
+        const c = onCanvas(after, 'c', followed);
+        expect(a.left).toBeCloseTo(200 + MARGIN);
+        expect(c.right).toBeCloseTo(800 - MARGIN);
+        expect((a.top + c.bottom) / 2).toBeCloseTo(300);
     });
 
     it('never zooms in', () => {
@@ -204,6 +237,9 @@ describe('where the view follows to', () => {
         const followed = follow(before, after, view(1))!;
         expect(inView(after, 'a', followed) && inView(after, 'b', followed)).toBe(true);
         expect(followed.zoom).toBeCloseTo((600 - 2 * MARGIN) / (960 - 100));
+        // Zoomed out: in the middle across, not where the zoom left it.
+        const a = onCanvas(after, 'a', followed);
+        expect((a.left + a.right) / 2).toBeCloseTo(400);
     });
 
     it('brings in the far end of a new edge alone when both would take a zoom below the names', () => {
@@ -229,9 +265,20 @@ describe('where the view follows to', () => {
         const after = model({ a: [0, 100], b: [3000, 100], c: [6000, 100] });
         const followed = follow(before, after, view(1))!;
         expect(followed.zoom).toBe(NAME_ZOOM);
-        // `b`, in the middle, is in the middle of the canvas.
+        // `b`, in the middle, is in the middle of the canvas, both ways.
         const at = onCanvas(after, 'b', followed);
         expect((at.left + at.right) / 2).toBeCloseTo(400);
+        expect((at.top + at.bottom) / 2).toBeCloseTo(300);
+    });
+
+    it('keeps the shortest pan when the view is at the names’ zoom already', () => {
+        // No zoom out, so no centring either: the far end of the new edge comes in at the edge.
+        const before = model({ a: [100, 100], b: [3000, 100] });
+        const after = model({ a: [100, 100], b: [3000, 100] }, [['a', 'b']]);
+        const followed = follow(before, after, view(NAME_ZOOM))!;
+        expect(followed.zoom).toBe(NAME_ZOOM);
+        expect(followed.scroll.y).toBe(0);
+        expect(onCanvas(after, 'b', followed).right).toBeCloseTo(800 - MARGIN);
     });
 
     it('zooms out no further than the zoom the names are drawn at: past it, what was added comes in alone', () => {
