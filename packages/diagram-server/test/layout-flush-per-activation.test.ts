@@ -39,18 +39,23 @@ const written = async (service: LayoutPersistenceService, source: string): Promi
     fs.access(service.getLayoutFilePath(source)).then(() => true, () => false);
 
 describe('the layout saves an ending activation writes', () => {
-    it('are its own, and every one without an owner named', async () => {
+    it('are its own and those of no owner, and every one without an owner named', async () => {
         const first = {};
         const second = {};
         const mine = serviceOf(first);
         const theirs = serviceOf(second);
+        const nobodys = serviceOf();
         const a = await file('a.py');
         const b = await file('b.py');
+        const c = await file('c.py');
         mine.saveLayout(a, 'main', new Map([['n', { x: 1, y: 2 }]]));
         theirs.saveLayout(b, 'main', new Map([['n', { x: 3, y: 4 }]]));
+        nobodys.saveLayout(c, 'main', new Map([['n', { x: 5, y: 6 }]]));
 
         await flushLayoutPersistence(first);
         expect(await written(mine, a)).toBe(true);
+        // A service made without an owner may be the ending activation's own.
+        expect(await written(nobodys, c)).toBe(true);
         expect(await written(theirs, b)).toBe(false);
         expect((await mine.loadLayout(a, 'main'))?.get('n')).toEqual({ x: 1, y: 2 });
 

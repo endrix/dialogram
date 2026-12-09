@@ -389,13 +389,17 @@ platform API version.
   - Its Java ELK servers: a product that ends stops the processes only it
     used. Before, any product that ended stopped the ELK servers of every
     product (`disposeElkServers(owner)`; without an owner, all, as before).
-  - Its pending layout saves: a product that ends writes its own, not those
-    of every product (`flushLayoutPersistence(owner)`).
+    A process a caller asked for without an owner stops only with that
+    call, since that caller may still use it.
+  - Its pending layout saves: a product that ends writes its own and those
+    of services made without an owner, not those of every product
+    (`flushLayoutPersistence(owner)`).
   - Its Problems collection: `<key>-graph`, made per product and taken away
     when the product ends, instead of one `workflow-graph` for all
     (`createWorkflowGlspVscodeServer({ diagnosticCollection })`; absent,
     `workflow-graph`). A product with a copy of the platform of its own
-    made a second `workflow-graph`, which VS Code warns about.
+    made a second `workflow-graph`, which VS Code warns about. A product
+    that makes its diagram server itself names its own collection.
   - The types the create-node picker finds in the files of a project: two
     products that read one folder (two Python products in one workspace)
     no longer get the list the other read first.

@@ -24,40 +24,44 @@ export {
 export { ElkServerTimeoutError, layoutOnServer } from './elk-server-client';
 
 /**
- * Each process, with the activations that asked for it (`owner`). Several
+ * Each process, with the activations that asked for it (`owners`), and
+ * whether a caller asked for it without naming one (`unowned`). Several
  * products can run on one copy of this module: a product that ends stops the
  * processes only it used, not those of the products still running.
  */
-const processes = new Map<string, { server: ElkServerProcess; owners: Set<object> }>();
+const processes = new Map<string, { server: ElkServerProcess; owners: Set<object>; unowned: boolean }>();
 
 /**
  * The shared process for this jar and JVM. `owner` is the activation that
  * asks for it (any object, compared by identity): {@link disposeElkServers}
- * with that owner lets it go. A process no owner asked for is stopped only by
- * {@link disposeElkServers} with none.
+ * with that owner lets it go. A process a caller asked for without an owner
+ * is stopped only by {@link disposeElkServers} with none, whoever else asked
+ * for it: that caller may still use it.
  */
 export function sharedElkServerProcess(options: ElkServerOptions, owner?: object): ElkServerProcess {
     const key = JSON.stringify([options.jar, options.javaPath ?? '', options.javaOpts ?? '']);
     let entry = processes.get(key);
     if (!entry) {
-        entry = { server: new ElkServerProcess(options), owners: new Set() };
+        entry = { server: new ElkServerProcess(options), owners: new Set(), unowned: false };
         processes.set(key, entry);
     }
     if (owner) {
         entry.owners.add(owner);
+    } else {
+        entry.unowned = true;
     }
     return entry.server;
 }
 
 /**
  * Stop the ELK servers of an activation that ends: each process `owner`
- * asked for, once no other owner still holds it. Without an owner, every
- * process this extension host started.
+ * asked for, once no other owner holds it and no caller without an owner
+ * asked for it. Without an owner, every process this extension host started.
  */
 export function disposeElkServers(owner?: object): void {
     for (const [key, entry] of processes) {
         if (owner) {
-            if (!entry.owners.delete(owner) || entry.owners.size > 0) {
+            if (!entry.owners.delete(owner) || entry.owners.size > 0 || entry.unowned) {
                 continue;
             }
         }

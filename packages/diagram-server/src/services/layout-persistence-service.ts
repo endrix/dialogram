@@ -234,10 +234,13 @@ const liveServices = new Set<LayoutPersistenceService>();
 /**
  * Write out every save still waiting on a debounce timer: in the sessions of
  * `owner`, the activation that ends (the services made with that `owner`),
- * or, without one, in every session of the process.
+ * and of every service made without an owner (one a product's module binds
+ * itself, say), which may be that activation's too; or, without an owner,
+ * in every session of the process. The services of another owner keep
+ * their saves on their timers.
  */
 export async function flushLayoutPersistence(owner?: object): Promise<void> {
-    const services = Array.from(liveServices).filter(service => !owner || service.owner === owner);
+    const services = Array.from(liveServices).filter(service => !owner || service.owner === owner || service.owner === undefined);
     await Promise.all(services.map(service => service.flush()));
 }
 

@@ -398,7 +398,6 @@ export async function activateGlspIntegration(
     const diagnosticCollection = `${profile.key}-graph`;
     // A layout change made just before the window closes is still on its debounce timer.
     context.subscriptions.push({ dispose: () => void flushLayoutPersistence(owner) });
-    context.subscriptions.push({ dispose: () => disposeGraphDiagnostics(diagnosticCollection) });
 
     // GLSP-MCP opt-in gate. When on, load the MCP DI modules (bridging the profile's
     // read-only chat tools into diagram-scope MCP tools) AND send the wire-level
@@ -1151,6 +1150,10 @@ export async function activateGlspIntegration(
         log: message => console.warn(message)
     });
     editorProvider.outlineHost = outline;
+
+    // The product's Problems collection goes when it ends: last among what
+    // the activation registered, after the editors that load into it.
+    context.subscriptions.push({ dispose: () => disposeGraphDiagnostics(diagnosticCollection) });
 
     // Composite disposable for cleanup, kept internal to the handle below.
     const disposable = vscode.Disposable.from(
