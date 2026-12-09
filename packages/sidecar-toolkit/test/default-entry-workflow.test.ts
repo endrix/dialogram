@@ -194,11 +194,26 @@ const AS_THE_RUNTIME_COUNTS: Array<[string, string, string[]]> = [
     ["a nested function's parameter", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    def inner(helper):\n        return helper()\n", ["helper", "main"]],
     ["a method parameter of a class inside", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    class K:\n        def m(self, helper):\n            return helper()\n", ["helper", "main"]],
     ["a string right after a keyword", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    return'x(' if helper() else 1\n", ["main"]],
-    ["a name an inner function binds nonlocal", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    def inner():\n        nonlocal helper\n        helper = 1\n    helper()\n", ["helper", "main"]],
+    ["a name an inner function binds nonlocal", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    def inner():\n        nonlocal helper\n        helper = 1\n    helper()\n", ["main"]],
     ["a name a case pattern captures", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    match x:\n        case helper:\n            helper()\n", ["helper", "main"]],
     ["a class pattern's keyword is no capture", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    match x:\n        case Point(helper=1):\n            helper()\n", ["main"]],
     ["a guard is no capture", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    match x:\n        case [a] if helper():\n            pass\n", ["main"]],
-    ["match as a variable", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    match = helper()\n", ["main"]]
+    ["match as a variable", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    match = helper()\n", ["main"]],
+    ["a comprehension's own name, beside a call of the module's", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main(items=()):\n    helper()\n    names = [helper for helper in items]\n", ["main"]],
+    ["a call by a comprehension's own name", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main(fs=()):\n    [helper() for helper in fs]\n", ["helper","main"]],
+    ["a comprehension's first iterable is read outside it", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    [x for helper in helper() for x in helper]\n", ["main"]],
+    ["a lambda's parameter, beside a call of the module's", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main(xs=()):\n    helper()\n    sorted(xs, key=lambda helper: helper)\n", ["main"]],
+    ["a nested function's parameter, beside a call of the module's", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    helper()\n\n    def inner(helper):\n        helper()\n", ["main"]],
+    ["a name bound in the function is bound in a function inside it", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main(helper=None):\n    def inner():\n        helper()\n", ["helper","main"]],
+    ["global in a nested function", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main(helper=None):\n    helper()\n\n    def f():\n        global helper\n", ["helper","main"]],
+    ["a class's own name does not reach its method", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    class K:\n        helper = None\n\n        def run(self):\n            helper()\n", ["main"]],
+    ["a call in the class body itself", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    class K:\n        helper = None\n        x = helper()\n", ["helper","main"]],
+    ["a decorator argument and a default run at import", "def spec_of(x):\n    return {}\n\n@workflow\ndef other():\n    pass\n\n@workflow(inputs=spec_of(other()))\ndef main(cfg=other()):\n    pass\n", ["other","main"]],
+    ["a nested function's default is read in the function", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    def inner(x=helper()):\n        pass\n", ["main"]],
+    ["a name the module gives a unit", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main():\n    short()\n\nshort = helper\n", ["main"]],
+    ["a function defined under try", "@workflow\ndef helper():\n    pass\n\ntry:\n    def _go():\n        return helper()\nexcept ImportError:\n    pass\n\n@workflow\ndef support():\n    _go()\n", ["support"]],
+    ["a function defined under if", "@workflow\ndef helper():\n    pass\n\nif True:\n    def _go():\n        return helper()\n\n@workflow\ndef support():\n    _go()\n", ["support"]],
+    ["a walrus in a comprehension binds in the function", "@workflow\ndef helper():\n    pass\n\n@workflow\ndef main(xs=()):\n    [(helper := x) for x in xs]\n    helper()\n", ["helper","main"]]
 ];
 
 describe('the entries, as the runtime finds them', () => {
