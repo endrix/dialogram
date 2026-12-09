@@ -400,6 +400,18 @@ platform API version.
   (the toolkit's `chat.agentStart`) keeps the start at the handshake, and the
   agent until the window closes.
 
+- **One elkjs in the platform, and no source maps in the Dialogram VSIX.**
+  GLSP's ELK layout module asked for elkjs by a range of its own
+  (`^0.10.1`), and npm gave it a copy of its own (0.10.2) beside the 0.10.0
+  the platform pins to match the ELK server jar. The root `overrides` now pin
+  0.10.0 for both, and `elkjs-one-copy.test.ts` holds the install to one
+  copy. The two releases lay out the parity graphs and random port graphs
+  of up to 300 nodes alike, node for node and route for route. The
+  extension's `.vscodeignore` leaves out `**/*.map`: nothing in VS Code
+  reads them from an installed extension. `platform.cjs` goes from 13.3 MB
+  to 9.9 MB, and the VSIX from 7.58 MB to 3.00 MB (39.7 MB to 15.5 MB
+  unpacked, 18 files to 16).
+
 ### Fixed
 
 - **What one product starts is its own, when several run on one platform.**
