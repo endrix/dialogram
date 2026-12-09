@@ -20,12 +20,13 @@ platform API version.
   "New <kind>" separator) beside the types that exist, in place of one
   "Create new…" row and a question after the class name. The name box then
   holds the `typeName` of the choice, made unique among the types listed
-  and the names the file defines (`Critic2`). An agent's create with
-  `args.createType` now makes the type of a variant too (it was refused for
-  any variant), with the arguments of the choice it names (`args.template`,
-  say). With `choicesInTypePick`, arguments that match no choice are refused
-  with the list, and a create without `args.type` names the choices as
-  well as the types. `create-task-type` takes an optional `template`, sent
+  and the names the file defines (`Critic2`). A node of a class that
+  exists is asked only what describes the node. An agent's create with
+  `args.createType` now makes the type of such a variant too (it was
+  refused for any variant), with the arguments of the choice it names
+  (`args.template`, say). Arguments that match no choice are refused with
+  the list, and a create without `args.type` names the choices as well as
+  the types. `create-task-type` takes an optional `template`, sent
   to the sidecar's `createTaskType` only when given. All of it is optional
   and additive: the API stays at 0.9.0, and the API object lists what its
   assembler understands in `createNodeFeatures` (`variantChoices`), so a

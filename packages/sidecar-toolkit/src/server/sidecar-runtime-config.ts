@@ -194,8 +194,9 @@ export interface CreateNodeVariant {
     /**
      * More choices, asked of the sidecar each time the wizard opens and
      * offered after `choices`. One with the same `args` as a choice of
-     * `choices` takes its place. When the sidecar does not list the op, or
-     * its answer fails, `choices` alone are offered.
+     * `choices` takes its place, keeping the `followUp` of that choice. When
+     * the sidecar does not list the op, or its answer fails, `choices` alone
+     * are offered.
      */
     choicesOp?: CreateNodeVariantChoicesQuery;
     /**
@@ -203,9 +204,12 @@ export interface CreateNodeVariant {
      * in place of one "Create new…" row and the question after the class
      * name. Choosing a row decides the choice, and the class name box holds
      * its `typeName`, made unique. With no choice to offer, the one "Create
-     * new…" row stays. An agent names the choice by its arguments
-     * (`args.<name>`), and one that matches no choice is refused with the
-     * list.
+     * new…" row stays. A node of a class that exists is asked only what
+     * describes the node (`extra` with target `instance`). An agent's create
+     * with `args.createType` makes the type of such a variant, from the
+     * choice its arguments name (`args.<name>`); arguments that match no
+     * choice are refused with the list. A variant without it is refused
+     * `createType`, as before.
      */
     choicesInTypePick?: boolean;
     /**

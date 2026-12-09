@@ -115,8 +115,9 @@ async function runCreate(options: {
                 separator: item.kind === vscode.QuickPickItemKind.Separator
             }))
         });
-        const wanted = toChoose.shift();
-        return items.find(item => item.label === wanted);
+        const wanted = toChoose.shift() ?? '';
+        const [label, nth] = wanted.split('#');
+        return items.filter(item => item.label === label)[Number(nth ?? 1) - 1];
     };
     // Accept what the box offers; the instance name box too.
     windowAny.showInputBox = async (opts: any) => {
@@ -210,8 +211,9 @@ describe('choices as the new rows of the type pick', () => {
             { label: '$(add) Critic', description: 'workspace · Reviews a text', separator: false },
             { label: '$(add) Plotter', description: 'Draws a plot', separator: false },
             { label: 'Existing agents', description: undefined, separator: true },
-            { label: 'Critic', description: 'agent', separator: false },
-            { label: 'Summary', description: 'agent', separator: false }
+            // The separator names the kind: typing it would keep every row.
+            { label: 'Critic', description: undefined, separator: false },
+            { label: 'Summary', description: undefined, separator: false }
         ]);
     });
 
@@ -323,6 +325,71 @@ describe('an agent that makes the type from a choice', () => {
         expect(sent).toEqual([]);
         expect(rejected[0]).toContain('Available agent types: Critic, Summary.');
         expect(rejected[0]).toContain('For a new one, pass a new args.type, args.createType true and the args of one of: Blank agent (no args);');
+    });
+});
+
+describe('what the review of the choices turned up', () => {
+    it('keeps the follow-up of a choice the sidecar answers again', async () => {
+        const fromFile = {
+            label: 'From file',
+            args: { template: 'file' },
+            followUp: { argName: 'path', required: true, input: 'text' as const, prompt: 'Which file?' }
+        };
+        const { boxes, sent } = await runCreate({
+            args: { agentTask: true },
+            variant: agentVariant({ choices: [BLANK, fromFile] }),
+            choices: [{ label: 'From a file', args: { template: 'file' }, typeName: 'Reader' }],
+            choose: ['$(add) From a file']
+        });
+
+        // The class name, then the follow-up of the product's choice.
+        expect(boxes.map(box => box.prompt)).toEqual(['New class name', 'Which file?', 'Instance name']);
+        expect(sent[0]).toEqual({ op: 'lang.createTaskType', args: { kind: 'agent', name: 'Reader', template: 'file', path: 'Typed' } });
+    });
+
+    it('gives the args of the row picked when two choices share a label', async () => {
+        const { sent } = await runCreate({
+            args: { agentTask: true },
+            variant: agentVariant({ choicesInTypePick: false, choices: [{ label: 'Critic', args: { template: 'critic' } }] }),
+            choices: [{ label: 'Critic', args: { template: 'team-critic' } }],
+            choose: ['$(add) Create new agent...', 'Critic#2']
+        });
+
+        expect(sent[0]?.args).toMatchObject({ template: 'team-critic' });
+    });
+
+    it('asks a node of an existing class only what describes the node', async () => {
+        const variant = agentVariant({ extra: { argName: 'label', target: 'instance', prompt: 'Label of this node' } });
+        const picked = await runCreate({ args: { agentTask: true }, variant, choose: ['Critic'] });
+        expect(picked.pickers).toHaveLength(1);
+        expect(picked.boxes.map(box => box.prompt)).toEqual(['Instance name', 'Label of this node']);
+
+        const headless = await runCreate({
+            args: { agentTask: true, headless: true, type: 'Critic', name: 'critic', template: 'nope', label: 'x' },
+            variant
+        });
+        expect(headless.rejected).toEqual([]);
+        expect(headless.sent[0]).toMatchObject({ op: 'lang.createNode', args: { type: 'Critic', params: { label: 'x' } } });
+    });
+
+    it('still refuses an agent a type of a variant that keeps its question', async () => {
+        const { sent } = await runCreate({
+            args: { agentTask: true, headless: true, type: 'Plot', name: 'plot', createType: true, template: 'plotter' },
+            variant: agentVariant({ choicesInTypePick: false }),
+            createNode: () => notFound
+        });
+
+        expect(sent.map(request => request.op)).toEqual(['lang.createNode']);
+    });
+
+    it('reads a choice the sidecar pads as an agent names it', async () => {
+        const { sent } = await runCreate({
+            args: { agentTask: true, headless: true, type: 'Plot', name: 'plot', createType: true, template: 'plotter' },
+            choices: [{ label: 'Plotter', args: { template: ' plotter ', other: '' } }],
+            createNode: call => (call === 0 ? notFound : ok)
+        });
+
+        expect(sent[1]).toEqual({ op: 'lang.createTaskType', args: { kind: 'agent', name: 'Plot', template: 'plotter' } });
     });
 });
 
