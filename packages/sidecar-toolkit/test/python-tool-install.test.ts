@@ -6,8 +6,8 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import {
-    SCRIPTS_DIRS_PROGRAM, chooseInterpreter, listed, manualInstallCommand, onPath, parseScriptsDirs, pinnedRequirement,
-    pipInstallArgs, scriptInterpreter, scriptPath, settingsChange, shebangInterpreter
+    SCRIPTS_DIRS_PROGRAM, checkArgs, chooseInterpreter, installedScriptsDir, isPythonInterpreter, listed, manualInstallCommand,
+    onPath, parseScriptsDirs, pinnedRequirement, pipInstallArgs, scriptInterpreter, scriptPath, settingsChange, shebangInterpreter
 } from '../src/python-tool-install';
 
 describe('what pip installs', () => {
@@ -95,31 +95,62 @@ describe('the commands pip installs', () => {
 
 describe('the settings that name the commands, after an install', () => {
     const installed = [
-        { configured: 'tool', installed: '/p/.venv/bin/tool' },
-        { configured: 'tool-sidecar', installed: '/p/.venv/bin/tool-sidecar' }
+        { configured: 'tool', installed: '/p/.venv/bin/tool', setByHand: false },
+        { configured: 'tool-sidecar', installed: '/p/.venv/bin/tool-sidecar', setByHand: false }
     ];
+    const keys = (change: ReadonlyArray<{ installed: string }>) => change.map(command => command.installed);
 
     it('are written when they were left alone and the PATH does not find the installed tool', () => {
-        expect(settingsChange({ commands: installed, setByHand: false })).toBe('write');
-        expect(settingsChange({ commands: installed, firstOnPath: '/usr/bin/tool', setByHand: false })).toBe('write');
+        expect(settingsChange({ commands: installed })).toEqual({ kind: 'write', change: installed });
+        expect(settingsChange({ commands: installed, firstOnPath: '/usr/bin/tool' }).kind).toBe('write');
     });
 
     it('are kept when the PATH finds the installed tool, or when they name it already', () => {
-        expect(settingsChange({ commands: installed, firstOnPath: '/p/.venv/bin/tool', setByHand: false })).toBe('keep');
-        const named = installed.map(command => ({ ...command, configured: command.installed }));
-        expect(settingsChange({ commands: named, setByHand: true })).toBe('keep');
+        expect(settingsChange({ commands: installed, firstOnPath: '/p/.venv/bin/tool' })).toEqual({ kind: 'keep', change: [] });
+        const named = installed.map(command => ({ ...command, configured: command.installed, setByHand: true }));
+        expect(settingsChange({ commands: named })).toEqual({ kind: 'keep', change: [] });
     });
 
     it('are asked about when the person set one to another', () => {
-        const other = [{ ...installed[0], configured: '/opt/other/tool' }, installed[1]];
-        expect(settingsChange({ commands: other, setByHand: true })).toBe('ask');
+        const other = [{ ...installed[0], configured: '/opt/other/tool', setByHand: true }, installed[1]];
+        expect(settingsChange({ commands: other }).kind).toBe('ask');
         // Set by hand, the PATH finding the installed one is no answer: the setting wins over the PATH.
-        expect(settingsChange({ commands: other, firstOnPath: '/p/.venv/bin/tool', setByHand: true })).toBe('ask');
+        expect(settingsChange({ commands: other, firstOnPath: '/p/.venv/bin/tool' }).kind).toBe('ask');
+    });
+
+    it('change only those that do not name the installed tool, and ask only for one set by hand to another', () => {
+        // The first was set by hand to the installed tool: it is no reason to ask, and it is not written again.
+        const mixed = [{ ...installed[0], configured: '/p/.venv/bin/tool', setByHand: true }, installed[1]];
+        const answer = settingsChange({ commands: mixed });
+        expect(answer.kind).toBe('write');
+        expect(keys(answer.change)).toEqual(['/p/.venv/bin/tool-sidecar']);
     });
 
     it('are named in a list a sentence reads', () => {
         expect(listed(['a'])).toBe('a');
         expect(listed(['a', 'b'])).toBe('a and b');
         expect(listed(['a', 'b', 'c'], 'or')).toBe('a, b or c');
+    });
+});
+
+describe('the module form of a tool, and the folder pip put it in', () => {
+    it('checks a Python interpreter setting as a run starts it, with -m', () => {
+        expect(isPythonInterpreter('/p/.venv/bin/python3.12')).toBe(true);
+        expect(isPythonInterpreter('python')).toBe(true);
+        expect(isPythonInterpreter('/p/.venv/bin/tool')).toBe(false);
+        expect(checkArgs('/p/.venv/bin/python3', 'tool')).toEqual(['-m', 'tool', '--help']);
+        expect(checkArgs('/p/.venv/bin/python3', undefined)).toEqual(['--help']);
+        expect(checkArgs('/p/.venv/bin/tool', 'tool')).toEqual(['--help']);
+    });
+
+    it('takes the folder whose command pip wrote during the install over an older copy', () => {
+        const started = 1_000_000;
+        const own = { dir: '/usr/bin', modifiedMs: started - 86_400_000 };
+        const user = { dir: '/home/u/.local/bin', modifiedMs: started + 5_000 };
+        expect(installedScriptsDir([own, user], started)).toBe('/home/u/.local/bin');
+        // Nothing written since the start (pip found it installed already): the first that holds it.
+        expect(installedScriptsDir([own, { dir: '/home/u/.local/bin', modifiedMs: started - 10 * 86_400_000 }], started)).toBe('/usr/bin');
+        expect(installedScriptsDir([{ dir: '/usr/bin' }, user], started)).toBe('/home/u/.local/bin');
+        expect(installedScriptsDir([{ dir: '/usr/bin' }], started)).toBeUndefined();
     });
 });

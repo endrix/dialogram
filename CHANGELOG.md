@@ -25,17 +25,24 @@ platform API version.
   Python of the workspace: one picked with its Choose another Python (kept
   for the workspace), else the interpreter the Python extension selected,
   else `python.defaultInterpreterPath`, else `python3`. It finds what pip
-  installed in the interpreter's scripts folder or, after pip's `--user`
-  fallback, in `~/.local/bin`, and writes the product's command settings
-  (`<ns>.cliCommand`, `<ns>.sidecarCommand`, any the product names) when the
-  `PATH` does not find the installed tool, asking first when the person set
-  one. It checks the install by running the first command, tells each check
-  (`onDidCheck`), and checks again on a change of that setting, on the
-  focus, and when a terminal closes. A product gives the package spec, the
-  settings and its names; nothing else of it is in the module. A product
-  imports the module by its path and bundles it: it needs no platform API
-  and imports nothing of the platform's DI, so it works before the platform
-  is up or when the platform found has another API version.
+  installed in the scripts folder pip wrote to (the interpreter's own or,
+  after pip's `--user` fallback, `~/.local/bin`), and writes the product's
+  command settings (`<ns>.cliCommand`, `<ns>.sidecarCommand`, any the
+  product names) when the `PATH` does not find the installed tool: only
+  those that do not name it already and whose script pip installed, asking
+  first when the person set one to another. It checks the install by
+  running the first command as a run starts it (`-m <module>` when the
+  setting names a Python interpreter and the command gives its
+  `pythonModule`), tells each check (`onDidCheck`), and checks again on a
+  change of that setting, on the focus, and when a terminal closes. A
+  product gives the package spec, the settings and its names; nothing else
+  of it is in the module. A product imports the module by its path and
+  bundles it: it needs no platform API and imports nothing of the
+  platform's DI, so it works before the platform is up or when the platform
+  found has another API version. The path resolves in a bundle built with
+  `dialogramBuild` or `dialogramAlias`; a product with a resolver of its
+  own maps `@dialogram/sidecar-toolkit/<path>` to
+  `packages/sidecar-toolkit/src/<path>.ts`, and its tsconfig `paths` too.
 
 - **A product may name no workspace connectors file**
   (`AcpConnectorFiles.workspace` is optional). A product that opens files

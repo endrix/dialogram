@@ -43,6 +43,11 @@ export { type CliRunResult } from './cli-invocation.js';
 // own code imports it by its path, `@dialogram/sidecar-toolkit/python-tool-install-host`,
 // and bundles it: it needs no platform API, and it imports nothing but
 // `vscode`, Node and `python-tool-install.ts`. Only its types are here.
+// The path resolves in a bundle built with `dialogramBuild` or
+// `dialogramAlias` (scripts/esbuild-dialogram.mjs), which map
+// `@dialogram/<pkg>/<path>` to `packages/<pkg>/src/<path>.ts`; a product
+// with a resolver of its own maps it so too, and its tsconfig `paths`
+// give the type check the same folder.
 export type {
     PythonToolCommand,
     PythonToolFound,

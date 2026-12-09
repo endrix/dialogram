@@ -15,8 +15,8 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
-    SCRIPTS_DIRS_PROGRAM, chooseInterpreter, listed, manualInstallCommand, onPath, parseScriptsDirs, pipInstallArgs,
-    scriptInterpreter, scriptPath, settingsChange, type InterpreterSource
+    SCRIPTS_DIRS_PROGRAM, checkArgs, chooseInterpreter, installedScriptsDir, isPythonInterpreter, listed, manualInstallCommand,
+    onPath, parseScriptsDirs, pipInstallArgs, scriptInterpreter, scriptPath, settingsChange, type InterpreterSource
 } from './python-tool-install.js';
 
 const PYTHON_EXTENSION = 'ms-python.python';
@@ -29,6 +29,12 @@ export interface PythonToolCommand {
     settingKey: string;
     /** Its console script, as pip installs it, and the setting's default. */
     script: string;
+    /**
+     * The module the product runs with `-m` when the setting names a Python
+     * interpreter (the profile's `cliPythonModule`): the check runs it so,
+     * as a run would.
+     */
+    pythonModule?: string;
 }
 
 export interface PythonToolInstallConfig {
@@ -142,6 +148,8 @@ function pipInTerminal(name: string, done: string, python: string, args: string[
         const close = new vscode.EventEmitter<number | void>();
         let child: ChildProcess | undefined;
         let ended = false;
+        /** Ctrl+C was pressed: pip's end is a cancel, not a failure. */
+        let interrupted = false;
         const crlf = (text: string) => text.replace(/\r?\n/g, '\r\n');
         const finish = (outcome: PipOutcome, line: string) => {
             if (ended) {
@@ -160,7 +168,9 @@ function pipInTerminal(name: string, done: string, python: string, args: string[
                 child.stdout?.on('data', data => write.fire(crlf(String(data))));
                 child.stderr?.on('data', data => write.fire(crlf(String(data))));
                 child.on('error', error => finish({ code: null, error }, `Could not start ${python}: ${error.message}`));
-                child.on('close', code => finish({ code }, code === 0 ? done : `pip ended with exit code ${code}.`));
+                child.on('close', code => interrupted && code !== 0
+                    ? finish({ code, cancelled: true }, 'pip was stopped.')
+                    : finish({ code }, code === 0 ? done : `pip ended with exit code ${code}.`));
             },
             close() {
                 if (!ended) {
@@ -175,6 +185,7 @@ function pipInTerminal(name: string, done: string, python: string, args: string[
             handleInput(data) {
                 if (!ended) {
                     if (data === '\x03') {
+                        interrupted = true;
                         child?.kill('SIGINT');
                     }
                     return;
@@ -234,19 +245,25 @@ export class PythonToolInstaller implements vscode.Disposable {
         return seen !== undefined && [seen.globalValue, seen.workspaceValue, seen.workspaceFolderValue].some(v => v !== undefined);
     }
 
-    /** The tool's version installed with the script `command`, read through the interpreter its first lines name. */
-    private async installedVersion(command: string): Promise<string | undefined> {
+    /** The interpreter the command runs the tool with: itself in the module form, else the one its script's first lines name. */
+    private interpreterOf(command: string, moduleForm: boolean): string | undefined {
+        if (moduleForm) {
+            return command;
+        }
         const script = path.isAbsolute(command) ? command : onPath(command, process.env.PATH, process.platform, fs.existsSync);
         if (!script || process.platform === 'win32') {
             return undefined;
         }
-        let head: string;
         try {
-            head = fs.readFileSync(script, 'utf8').split('\n', 2).join('\n');
+            return scriptInterpreter(fs.readFileSync(script, 'utf8').split('\n', 2).join('\n'));
         } catch {
             return undefined;
         }
-        const python = scriptInterpreter(head);
+    }
+
+    /** The tool's version installed for `command`, read through the interpreter that runs it. */
+    private async installedVersion(command: string, moduleForm: boolean): Promise<string | undefined> {
+        const python = this.interpreterOf(command, moduleForm);
         if (!python) {
             return undefined;
         }
@@ -256,11 +273,12 @@ export class PythonToolInstaller implements vscode.Disposable {
 
     private async find(): Promise<PythonToolFound | undefined> {
         const command = this.configured();
-        const answer = await run(command, ['--help']);
+        const args = checkArgs(command, this.config.commands[0].pythonModule);
+        const answer = await run(command, args);
         if (!answer.ok) {
             return undefined;
         }
-        return { command, version: await this.installedVersion(command) };
+        return { command, version: await this.installedVersion(command, args.length > 1) };
     }
 
     /**
@@ -352,38 +370,60 @@ export class PythonToolInstaller implements vscode.Disposable {
      * After pip put the tool into `python`: make the product start that one,
      * unless the person named another. Returns what was changed, to be said.
      */
-    private async useInstalled(python: string): Promise<string | undefined> {
+    private async useInstalled(python: string, startedMs: number): Promise<string | undefined> {
         const { commands, toolName } = this.config;
-        const dir = (await scriptsDirs(python)).find(candidate => fs.existsSync(scriptPath(candidate, commands[0].script, process.platform)));
+        const modified = (file: string): number | undefined => {
+            try {
+                return fs.statSync(file).mtimeMs;
+            } catch {
+                return undefined;
+            }
+        };
+        const dir = installedScriptsDir(
+            (await scriptsDirs(python)).map(candidate => ({ dir: candidate, modifiedMs: modified(scriptPath(candidate, commands[0].script, process.platform)) })),
+            startedMs
+        );
         if (!dir) {
             return undefined;
         }
-        const change = settingsChange({
-            commands: commands.map(command => ({ configured: this.configured(command), installed: scriptPath(dir, command.script, process.platform) })),
-            firstOnPath: onPath(commands[0].script, process.env.PATH, process.platform, fs.existsSync),
-            setByHand: commands.some(command => this.setByHand(command))
+        // A command whose script pip did not install (an extra not asked for) keeps its setting.
+        const missing = commands.filter(command => !fs.existsSync(scriptPath(dir, command.script, process.platform)));
+        const installed = commands.filter(command => !missing.includes(command)).map(command => {
+            const configured = this.configured(command);
+            // The module form of the interpreter pip installed into names it as well.
+            const moduleForm = command.pythonModule !== undefined && isPythonInterpreter(configured)
+                && path.isAbsolute(configured) && path.isAbsolute(python) && path.resolve(configured) === path.resolve(python);
+            return { command, configured, installed: moduleForm ? configured : scriptPath(dir, command.script, process.platform), setByHand: this.setByHand(command) };
         });
-        if (change === 'keep') {
-            return undefined;
+        const notInstalled = missing.length > 0
+            ? ` No ${listed(missing.map(command => command.script))} was installed there, so ${listed(missing.map(command => this.settingName(command)))} ${missing.length === 1 ? 'is' : 'are'} left as ${missing.length === 1 ? 'it is' : 'they are'}.`
+            : '';
+        const { kind, change } = settingsChange({
+            commands: installed,
+            firstOnPath: onPath(commands[0].script, process.env.PATH, process.platform, fs.existsSync)
+        });
+        if (kind === 'keep') {
+            return notInstalled.trim() || undefined;
         }
-        const names = commands.map(command => this.settingName(command));
-        if (change === 'ask') {
+        const names = change.map(entry => this.settingName(entry.command));
+        if (kind === 'ask') {
             const replace = `Use the Installed ${toolName}`;
+            const byHand = change.filter(entry => entry.setByHand).map(entry => this.settingName(entry.command));
             const choice = await vscode.window.showInformationMessage(
-                `${toolName} is installed in ${dir}, and ${listed(names, 'or')} names another. Start the installed one?`,
+                `${toolName} is installed in ${dir}, and ${listed(byHand)} name${byHand.length === 1 ? 's' : ''} another. Start the installed one?`,
                 replace
             );
             if (choice !== replace) {
-                return undefined;
+                return notInstalled.trim() || undefined;
             }
         }
         const target = firstFolder() ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
         const settings = this.settings();
-        for (const command of commands) {
-            await settings.update(command.settingKey, scriptPath(dir, command.script, process.platform), target);
+        for (const entry of change) {
+            await settings.update(entry.command.settingKey, entry.installed, target);
         }
         const where = target === vscode.ConfigurationTarget.Workspace ? 'workspace' : 'user';
-        return `${listed(names)} now name${names.length === 1 ? 's' : ''} ${dir}, which is not on the PATH VS Code started with (${where} settings).`;
+        return `${listed(names)} now name${names.length === 1 ? 's' : ''} ${dir}, which is not on the PATH VS Code started with (${where} settings).${notInstalled}`;
     }
 
     /**
@@ -394,6 +434,7 @@ export class PythonToolInstaller implements vscode.Disposable {
     async install(): Promise<PythonToolInstallOutcome> {
         const { toolName, requirement, commands } = this.config;
         const python = await this.interpreter();
+        const startedMs = Date.now();
         const outcome = await pipInTerminal(`Install ${toolName}`, `${toolName} is installed.`, python.command, pipInstallArgs(requirement));
         if (outcome.cancelled) {
             void this.check();
@@ -415,7 +456,7 @@ export class PythonToolInstaller implements vscode.Disposable {
             }
             return { kind: 'failed' };
         }
-        const pointed = await this.useInstalled(python.command);
+        const pointed = await this.useInstalled(python.command, startedMs);
         const found = await this.check();
         if (found) {
             void vscode.window.showInformationMessage(`${toolName}${found.version ? ` ${found.version}` : ''} is installed.${pointed ? ` ${pointed}` : ''}`);
@@ -431,19 +472,26 @@ export class PythonToolInstaller implements vscode.Disposable {
 
     /**
      * Chooses the Python to install into. With the Python extension, its own
-     * interpreter picker (and a Python picked here before is forgotten).
-     * Without it, `python.defaultInterpreterPath` is not a registered setting,
-     * so neither the Settings editor nor an extension can set it: the
-     * executable is picked with a file dialog and kept for the workspace, or
-     * the Python extension is shown to be installed. Offers the install
-     * after a pick; resolves with how it ended, `cancelled` when none was run.
+     * interpreter picker; a pick there replaces a Python picked here before.
+     * Without it, `python.defaultInterpreterPath` is not a registered
+     * setting, so neither the Settings editor nor an extension can set it:
+     * the executable is picked with a file dialog and kept for the
+     * workspace, or the Python extension is shown to be installed. After a
+     * pick, offers the install; resolves with how it ended, `cancelled` when
+     * none was run.
      */
     async selectInterpreter(): Promise<PythonToolInstallOutcome> {
         const { toolName, chosenPython } = this.config;
         if (vscode.extensions.getExtension(PYTHON_EXTENSION)) {
-            await chosenPython.state.update(chosenPython.key, undefined);
+            const before = await selectedInterpreter();
             await vscode.commands.executeCommand('python.setInterpreter');
-            return { kind: 'cancelled' };
+            const after = await selectedInterpreter();
+            // Escape, or the one selected already: nothing was picked.
+            if (!after || after === before) {
+                return { kind: 'cancelled' };
+            }
+            await chosenPython.state.update(chosenPython.key, undefined);
+            return this.offerInstallInto(after, false);
         }
         const pickFile = { label: 'Choose a Python Executable...', detail: `${toolName} is installed into it, for this workspace` };
         const getExtension = { label: 'Get the Python Extension', detail: 'Its interpreter picker finds virtual environments and conda' };
@@ -467,16 +515,21 @@ export class PythonToolInstaller implements vscode.Disposable {
             filters: process.platform === 'win32' ? { Python: ['exe'] } : undefined
         });
         const python = files?.[0]?.fsPath;
-        if (!python) {
-            return { kind: 'cancelled' };
-        }
+        return python ? this.offerInstallInto(python, true) : { kind: 'cancelled' };
+    }
+
+    /** Says which Python the tool will go into (and whether it is too old), and offers the install; `keep` keeps it for the workspace. */
+    private async offerInstallInto(python: string, keep: boolean): Promise<PythonToolInstallOutcome> {
+        const { toolName, chosenPython } = this.config;
         const answer = await run(python, ['-c', 'import sys; print("%d.%d" % sys.version_info[:2])']);
         const version = answer.stdout.trim();
         if (!answer.ok || !/^\d+\.\d+$/.test(version)) {
             void vscode.window.showErrorMessage(`${python} does not run as Python.`);
             return { kind: 'cancelled' };
         }
-        await chosenPython.state.update(chosenPython.key, python);
+        if (keep) {
+            await chosenPython.state.update(chosenPython.key, python);
+        }
         const [major, minor] = version.split('.').map(Number);
         const floor = this.config.minimumPython;
         const tooOld = floor !== undefined && (major < floor.major || (major === floor.major && minor < floor.minor));

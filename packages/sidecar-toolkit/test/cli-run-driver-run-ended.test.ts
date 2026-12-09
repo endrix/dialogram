@@ -157,6 +157,18 @@ describe('the end of a run, told to the platform', () => {
         expect(events.indexOf('ended stopped')).toBeLessThan(events.indexOf('told Workflow run canceled.'));
     });
 
+    it('is told to the platform and the person when a wait of the chat throws', async () => {
+        next.exit = 0;
+        const driver = makeDriver();
+        (driver as any).runEndListeners.add(() => {
+            throw new Error('a wait that fails');
+        });
+        const result = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${topFile()}`, workflowName: 'top' });
+
+        expect(result).toBe(true);
+        expect(events).toEqual(['ended clean', 'told Workflow run finished.']);
+    });
+
     it('is not told to a platform without the hook, and the run ends as before', async () => {
         next.exit = 0;
         makeDriver(false);

@@ -280,6 +280,15 @@ interface StreamDiscovery {
     port: number;
 }
 
+/** The queue trace a run wrote into its folder, if it wrote one. */
+async function queueTraceIn(runDir: string | undefined): Promise<string | undefined> {
+    if (!runDir) {
+        return undefined;
+    }
+    const queueTracePath = path.join(runDir, 'run.wf-queues.json');
+    return (await fileExists(queueTracePath)) ? queueTracePath : undefined;
+}
+
 async function readStreamDiscovery(filePath: string): Promise<StreamDiscovery | undefined> {
     try {
         const parsed = JSON.parse(await fs.readFile(filePath, 'utf-8')) as Partial<StreamDiscovery>;
@@ -924,23 +933,6 @@ export class CliRunDriver {
         return latest?.outDir;
     }
 
-    private async findLatestQueueTracePath(opts: {
-        baseOutDir: string;
-        sourcePath: string;
-        startedAfterMs: number;
-        workflowName?: string;
-    }): Promise<string | undefined> {
-        const runDir = await this.findLatestRunDir(opts);
-        if (!runDir) {
-            return undefined;
-        }
-
-        const queueTracePath = path.join(runDir, 'run.wf-queues.json');
-        if (!(await fileExists(queueTracePath))) {
-            return undefined;
-        }
-        return queueTracePath;
-    }
 
     private async spawnRun(
         inv: WorkflowCliInvocation,
@@ -1092,10 +1084,14 @@ export class CliRunDriver {
         }
     }
 
-    /** Tells the chat's waits, and the platform, how the run of `run` ended. */
+    /** Tells the chat's waits, and the platform, how the run of `run` ended: one that throws keeps none of the others from hearing it. */
     private tellRunEnd(end: RunEnd, run: { sourceUri: vscode.Uri; workflowName?: string }): void {
         for (const listener of [...this.runEndListeners]) {
-            listener(end);
+            try {
+                listener(end);
+            } catch {
+                // A wait that failed is its own; the run has ended all the same.
+            }
         }
         if (this.host.runEnded) {
             try {
@@ -1701,18 +1697,15 @@ export class CliRunDriver {
         // It ran clean: nothing left to resume for it.
         this.failedRuns.delete(sourceUri.fsPath);
 
-        const queueTracePath = await this.findLatestQueueTracePath({
+        // One read of the run log: the run's folder, and the queue trace in it.
+        const runDir = await this.findLatestRunDir({
             baseOutDir: runOutDir,
             sourcePath: sourceUri.fsPath,
             startedAfterMs: runStartedAtMs,
             workflowName
         });
-        if (this.runEndListeners.size > 0 || this.host.runEnded) {
-            this.tellRunEnd({
-                kind: 'clean',
-                runDir: await this.findLatestRunDir({ baseOutDir: runOutDir, sourcePath: sourceUri.fsPath, startedAfterMs: runStartedAtMs, workflowName })
-            }, { sourceUri, workflowName });
-        }
+        const queueTracePath = await queueTraceIn(runDir);
+        this.tellRunEnd({ kind: 'clean', runDir }, { sourceUri, workflowName });
 
         if (queueTracePath) {
             const openAction = 'Open Queue Trace';

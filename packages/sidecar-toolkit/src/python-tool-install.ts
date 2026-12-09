@@ -101,6 +101,23 @@ export function scriptInterpreter(head: string): string | undefined {
     return interpreter;
 }
 
+/**
+ * Whether `command` names a Python interpreter, by the rule a run of the
+ * product's CLI follows to start it as `-m <module>` (`getCliInvocation`).
+ */
+export function isPythonInterpreter(command: string): boolean {
+    return /(^|\/)python(?:\d+(?:\.\d+)*)?$/i.test(command.trim());
+}
+
+/**
+ * The arguments that check the tool runs: `--help`, after `-m <module>`
+ * when the setting names a Python interpreter and the product starts its
+ * tool as a module of it, as a run would.
+ */
+export function checkArgs(command: string, pythonModule: string | undefined): string[] {
+    return pythonModule && isPythonInterpreter(command) ? ['-m', pythonModule, '--help'] : ['--help'];
+}
+
 /** The interpreter a console script runs, from its first line (`#!/path/python`); undefined for none. */
 export function shebangInterpreter(firstLine: string): string | undefined {
     const match = /^#!\s*(\S+)(?:\s+(\S+))?/.exec(firstLine);
@@ -136,31 +153,62 @@ export function onPath(name: string, envPath: string | undefined, platform: Node
 /** What becomes of the settings that name the tool's commands, once pip installed them. */
 export type SettingsChange = 'keep' | 'write' | 'ask';
 
-export interface SettingsFacts {
-    /** Each command the product starts: what its setting says, and where pip put it. */
-    commands: ReadonlyArray<{ configured: string; installed: string }>;
-    /** Where the first command is on the `PATH` VS Code started with, if it is. */
-    firstOnPath?: string;
-    /** The person set one of the settings, rather than leaving its default. */
+/** A command the product starts, after an install. */
+export interface InstalledCommand {
+    /** What its setting says. */
+    configured: string;
+    /** Where pip put it. */
+    installed: string;
+    /** The person set the setting, rather than leaving its default. */
     setByHand: boolean;
 }
 
+export interface SettingsFacts {
+    /** The commands the product starts that pip installed, the first one first. */
+    commands: readonly InstalledCommand[];
+    /** Where the first command is on the `PATH` VS Code started with, if it is. */
+    firstOnPath?: string;
+}
+
+/** The setting names the installed command already. */
+export function namesInstalled(command: Pick<InstalledCommand, 'configured' | 'installed'>, resolve: (file: string) => string = path.resolve): boolean {
+    return path.isAbsolute(command.configured) && resolve(command.configured) === resolve(command.installed);
+}
+
 /**
- * Whether the settings must name the installed commands: `keep` when they
- * already do, or when they were left alone and the `PATH` finds the
- * installed one; `ask` when the person set one of them to another; `write`
- * otherwise.
+ * Whether the settings must name the installed commands, and which:
+ * `keep` when they already do, or when those that do not were left alone
+ * and the `PATH` finds the installed tool; `ask` when the person set one
+ * that does not to another; `write` otherwise. `change` lists the commands
+ * whose setting would be written: those that do not name what pip
+ * installed.
  */
-export function settingsChange(facts: SettingsFacts, resolve: (file: string) => string = path.resolve): SettingsChange {
-    const names = (configured: string, installed: string) => path.isAbsolute(configured) && resolve(configured) === resolve(installed);
-    if (facts.commands.every(command => names(command.configured, command.installed))) {
-        return 'keep';
+export function settingsChange<C extends InstalledCommand>(
+    facts: { commands: readonly C[]; firstOnPath?: string },
+    resolve: (file: string) => string = path.resolve
+): { kind: SettingsChange; change: C[] } {
+    const change = facts.commands.filter(command => !namesInstalled(command, resolve));
+    if (change.length === 0) {
+        return { kind: 'keep', change };
     }
+    const byHand = change.some(command => command.setByHand);
     const first = facts.commands[0];
-    if (!facts.setByHand && first && facts.firstOnPath && resolve(facts.firstOnPath) === resolve(first.installed)) {
-        return 'keep';
+    if (!byHand && first && facts.firstOnPath && resolve(facts.firstOnPath) === resolve(first.installed)) {
+        return { kind: 'keep', change: [] };
     }
-    return facts.setByHand ? 'ask' : 'write';
+    return { kind: byHand ? 'ask' : 'write', change };
+}
+
+/**
+ * The scripts folder pip put the tool in: of those that hold its first
+ * command, the first whose command was written since the install started
+ * (pip falls back to the user scheme's `~/.local/bin` when it cannot write
+ * the interpreter's own, where an older copy may be), else the first.
+ */
+export function installedScriptsDir(candidates: ReadonlyArray<{ dir: string; modifiedMs?: number }>, startedMs: number): string | undefined {
+    const holding = candidates.filter(candidate => candidate.modifiedMs !== undefined);
+    // A second of slack for file systems that keep coarse times.
+    return (holding.find(candidate => candidate.modifiedMs! >= startedMs - 1000) ?? holding[0])?.dir;
 }
 
 /** `a`, `a and b`, `a, b and c`. */
