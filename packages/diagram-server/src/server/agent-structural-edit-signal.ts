@@ -35,6 +35,12 @@ function debugEnabled(): boolean {
  *
  * Bound `toSelf().inSingletonScope()` in the per-session container, so one open diagram's agent
  * edit never triggers another open diagram's relayout.
+ *
+ * Nodes made alone. A `create-nodes` says which nodes it made. While making nodes is all the
+ * edits armed did, {@link nodesMadeAlone} names them: the submit gives such nodes, when no edge
+ * ends on one, a free place and leaves the rest of the diagram where it is, rather than laying
+ * the whole diagram out (see `WorkflowModelSubmissionHandler`). Any other edit (an edge, a
+ * delete) owes the full layout, as before.
  */
 @injectable()
 export class AgentStructuralEditSignal {
@@ -44,9 +50,29 @@ export class AgentStructuralEditSignal {
     /** Monotonic count of source reloads observed this session. */
     private loadGeneration = 0;
 
-    /** Raise the flag: an agent structural edit now awaits auto-layout on the NEXT reload's submit. */
-    markPending(): void {
+    /** The names of the nodes the armed edits made. */
+    private madeNodes = new Set<string>();
+
+    /** Whether an armed edit did more than make nodes: an edge, a delete, a create that named none. */
+    private otherEdit = false;
+
+    /**
+     * Raise the flag: an agent structural edit now awaits auto-layout on the NEXT reload's submit.
+     *
+     * @param madeNodes the names of the nodes the edit made, when making them is all it did
+     *        (`create-nodes`); left out for any other edit
+     */
+    markPending(madeNodes?: readonly string[]): void {
+        if (this.markedGeneration === undefined) {
+            this.madeNodes = new Set();
+            this.otherEdit = false;
+        }
         this.markedGeneration = this.loadGeneration;
+        if (madeNodes && madeNodes.length > 0) {
+            madeNodes.forEach(name => this.madeNodes.add(name));
+        } else {
+            this.otherEdit = true;
+        }
         if (debugEnabled()) {
             // eslint-disable-next-line no-console
             console.log(`[agent-auto-layout] signal RAISED (armed at loadGen=${this.loadGeneration})`);
@@ -74,11 +100,21 @@ export class AgentStructuralEditSignal {
         return this.markedGeneration !== undefined && this.loadGeneration > this.markedGeneration;
     }
 
+    /**
+     * The names of the nodes the pending edits made, when making nodes is all they did; nothing
+     * when no edit is pending, or when one did more.
+     */
+    nodesMadeAlone(): ReadonlySet<string> | undefined {
+        return this.isPending() && !this.otherEdit && this.madeNodes.size > 0 ? new Set(this.madeNodes) : undefined;
+    }
+
     /** Read-and-clear: returns whether a relayout was owed (and reload-confirmed), then lowers the flag. */
     consumePending(): boolean {
         const pending = this.isPending();
         if (pending) {
             this.markedGeneration = undefined;
+            this.madeNodes = new Set();
+            this.otherEdit = false;
             if (debugEnabled()) {
                 // eslint-disable-next-line no-console
                 console.log(`[agent-auto-layout] signal CONSUMED at loadGen=${this.loadGeneration}`);

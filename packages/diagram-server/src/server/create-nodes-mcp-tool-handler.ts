@@ -87,9 +87,10 @@ export class AgentDispatchCreateNodesMcpToolHandler extends CreateNodesMcpToolHa
         }
 
         // Only request an auto-layout when a create actually landed on disk — a pure rejection
-        // changed nothing, so relaying out would be wrong.
+        // changed nothing, so relaying out would be wrong. The nodes made are named: made alone,
+        // without an edge, they get a free place and the rest of the diagram stays where it is.
         if (created.length > 0) {
-            this.agentSignal?.markPending();
+            this.agentSignal?.markPending(created.map((outcome) => outcome.name));
         }
 
         // Any rejection makes the whole call a hard failure (`isError:true`): the agent MUST see the
