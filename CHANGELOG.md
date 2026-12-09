@@ -437,6 +437,13 @@ platform API version.
 
 ### Fixed
 
+- **A class in a hidden folder is no type the picker offers.** The scan of
+  a project for the types of a kind read every folder but a named few, so
+  a class a product keeps in a folder of its own (a template under
+  `.<product>/`, say) was offered as an existing type, which the file
+  cannot name. Hidden folders are skipped, as every other scan of the
+  toolkit skips them.
+
 - **What one product starts is its own, when several run on one platform.**
   Products on the Dialogram extension share one copy of the platform, and
   five things were shared through it. Each is now kept per product.

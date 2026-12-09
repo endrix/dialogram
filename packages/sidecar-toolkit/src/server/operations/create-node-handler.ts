@@ -50,8 +50,11 @@ type TypeListCacheEntry = {
     names: string[];
 };
 
-const EXCLUDED_SCAN_DIRS = new Set(['.git', 'node_modules', '.venv', 'venv', '__pycache__', 'wf-out', 'dist', 'out', 'build']);
-const EXCLUDED_PYTHON_FIND_GLOB = '**/{.git,node_modules,.venv,venv,__pycache__,wf-out,dist,out,build}/**';
+// A hidden folder holds no class a node is made from: a product keeps its
+// own files in one (templates, settings), and a class read there would be
+// offered as a type the file cannot name.
+const EXCLUDED_SCAN_DIRS = new Set(['node_modules', 'venv', '__pycache__', 'wf-out', 'dist', 'out', 'build']);
+const EXCLUDED_PYTHON_FIND_GLOB = '**/{.*,node_modules,venv,__pycache__,wf-out,dist,out,build}/**';
 const PROJECT_TYPE_CACHE_TTL_MS = 15_000;
 const TYPE_LIST_CACHE_TTL_MS = 10_000;
 const MAX_DISCOVERED_PYTHON_FILES = 2_000;
@@ -1301,7 +1304,7 @@ export class CreateNodeOperationHandler extends OperationHandler {
             }
         }
 
-        const files = await collectPythonFilesUnderRoots(scanRoots, currentFilePath, { excludedDirs: EXCLUDED_SCAN_DIRS, skipDotDirs: false });
+        const files = await collectPythonFilesUnderRoots(scanRoots, currentFilePath, { excludedDirs: EXCLUDED_SCAN_DIRS });
         return files.sort((left, right) => left.localeCompare(right));
     }
 

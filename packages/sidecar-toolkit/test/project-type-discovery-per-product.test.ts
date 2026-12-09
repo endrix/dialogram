@@ -44,6 +44,17 @@ describe('project type discovery, by product', () => {
         await fs.rm(root, { recursive: true, force: true });
     });
 
+    it('reads no class out of a hidden folder', async () => {
+        // A product keeps its own files in one (`.wfpy/templates/agent/`),
+        // and a class copied from there is no type this file can name.
+        const hidden = path.join(root, '.product', 'templates');
+        await fs.mkdir(hidden, { recursive: true });
+        await fs.writeFile(path.join(hidden, 'blank.py'), ['@stage()', 'class Blank:', '    pass', ''].join('\n'));
+
+        const handler = handlerOf('hidden-folders', [{ kind: 'stage', decorator: 'stage' }]);
+        expect(await handler.discoverProjectTypeNames(`file://${main}`, 'stage', '')).toEqual(['Filter']);
+    });
+
     it('gives each product the tasks it reads in one folder, whichever asked first', async () => {
         const withStages = handlerOf('first', [{ kind: 'stage', decorator: 'stage' }]);
         const withoutStages = handlerOf('second', []);
