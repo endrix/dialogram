@@ -22,6 +22,7 @@ import { createViewerEditorsTool } from "./chat/viewer-editors-tool";
 import { GlspMcpClient } from "./chat/glsp-mcp-client";
 import type { ChatCommandContribution } from "./chat/slash-commands";
 import { platformChatCommands } from "./chat/untangle-command";
+import { productChatSection } from "./chat/platform-chat-settings";
 import {
   createEditChatCapability,
   type EditChatCapability,
@@ -170,7 +171,7 @@ export function assembleChatRuntimeConfig(
   return {
     key: profile.key,
     displayName: chat.fullName ?? profile.displayName,
-    settingsSection: `${profile.settingsNamespace}.chat`,
+    settingsSection: productChatSection(profile.settingsNamespace),
     skill: chat.skill,
     sourceMimeType: chat.sourceMimeType,
     sourceMaxBytes: chat.sourceMaxBytes,

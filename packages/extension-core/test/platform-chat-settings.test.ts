@@ -12,13 +12,19 @@ import {
  * plus the defaults the manifests declare. `get` answers what is set, else
  * the declared default, else the default asked; `inspect` tells them apart.
  */
-function settings(set: Record<string, Record<string, unknown>>, declared: Record<string, Record<string, unknown>> = {}) {
+function settings(
+    set: Record<string, Record<string, unknown>>,
+    declared: Record<string, Record<string, unknown>> = {},
+    workspace: Record<string, Record<string, unknown>> = {}
+) {
     vi.spyOn(vscode.workspace, 'getConfiguration').mockImplementation(((section?: string) => ({
-        get: (key: string, fallback?: unknown) => set[section ?? '']?.[key] ?? declared[section ?? '']?.[key] ?? fallback,
+        get: (key: string, fallback?: unknown) =>
+            workspace[section ?? '']?.[key] ?? set[section ?? '']?.[key] ?? declared[section ?? '']?.[key] ?? fallback,
         inspect: (key: string) => ({
             key: `${section}.${key}`,
             defaultValue: declared[section ?? '']?.[key],
-            globalValue: set[section ?? '']?.[key]
+            globalValue: set[section ?? '']?.[key],
+            workspaceValue: workspace[section ?? '']?.[key]
         })
     })) as any);
 }
@@ -55,6 +61,15 @@ describe('the platform chat settings, read under the namespace of the product', 
         settings({ 'acme.chat': { opencodeCodeMode: true }, [CORE_CHAT_SECTION]: { opencodeCodeMode: false } });
         expect(platformChatSetting(undefined, 'opencodeCodeMode')).toBe(false);
         expect(platformChatSettingName(undefined, 'opencodeCodeMode')).toBe('dialogram.chat.opencodeCodeMode');
+    });
+
+    it('lets the narrowest scope decide: a workspace that turns the old key off is not overruled from the user settings', () => {
+        settings({ 'acme.chat': { useGlspMcp: true } }, {}, { [CORE_CHAT_SECTION]: { useGlspMcp: false } });
+        expect(platformChatSetting('acme.chat', 'useGlspMcp')).toBe(false);
+        expect(platformChatSettingName('acme.chat', 'useGlspMcp')).toBe('dialogram.chat.useGlspMcp');
+        // In one scope, the product's key wins.
+        settings({}, {}, { 'acme.chat': { useGlspMcp: true }, [CORE_CHAT_SECTION]: { useGlspMcp: false } });
+        expect(platformChatSetting('acme.chat', 'useGlspMcp')).toBe(true);
     });
 
     it('keeps one product\'s key out of another product', () => {

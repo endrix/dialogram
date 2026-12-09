@@ -94,11 +94,11 @@ describe('/untangle', () => {
 
     it('is offered where the platform\'s diagram module serves the diagram, with its tools on', () => {
         const provider = () => undefined;
-        expect(platformChatCommands({}, makeTools(), provider).map((c) => c.command)).toEqual(['untangle']);
+        expect(platformChatCommands({ settingsNamespace: 'acme' }, makeTools(), provider).map((c) => c.command)).toEqual(['untangle']);
         // No diagram tools: nothing for the agent to untangle with.
-        expect(platformChatCommands({}, undefined, provider)).toEqual([]);
+        expect(platformChatCommands({ settingsNamespace: 'acme' }, undefined, provider)).toEqual([]);
         // A product's own diagram module binds no untangle tools (no Apply, no Free Ports, no layout file).
-        expect(platformChatCommands({ serverDiagramModule: () => ({}) }, makeTools(), provider)).toEqual([]);
+        expect(platformChatCommands({ settingsNamespace: 'acme', serverDiagramModule: () => ({}) }, makeTools(), provider)).toEqual([]);
     });
 
     it('is refused where the diagram\'s tools are turned off', async () => {

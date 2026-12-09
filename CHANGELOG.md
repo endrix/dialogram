@@ -267,9 +267,10 @@ platform API version.
 
 - **The platform's chat settings are read under the product's namespace
   first.** `useGlspMcp`, `autoLayoutAfterEdits` and `opencodeCodeMode` are
-  read as `<ns>.chat.<key>` when the person set that key, else as
-  `dialogram.chat.<key>` when they set that one, else with the product's
-  declared default or the platform's. A product that bundles the platform
+  read as VS Code reads one key: the narrowest scope that sets either
+  `<ns>.chat.<key>` or `dialogram.chat.<key>` decides, and in it the
+  product's key comes first. Set nowhere, the product's declared default or
+  the platform's holds. A product that bundles the platform
   can declare the three keys beside its other chat settings, and a person
   who set `dialogram.chat.<key>` keeps what they set. Nothing changes for a
   product that declares none of them. The refusal of a slash command names

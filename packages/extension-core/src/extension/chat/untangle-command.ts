@@ -11,7 +11,7 @@ import type { DiagramProfile } from '../../api';
 import type { WorkflowEditorProvider } from '../diagram/diagram-editor-provider';
 import { diagramToolSession } from './diagram-tool-session';
 import type { GlspMcpClient } from './glsp-mcp-client';
-import { platformChatSetting } from './platform-chat-settings';
+import { platformChatSetting, productChatSection } from './platform-chat-settings';
 import type { ChatCommandContribution } from './slash-commands';
 
 /**
@@ -57,11 +57,11 @@ export interface UntangleCommandDeps {
  * Apply, no Free Ports, no layout file to keep a try in).
  */
 export function platformChatCommands(
-    profile: Pick<DiagramProfile, 'serverDiagramModule'> & Partial<Pick<DiagramProfile, 'settingsNamespace'>>,
+    profile: Pick<DiagramProfile, 'serverDiagramModule' | 'settingsNamespace'>,
     tools: UntangleCommandDeps['tools'] | undefined,
     getEditorProvider: UntangleCommandDeps['getEditorProvider']
 ): ChatCommandContribution[] {
-    const chatSection = profile.settingsNamespace ? `${profile.settingsNamespace}.chat` : undefined;
+    const chatSection = profile.settingsNamespace ? productChatSection(profile.settingsNamespace) : undefined;
     return tools && !profile.serverDiagramModule ? [createUntangleCommand({ tools, getEditorProvider, chatSection })] : [];
 }
 

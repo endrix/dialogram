@@ -15,7 +15,7 @@ import type { WorkflowEditorProvider } from '../diagram/diagram-editor-provider'
 import type { ChatCommandContext, ChatCommandContribution, ChatCommandResult } from './slash-commands';
 import { diagramToolSession } from './diagram-tool-session';
 import { GlspMcpClient } from './glsp-mcp-client';
-import { platformChatSetting, platformChatSettingName } from './platform-chat-settings';
+import { platformChatSetting, platformChatSettingName, productChatSection } from './platform-chat-settings';
 
 export interface EditChatCapabilityDeps {
     profile: DiagramProfile;
@@ -81,7 +81,7 @@ export function sourceWords(raw: string): string[] {
 
 export function createEditChatCapability(deps: EditChatCapabilityDeps): EditChatCapability {
     const { profile, editBackend } = deps;
-    const chatSection = profile.settingsNamespace ? `${profile.settingsNamespace}.chat` : undefined;
+    const chatSection = profile.settingsNamespace ? productChatSection(profile.settingsNamespace) : undefined;
 
     let autoLayoutTimer: ReturnType<typeof setTimeout> | undefined;
 
