@@ -14,7 +14,7 @@
  */
 import * as path from "node:path";
 import * as vscode from "vscode";
-import { CORE_CHAT_SECTION } from "./edit-capability";
+import { platformChatSetting } from "./platform-chat-settings";
 import { ACPClientService, effectiveAgent, type AcpAgentSpec, type TurnPart } from "../acp-client.js";
 import type { DiagramChatConfirm, DiagramChatConfirmAnswer, DiagramRunAnswer, DiagramRunQuestion } from "../../api";
 import { SessionManager, type MessageData, type SessionData } from "../session-manager.js";
@@ -936,12 +936,13 @@ export class ChatRuntime {
   }
 
   /**
-   * `dialogram.chat.opencodeCodeMode` (default off): leave opencode 2's Code
-   * Mode on, its MCP tools behind its `execute` tool. A core chat setting,
-   * read when the chat starts its agent.
+   * `<ns>.chat.opencodeCodeMode`, else `dialogram.chat.opencodeCodeMode`
+   * (default off): leave opencode 2's Code Mode on, its MCP tools behind its
+   * `execute` tool. A platform chat setting, read when the chat starts its
+   * agent.
    */
   private opencodeCodeMode(): boolean {
-    return vscode.workspace.getConfiguration(CORE_CHAT_SECTION).get<boolean>("opencodeCodeMode", false);
+    return platformChatSetting(this.config.settingsSection, "opencodeCodeMode");
   }
 
   private mcpEnabled(): boolean {
@@ -971,16 +972,15 @@ export class ChatRuntime {
 
   /**
    * The per-user rollback lever for the GLSP-MCP parallel-run path
-   * (`dialogram.chat.useGlspMcp`, default on). Turning it off makes the chat
-   * fall back to the read-only registry MCP server only.
+   * (`useGlspMcp`, default on). Turning it off makes the chat fall back to
+   * the read-only registry MCP server only.
    *
-   * Read from the core `dialogram.chat` section like the sibling core chat
-   * setting `autoLayoutAfterEdits`. Reading it off the
-   * per-profile `settingsSection` (`<ns>.chat`) would be wrong: this is a
-   * core-runtime rollback lever, not profile behaviour.
+   * A platform chat setting like `autoLayoutAfterEdits`: read under the
+   * product's `settingsSection` (`<ns>.chat`) when the person set it there,
+   * else under `dialogram.chat`, where the Dialogram extension declares it.
    */
   private useGlspMcp(): boolean {
-    return vscode.workspace.getConfiguration(CORE_CHAT_SECTION).get<boolean>("useGlspMcp", true);
+    return platformChatSetting(this.config.settingsSection, "useGlspMcp");
   }
 
   /**

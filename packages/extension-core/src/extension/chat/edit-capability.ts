@@ -15,12 +15,7 @@ import type { WorkflowEditorProvider } from '../diagram/diagram-editor-provider'
 import type { ChatCommandContext, ChatCommandContribution, ChatCommandResult } from './slash-commands';
 import { diagramToolSession } from './diagram-tool-session';
 import { GlspMcpClient } from './glsp-mcp-client';
-
-/**
- * The platform-wide chat settings section. Shared by every reader of a core
- * chat setting so the key is spelled in one place.
- */
-export const CORE_CHAT_SECTION = 'dialogram.chat';
+import { platformChatSetting, platformChatSettingName, productChatSection } from './platform-chat-settings';
 
 export interface EditChatCapabilityDeps {
     profile: DiagramProfile;
@@ -86,11 +81,12 @@ export function sourceWords(raw: string): string[] {
 
 export function createEditChatCapability(deps: EditChatCapabilityDeps): EditChatCapability {
     const { profile, editBackend } = deps;
+    const chatSection = profile.settingsNamespace ? productChatSection(profile.settingsNamespace) : undefined;
 
     let autoLayoutTimer: ReturnType<typeof setTimeout> | undefined;
 
     const scheduleAutoLayout = (uri: vscode.Uri): void => {
-        const enabled = vscode.workspace.getConfiguration(CORE_CHAT_SECTION).get<boolean>('autoLayoutAfterEdits', false);
+        const enabled = platformChatSetting(chatSection, 'autoLayoutAfterEdits');
         if (!enabled) {
             return;
         }
@@ -126,10 +122,10 @@ export function createEditChatCapability(deps: EditChatCapabilityDeps): EditChat
             };
         }
         // The per-user rollback of the diagram's tools holds for the commands as for the agent.
-        if (!vscode.workspace.getConfiguration(CORE_CHAT_SECTION).get<boolean>('useGlspMcp', true)) {
+        if (!platformChatSetting(chatSection, 'useGlspMcp')) {
             return {
                 success: false,
-                error: `Slash commands edit through the diagram's tools, which the setting ${CORE_CHAT_SECTION}.useGlspMcp turns off. Ask in a message instead.`
+                error: `Slash commands edit through the diagram's tools, which the setting ${platformChatSettingName(chatSection, 'useGlspMcp')} turns off. Ask in a message instead.`
             };
         }
         const { sessionId, error } = await sessionFor(ctx);

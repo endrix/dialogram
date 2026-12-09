@@ -229,6 +229,20 @@ describe('slash contributions', () => {
         }
     });
 
+    it('names the product\'s own key when that is the one the person turned off', async () => {
+        const spy = vi.spyOn(vscode.workspace, 'getConfiguration').mockImplementation(((section?: string) => ({
+            get: (key: string, fallback?: unknown) => (section === 'acme.chat' && key === 'useGlspMcp' ? false : fallback)
+        })) as any);
+        try {
+            const { capability, tools } = makeCapability(makeBackend(), { ...makeProfile(), settingsNamespace: 'acme' } as any);
+            const result = await findCmd(capability, 'delete').handler({ _positional: ['a'] }, CTX);
+            expect(result).toEqual({ success: false, error: expect.stringContaining('acme.chat.useGlspMcp') });
+            expect(tools.calls).toEqual([]);
+        } finally {
+            spy.mockRestore();
+        }
+    });
+
     it("a refusal is the command's error, in the tool's words", async () => {
         const { capability } = makeCapability(makeBackend(), makeProfile(), [{ ok: false, text: "No node named 'nope' in the diagram." }]);
         const result = await findCmd(capability, 'rename').handler({ _positional: ['nope', 'x'] }, CTX);

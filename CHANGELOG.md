@@ -265,6 +265,17 @@ platform API version.
 
 ### Changed
 
+- **The platform's chat settings are read under the product's namespace
+  first.** `useGlspMcp`, `autoLayoutAfterEdits` and `opencodeCodeMode` are
+  read as VS Code reads one key: the narrowest scope that sets either
+  `<ns>.chat.<key>` or `dialogram.chat.<key>` decides, and in it the
+  product's key comes first. Set nowhere, the product's declared default or
+  the platform's holds. A product that bundles the platform
+  can declare the three keys beside its other chat settings, and a person
+  who set `dialogram.chat.<key>` keeps what they set. Nothing changes for a
+  product that declares none of them. The refusal of a slash command names
+  the key that turned the tools off.
+
 - **A selected edge that ends at a port on a frame with no edge beyond it has
   that frame as its end** (`wf-trace-upstream` or `wf-trace-downstream` on the
   frame). Until now such an edge had no end on that side, and a frame that
