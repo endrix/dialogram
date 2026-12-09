@@ -615,6 +615,13 @@ function sidecarRuntimeConfig(input: ResolvedSidecarProfileInput): SidecarRuntim
  */
 export interface SidecarDialogramApi {
     createSidecarDiagramProfile(input: SidecarProfileInput): ReturnType<typeof createSidecarDiagramProfile>;
+    /**
+     * What the assembler understands beyond the API version
+     * (the toolkit's `CREATE_NODE_FEATURES`). Absent on a platform older than the
+     * list: test for a feature, `api.createNodeFeatures?.includes('variantChoices')`,
+     * before declaring what an older platform would misread.
+     */
+    readonly createNodeFeatures?: readonly string[];
 }
 
 export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {

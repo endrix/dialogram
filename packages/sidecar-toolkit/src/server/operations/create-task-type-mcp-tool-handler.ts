@@ -23,6 +23,10 @@ export const CreateTaskTypeInputSchema = McpDiagramScopedInputSchema.extend({
     kind: z.string().optional().describe(
         "The kind of type: the source's own word for it (for a decorator-based language, the decorator: " +
         'task, tool, agent, viewer, source, workflow). Default: task.'
+    ),
+    template: z.string().optional().describe(
+        'A template to make the type from, by the id the source lists it under (for a node kind that offers ' +
+        'templates, the args of its choices name them too). Default: the plain new type of the kind.'
     )
 });
 export type CreateTaskTypeInput = z.infer<typeof CreateTaskTypeInputSchema>;
@@ -42,7 +46,8 @@ export class CreateTaskTypeMcpToolHandler extends OperationMcpDiagramToolHandler
     override readonly title = 'Create Task Type';
     readonly description =
         'Scaffold a new type in the underlying source. Provide the new type `name` and, for other ' +
-        'than a plain task, its `kind`; the definition is added to the source via a reversible edit. ' +
+        'than a plain task, its `kind`, and optionally the `template` to copy it from; the definition ' +
+        'is added to the source via a reversible edit. ' +
         "The result says it was made, or the source's reason it was not (a name taken, say). This " +
         "modifies the source and is undoable via the editor's undo. Requires user approval.";
     readonly inputSchema = CreateTaskTypeInputSchema;
@@ -51,9 +56,9 @@ export class CreateTaskTypeMcpToolHandler extends OperationMcpDiagramToolHandler
     @optional()
     protected editOutcomes?: AgentEditOutcomeSink;
 
-    protected async createResult({ name, kind }: CreateTaskTypeInput): Promise<McpToolResult> {
-        const dispatch = () => this.actionDispatcher.dispatch(CreateTaskTypeOperation.create({ name, typeKind: kind }));
-        const label = `${kind?.trim() || 'task'} type '${name}'`;
+    protected async createResult({ name, kind, template }: CreateTaskTypeInput): Promise<McpToolResult> {
+        const dispatch = () => this.actionDispatcher.dispatch(CreateTaskTypeOperation.create({ name, typeKind: kind, template }));
+        const label = `${kind?.trim() || 'task'} type '${name}'${template?.trim() ? ` from the template '${template.trim()}'` : ''}`;
         if (!this.editOutcomes) {
             await dispatch();
             return this.success(`Scaffolded ${label}. Undo via the editor if unintended.`);

@@ -18,6 +18,7 @@ import { SidecarInvoker, SidecarInvocationResult } from './sidecar-invoker';
 import type {
     CreateNodeVariant,
     CreateNodeVariantCandidate,
+    CreateNodeVariantChoice,
     CreateNodeVariantFollowUp,
     CreateNodeVariantPick,
     CreateNodeVariantTarget
@@ -49,8 +50,11 @@ type TypeListCacheEntry = {
     names: string[];
 };
 
-const EXCLUDED_SCAN_DIRS = new Set(['.git', 'node_modules', '.venv', 'venv', '__pycache__', 'wf-out', 'dist', 'out', 'build']);
-const EXCLUDED_PYTHON_FIND_GLOB = '**/{.git,node_modules,.venv,venv,__pycache__,wf-out,dist,out,build}/**';
+// A hidden folder holds no class a node is made from: a product keeps its
+// own files in one (templates, settings), and a class read there would be
+// offered as a type the file cannot name.
+const EXCLUDED_SCAN_DIRS = new Set(['node_modules', 'venv', '__pycache__', 'wf-out', 'dist', 'out', 'build']);
+const EXCLUDED_PYTHON_FIND_GLOB = '**/{.*,node_modules,venv,__pycache__,wf-out,dist,out,build}/**';
 const PROJECT_TYPE_CACHE_TTL_MS = 15_000;
 const TYPE_LIST_CACHE_TTL_MS = 10_000;
 const MAX_DISCOVERED_PYTHON_FILES = 2_000;
@@ -295,7 +299,7 @@ export class CreateNodeOperationHandler extends OperationHandler {
                                         : 'task';
                         const typeLabel = this.typeLabelForPicker(requestedKind);
                         if (headless) {
-                            this.failAgent(await this.agentMissingTypeMessage(sourceUri, requestedKind));
+                            this.failAgent(await this.agentMissingTypeMessage(sourceUri, requestedKind, variant));
                             return undefined;
                         }
                         const listResult = await this.listTypeNamesDetailed(sourceUri, requestedKind);
@@ -308,14 +312,33 @@ export class CreateNodeOperationHandler extends OperationHandler {
                     const items = requestedKind === 'workflow' && typeof editing === 'string'
                         ? listed.filter(name => name !== editing)
                         : listed;
+                    // A variant that offers its choices as the new rows: the
+                    // choice is made here, with the type, not asked after the
+                    // class name.
+                    const newChoices = variant?.choicesInTypePick
+                        ? await this.variantChoices(sourceUri, variant)
+                        : [];
                     type PickItem = vscode.QuickPickItem & (
                         | { itemKind: 'separator' }
-                        | { itemKind: 'new' }
+                        | { itemKind: 'new'; choice?: CreateNodeVariantChoice }
                         | { itemKind: 'existing'; name: string }
                     );
-                    const pickItems: PickItem[] = [
-                        { label: `$(add) Create new ${typeLabel}...`, itemKind: 'new' as const }
-                    ];
+                    const pickItems: PickItem[] = newChoices.length > 0
+                        ? [
+                            {
+                                label: `New ${typeLabel}`,
+                                kind: vscode.QuickPickItemKind.Separator,
+                                itemKind: 'separator' as const
+                            },
+                            ...newChoices.map(choice => ({
+                                label: `$(add) ${choice.label}`,
+                                description: choice.description,
+                                detail: choice.detail,
+                                itemKind: 'new' as const,
+                                choice
+                            }))
+                        ]
+                        : [{ label: `$(add) Create new ${typeLabel}...`, itemKind: 'new' as const }];
                     if (items.length > 0) {
                         pickItems.push({
                             label: `Existing ${items.length === 1 ? typeLabel : `${typeLabel}s`}`,
@@ -324,20 +347,37 @@ export class CreateNodeOperationHandler extends OperationHandler {
                         });
                     }
                     for (const item of items) {
-                        pickItems.push({ label: item, description: typeLabel, itemKind: 'existing' as const, name: item });
+                        // With choices offered, typing matches their descriptions
+                        // too, and the kind as the description of every existing
+                        // row would keep all of them: the separator names it.
+                        pickItems.push({
+                            label: item,
+                            ...(newChoices.length > 0 ? {} : { description: typeLabel }),
+                            itemKind: 'existing' as const,
+                            name: item
+                        });
                     }
                     const picked = await vscode.window.showQuickPick<PickItem>(pickItems, {
-                        placeHolder: `Select ${withArticle(typeLabel)} to instantiate`
+                        placeHolder: `Select ${withArticle(typeLabel)} to instantiate`,
+                        ...(newChoices.length > 0 ? { matchOnDescription: true } : {})
                     });
-                    if (!picked) {
+                    if (!picked || picked.itemKind === 'separator') {
                         return undefined;
                     }
                     if (picked.itemKind === 'existing') {
                         typeName = picked.name;
                     } else {
+                        // The class name of the choice, made unique among the
+                        // types listed and the names the file defines.
+                        const offered = picked.choice?.typeName?.trim();
+                        const takenTypes = new Set([
+                            ...listed,
+                            ...extractTopLevelPythonDefinitions(beforeText).map(definition => definition.name)
+                        ]);
                         const className = (await vscode.window.showInputBox({
                             prompt: this.sidecar.createNodeStrings().newTypeNamePrompt(requestedKind),
-                            placeHolder: this.classNamePlaceholderForPicker(requestedKind)
+                            placeHolder: this.classNamePlaceholderForPicker(requestedKind),
+                            ...(offered ? { value: this.uniqueInstanceName(offered, takenTypes) } : {})
                         }))?.trim();
                         if (!className) {
                             return undefined;
@@ -346,8 +386,13 @@ export class CreateNodeOperationHandler extends OperationHandler {
                         // A node with variants asks which one, the way the
                         // viewer wizard asks for its action — one palette entry,
                         // the choice made where the user is already choosing.
+                        // Chosen on the type pick already, it is not asked again;
+                        // with no choice offered there, there is none to make.
+                        const chosenOnPick = variant?.choicesInTypePick
+                            ? (picked.choice ?? { label: '', args: {} })
+                            : undefined;
                         const variantArgs = variant
-                            ? await this.collectVariantArgs(variant, headless, operation)
+                            ? await this.collectVariantArgs(sourceUri, variant, headless, operation, false, chosenOnPick)
                             : undefined;
                         if (variant && !variantArgs) {
                             return undefined;
@@ -451,7 +496,7 @@ export class CreateNodeOperationHandler extends OperationHandler {
                 // node of a type silently gets none. Variants with only
                 // class-level answers ask nothing here.
                 if (variant && !collectedInstanceParams && this.hasInstanceParams(variant)) {
-                    const forThisNode = await this.collectVariantArgs(variant, headless, operation, true);
+                    const forThisNode = await this.collectVariantArgs(sourceUri, variant, headless, operation, true);
                     if (!forThisNode) {
                         return undefined;
                     }
@@ -496,13 +541,30 @@ export class CreateNodeOperationHandler extends OperationHandler {
                 // is not found -- a type imported from elsewhere is found, and
                 // must not be shadowed by a class of the same name.
                 let createdType: string | undefined;
-                if (!result.ok && headless && result.code === 'type_not_found' && (operation.args?.['createType'] === true || operation.args?.['createType'] === 'true') && !variant) {
-                    const kind: WorkflowTypeKind = isWorkflow ? 'workflow' : isAgent ? 'agent' : isViewer ? 'viewer' : isExternal ? 'tool' : 'task';
+                // A variant is made with the arguments of the choice the agent
+                // names, when its choices are the kinds of type it makes
+                // (`choicesInTypePick`); the others ask what an agent cannot
+                // be relied on to name, and a picked one names a type that
+                // exists.
+                const typeMadeHere = !variant || (variant.choicesInTypePick === true && !variant.pick);
+                if (!result.ok && headless && result.code === 'type_not_found' && (operation.args?.['createType'] === true || operation.args?.['createType'] === 'true') && typeMadeHere) {
+                    // The kind the wizard writes for it.
+                    const kind: WorkflowTypeKind = isWorkflow ? 'workflow' : variant ? variant.kind : isAgent ? 'agent' : isViewer ? 'viewer' : isExternal ? 'tool' : 'task';
+                    const variantArgs = variant
+                        ? await this.collectVariantArgs(sourceUri, variant, headless, operation)
+                        : undefined;
+                    if (variant && !variantArgs) {
+                        await placed?.undo();
+                        return undefined;
+                    }
                     // As the wizard writes it: in this file only, so putting the file back
                     // takes all of it back.
                     const made = await this.sendSidecarOpDetailed(sourceUri, isWorkflow
                         ? { op: this.sidecar.sidecarOp('createWorkflowType'), args: { name: finalTypeName } }
-                        : { op: this.sidecar.sidecarOp('createTaskType'), args: { kind, name: finalTypeName } });
+                        : {
+                            op: this.sidecar.sidecarOp('createTaskType'),
+                            args: { kind, name: finalTypeName, ...(variantArgs?.typeArgs ?? {}) }
+                        });
                     if (made.ok) {
                         result = await this.sendSidecarOpDetailed(sourceUri, {
                             op: this.sidecar.sidecarOp('createNode'),
@@ -865,32 +927,42 @@ export class CreateNodeOperationHandler extends OperationHandler {
      * itself is exactly the product vocabulary it must not carry.
      */
     private async collectVariantArgs(
+        sourceUri: string,
         variant: CreateNodeVariant,
         headless: boolean,
         operation: { args?: Record<string, unknown> },
         /** Skip the answers that describe the class, when the class already exists. */
-        instanceOnly = false
+        instanceOnly = false,
+        /** The choice made already, on the type pick (`choicesInTypePick`). */
+        chosen?: CreateNodeVariantChoice
     ): Promise<CollectedVariantArgs | undefined> {
         const collected: Record<string, string> = {};
 
         if (headless) {
-            return this.collectVariantArgsHeadless(variant, operation);
+            return this.collectVariantArgsHeadless(variant, operation, await this.variantChoices(sourceUri, variant), instanceOnly);
         }
 
-        const picked = await vscode.window.showQuickPick(
-            variant.choices.map(choice => ({
-                label: choice.label,
-                description: choice.description,
-                detail: choice.detail
-            })),
-            { placeHolder: variant.prompt }
-        );
-        if (!picked) {
-            return undefined;
-        }
-        const choice = variant.choices.find(c => c.label === picked.label);
+        // A class that exists was made from one of the choices already,
+        // when they are the kinds of type the variant makes: only what
+        // describes the node is asked.
+        let choice = chosen ?? (instanceOnly && variant.choicesInTypePick ? { label: '', args: {} } : undefined);
         if (!choice) {
-            return undefined;
+            const choices = await this.variantChoices(sourceUri, variant);
+            const picked = await vscode.window.showQuickPick(
+                choices.map(option => ({
+                    label: option.label,
+                    description: option.description,
+                    detail: option.detail,
+                    // Two choices may share a label (a product's and the
+                    // workspace's): the row carries its own.
+                    option
+                })),
+                { placeHolder: variant.prompt }
+            );
+            if (!picked) {
+                return undefined;
+            }
+            choice = picked.option;
         }
         Object.assign(collected, choice.args ?? {});
 
@@ -1026,14 +1098,61 @@ export class CreateNodeOperationHandler extends OperationHandler {
             || (variant.extra ? (variant.extra.target ?? 'type') === 'instance' : false);
     }
 
+    /**
+     * The choices of a variant: its own, then those the sidecar answers its
+     * `choicesOp` with, each in the place of one of its own with the same
+     * `args`. Its own alone when it has no `choicesOp`, when the sidecar does
+     * not list that op, or when the answer fails: an older sidecar is not an
+     * error.
+     */
+    private async variantChoices(sourceUri: string, variant: CreateNodeVariant): Promise<CreateNodeVariantChoice[]> {
+        const choices = [...variant.choices];
+        const query = variant.choicesOp;
+        if (!query) {
+            return choices;
+        }
+        let raw: unknown;
+        try {
+            if (!(await this.sidecar.supportsOp(sourceUri, query.op))) {
+                return choices;
+            }
+            const result = await this.sendSidecarListDetailed(sourceUri, {
+                op: this.sidecar.sidecarOp(query.op),
+                args: { ...(query.args ?? {}) }
+            });
+            raw = result.ok ? result.response?.diagnostic?.['choices'] : undefined;
+        } catch {
+            return choices;
+        }
+        for (const answered of Array.isArray(raw) ? raw : []) {
+            const choice = choiceFromSidecar(answered);
+            if (!choice) {
+                continue;
+            }
+            const same = choices.findIndex(own => sameArgs(own.args ?? {}, choice.args ?? {}));
+            if (same >= 0) {
+                // What the row says is the sidecar's; what it still asks is
+                // the product's own.
+                const followUp = choices[same].followUp;
+                choices[same] = followUp ? { ...choice, followUp } : choice;
+            } else {
+                choices.push(choice);
+            }
+        }
+        return choices;
+    }
+
     /** The same answers, passed in rather than asked for. */
     private collectVariantArgsHeadless(
         variant: CreateNodeVariant,
-        operation: { args?: Record<string, unknown> }
+        operation: { args?: Record<string, unknown> },
+        choices: CreateNodeVariantChoice[] = variant.choices,
+        /** The class exists: no choice is made, only what describes the node is read. */
+        instanceOnly = false
     ): CollectedVariantArgs | undefined {
         const collected: Record<string, string> = {};
         const argNames = new Set<string>();
-        for (const choice of variant.choices) {
+        for (const choice of choices) {
             Object.keys(choice.args ?? {}).forEach(name => argNames.add(name));
             if (choice.followUp) {
                 argNames.add(choice.followUp.argName);
@@ -1049,8 +1168,25 @@ export class CreateNodeOperationHandler extends OperationHandler {
             }
         }
 
-        const chosen = variant.choices.find(choice =>
-            Object.entries(choice.args ?? {}).every(([key, value]) => collected[key] === value));
+        let chosen: CreateNodeVariantChoice | undefined;
+        if (variant.choicesInTypePick && instanceOnly) {
+            chosen = undefined;
+        } else if (variant.choicesInTypePick) {
+            // The choice is the kind of type made, so it is the one whose
+            // arguments are exactly those given: none given, the one with none.
+            const choiceArgNames = new Set(choices.flatMap(choice => Object.keys(choice.args ?? {})));
+            const given = Object.fromEntries(Object.entries(collected).filter(([name]) => choiceArgNames.has(name)));
+            chosen = choices.find(choice => sameArgs(choice.args ?? {}, given));
+            if (!chosen && choices.length > 0) {
+                const base = this.sidecar.createNodeStrings().sidecarDisplayName;
+                this.failAgent(`${base}: no new ${this.typeLabelForPicker(variant.kind)} is made from ${JSON.stringify(given)}: `
+                    + `pass the args of one of: ${describeChoices(choices)}.`);
+                return undefined;
+            }
+        } else {
+            chosen = choices.find(choice =>
+                Object.entries(choice.args ?? {}).every(([key, value]) => collected[key] === value));
+        }
         const needed = chosen?.followUp;
         if (needed?.required && !collected[needed.argName]) {
             this.showAgentAmbiguity(
@@ -1168,7 +1304,7 @@ export class CreateNodeOperationHandler extends OperationHandler {
             }
         }
 
-        const files = await collectPythonFilesUnderRoots(scanRoots, currentFilePath, { excludedDirs: EXCLUDED_SCAN_DIRS, skipDotDirs: false });
+        const files = await collectPythonFilesUnderRoots(scanRoots, currentFilePath, { excludedDirs: EXCLUDED_SCAN_DIRS });
         return files.sort((left, right) => left.localeCompare(right));
     }
 
@@ -1226,19 +1362,27 @@ export class CreateNodeOperationHandler extends OperationHandler {
      * agent may pass. Listing is best-effort: any failure falls back to the base hint so a broken
      * sidecar never turns an actionable rejection into a thrown error.
      */
-    private async agentMissingTypeMessage(sourceUri: string, requestedKind: WorkflowTypeKind): Promise<string> {
+    private async agentMissingTypeMessage(sourceUri: string, requestedKind: WorkflowTypeKind, variant?: CreateNodeVariant): Promise<string> {
         const typeLabel = this.typeLabelForPicker(requestedKind);
-        const base = this.agentAmbiguityMessage(`create ${typeLabel} node`, `pass args.type with an existing ${typeLabel} name`);
+        let message = this.agentAmbiguityMessage(`create ${typeLabel} node`, `pass args.type with an existing ${typeLabel} name`);
         try {
             const listResult = await this.listTypeNamesDetailed(sourceUri, requestedKind);
             const values = listResult.response?.diagnostic?.['types'];
             if (Array.isArray(values) && values.length > 0 && values.every((value: unknown) => typeof value === 'string')) {
-                return `${base} Available ${typeLabel} types: ${values.join(', ')}.`;
+                message = `${message} Available ${typeLabel} types: ${values.join(', ')}.`;
             }
         } catch {
             // Fall back to the base hint below — an unlistable sidecar must not throw here.
         }
-        return base;
+        // A new one is made from one of the choices, named by its arguments.
+        if (variant?.choicesInTypePick && !variant.pick) {
+            const choices = await this.variantChoices(sourceUri, variant);
+            if (choices.length > 0) {
+                message = `${message} For a new one, pass a new args.type, args.createType true and the args of one of: `
+                    + `${describeChoices(choices)}.`;
+            }
+        }
+        return message;
     }
 
     private showSidecarFailure(action: string, result: SidecarInvocationResult): void {
@@ -1306,4 +1450,63 @@ export class CreateNodeOperationHandler extends OperationHandler {
         }
         return `${base}${idx}`;
     }
+}
+
+/** Whether two sets of choice arguments are the same: the same names, each with the same value. */
+function sameArgs(left: Record<string, string>, right: Record<string, string>): boolean {
+    const names = Object.keys(left);
+    return names.length === Object.keys(right).length
+        && names.every(name => Object.prototype.hasOwnProperty.call(right, name) && right[name] === left[name]);
+}
+
+/**
+ * A choice the sidecar answered, or nothing when it is malformed. Only what
+ * a row shows and the arguments it sends are read: a follow-up question is
+ * the product's to declare, not the sidecar's.
+ */
+function choiceFromSidecar(raw: unknown): CreateNodeVariantChoice | undefined {
+    if (!raw || typeof raw !== 'object') {
+        return undefined;
+    }
+    const entry = raw as Record<string, unknown>;
+    const label = typeof entry['label'] === 'string' ? entry['label'].trim() : '';
+    if (!label) {
+        return undefined;
+    }
+    const rawArgs = entry['args'];
+    if (rawArgs !== undefined && (rawArgs === null || typeof rawArgs !== 'object' || Array.isArray(rawArgs))) {
+        return undefined;
+    }
+    const args: Record<string, string> = {};
+    for (const [name, value] of Object.entries((rawArgs ?? {}) as Record<string, unknown>)) {
+        if (typeof value !== 'string') {
+            return undefined;
+        }
+        // As an agent's args are read: trimmed, and an empty one is none.
+        if (value.trim() !== '') {
+            args[name] = value.trim();
+        }
+    }
+    const text = (key: string): string | undefined =>
+        typeof entry[key] === 'string' && (entry[key] as string).trim() !== '' ? (entry[key] as string) : undefined;
+    const description = text('description');
+    const detail = text('detail');
+    const typeName = text('typeName')?.trim();
+    return {
+        label,
+        args,
+        ...(description ? { description } : {}),
+        ...(detail ? { detail } : {}),
+        ...(typeName ? { typeName } : {})
+    };
+}
+
+/** The choices, for an agent: each label with the arguments that name it. */
+function describeChoices(choices: CreateNodeVariantChoice[]): string {
+    return choices.map(choice => {
+        const args = Object.entries(choice.args ?? {});
+        return args.length === 0
+            ? `${choice.label} (no args)`
+            : `${choice.label} (${args.map(([name, value]) => `args.${name} ${JSON.stringify(value)}`).join(', ')})`;
+    }).join('; ');
 }

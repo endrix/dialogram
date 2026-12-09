@@ -71,11 +71,14 @@ export class CreateTaskTypeOperationHandler extends OperationHandler {
 
                 // A workflow is made by its own op, as the palette's wizard makes it.
                 const typeKind = operation.typeKind?.trim() || TASK_TYPE_KIND;
+                // A template only when one is named: a source that offers
+                // none is asked as before.
+                const template = operation.template?.trim();
                 const result = await this.sidecar.sendSidecarOpDetailed(sourceUri, typeKind === 'workflow'
                     ? { op: this.sidecar.sidecarOp('createWorkflowType'), args: { name } }
                     : {
                         op: this.sidecar.sidecarOp('createTaskType'),
-                        args: { kind: typeKind, name, updatePackageExports: true }
+                        args: { kind: typeKind, name, updatePackageExports: true, ...(template ? { template } : {}) }
                     });
                 if (!result.ok) {
                     return undefined;

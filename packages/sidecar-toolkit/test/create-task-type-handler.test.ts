@@ -118,4 +118,39 @@ describe('create task type handler', () => {
             await fs.rm(tempRoot, { recursive: true, force: true });
         }
     });
+
+    it('sends the template the operation names, and none when it names none', async () => {
+        const tempRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'create-task-type-template-'));
+        const workflowPath = path.join(tempRoot, 'net.py');
+        await fs.writeFile(workflowPath, 'pass\n');
+        const sourceUri = `file://${workflowPath}`;
+        const payloads: Array<{ op: string; args: Record<string, unknown> }> = [];
+        const workspaceAny = vscode.workspace as any;
+        const originalOpenTextDocument = workspaceAny.openTextDocument;
+        workspaceAny.openTextDocument = async () => ({ uri: { fsPath: workflowPath, toString: () => sourceUri }, getText: () => 'pass\n' });
+        try {
+            for (const template of ['plotter', undefined, '  ']) {
+                const handler = new CreateTaskTypeOperationHandler();
+                (handler as any).modelState = { sourceUri, index: { find: () => undefined } };
+                (handler as any).sidecar = {
+                    sidecarOp: (opName: string) => `lang.${opName}`,
+                    undoLabelSuffix: () => '',
+                    sendSidecarOpDetailed: async (_uri: string, payload: { op: string; args: Record<string, unknown> }) => {
+                        payloads.push(payload);
+                        return { ok: true, response: { status: 'ok' } };
+                    }
+                };
+                const operation = { ...CreateTaskTypeOperation.create({ name: 'Plot', typeKind: 'agent' }), ...(template !== undefined ? { template } : {}) };
+                await handler.createCommand(operation)?.execute();
+            }
+            expect(payloads.map(payload => payload.args)).toEqual([
+                { kind: 'agent', name: 'Plot', updatePackageExports: true, template: 'plotter' },
+                { kind: 'agent', name: 'Plot', updatePackageExports: true },
+                { kind: 'agent', name: 'Plot', updatePackageExports: true }
+            ]);
+        } finally {
+            workspaceAny.openTextDocument = originalOpenTextDocument;
+            await fs.rm(tempRoot, { recursive: true, force: true });
+        }
+    });
 });

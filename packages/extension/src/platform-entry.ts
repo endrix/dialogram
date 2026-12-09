@@ -22,4 +22,4 @@
  * core packages, not this shell). The toolkit itself is product-token-free.
  */
 export * from '@dialogram/extension-core';
-export { createSidecarDiagramProfile } from '@dialogram/sidecar-toolkit';
+export { createSidecarDiagramProfile, CREATE_NODE_FEATURES } from '@dialogram/sidecar-toolkit';

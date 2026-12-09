@@ -8,6 +8,29 @@ platform API version.
 
 ### Added
 
+- **Choices of a variant from the sidecar, as the new rows of the type
+  pick** (`CreateNodeVariant.choicesOp`, `choicesInTypePick`,
+  `CreateNodeVariantChoice.typeName`). A variant may ask the sidecar for
+  more choices (`choicesOp`, the bare name of a query and its args), which
+  answers them in `diagnostic.choices` in the shape of a choice without a
+  follow-up. They are offered after its own, and one with the same `args`
+  takes the place of its own. A sidecar that does not list the query, or
+  fails it, leaves the choices as declared. With `choicesInTypePick`, each
+  choice is a "new" row of the first question (`$(add) <label>`, under a
+  "New <kind>" separator) beside the types that exist, in place of one
+  "Create new…" row and a question after the class name. The name box then
+  holds the `typeName` of the choice, made unique among the types listed
+  and the names the file defines (`Critic2`). A node of a class that
+  exists is asked only what describes the node. An agent's create with
+  `args.createType` now makes the type of such a variant too (it was
+  refused for any variant), with the arguments of the choice it names
+  (`args.template`, say). Arguments that match no choice are refused with
+  the list, and a create without `args.type` names the choices as well as
+  the types. `create-task-type` takes an optional `template`, sent
+  to the sidecar's `createTaskType` only when given. All of it is optional
+  and additive: the API stays at 0.9.0, and the API object lists what its
+  assembler understands in `createNodeFeatures` (`variantChoices`), so a
+  product declares such a variant only on a platform that shows it.
 - **A product names its diagram editors in its `package.json`**, as
   `"dialogram": { "diagramEditors": ["<viewType>", …] }`. A platform reads
   the key from every installed extension, again when the extensions change,
@@ -430,6 +453,13 @@ platform API version.
   unpacked, 18 files to 16).
 
 ### Fixed
+
+- **A class in a hidden folder is no type the picker offers.** The scan of
+  a project for the types of a kind read every folder but a named few, so
+  a class a product keeps in a folder of its own (a template under
+  `.<product>/`, say) was offered as an existing type, which the file
+  cannot name. Hidden folders are skipped, as every other scan of the
+  toolkit skips them.
 
 - **What one product starts is its own, when several run on one platform.**
   Products on the Dialogram extension share one copy of the platform, and

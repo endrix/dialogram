@@ -26,12 +26,14 @@ export {
     type CreateNodeVariant,
     type CreateNodeVariantCandidate,
     type CreateNodeVariantChoice,
+    type CreateNodeVariantChoicesQuery,
     type CreateNodeVariantFollowUp,
     type CreateNodeVariantPick,
     type CreateNodeVariantInput,
     type CreateNodeVariantTarget,
     type CreateNodeTypeKind,
-    type CliFolderListVariable
+    type CliFolderListVariable,
+    CREATE_NODE_FEATURES
 } from './server/sidecar-runtime-config.js';
 
 export { type RunQuestion, type RunAnswer } from './cli-run-driver.js';

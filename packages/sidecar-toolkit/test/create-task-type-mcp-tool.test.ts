@@ -116,6 +116,27 @@ describe('create-task-type GLSP-MCP operation tool', () => {
         expect(refused.isError).toBe(true);
         expect((refused.content as any)[0].text).toContain("'Taken' already exists");
     });
+
+    it('passes on the template it is given, and only then', async () => {
+        const handler = new CreateTaskTypeMcpToolHandler();
+        const sink = new AgentEditOutcomeSink();
+        const dispatched: Action[] = [];
+        (handler as any).modelState = { isReadonly: false };
+        (handler as any).editOutcomes = sink;
+        (handler as any).actionDispatcher = {
+            dispatch: async (action: Action) => {
+                dispatched.push(action);
+                sink.record({ op: 'lang.createTaskType', ok: true });
+            }
+        };
+
+        const made = await handler.handle({ sessionId: 's', name: 'Plot', kind: 'agent', template: 'plotter' } as any);
+        expect(dispatched[0]).toEqual({ kind: 'dialogram.createTaskType', name: 'Plot', typeKind: 'agent', template: 'plotter' });
+        expect((made.content as any)[0].text).toContain("Created the agent type 'Plot' from the template 'plotter'");
+
+        await handler.handle({ sessionId: 's', name: 'Plain', kind: 'agent' } as any);
+        expect(dispatched[1]).toEqual({ kind: 'dialogram.createTaskType', name: 'Plain', typeKind: 'agent' });
+    });
 });
 
 describe('set-node-parameters GLSP-MCP operation tool', () => {
