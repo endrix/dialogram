@@ -75,6 +75,21 @@ export interface PlannedRun {
     inputs: Array<{ name: string; type?: string }>;
 }
 
+/** A new run of a file, as a product whose CLI has a `run` of its own reads
+ *  it ({@link CliRunDriverConfig.cliRunArgs}). */
+export interface CliRunRequest {
+    /** The file run, a path. */
+    file: string;
+    /** Where runs go: the product's run-output setting, resolved. */
+    outDir: string;
+    /** The workflow its caller or the plan names. */
+    workflowName?: string;
+    /** The namespace its caller names. */
+    namespaceName?: string;
+    /** Each input given a value, as typed, with the type the plan gives it. */
+    inputs: Array<{ name: string; value: string; type?: string }>;
+}
+
 /** The plan's run of a file: its workflow (the graph's id, `wf:<name>`) and its root inputs. */
 export function plannedRunOf(graph: unknown): PlannedRun | undefined {
     const g = graph as { id?: unknown; nodes?: Array<{ kind?: string; label?: string; scope?: string; ports?: Array<{ name?: string; type?: string }> }>; subgraphs?: Array<{ id?: string; kind?: string }> } | undefined;
@@ -185,6 +200,15 @@ export interface CliRunDriverConfig {
     elicitSocket?: boolean;
     runWorkflowCommandId: string;
     stopWorkflowCommandId: string;
+    /** The arguments of a new run, after the CLI's own prefix and in the
+     *  product's syntax, for a CLI whose `run` is not the workflow runtime's.
+     *  Without it a run is the runtime's: `run <file> --out-dir <dir>
+     *  --keep-intermediates`, `--workflow` or `--namespace`, an `--input
+     *  <name>=<value>` per input given a value, then the agent-tool and ACP
+     *  flags the settings give and `--elicit-socket`. With it a run takes
+     *  these arguments alone: no flag of the runtime's is added, and no
+     *  question socket is opened. `cliResumeArgs` still applies. */
+    cliRunArgs?: (run: CliRunRequest) => string[];
     /** The run arguments that resume the run in `runDir` at `step` (the
      *  product's syntax). Without it a run cannot be resumed at a step. */
     cliResumeArgs?: (runDir: string, step: number) => string[];
@@ -759,6 +783,67 @@ export class CliRunDriver {
         return undefined;
     }
 
+    /**
+     * The agent-tool and ACP arguments of a run of the workflow runtime: the
+     * settings of the shell, and the per-entity overrides of "Configure Agent
+     * Tools...", which win where they are the more permissive.
+     */
+    private pushRuntimeAgentArgs(cliArgs: string[], sourceUri: vscode.Uri): void {
+        const wfConfig = vscode.workspace.getConfiguration(this.config.settingsNamespace, sourceUri);
+        let effectiveToolsEnabled = wfConfig.get<boolean>(this.config.agentToolsSettingKey, false);
+        let effectiveAuth = wfConfig.get<string>(this.config.agentToolAuthSettingKey, 'deny-all') ?? 'deny-all';
+
+        // Per-entity overrides from "Configure Agent Tools..." context menu
+        // take priority over global settings.
+        const authPriority: Record<string, number> = { 'deny-all': 0, 'policy': 1, 'allow-all': 2 };
+        for (const [, settings] of this.agentToolOverrides) {
+            if (settings.enabled) {
+                effectiveToolsEnabled = true;
+                // Use the most permissive auth mode among all configured entities.
+                if ((authPriority[settings.auth] ?? 0) > (authPriority[effectiveAuth] ?? 0)) {
+                    effectiveAuth = settings.auth;
+                }
+            }
+        }
+
+        if (effectiveToolsEnabled) {
+            cliArgs.push('--agent-tools');
+            if (effectiveAuth !== 'deny-all') {
+                cliArgs.push('--agent-tool-auth', effectiveAuth);
+            }
+        }
+        const agentToolPolicy = wfConfig.get<string>(this.config.agentToolPolicySettingKey, '');
+        if (agentToolPolicy) {
+            cliArgs.push('--agent-tool-policy', agentToolPolicy);
+        }
+        const agentToolTimeout = wfConfig.get<number>(this.config.agentToolTimeoutMsSettingKey, 20000);
+        if (agentToolTimeout && agentToolTimeout !== 20000) {
+            cliArgs.push('--agent-tool-timeout-ms', String(agentToolTimeout));
+        }
+        const agentToolRegistry = wfConfig.get<string>(this.config.agentToolRegistrySettingKey, '');
+        if (agentToolRegistry) {
+            cliArgs.push('--agent-tool-registry', agentToolRegistry);
+        }
+        const agentMcpBridgeCmd = wfConfig.get<string>(this.config.agentMcpBridgeCmdSettingKey, '');
+        if (agentMcpBridgeCmd) {
+            cliArgs.push('--agent-mcp-bridge-cmd', agentMcpBridgeCmd);
+        }
+
+        // The ACP connector and the permission policy, from the shell's settings.
+        if (this.config.acpConnectorSettingKey) {
+            const connector = (wfConfig.get<string>(this.config.acpConnectorSettingKey, '') ?? '').trim();
+            if (connector) {
+                cliArgs.push('--acp-connector', connector);
+            }
+        }
+        if (this.config.acpPermissionsSettingKey) {
+            const permissions = (wfConfig.get<string>(this.config.acpPermissionsSettingKey, '') ?? '').trim();
+            if (permissions) {
+                cliArgs.push('--agent-cli-acp-permissions', permissions);
+            }
+        }
+    }
+
     private async resolveRunOutDir(forUri: vscode.Uri): Promise<string | undefined> {
         const cfg = vscode.workspace.getConfiguration(this.config.settingsNamespace);
         const raw = cfg.get<string>(this.config.runOutputDirSettingKey, 'wf-out');
@@ -1319,6 +1404,7 @@ export class CliRunDriver {
         // each of its inputs, asked for, since a run without them makes no
         // token there and "finishes" with nothing to show.
         const inputArgs: string[] = [];
+        const givenInputs: CliRunRequest['inputs'] = [];
         const resuming = typeof args?.resumeFrom === 'string' && args.resumeFrom.trim() !== '';
         // A namespace's run is not the diagram's workflow: its inputs are not the plan's.
         const namespaceOnly = Boolean(namespaceName) && !workflowName;
@@ -1348,6 +1434,7 @@ export class CliRunDriver {
                     if (value !== '') {
                         this.lastInputValues.set(this.inputMemoryKey(sourceUri, workflowName, input.name), value);
                         inputArgs.push('--input', `${input.name}=${runInputValue(value, input.type)}`);
+                        givenInputs.push({ name: input.name, value, ...(input.type ? { type: input.type } : {}) });
                     }
                 }
             } finally {
@@ -1374,16 +1461,30 @@ export class CliRunDriver {
         const output = this.host.output;
         output.show(true);
 
-        const cliArgs: string[] = [...cli.argsPrefix, 'run', sourceUri.fsPath, '--out-dir', runOutDir, '--keep-intermediates'];
-        if (workflowName && namespaceName) {
-            cliArgs.push('--workflow', `${namespaceName}.${workflowName}`);
-        } else if (workflowName) {
-            cliArgs.push('--workflow', workflowName);
+        // A product whose CLI has a `run` of its own says what a run takes;
+        // then none of the runtime's flags below are added either.
+        const ownRunArgs = this.config.cliRunArgs;
+        const cliArgs: string[] = [...cli.argsPrefix];
+        if (ownRunArgs) {
+            cliArgs.push(...ownRunArgs({
+                file: sourceUri.fsPath,
+                outDir: runOutDir,
+                ...(workflowName ? { workflowName } : {}),
+                ...(namespaceName ? { namespaceName } : {}),
+                inputs: givenInputs
+            }));
+        } else {
+            cliArgs.push('run', sourceUri.fsPath, '--out-dir', runOutDir, '--keep-intermediates');
+            if (workflowName && namespaceName) {
+                cliArgs.push('--workflow', `${namespaceName}.${workflowName}`);
+            } else if (workflowName) {
+                cliArgs.push('--workflow', workflowName);
+            }
+            if (namespaceName && !workflowName) {
+                cliArgs.push('--namespace', namespaceName);
+            }
+            cliArgs.push(...inputArgs);
         }
-        if (namespaceName && !workflowName) {
-            cliArgs.push('--namespace', namespaceName);
-        }
-        cliArgs.push(...inputArgs);
 
         // Resume a run at a step the stepper shows, or before a node's last
         // firing: the firings up to it are replayed by the runtime, not run.
@@ -1407,64 +1508,15 @@ export class CliRunDriver {
             output.appendLine(`[wf-lang] Resuming ${path.basename(resumeFrom)} at step ${resolved.step}`);
         }
 
-        // Agent tool-calling settings (global settings + per-entity overrides from context menu).
-        const wfConfig = vscode.workspace.getConfiguration(this.config.settingsNamespace, sourceUri);
-        let effectiveToolsEnabled = wfConfig.get<boolean>(this.config.agentToolsSettingKey, false);
-        let effectiveAuth = wfConfig.get<string>(this.config.agentToolAuthSettingKey, 'deny-all') ?? 'deny-all';
-
-        // Per-entity overrides from "Configure Agent Tools..." context menu
-        // take priority over global settings.
-        const authPriority: Record<string, number> = { 'deny-all': 0, 'policy': 1, 'allow-all': 2 };
-        for (const [, settings] of this.agentToolOverrides) {
-            if (settings.enabled) {
-                effectiveToolsEnabled = true;
-                // Use the most permissive auth mode among all configured entities.
-                if ((authPriority[settings.auth] ?? 0) > (authPriority[effectiveAuth] ?? 0)) {
-                    effectiveAuth = settings.auth;
-                }
-            }
-        }
-
-        if (effectiveToolsEnabled) {
-            cliArgs.push('--agent-tools');
-            if (effectiveAuth !== 'deny-all') {
-                cliArgs.push('--agent-tool-auth', effectiveAuth);
-            }
-        }
-        const agentToolPolicy = wfConfig.get<string>(this.config.agentToolPolicySettingKey, '');
-        if (agentToolPolicy) {
-            cliArgs.push('--agent-tool-policy', agentToolPolicy);
-        }
-        const agentToolTimeout = wfConfig.get<number>(this.config.agentToolTimeoutMsSettingKey, 20000);
-        if (agentToolTimeout && agentToolTimeout !== 20000) {
-            cliArgs.push('--agent-tool-timeout-ms', String(agentToolTimeout));
-        }
-        const agentToolRegistry = wfConfig.get<string>(this.config.agentToolRegistrySettingKey, '');
-        if (agentToolRegistry) {
-            cliArgs.push('--agent-tool-registry', agentToolRegistry);
-        }
-        const agentMcpBridgeCmd = wfConfig.get<string>(this.config.agentMcpBridgeCmdSettingKey, '');
-        if (agentMcpBridgeCmd) {
-            cliArgs.push('--agent-mcp-bridge-cmd', agentMcpBridgeCmd);
-        }
-
-        // The ACP connector and the permission policy, from the shell's settings.
-        if (this.config.acpConnectorSettingKey) {
-            const connector = (wfConfig.get<string>(this.config.acpConnectorSettingKey, '') ?? '').trim();
-            if (connector) {
-                cliArgs.push('--acp-connector', connector);
-            }
-        }
-        if (this.config.acpPermissionsSettingKey) {
-            const permissions = (wfConfig.get<string>(this.config.acpPermissionsSettingKey, '') ?? '').trim();
-            if (permissions) {
-                cliArgs.push('--agent-cli-acp-permissions', permissions);
-            }
+        // The runtime's agent-tool and ACP flags. A run in the product's own
+        // syntax takes none of them.
+        if (!ownRunArgs) {
+            this.pushRuntimeAgentArgs(cliArgs, sourceUri);
         }
 
         // The human port: the run's questions come in on a Unix socket this
         // driver listens on, and go to the host's `askUser` or a VS Code prompt.
-        const elicitSocketPath = this.config.elicitSocket !== false && process.platform !== 'win32'
+        const elicitSocketPath = !ownRunArgs && this.config.elicitSocket !== false && process.platform !== 'win32'
             ? await this.startElicitSocket(sourceUri.toString())
             : undefined;
         if (elicitSocketPath) {

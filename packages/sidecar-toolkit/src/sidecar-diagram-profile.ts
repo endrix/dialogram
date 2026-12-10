@@ -52,6 +52,7 @@ import {
     runFromChatCommandId,
     type CliRunDriverConfig,
     type CliRunDriverHost,
+    type CliRunRequest,
     type AgentToolEntitySettings
 } from './cli-run-driver.js';
 
@@ -214,6 +215,25 @@ export interface SidecarProfileInput {
      * it; without it the stepper offers no resume.
      */
     cliResumeArgs?: (runDir: string, step: number) => string[];
+    /**
+     * The arguments of a new run of a diagram, after the CLI's own prefix and
+     * in the product's syntax, for a CLI whose `run` is not the workflow
+     * runtime's. Left out, a run is the runtime's (`run <file> --out-dir
+     * <dir> --keep-intermediates`, `--workflow`, an `--input <name>=<value>`
+     * per input, and the agent-tool, ACP and `--elicit-socket` flags). Given,
+     * a run takes these arguments alone: see `CliRunDriverConfig.cliRunArgs`.
+     */
+    cliRunArgs?: (run: CliRunRequest) => string[];
+    /**
+     * The inputs every run of a diagram asks for, where the diagram is not
+     * drawn from the CLI's plan (`graphAcquisition: 'cli-plan'`), whose plan
+     * names its own and which ignores these. A `File` input is picked as a
+     * file, offering the one picked last; any other is typed. The values
+     * reach `cliRunArgs`, or go as `--input <name>=<value>`, and the chat's
+     * run takes them as it takes a plan's. A product whose CLI requires an
+     * input file names it here.
+     */
+    runInputs?: Array<{ name: string; type?: string }>;
     /**
      * Whether the product's CLI runs a diagram (`<cli> run <file> --out-dir ...`),
      * which the toolkit's run driver calls. Default `true`. `false` for a
@@ -776,11 +796,13 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
     // yes or no.
     // A run can only be resumed, or driven at all, where the CLI runs one.
     const runs = input.cliRuns !== false;
+    // What a run asks for where the plan does not name it.
+    const runInputs = input.graphAcquisition === 'cli-plan' ? [] : input.runInputs ?? [];
     if (runs && !readOnly) {
         // The IDE's own run, so the diagram and the chat's Run tab show it. A
         // read-only diagram's chat only reads.
         // Inputs only where the plan names them: the run hands on no others.
-        chatTools.push(runWorkflowTool(input.commands.runWorkflow, { takesInputs: input.graphAcquisition === 'cli-plan' }));
+        chatTools.push(runWorkflowTool(input.commands.runWorkflow, { takesInputs: input.graphAcquisition === 'cli-plan' || runInputs.length > 0 }));
     }
     if (runs && input.cliResumeArgs) {
         chatTools.push(resumeFailedRunTool(input.commands.runWorkflow));
@@ -807,6 +829,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             acpPermissionsSettingKey: input.runAcpFlags === false ? undefined : input.acpPermissionsSettingKey,
             runWorkflowCommandId: input.commands.runWorkflow,
             stopWorkflowCommandId: input.commands.stopWorkflow,
+            cliRunArgs: input.cliRunArgs,
             cliResumeArgs: input.cliResumeArgs,
             agentToolConfigCommands: {
                 set: input.commands.setAgentToolConfig,
@@ -819,12 +842,18 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             },
             // A diagram drawn from the CLI plan shows the plan's workflow; a run
             // of it runs that one, and asks for the inputs the plan lists.
+            // Drawn otherwise, a run asks for the inputs the product names.
             planRun: input.graphAcquisition === 'cli-plan' && planGraph
                 ? async (sourceUri, workflowName) => {
                     const planned = await planGraph(sourceUri.fsPath, workflowName ? { [input.scopeArgKey ?? 'workflow']: workflowName } : {});
                     return planned.ok ? plannedRunOf(planned.response?.diagnostic?.graph) : undefined;
                 }
-                : undefined
+                : runInputs.length > 0
+                    ? async (_sourceUri, workflowName) => ({
+                        ...(workflowName ? { workflowName } : {}),
+                        inputs: runInputs.map(runInput => ({ ...runInput }))
+                    })
+                    : undefined
         };
         const driver = new CliRunDriver(config, {
             overlay: host.overlay,
