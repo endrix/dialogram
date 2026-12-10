@@ -1,0 +1,53 @@
+{
+    "name": "@dialogram/build",
+    "version": "0.10.0",
+    "description": "Dialogram: builds a VS Code extension on the platform. esbuild options with the checks the platform needs, one copy of the packages that hold DI state, and the files a product ships beside its bundles.",
+    "license": "(EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0)",
+    "author": "Endri Bezati",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/endrix/dialogram",
+        "directory": "packages/build"
+    },
+    "type": "module",
+    "main": "src/index.mjs",
+    "types": "src/index.d.mts",
+    "exports": {
+        ".": {
+            "types": "./src/index.d.mts",
+            "default": "./src/index.mjs"
+        },
+        "./esbuild-dialogram": {
+            "types": "./src/esbuild-dialogram.d.mts",
+            "default": "./src/esbuild-dialogram.mjs"
+        },
+        "./single-copy": {
+            "types": "./src/single-copy.d.mts",
+            "default": "./src/single-copy.mjs"
+        },
+        "./dialogram-assets": {
+            "types": "./src/dialogram-assets.d.mts",
+            "default": "./src/dialogram-assets.mjs"
+        },
+        "./package.json": "./package.json"
+    },
+    "publishConfig": {
+        "access": "public"
+    },
+    "files": [
+        "src",
+        "assets"
+    ],
+    "scripts": {
+        "clean": "echo 'No clean step'",
+        "build": "echo 'No build step'",
+        "test": "vitest run"
+    },
+    "peerDependencies": {
+        "esbuild": ">=0.25.0"
+    },
+    "devDependencies": {
+        "esbuild": "~0.25.5",
+        "vitest": "^3.2.4"
+    }
+}

@@ -1,20 +1,58 @@
 {
     "name": "@dialogram/sidecar-toolkit",
-    "version": "0.0.1",
-    "description": "Shared sidecar client/protocol toolkit for Dialogram extensions",
+    "version": "0.10.0",
+    "description": "Dialogram: a diagram profile assembled from a sidecar process or a command-line tool.",
+    "license": "(EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0)",
+    "author": "Endri Bezati",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/endrix/dialogram",
+        "directory": "packages/sidecar-toolkit"
+    },
     "type": "module",
-    "private": true,
     "main": "src/index.ts",
     "types": "src/index.ts",
+    "exports": {
+        ".": "./src/index.ts",
+        "./*": "./src/*.ts",
+        "./package.json": "./package.json"
+    },
+    "publishConfig": {
+        "access": "public",
+        "main": "lib/index.js",
+        "types": "lib/index.d.ts",
+        "exports": {
+            ".": {
+                "types": "./lib/index.d.ts",
+                "default": "./lib/index.js"
+            },
+            "./*": {
+                "types": "./lib/*.d.ts",
+                "default": "./lib/*.js"
+            },
+            "./package.json": "./package.json"
+        }
+    },
+    "files": [
+        "lib"
+    ],
     "scripts": {
         "clean": "echo 'No clean step'",
         "build": "echo 'No build step'",
         "test": "vitest run"
     },
     "dependencies": {
-        "@dialogram/shared": "*",
-        "@dialogram/diagram-server": "*",
-        "vscode-uri": "^3.0.8"
+        "@dialogram/diagram-server": "0.10.0",
+        "@dialogram/shared": "0.10.0",
+        "vscode-uri": "^3.0.8",
+        "zod": "^4.4.3"
+    },
+    "peerDependencies": {
+        "@eclipse-glsp/protocol": "2.7.0",
+        "@eclipse-glsp/server": "2.7.0",
+        "@eclipse-glsp/server-mcp": "2.7.0",
+        "inversify": "^6.1.3",
+        "reflect-metadata": "^0.2.2"
     },
     "devDependencies": {
         "@types/vscode": "~1.67.0",

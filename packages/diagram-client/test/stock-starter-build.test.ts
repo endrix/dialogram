@@ -14,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { describe, expect, it } from 'vitest';
 import { CUSTOM_DEMO_NODE_TYPE } from './fixtures/custom-view-consumer/custom-node';
-import { dialogramBuild, standardDecoratorsIn } from '../../../scripts/esbuild-dialogram.mjs';
+import { dialogramBuild, standardDecoratorsIn } from '../../build/src/esbuild-dialogram.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../../..');

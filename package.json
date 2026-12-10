@@ -8,7 +8,10 @@
     "scripts": {
         "clean": "npm run clean --workspaces",
         "build": "npm run build --workspace packages/extension",
+        "build:lib": "node scripts/build-lib.mjs",
+        "pack:packages": "node scripts/pack-packages.mjs",
         "test": "npm run test --workspaces --if-present",
+        "test:consumer": "node scripts/consumer-smoke/run.mjs",
         "check:neutrality": "bash scripts/check-neutrality.sh",
         "typecheck": "bash scripts/typecheck.sh",
         "watch": "npm run watch --workspace packages/extension",
@@ -34,6 +37,7 @@
         "packages/diagram-client",
         "packages/extension-core",
         "packages/sidecar-toolkit",
+        "packages/build",
         "packages/extension"
     ]
 }

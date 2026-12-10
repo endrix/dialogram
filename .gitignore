@@ -17,3 +17,8 @@ out
 *.vsix
 docs/superpowers/
 .superpowers/
+
+# The published form of each package (scripts/build-lib.mjs), and the
+# tarballs of scripts/pack-packages.mjs.
+packages/*/lib
+/packs

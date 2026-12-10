@@ -1,16 +1,47 @@
 {
     "name": "@dialogram/shared",
-    "version": "0.0.1",
-    "description": "Shared types and constants for workflow diagram server and client",
+    "version": "0.10.0",
+    "description": "Dialogram: the types, constants and protocol shared by the diagram server, the webview client and the extension host.",
+    "license": "(EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0)",
+    "author": "Endri Bezati",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/endrix/dialogram",
+        "directory": "packages/shared"
+    },
     "type": "module",
-    "private": true,
     "main": "src/index.ts",
     "types": "src/index.ts",
+    "exports": {
+        ".": "./src/index.ts",
+        "./*": "./src/*.ts",
+        "./package.json": "./package.json"
+    },
+    "publishConfig": {
+        "access": "public",
+        "main": "lib/index.js",
+        "types": "lib/index.d.ts",
+        "exports": {
+            ".": {
+                "types": "./lib/index.d.ts",
+                "default": "./lib/index.js"
+            },
+            "./*": {
+                "types": "./lib/*.d.ts",
+                "default": "./lib/*.js"
+            },
+            "./package.json": "./package.json"
+        }
+    },
+    "files": [
+        "lib"
+    ],
     "scripts": {
         "clean": "echo 'No clean step'",
         "build": "echo 'No build step'"
     },
-    "dependencies": {
+    "dependencies": {},
+    "peerDependencies": {
         "@eclipse-glsp/protocol": "2.7.0",
         "@eclipse-glsp/server": "2.7.0"
     }

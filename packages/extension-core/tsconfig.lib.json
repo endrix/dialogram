@@ -1,0 +1,32 @@
+// The declarations of the published package (lib/*.d.ts): `npm run build:lib` at the root.
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "noEmit": false,
+        "composite": true,
+        "declaration": true,
+        "emitDeclarationOnly": true,
+        "declarationMap": false,
+        "sourceMap": false,
+        "rootDir": "src",
+        "outDir": "lib",
+        "tsBuildInfoFile": "lib.tsbuildinfo"
+    },
+    "include": [
+        "src/**/*.ts"
+    ],
+    "references": [
+        {
+            "path": "../shared/tsconfig.lib.json"
+        },
+        {
+            "path": "../diagram-server/tsconfig.lib.json"
+        },
+        {
+            "path": "../diagram-client/tsconfig.lib.json"
+        },
+        {
+            "path": "../sidecar-toolkit/tsconfig.lib.json"
+        }
+    ]
+}

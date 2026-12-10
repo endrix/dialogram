@@ -13,7 +13,7 @@
  */
 import { html, noChange, nothing, type TemplateResult } from 'lit';
 import { createRef, ref, type Ref } from 'lit/directives/ref.js';
-import { directive, Directive, PartType, type PartInfo, type ElementPart } from 'lit/directive.js';
+import { directive, Directive, PartType, type DirectiveResult, type PartInfo, type ElementPart } from 'lit/directive.js';
 
 const NO_KEY = Symbol('renderInto-no-key');
 
@@ -51,7 +51,8 @@ class RenderIntoDirective extends Directive {
 }
 
 /** `<div ${renderInto(el => fill(el), key)}></div>` — see RenderIntoDirective. */
-export const renderInto = directive(RenderIntoDirective);
+export const renderInto: (populate: (el: HTMLElement) => void, key: unknown) => DirectiveResult<typeof RenderIntoDirective> =
+    directive(RenderIntoDirective);
 
 /**
  * A read-only property row: label on top, value in a muted, non-editable box.

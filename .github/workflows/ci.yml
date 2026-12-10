@@ -42,6 +42,13 @@ jobs:
         # test suite says nothing about it.
         run: npm run check:neutrality
 
+      - name: Consumer smoke test
+        # Packs every package as it would be published and builds a product
+        # from the tarballs alone: its declarations type-check, its bundles
+        # hold one copy of GLSP and inversify and legacy decorators only, its
+        # host loads in Node, and its assets come from the installed packages.
+        run: npm run test:consumer
+
       - name: Package
         run: npm run package
 

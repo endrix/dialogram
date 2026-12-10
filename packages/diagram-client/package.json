@@ -1,32 +1,70 @@
 {
     "name": "@dialogram/diagram-client",
-    "version": "0.0.1",
-    "description": "GLSP diagram client webview for workflow diagrams (runs in VS Code webview)",
+    "version": "0.10.0",
+    "description": "Dialogram: the GLSP webview client of a diagram, its views, panels and chat, and the prebuilt stock client.",
+    "license": "(EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0)",
+    "author": "Endri Bezati",
+    "repository": {
+        "type": "git",
+        "url": "https://github.com/endrix/dialogram",
+        "directory": "packages/diagram-client"
+    },
     "type": "module",
-    "private": true,
     "main": "src/index.ts",
     "types": "src/index.ts",
+    "exports": {
+        ".": "./src/index.ts",
+        "./*.css": "./src/*.css",
+        "./*": "./src/*.ts",
+        "./package.json": "./package.json"
+    },
+    "publishConfig": {
+        "access": "public",
+        "main": "lib/index.js",
+        "types": "lib/index.d.ts",
+        "exports": {
+            ".": {
+                "types": "./lib/index.d.ts",
+                "default": "./lib/index.js"
+            },
+            "./*.css": "./lib/*.css",
+            "./*": {
+                "types": "./lib/*.d.ts",
+                "default": "./lib/*.js"
+            },
+            "./package.json": "./package.json"
+        }
+    },
+    "files": [
+        "lib",
+        "dist/diagram-client.js",
+        "dist/diagram-client.css"
+    ],
     "scripts": {
         "clean": "shx rm -fr dist",
         "build": "echo 'No build step'",
         "test": "vitest run"
     },
     "dependencies": {
+        "@dialogram/shared": "0.10.0",
+        "@vscode-elements/elements": "^2.5.1",
+        "@vscode/codicons": "^0.0.44",
+        "dompurify": "^3.4.10",
+        "lit": "^3.3.3",
+        "markdown-it": "^14.2.0",
+        "snabbdom": "~3.5.1",
+        "sprotty": "1.4.0",
+        "vscode-messenger-common": "^0.4.5",
+        "vscode-messenger-webview": "^0.4.5"
+    },
+    "peerDependencies": {
         "@eclipse-glsp/client": "2.7.0",
         "@eclipse-glsp/layout-elk": "2.7.0",
         "@eclipse-glsp/protocol": "2.7.0",
         "@eclipse-glsp/sprotty": "2.7.0",
         "@eclipse-glsp/vscode-integration-webview": "2.7.0",
-        "@vscode-elements/elements": "^2.5.1",
-        "@vscode/codicons": "^0.0.44",
-        "@dialogram/shared": "*",
-        "dompurify": "^3.4.10",
-        "inversify": "^6.0.2",
-        "lit": "^3.3.3",
-        "markdown-it": "^14.2.0",
-        "reflect-metadata": "^0.2.2",
-        "vscode-messenger-common": "^0.4.5",
-        "vscode-messenger-webview": "^0.4.5"
+        "inversify": "^6.1.3",
+        "reflect-metadata": "^0.2.2"
     },
     "devDependencies": {
         "@types/markdown-it": "^14.1.2",

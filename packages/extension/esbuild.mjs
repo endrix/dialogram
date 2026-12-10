@@ -3,8 +3,8 @@ import * as esbuild from 'esbuild';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dialogramBuild, reportBuilds } from '../../scripts/esbuild-dialogram.mjs';
-import { copyDialogramAssets } from '../../scripts/dialogram-assets.mjs';
+import { dialogramBuild, reportBuilds } from '../build/src/esbuild-dialogram.mjs';
+import { copyDialogramAssets } from '../build/src/dialogram-assets.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const watch = process.argv.includes('--watch');
@@ -39,7 +39,7 @@ function padZeroes(i) {
 
 // @dialogram/* imports (subpaths too, such as @dialogram/extension-core/api) resolve to the
 // packages' source .ts files through an alias, and a bundle is written only when it keeps the
-// legacy decorators the packages' tsconfigs ask for: see scripts/esbuild-dialogram.mjs.
+// legacy decorators the packages' tsconfigs ask for: see packages/build/src/esbuild-dialogram.mjs.
 // The success line comes once the bundle is on disk.
 const platform = {
     packagesDir: path.resolve(__dirname, '..'),
@@ -71,7 +71,7 @@ const hostCtx = await esbuild.context(dialogramBuild({
 // itself and esbuild rewrites `import.meta` to `{}` in CJS/IIFE output, so an
 // inlined module aborts during init. Both are loaded at runtime from a file.
 //
-// Copied as the asset contract has them (scripts/dialogram-assets.mjs), as a
+// Copied as the asset contract has them (packages/build/src/dialogram-assets.mjs), as a
 // product that bundles the platform copies them: the server's into
 // dist/libavoid, next to dist/platform.cjs, and the webview's into
 // dist/webview, served to the iframe over asWebviewUri.
@@ -103,7 +103,7 @@ const platformCtx = await esbuild.context(dialogramBuild({
 
 // GLSP diagram client bundle (runs in consumer webviews, browser IIFE). Built
 // into packages/diagram-client/dist, where a product that bundles the platform
-// copies it from (scripts/dialogram-assets.mjs), and copied from there into
+// copies it from (packages/build/src/dialogram-assets.mjs), and copied from there into
 // dist/webview, which this extension serves to the webviews of its products.
 const glspClientCtx = await esbuild.context(dialogramBuild({
     // libavoid must NOT be inlined here. esbuild rewrites `import.meta` to `{}`
