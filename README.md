@@ -144,12 +144,15 @@ same time therefore goes in three steps.
 1. Develop the change with `DIALOGRAM_ROOT` set to this checkout, built with
    `npm run build`, and run `npm run watch` in the product. Watch runs tsc and
    esbuild side by side. esbuild rebuilds the bundle from the sources of the
-   checkout, while tsc reports the new API, which the installed packages lack.
-   The vitest suites do not type-check, so they run against the checkout.
-   `npm run build` in the product stops at the type check until step 3. A
+   checkout. tsc reports an error at each use of the new API, because the
+   installed packages lack it. These errors are expected until step 3, and so
+   is a failing `npm run build` in the product, which stops at the type check.
+   The vitest suites do not type-check, so they run against the checkout. A
    change to the webview client needs `npm run watch` in this checkout as well.
-   It rebuilds the stock client into `packages/diagram-client/dist`, and the
-   product copies that folder when it next rebuilds.
+   It rebuilds the stock client into `packages/diagram-client/dist`. The
+   product copies that folder only when its own bundle rebuilds, so save a
+   file of the product, or restart its watch, after a change to the client
+   alone.
 2. Merge the Dialogram change, then release it as above. Raise the version and
    the `@dialogram` dependencies in the six `package.json` files, run
    `npm install`, merge that, and push the tag `packages-<version>` on main.
