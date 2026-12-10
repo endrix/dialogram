@@ -38,7 +38,8 @@ import {
 } from './diagram-openability.js';
 import { createSidecarEditBackend } from './chat-edit-backend.js';
 import { createPythonNavigationProvider } from './python-navigation.js';
-import { pythonDecoratorMarker, type PythonSourceMarkerSpec } from './python-source-marker.js';
+import type { PythonSourceMarkerSpec } from './python-source-marker.js';
+import { openabilityPredicateOf, sourceExtensionsOf } from './sidecar-source-marker.js';
 import { registerSidecarCommands } from './sidecar-commands.js';
 import { runCli, type CliRunResult } from './cli-invocation.js';
 import { resolveRunRoot } from './run-root.js';
@@ -536,12 +537,6 @@ export function resolveSidecarProfileInput(input: SidecarProfileInput): Resolved
     };
 }
 
-/** The product's source extensions: `sourceExtensions` when given, else the one `sourceExtension`. */
-export function sourceExtensionsOf(input: Pick<SidecarProfileInput, 'sourceExtension' | 'sourceExtensions'>): string[] {
-    const many = (input.sourceExtensions ?? []).map(ext => ext.trim()).filter(ext => ext !== '');
-    return many.length > 0 ? many : [input.sourceExtension];
-}
-
 /**
  * The sidecar command an editable profile must name. Checked here, where the
  * message can say which fields and why, rather than at the first spawn.
@@ -641,8 +636,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
     }
     // The product's own answer: its predicate, or the one its Python imports
     // and decorators give.
-    const openabilityPredicate = input.openability?.predicate
-        ?? (input.openability?.python ? pythonDecoratorMarker(input.openability.python) : undefined);
+    const openabilityPredicate = openabilityPredicateOf(input.openability);
     if (readOnly && input.openability?.probeOp && !openabilityPredicate) {
         throw new Error(
             'createSidecarDiagramProfile: readOnly cannot probe a sidecar for openability (openability.probeOp); '

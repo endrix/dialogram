@@ -33,6 +33,7 @@ import { besideColumnFor, inPlace } from './open-in-place';
 import type { OutlineHost } from './outline-host';
 import type { ViewOptionsHost } from './view-options-host';
 import { answerDiagramExport } from './diagram-export-host';
+import { DIAGRAM_EDITOR_OPTIONS } from './diagram-editor-options';
 
 const RUN_ID_ARG = 'wf:runId';
 
@@ -1895,12 +1896,7 @@ export function registerWorkflowEditorProvider(
     const registration = vscode.window.registerCustomEditorProvider(
         profile.customEditorViewType,
         provider,
-        {
-            webviewOptions: {
-                retainContextWhenHidden: true
-            },
-            supportsMultipleEditorsPerDocument: false
-        }
+        DIAGRAM_EDITOR_OPTIONS
     );
 
     return {

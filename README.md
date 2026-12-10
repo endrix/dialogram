@@ -224,6 +224,46 @@ platform reads the key from every installed extension, beside the profiles
 activated on it. Opening a file never lands in another product's diagram
 editor in place of the file's text editor.
 
+#### Loading the platform on first use
+
+A product that bundles the platform pays for it when its bundle loads: about
+50 MB of the extension host and most of a second. A product that activates
+on the files of a common language pays that in most windows, with no diagram
+open. Such a product builds two bundles. The first is its entry, light, and
+the second holds the platform and the code of the product that runs on it.
+The entry calls the light entry of the platform first in `activate`:
+
+```ts
+import { activateLazyPlatform } from '@dialogram/extension-core/lazy';
+
+export function activate(context: vscode.ExtensionContext): Promise<void> {
+    const platform = activateLazyPlatform(context, {
+        displayName: 'My Product',
+        // The second bundle, required on first use: it calls activateProfileRuntime.
+        load: () => require('./platform.cjs').activatePlatform(context),
+        // The key of the Open Diagram button, kept from activation on (a
+        // sidecar product: `sidecarMarkedSources(input)` of
+        // `@dialogram/sidecar-toolkit/sidecar-source-marker`).
+        markedSources: { key: 'myproduct', sourceMarker, sourceExtensions: ['.ext'] }
+    });
+    // What needs no platform (a walkthrough) is registered here, as before.
+    return platform.activated;
+}
+```
+
+It registers a stand-in for every command of the manifest, and for every
+diagram editor the manifest names under `"dialogram": { "diagramEditors" }`.
+The first one used loads the second bundle. From then on, a registration of
+the id of a stand-in goes to the stand-in, whoever makes it: the platform,
+the toolkit or the product. The platform's code is unchanged. A command run
+while the platform loads waits for the end of the load, as VS Code waits for
+an extension to activate, and a diagram restored at startup opens once the
+platform has loaded. A command registered before any load (a walkthrough)
+runs at once. A load that fails is shown once, and the commands that waited
+fail with its reason. The light entry imports nothing of GLSP, the server or
+the chat (`test/lazy-entry-light.test.ts`). The second bundle is a `require`
+that the build of the first bundle marks external.
+
 ## The `DiagramProfile` contract
 
 `packages/extension-core/src/api.ts` is the single source of truth
