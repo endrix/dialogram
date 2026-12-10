@@ -9,6 +9,7 @@
  *  - v2 flat shape: `diagnostic.{protocolVersion, supportedOps[(bare canonical)], features}`.
  *  - legacy nested shape: `diagnostic.capabilities.{supportedOps[(prefixed)], …}` —
  *    the `<prefix>.` is stripped and legacy names are folded to canonical.
+ * A sidecar that sends both is read from both.
  */
 
 import { invokeSidecarOp } from './sidecar-graph-export.js';
@@ -68,7 +69,12 @@ const LEGACY_TO_CANONICAL: Record<string, string> = {
   protocolContracts: 'getCapabilities',
 };
 
-function canonicalize(op: string, prefix: string): string {
+/**
+ * The canonical, bare name of a sidecar op: `<prefix>.` (or any `<word>.`)
+ * stripped and a legacy name folded, as `SidecarCapabilities.supportedOps`
+ * holds it. `ndf.createNode` and `createNode` are both `createNode`.
+ */
+export function canonicalSidecarOp(op: string, prefix = ''): string {
   let bare = op.startsWith(`${prefix}.`) ? op.slice(prefix.length + 1) : op;
   // Defensive: strip any `<word>.` prefix even if it isn't the configured one.
   const dot = bare.indexOf('.');
@@ -82,14 +88,20 @@ function cacheKey(options: CapabilityQueryOptions): string {
   return `${options.sidecarOperationPrefix}::${options.sidecarCommand}`;
 }
 
-/** Parse a getCapabilities response (either contract shape) into the normalized form. */
+/**
+ * Parse a getCapabilities response (either contract shape) into the normalized
+ * form. A sidecar that sends both lists does what either names: the two are
+ * read together, so neither a short flat list nor a short nested one hides an
+ * op. An entry that is not a string is no op; a list of none is no answer.
+ */
 export function parseCapabilitiesDiagnostic(diagnostic: any, prefix: string): SidecarCapabilities | undefined {
   if (!diagnostic || typeof diagnostic !== 'object') return undefined;
-  const flatOps = Array.isArray(diagnostic.supportedOps) ? diagnostic.supportedOps : undefined;
+  const flatOps: unknown[] = Array.isArray(diagnostic.supportedOps) ? diagnostic.supportedOps : [];
   const nested = diagnostic.capabilities && typeof diagnostic.capabilities === 'object' ? diagnostic.capabilities : undefined;
-  const rawOps: unknown[] = flatOps ?? (Array.isArray(nested?.supportedOps) ? nested.supportedOps : []);
+  const nestedOps: unknown[] = Array.isArray(nested?.supportedOps) ? nested.supportedOps : [];
+  const rawOps = [...flatOps, ...nestedOps].filter((o): o is string => typeof o === 'string' && o.trim() !== '');
   if (!rawOps.length) return undefined;
-  const supportedOps = new Set(rawOps.map((o) => canonicalize(String(o), prefix)));
+  const supportedOps = new Set(rawOps.map((o) => canonicalSidecarOp(o, prefix)));
   const features =
     diagnostic.features && typeof diagnostic.features === 'object'
       ? (diagnostic.features as Record<string, boolean>)

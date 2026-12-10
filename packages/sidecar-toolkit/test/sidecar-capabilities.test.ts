@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { parseCapabilitiesDiagnostic } from '../src/sidecar-capabilities.js';
+import { canonicalSidecarOp, parseCapabilitiesDiagnostic } from '../src/sidecar-capabilities.js';
 
 describe('parseCapabilitiesDiagnostic', () => {
   it('parses the v2 flat shape (wfpy) with bare canonical ops', () => {
@@ -27,8 +27,9 @@ describe('parseCapabilitiesDiagnostic', () => {
       },
       'calpy'
     );
-    // Flat list is preferred; connect already canonical.
+    // Both lists are read; connect already canonical, connectPorts folds to it.
     expect(caps?.supportedOps.has('connect')).toBe(true);
+    expect([...(caps?.supportedOps ?? [])].sort()).toEqual(['connect', 'createNode', 'exportGraph']);
     expect(caps?.features.stableIds).toBe(true);
   });
 
@@ -53,5 +54,12 @@ describe('parseCapabilitiesDiagnostic', () => {
   it('returns undefined when no ops are advertised', () => {
     expect(parseCapabilitiesDiagnostic({}, 'wfpy')).toBeUndefined();
     expect(parseCapabilitiesDiagnostic(undefined, 'wfpy')).toBeUndefined();
+  });
+
+  it('gives the canonical name of an op, prefixed or bare', () => {
+    expect(canonicalSidecarOp('ndf.createNode')).toBe('createNode');
+    expect(canonicalSidecarOp('createNode')).toBe('createNode');
+    expect(canonicalSidecarOp('calpy.connectPorts', 'calpy')).toBe('connect');
+    expect(canonicalSidecarOp('exportWorkflowGraph')).toBe('exportGraph');
   });
 });

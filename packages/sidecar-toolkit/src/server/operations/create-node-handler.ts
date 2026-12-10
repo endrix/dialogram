@@ -15,6 +15,7 @@ import { ReversibleWorkspaceEditCommand } from '@dialogram/diagram-server/operat
 import { AgentCreateNodeOutcomeSink } from '@dialogram/diagram-server/server/agent-create-node-outcome';
 import { CREATE_NODE_EXPRESSIONS, requiredParametersOf, askArguments } from './node-arguments';
 import { SidecarInvoker, SidecarInvocationResult } from './sidecar-invoker';
+import { canonicalSidecarOp, parseCapabilitiesDiagnostic } from '../../sidecar-capabilities';
 import type {
     CreateNodeVariant,
     CreateNodeVariantCandidate,
@@ -692,8 +693,12 @@ export class CreateNodeOperationHandler extends OperationHandler {
             return false;
         }
 
-        const supportedOps = capabilitiesResult.response?.diagnostic?.capabilities?.supportedOps;
-        if (!Array.isArray(supportedOps) || !supportedOps.every((value: unknown) => typeof value === 'string')) {
+        // Either shape of the contract: the v2 flat list of bare names
+        // (`diagnostic.supportedOps`, as ndf-sidecar answers) or the legacy
+        // nested one of prefixed names (`diagnostic.capabilities.supportedOps`).
+        // Reading only the nested one refused every create of a v2 sidecar.
+        const capabilities = parseCapabilitiesDiagnostic(capabilitiesResult.response?.diagnostic, '');
+        if (!capabilities) {
             void vscode.window.showErrorMessage(
                 this.sidecar.createNodeStrings().invalidCapabilitiesResponse
             );
@@ -701,7 +706,7 @@ export class CreateNodeOperationHandler extends OperationHandler {
         }
 
         const requiredOps = this.requiredOpsForElementType(elementTypeId);
-        const missing = requiredOps.filter(op => !supportedOps.includes(op));
+        const missing = requiredOps.filter(op => !capabilities.supportedOps.has(canonicalSidecarOp(op)));
         if (missing.length === 0) {
             return true;
         }
