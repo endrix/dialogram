@@ -141,7 +141,8 @@ async function buildScripts(folder) {
         const relative = path.relative(libDir, output.path);
         const fromDir = path.dirname(relative);
         // What esbuild found to import, to hold the rewrite to: each relative import is rewritten, and no other.
-        const imports = result.metafile.outputs[path.relative(process.cwd(), output.path)]?.imports ?? [];
+        const key = path.relative(process.cwd(), output.path).split(path.sep).join('/');
+        const imports = result.metafile.outputs[key]?.imports ?? [];
         const expected = new Set(imports.map(entry => entry.path).filter(spec => /^\.\.?\//.test(spec)));
         const { text, found, unresolved } = rewriteRelativeImports(output.text, spec => libSpecifier(srcDir, fromDir, spec));
         for (const spec of unresolved) {

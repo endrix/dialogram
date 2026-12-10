@@ -1,6 +1,6 @@
 import type { Metafile, Plugin } from 'esbuild';
 
-/** The packages a bundle must hold once: GLSP, inversify, reflect-metadata and elkjs. */
+/** The packages a bundle must hold once: GLSP, inversify, reflect-metadata, sprotty, sprotty-protocol and elkjs. */
 export const SINGLE_COPY: RegExp;
 
 /**

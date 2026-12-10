@@ -1,0 +1,9 @@
+// The same check under TypeScript's node10 resolution (`module: commonjs`), which reads no
+// `exports`: the subpaths resolve through the `typesVersions` of the packages.
+{
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "module": "commonjs",
+        "moduleResolution": "node10"
+    }
+}

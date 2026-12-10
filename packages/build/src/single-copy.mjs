@@ -1,9 +1,9 @@
 /**
  * One copy of each package that holds state a bundle must not split: the
  * container metadata of inversify, the store of reflect-metadata, the DI
- * symbols of GLSP, and elkjs. Two copies in one bundle make two realms: a class
- * decorated against one container is unknown to the other, and its injected
- * fields stay undefined.
+ * symbols of GLSP and of sprotty (`Symbol(...)`, not `Symbol.for`), and elkjs.
+ * Two copies in one bundle make two realms: a class decorated against one
+ * container is unknown to the other, and its injected fields stay undefined.
  *
  * A product bundles its own code and the platform together. Built against a
  * Dialogram checkout, the platform sources import these packages from the
@@ -15,7 +15,7 @@
 import * as path from 'node:path';
 
 /** The packages a bundle must hold once. */
-export const SINGLE_COPY = /^(@eclipse-glsp\/|inversify(\/|$)|reflect-metadata(\/|$)|elkjs(\/|$))/;
+export const SINGLE_COPY = /^(@eclipse-glsp\/|inversify(\/|$)|reflect-metadata(\/|$)|sprotty(-protocol)?(\/|$)|elkjs(\/|$))/;
 
 /** The mark of a resolution this plugin asked for itself. */
 const PINNED = 'dialogramSingleCopy';

@@ -5,13 +5,13 @@ export function dialogramAlias(packagesDir: string): Record<string, string>;
 
 /**
  * `options` built the way the platform builds: with `packagesDir`, the alias and the refusal of an
- * unmapped, non-external `@dialogram/` path after the build's own plugins (without it, the packages
- * resolve from `node_modules`); the decorator check first, and (unless `inMemory`) the write last.
- * `options.write` is refused.
+ * unmapped, non-external `@dialogram/` path after the build's own plugins (with `packagesDir: null`,
+ * the installed packages resolve from `node_modules`); the decorator check first, and (unless
+ * `inMemory`) the write last. `options.write`, and a `packagesDir` left out, are refused.
  */
 export function dialogramBuild(
     options: BuildOptions,
-    platform?: { packagesDir?: string; relativeTo?: string; inMemory?: boolean; onWritten?: (result: BuildResult) => void | Promise<void> }
+    platform: { packagesDir: string | null; relativeTo?: string; inMemory?: boolean; onWritten?: (result: BuildResult) => void | Promise<void> }
 ): BuildOptions & { write: false; alias: Record<string, string>; plugins: Plugin[] };
 
 /** Refuses an import of a `@dialogram/` path `alias` does not map and the build does not keep external. */

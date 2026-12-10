@@ -94,7 +94,7 @@ extension. Webview assets are served from Dialogram's own install directory.
 | `packages/diagram-client` | GLSP/Sprotty webview client — ships the stock diagram **and** is consumable as a library (`createDiagramContainer`, `DiagramWebviewChannel`). See its [README](packages/diagram-client/README.md) for the full consumer contract |
 | `packages/extension-core` | Profile-driven runtime: custom-editor activation, chat backend (ACP/opencode sessions, context injection, in-process MCP tools), run-event streaming. **`src/api.ts` is the public API contract** (future `@dialogram/api` package) |
 | `packages/sidecar-toolkit` | Everything for *sidecar-backed* consumers: the CLI graph model source, the 16 edit-operation handlers, the run driver, Python navigation, and `createSidecarDiagramProfile` — the one-call profile assembler |
-| `packages/build` | `@dialogram/build`: what a product builds with. `dialogramBuild` (esbuild options with the decorator check), `singleCopy` (one copy of GLSP, inversify, reflect-metadata and elkjs in a bundle) and `copyDialogramAssets` (the run-time files a product ships) |
+| `packages/build` | `@dialogram/build`: what a product builds with. `dialogramBuild` (esbuild options with the decorator check), `singleCopy` (one copy of GLSP, inversify, reflect-metadata, sprotty and elkjs in a bundle) and `copyDialogramAssets` (the run-time files a product ships) |
 | `packages/extension` | The host extension shell: manifest, `activate()`, and the esbuild recipes for the two Node bundles and the webview assets |
 
 In the checkout, only `packages/extension` has a real build. The inner

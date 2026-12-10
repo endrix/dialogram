@@ -15,7 +15,7 @@
  *         await import(pathToFileURL(path.join(dialogramRoot, 'scripts/esbuild-dialogram.mjs')).href);
  *     await esbuild.build(dialogramBuild(options, { packagesDir: path.join(dialogramRoot, 'packages') }));
  *
- * A product that installs the packages (`@dialogram/build` among them) leaves `packagesDir` out:
+ * A product that installs the packages (`@dialogram/build` among them) passes `packagesDir: null`:
  * the packages then resolve from `node_modules`, compiled already (`lib`), and the checks and the
  * write are the same.
  */
@@ -60,8 +60,9 @@ export function dialogramAlias(packagesDir) {
  * - with `packagesDir` (a checkout's `packages` folder), `alias` maps `@dialogram/<pkg>` to the
  *   checkout's sources (the build's own entries win), and an import of a `@dialogram/` path the
  *   alias lacks, and the build does not mark `external`, is refused, after the build's own plugins
- *   (one may serve such a path itself). Without it, the packages resolve from `node_modules` as any
- *   other: installed, they hold compiled code;
+ *   (one may serve such a path itself). With `packagesDir: null`, the packages resolve from
+ *   `node_modules` as any other: installed, they hold compiled code. Left out, it is refused, so a
+ *   build that lost it does not take whatever `node_modules` links to;
  * - a bundle with a module compiled with standard decorators fails the build
  *   ({@link legacyDecoratorsOnly}, first, so the build's own `onEnd` sees the failure);
  * - the bundle is written last ({@link writeBundles}), and only when no `onEnd` failed the build:
@@ -74,14 +75,17 @@ export function dialogramAlias(packagesDir) {
  * standard output, as esbuild would.
  *
  * @param {import('esbuild').BuildOptions} options
- * @param {{ packagesDir?: string, relativeTo?: string, inMemory?: boolean, onWritten?: (result: import('esbuild').BuildResult) => void }} [platform]
+ * @param {{ packagesDir: string | null, relativeTo?: string, inMemory?: boolean, onWritten?: (result: import('esbuild').BuildResult) => void }} platform
  * @returns {import('esbuild').BuildOptions & { write: false, alias: Record<string, string>, plugins: import('esbuild').Plugin[] }}
  */
 export function dialogramBuild(options, { packagesDir, relativeTo, inMemory = false, onWritten } = {}) {
     if (options.write !== undefined) {
         throw new Error('dialogramBuild writes the bundle itself: leave `write` out, or pass `inMemory: true` to keep it in memory.');
     }
-    const alias = { ...(packagesDir === undefined ? {} : dialogramAlias(packagesDir)), ...(options.alias ?? {}) };
+    if (packagesDir === undefined) {
+        throw new Error('dialogramBuild needs `packagesDir`: the `packages` folder of a Dialogram checkout, or null for the installed packages.');
+    }
+    const alias = { ...(packagesDir === null ? {} : dialogramAlias(packagesDir)), ...(options.alias ?? {}) };
     return {
         ...options,
         alias,
@@ -89,7 +93,7 @@ export function dialogramBuild(options, { packagesDir, relativeTo, inMemory = fa
         plugins: [
             legacyDecoratorsOnly({ relativeTo, written: !inMemory }),
             ...(options.plugins ?? []),
-            ...(packagesDir === undefined ? [] : [dialogramPackagesOnly(alias)]),
+            ...(packagesDir === null ? [] : [dialogramPackagesOnly(alias)]),
             writeBundles({ write: !inMemory, relativeTo, onWritten })
         ]
     };

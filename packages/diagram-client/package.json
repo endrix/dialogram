@@ -22,6 +22,16 @@
         "access": "public",
         "main": "lib/index.js",
         "types": "lib/index.d.ts",
+        "typesVersions": {
+            "*": {
+                "lib/*": [
+                    "lib/*"
+                ],
+                "*": [
+                    "lib/*"
+                ]
+            }
+        },
         "exports": {
             ".": {
                 "types": "./lib/index.d.ts",

@@ -96,6 +96,10 @@ describe('singleCopy', () => {
 });
 
 describe('dialogramBuild with no checkout', () => {
+    it('refuses a build that names no packages folder, rather than taking what node_modules links to', () => {
+        expect(() => dialogramBuild({ bundle: true }, {} as never)).toThrow(/packagesDir/);
+    });
+
     it('maps no @dialogram package and refuses none: they resolve from node_modules', async () => {
         const dir = tree({
             'node_modules/@dialogram/shared/package.json': JSON.stringify({ name: '@dialogram/shared', version: '0.10.0', exports: { '.': './lib/index.js' } }),
@@ -109,7 +113,7 @@ describe('dialogramBuild with no checkout', () => {
             outdir: path.join(dir, 'out'),
             format: 'esm',
             logLevel: 'silent'
-        }, { inMemory: true });
+        }, { packagesDir: null, inMemory: true });
         expect(options.alias).toEqual({});
         expect(options.plugins.map(plugin => plugin.name)).not.toContain('dialogram-packages-only');
         const result = await esbuild.build(options);

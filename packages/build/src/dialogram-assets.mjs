@@ -90,12 +90,21 @@ function assetPlaces(dialogramRoot, from) {
             elkServerLicense: () => path.join(dialogramRoot, 'elk-server/LICENSE')
         };
     }
-    const require = createRequire(path.join(path.resolve(from), 'package.json'));
+    // From the product, or, for a package it does not depend on itself (pnpm
+    // keeps those out of its reach), through extension-core, which depends on
+    // the others.
+    const fromProduct = createRequire(path.join(path.resolve(from), 'package.json'));
+    const folderOf = (require, name) => path.dirname(require.resolve(`${name}/package.json`));
     const installed = name => {
         try {
-            return path.dirname(require.resolve(`${name}/package.json`));
+            return folderOf(fromProduct, name);
         } catch {
-            throw new Error(`${name} is not installed for ${from}, and no Dialogram checkout was named (\`dialogramRoot\`).`);
+            try {
+                const core = folderOf(fromProduct, '@dialogram/extension-core');
+                return folderOf(createRequire(path.join(core, 'package.json')), name);
+            } catch {
+                throw new Error(`${name} is not installed for ${from}, and no Dialogram checkout was named (\`dialogramRoot\`).`);
+            }
         }
     };
     return {
@@ -119,24 +128,35 @@ function assetPlaces(dialogramRoot, from) {
  */
 export function dialogramAssetSources(dialogramRoot = DIALOGRAM_ROOT, from = process.cwd()) {
     const places = assetPlaces(dialogramRoot, from);
-    const libavoid = places.libavoid();
-    const client = places.client();
+    // Each group is looked up when read: with no checkout, a product with a
+    // client of its own needs no `@dialogram/diagram-client` in reach.
     return {
-        stockClient: [
-            { from: path.join(client, 'diagram-client.js'), to: 'dist/webview/diagram-client.js' },
-            { from: path.join(client, 'diagram-client.css'), to: 'dist/webview/diagram-client.css' }
-        ],
-        libavoidWeb: [
-            { from: path.join(libavoid, 'libavoid-web.mjs'), to: 'dist/webview/libavoid.mjs' },
-            { from: path.join(libavoid, 'libavoid.wasm'), to: 'dist/webview/libavoid.wasm' },
-            { from: path.join(libavoid, 'LICENSE'), to: 'dist/webview/libavoid-LICENSE' }
-        ],
-        libavoidNode: [
-            { from: path.join(libavoid, 'libavoid-node.mjs'), to: 'dist/libavoid/libavoid-node.mjs' },
-            { from: path.join(libavoid, 'libavoid.wasm'), to: 'dist/libavoid/libavoid.wasm' },
-            { from: path.join(libavoid, 'LICENSE'), to: 'dist/libavoid/LICENSE' }
-        ],
-        license: [{ from: places.license(), to: 'dist/dialogram-LICENSE' }]
+        get stockClient() {
+            const client = places.client();
+            return [
+                { from: path.join(client, 'diagram-client.js'), to: 'dist/webview/diagram-client.js' },
+                { from: path.join(client, 'diagram-client.css'), to: 'dist/webview/diagram-client.css' }
+            ];
+        },
+        get libavoidWeb() {
+            const libavoid = places.libavoid();
+            return [
+                { from: path.join(libavoid, 'libavoid-web.mjs'), to: 'dist/webview/libavoid.mjs' },
+                { from: path.join(libavoid, 'libavoid.wasm'), to: 'dist/webview/libavoid.wasm' },
+                { from: path.join(libavoid, 'LICENSE'), to: 'dist/webview/libavoid-LICENSE' }
+            ];
+        },
+        get libavoidNode() {
+            const libavoid = places.libavoid();
+            return [
+                { from: path.join(libavoid, 'libavoid-node.mjs'), to: 'dist/libavoid/libavoid-node.mjs' },
+                { from: path.join(libavoid, 'libavoid.wasm'), to: 'dist/libavoid/libavoid.wasm' },
+                { from: path.join(libavoid, 'LICENSE'), to: 'dist/libavoid/LICENSE' }
+            ];
+        },
+        get license() {
+            return [{ from: places.license(), to: 'dist/dialogram-LICENSE' }];
+        }
     };
 }
 

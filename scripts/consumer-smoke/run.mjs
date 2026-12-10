@@ -7,7 +7,8 @@
  *    tarballs as its `@dialogram` dependencies. GLSP, inversify and
  *    reflect-metadata come in as the peers of the packages: the fixture names
  *    none of them.
- * 3. Type-checks the fixture against the declarations of the packages.
+ * 3. Type-checks the fixture against the declarations of the packages, under
+ *    bundler resolution and under node10 (`module: commonjs`).
  * 4. Bundles its host (Node, CommonJS) and its webview (browser, IIFE) with
  *    `dialogramBuild` and `singleCopy` of the installed `@dialogram/build`, and
  *    checks each bundle: the packages come from their `lib`, every package of
@@ -82,7 +83,8 @@ async function main() {
         }
 
         step('type-check the fixture against the declarations');
-        typeCheck(dir);
+        typeCheck(dir, 'tsconfig.json');
+        typeCheck(dir, 'tsconfig.node10.json');
 
         step('bundle the host and the webview');
         const build = await import(pathToFileURL(require.resolve('@dialogram/build')).href);
@@ -151,20 +153,20 @@ async function main() {
  * (`skipLibCheck: false`): an error in the fixture or in a `@dialogram`
  * declaration fails, one in another package is not ours to fix.
  */
-function typeCheck(dir) {
+function typeCheck(dir, config) {
     const tsc = createRequire(path.join(dir, 'package.json')).resolve('typescript/bin/tsc');
     let output = '';
     try {
-        output = run(process.execPath, [tsc, '-p', 'tsconfig.json', '--pretty', 'false'], dir);
+        output = run(process.execPath, [tsc, '-p', config, '--pretty', 'false'], dir);
     } catch (error) {
         output = `${error.stdout ?? ''}${error.stderr ?? ''}`;
     }
     const ours = output.split('\n').filter(line => /^(src\/|node_modules\/@dialogram\/)/.test(line) && /error TS/.test(line));
     if (ours.length > 0) {
-        fail(`The fixture does not type-check against the packages:\n  ${ours.join('\n  ')}`);
+        fail(`The fixture does not type-check against the packages (${config}):\n  ${ours.join('\n  ')}`);
     }
     const others = output.split('\n').filter(line => /error TS/.test(line)).length;
-    console.log(others > 0 ? `no error in the fixture or the packages (${others} in other packages)` : 'no error');
+    console.log(`${config}: ${others > 0 ? `no error in the fixture or the packages (${others} in other packages)` : 'no error'}`);
 }
 
 /** One bundle of the fixture, built as a product builds against installed packages. */
@@ -176,7 +178,7 @@ async function bundle(esbuild, build, dir, options) {
         metafile: true,
         logLevel: 'warning',
         plugins: [build.singleCopy({ resolveDir: dir })]
-    }, { relativeTo: dir }));
+    }, { packagesDir: null, relativeTo: dir }));
     if (result.errors.length > 0) {
         fail(`The bundle did not build: ${result.errors.map(error => error.text).join('; ')}`);
     }

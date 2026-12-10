@@ -8,10 +8,12 @@
  *   from its folder (its `files`), and the files it ships from elsewhere in the
  *   checkout (the license; libavoid for `@dialogram/build`; the license of the
  *   ELK server beside its jar).
- * - In the staged `package.json`, `main`, `types` and `exports` are the ones
- *   under `publishConfig`, which point at `lib`. npm does not apply these itself
- *   (pnpm and Yarn do); the checkout keeps the ones that point at the sources,
- *   which products built against the checkout resolve.
+ * - In the staged `package.json`, `main`, `types`, `typesVersions` and
+ *   `exports` are the ones under `publishConfig`, which point at `lib`. npm
+ *   does not apply these itself (pnpm and Yarn do); the checkout keeps the ones
+ *   that point at the sources, which products built against the checkout
+ *   resolve. `typesVersions` is for TypeScript's node10 resolution, which reads
+ *   no `exports`.
  * - Every package a file of `lib` imports is declared, and every `@dialogram`
  *   dependency is of this release.
  *
@@ -45,13 +47,13 @@ const FROM_THE_CHECKOUT = {
 };
 
 /** The fields of `publishConfig` that are the manifest of the published package, not npm settings. */
-const MANIFEST_FIELDS = ['main', 'types', 'exports'];
+const MANIFEST_FIELDS = ['main', 'types', 'typesVersions', 'exports'];
 
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 /**
- * The manifest as published: `publishConfig.main`, `.types` and `.exports` in
- * place of those of the checkout. What else `publishConfig` holds (`access`)
+ * The manifest as published: `publishConfig.main`, `.types`, `.typesVersions`
+ * and `.exports` in place of those of the checkout. What else `publishConfig` holds (`access`)
  * stays there, for npm.
  */
 export function publishedManifest(manifest) {
