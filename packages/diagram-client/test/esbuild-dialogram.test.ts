@@ -1,5 +1,5 @@
 /**
- * The platform's build helpers (scripts/esbuild-dialogram.mjs), which the extension's build, the
+ * The platform's build helpers (packages/build/src/esbuild-dialogram.mjs), which the extension's build, the
  * SVG renderer and a product's build share: what `dialogramBuild` writes, and what it refuses.
  */
 import * as fs from 'node:fs';
@@ -8,7 +8,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { afterEach, describe, expect, it } from 'vitest';
-import { dialogramBuild } from '../../../scripts/esbuild-dialogram.mjs';
+import { dialogramBuild } from '../../build/src/esbuild-dialogram.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PACKAGES = path.resolve(__dirname, '../..');

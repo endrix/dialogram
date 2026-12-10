@@ -1,5 +1,5 @@
 /**
- * The asset contract (scripts/dialogram-assets.mjs): the files a product built
+ * The asset contract (packages/build/src/dialogram-assets.mjs): the files a product built
  * on Dialogram ships beside its own, and the helper that copies them from a
  * checkout. The Dialogram extension's own build copies through it, and a
  * product that bundles the platform does the same from its build.
@@ -14,7 +14,7 @@ import {
     copyDialogramAssets,
     dialogramAssetSources,
     elkServerJarOf
-} from '../../../scripts/dialogram-assets.mjs';
+} from '../../build/src/dialogram-assets.mjs';
 
 const made: string[] = [];
 afterEach(() => {

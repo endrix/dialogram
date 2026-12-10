@@ -8,6 +8,34 @@ platform API version.
 
 ### Added
 
+- **The packages can be packed for npm** (`npm run pack:packages`). Each of
+  `@dialogram/shared`, `diagram-server`, `diagram-client`, `sidecar-toolkit`
+  and `extension-core` builds to `lib/` (`npm run build:lib`): ESM, one file
+  per source, compiled by esbuild with the tsconfig of the package, so the
+  legacy decorators inversify needs stay, and declarations from `tsc`. A
+  packed package resolves to `lib` through the `exports` under its
+  `publishConfig`; in the checkout every package still resolves to its
+  sources, so products built against a checkout build as before. All are at
+  0.10.0 and no longer private. Every import is a declared dependency. GLSP,
+  inversify and reflect-metadata are peer dependencies, so a product holds
+  one copy of each, the one the platform uses. `@dialogram/diagram-client`
+  ships the stylesheets and the prebuilt stock client, and
+  `@dialogram/diagram-server` the ELK server jar. Nothing is published yet.
+- **`@dialogram/build`**, a package for building a product:
+  `dialogramBuild` and its checks, `singleCopy` (the plugin that resolves
+  GLSP, inversify, reflect-metadata, sprotty and elkjs from one folder, and
+  `extraCopies`, which finds a second copy in a bundle) and
+  `copyDialogramAssets`, which takes the files from the installed packages
+  when no checkout is named. `scripts/esbuild-dialogram.mjs` and
+  `scripts/dialogram-assets.mjs` re-export it, so products that import them
+  from a checkout build unchanged. `dialogramBuild` takes `packagesDir: null`
+  for a product that installs the packages.
+- **A consumer smoke test in CI** (`npm run test:consumer`): a product built
+  from the packed tarballs is type-checked against their declarations,
+  bundled (one copy of each package of the realm, legacy decorators, every
+  file of the platform from `lib`) and loaded in Node, and its assets are
+  copied from the installed packages.
+
 - **A product whose CLI has a `run` of its own says what a run takes**
   (`SidecarProfileInput.cliRunArgs`, `runInputs`). The run driver built one
   command line only, the workflow runtime's: `run <file> --out-dir <dir>

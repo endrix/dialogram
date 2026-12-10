@@ -94,11 +94,22 @@ extension. Webview assets are served from Dialogram's own install directory.
 | `packages/diagram-client` | GLSP/Sprotty webview client — ships the stock diagram **and** is consumable as a library (`createDiagramContainer`, `DiagramWebviewChannel`). See its [README](packages/diagram-client/README.md) for the full consumer contract |
 | `packages/extension-core` | Profile-driven runtime: custom-editor activation, chat backend (ACP/opencode sessions, context injection, in-process MCP tools), run-event streaming. **`src/api.ts` is the public API contract** (future `@dialogram/api` package) |
 | `packages/sidecar-toolkit` | Everything for *sidecar-backed* consumers: the CLI graph model source, the 16 edit-operation handlers, the run driver, Python navigation, and `createSidecarDiagramProfile` — the one-call profile assembler |
+| `packages/build` | `@dialogram/build`: what a product builds with. `dialogramBuild` (esbuild options with the decorator check), `singleCopy` (one copy of GLSP, inversify, reflect-metadata, sprotty and elkjs in a bundle) and `copyDialogramAssets` (the run-time files a product ships) |
 | `packages/extension` | The host extension shell: manifest, `activate()`, and the esbuild recipes for the two Node bundles and the webview assets |
 
-Only `packages/extension` has a real build; the inner packages' `main` points
-at `src/index.ts` and esbuild resolves `@dialogram/*` imports straight to
-TypeScript sources.
+In the checkout, only `packages/extension` has a real build. The inner
+packages resolve to their sources (`exports` points at `src`), and esbuild
+resolves `@dialogram/*` imports straight to TypeScript sources.
+
+The packages are also built to be published, all at one version (0.10.0).
+`npm run build:lib` compiles each to `lib/` (ESM, one file per source, by
+esbuild with the tsconfig of the package, so the legacy decorators stay;
+declarations by `tsc`). `npm run pack:packages` packs each into
+`packs/<name>-<version>.tgz`, with `main`, `types` and `exports` taken from
+its `publishConfig`, which point at `lib`. `npm run test:consumer` bundles a
+product from those tarballs and loads it (`scripts/consumer-smoke/run.mjs`).
+GLSP, inversify and reflect-metadata are peer dependencies: a product has one
+copy of each, shared with the platform.
 
 ## Consuming Dialogram
 
@@ -204,12 +215,14 @@ CSP, esbuild options, timing constraints) is in
 A product in this mode ships the platform's run-time files beside its own,
 as the asset contract has them: the stock client when it has no client of
 its own, libavoid for the webview and the host, the ELK server jar when it
-lays out with it, and their licenses. `scripts/dialogram-assets.mjs` lists
-them and copies them from a built Dialogram checkout:
+lays out with it, and their licenses. `copyDialogramAssets` of
+`@dialogram/build` lists them and copies them from a built Dialogram
+checkout (`scripts/dialogram-assets.mjs` re-exports it there), or, with no
+checkout named, from the installed packages:
 
 ```js
 const { copyDialogramAssets } = await import(pathToFileURL(path.join(dialogramRoot, 'scripts/dialogram-assets.mjs')).href);
-copyDialogramAssets({ to: productFolder, stockClient: true, elkServerJar: 'resources/elk-server/elk-server.jar' });
+copyDialogramAssets({ to: productFolder, dialogramRoot, stockClient: true, elkServerJar: 'resources/elk-server/elk-server.jar' });
 ```
 
 A product with a platform of its own names its diagram editors in its
@@ -459,7 +472,8 @@ single quotes, all packages ESM (`"type": "module"`; host bundles emitted as
 npm install
 npm run build              # tsc -b + esbuild → out/, dist/
 npm run watch              # incremental rebuild
-npm test                   # vitest suites: diagram-server, diagram-client, extension-core, sidecar-toolkit
+npm test                   # vitest suites: diagram-server, diagram-client, extension-core, sidecar-toolkit, build
+npm run test:consumer      # pack every package, bundle and load a product built from the tarballs (needs npm run build)
 npm run check:neutrality   # the three product-neutrality gates (CI gate)
 npm run package            # vsce package → dialogram-<version>.vsix at repo root
 ```

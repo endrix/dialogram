@@ -1,0 +1,16 @@
+{
+    "compilerOptions": {
+        "target": "ES2020",
+        "module": "ESNext",
+        "moduleResolution": "bundler",
+        "lib": ["ES2020", "DOM", "DOM.Iterable"],
+        "types": ["node", "vscode"],
+        // As the products that assemble their profile with the toolkit build: under
+        // strictNullChecks, the run question of the toolkit (`context: string | null`)
+        // is not the one of the API (`context: string`).
+        "strict": false,
+        "noEmit": true,
+        "skipLibCheck": false
+    },
+    "include": ["src/**/*.ts"]
+}

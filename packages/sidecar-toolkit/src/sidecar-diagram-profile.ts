@@ -30,6 +30,8 @@ import { getCliInvocation,
 import { createSidecarModelSource } from './server/cli-graph-model-source.js';
 import { createSidecarServerModule } from './server/sidecar-server-module.js';
 import { createSidecarOperationModules } from './server/operation-modules.js';
+// The type of `edits.operationModules`, imported for the declarations of the package to name it.
+import type { DiagramOperationModule } from '@dialogram/diagram-server/server/operation-modules';
 import { exportGraphFromCli } from './cli-graph-export.js';
 import {
     createDiagramOpenabilityCheck,
@@ -951,7 +953,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
         // and no capability probe can ever run.
         edits: readOnly
             ? ('read-only' as const)
-            : { operationModules: createSidecarOperationModules(runtimeConfig) },
+            : { operationModules: createSidecarOperationModules(runtimeConfig) satisfies DiagramOperationModule[] },
         modelSource: () => createSidecarModelSource(runtimeConfig),
         serverModules: [createSidecarServerModule(runtimeConfig)],
         storageOptions: {
