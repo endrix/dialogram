@@ -31,6 +31,16 @@
  * is. The CSS copied is the built stylesheet, not the source
  * `diagram-client.css`, which imports files beside it and lacks the styles of
  * GLSP and the codicons.
+ *
+ * Two checks keep a product from shipping files that do not match. The stock
+ * client is refused when it is older than a source it is built from
+ * ({@link assertStockClientFresh}): a product's host bundle is compiled from
+ * the sources as they are, and the client is copied as it was last built. And
+ * a jar name with a version (`elk-server-<version>-all.jar`, or any
+ * `elk-server-<version>….jar`) must be the name of the checkout's jar: the profile names the jar by the same path, so a
+ * checkout that moved to another server would otherwise be shipped under the
+ * old name. A name with no version (`elk-server.jar`) takes whichever the
+ * checkout ships.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -76,10 +86,114 @@ export function elkServerJarOf(dialogramRoot = DIALOGRAM_ROOT) {
     if (jars.length !== 1) {
         throw new Error(
             `The Dialogram checkout at ${dialogramRoot} should have one ELK server jar in `
-                + `packages/diagram-server/resources/elk-server, and has ${jars.length ? jars.join(', ') : 'none'}.`
+                + `packages/diagram-server/resources/elk-server, and has ${jars.length ? jars.join(', ') : 'none'}. `
+                + (jars.length
+                    ? 'Remove all but the one its package.json names.'
+                    : 'Update the checkout, or build the jar there (elk-server/README.md, "Building") and copy it in.')
         );
     }
     return { jar: path.join(dir, jars[0]), name: jars[0], license: path.join(dialogramRoot, 'elk-server/LICENSE') };
+}
+
+/** Whether a file is an editor's rather than a source: a dotfile (a swap file), `#name#` or `name~`. */
+function isEditorFile(name) {
+    return name.startsWith('.') || name.startsWith('#') || name.endsWith('~');
+}
+
+/**
+ * A file under the folders given written after `time`, or none: the walk stops
+ * at the first. Editor files are not sources, and are passed over.
+ *
+ * @param {string[]} folders
+ * @param {number} time
+ * @returns {string | undefined}
+ */
+function fileWrittenAfter(folders, time) {
+    const pending = [...folders];
+    while (pending.length > 0) {
+        const folder = pending.pop();
+        for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+            if (isEditorFile(entry.name)) {
+                continue;
+            }
+            const file = path.join(folder, entry.name);
+            if (entry.isDirectory()) {
+                pending.push(file);
+            } else if (entry.isFile() && fs.statSync(file).mtimeMs > time) {
+                return file;
+            }
+        }
+    }
+    return undefined;
+}
+
+/** The `@dialogram` packages a package lists, in any of its dependency fields. */
+function dialogramDependenciesOf(manifest) {
+    const fields = [manifest.dependencies, manifest.devDependencies, manifest.peerDependencies];
+    return fields.flatMap(field => Object.keys(field ?? {})).filter(name => name.startsWith('@dialogram/'));
+}
+
+/**
+ * Throws when the stock client built in a Dialogram checkout is older than a
+ * source it is built from: a file under `src` of `@dialogram/diagram-client`,
+ * or of an `@dialogram` package it depends on, directly or through another.
+ * A product compiles its host bundle from the sources as they are and copies
+ * the client as it was last built, so a checkout updated and not built again
+ * would give it a client that does not match its host. A client not built at
+ * all is left to `copyDialogramAssets`, which says what to do.
+ *
+ * Only the sources are compared, by the time each was last written: a library
+ * upgraded in `node_modules`, or a build script changed, with no source
+ * changed, is not seen.
+ *
+ * @param {string} [dialogramRoot] the Dialogram checkout; this script's, by default
+ */
+export function assertStockClientFresh(dialogramRoot = DIALOGRAM_ROOT) {
+    const packagesDir = path.join(dialogramRoot, 'packages');
+    const client = path.join(packagesDir, 'diagram-client');
+    const built = path.join(client, 'dist/diagram-client.js');
+    if (!fs.existsSync(built)) {
+        return;
+    }
+    // Each package of the checkout by its name, which its folder need not be.
+    const folderOf = new Map();
+    for (const entry of fs.readdirSync(packagesDir, { withFileTypes: true })) {
+        const manifest = path.join(packagesDir, entry.name, 'package.json');
+        if (entry.isDirectory() && fs.existsSync(manifest)) {
+            folderOf.set(JSON.parse(fs.readFileSync(manifest, 'utf8')).name, path.join(packagesDir, entry.name));
+        }
+    }
+    const folders = [];
+    const pending = [client];
+    while (pending.length > 0) {
+        const folder = pending.pop();
+        if (folders.includes(folder)) {
+            continue;
+        }
+        folders.push(folder);
+        const manifest = path.join(folder, 'package.json');
+        if (!fs.existsSync(manifest)) {
+            continue;
+        }
+        for (const name of dialogramDependenciesOf(JSON.parse(fs.readFileSync(manifest, 'utf8')))) {
+            const dependency = folderOf.get(name);
+            if (!dependency) {
+                throw new Error(
+                    `${path.relative(dialogramRoot, manifest)} lists ${name}, and the Dialogram checkout at `
+                        + `${dialogramRoot} has no package of that name: the stock client cannot be checked against its sources.`
+                );
+            }
+            pending.push(dependency);
+        }
+    }
+    const sources = folders.map(folder => path.join(folder, 'src')).filter(folder => fs.existsSync(folder));
+    const newer = fileWrittenAfter(sources, fs.statSync(built).mtimeMs);
+    if (newer) {
+        throw new Error(
+            `The stock client of the Dialogram checkout (${built}) is older than ${newer}: `
+                + 'build the checkout first (`npm run build` there).'
+        );
+    }
 }
 
 /**
@@ -89,10 +203,12 @@ export function elkServerJarOf(dialogramRoot = DIALOGRAM_ROOT) {
  * @param {object} options
  * @param {string} options.to the folder of the product (its `extensionUri`)
  * @param {string} [options.dialogramRoot] the Dialogram checkout; this script's, by default
- * @param {boolean} [options.stockClient] the stock webview client: for a product with no client of its own
+ * @param {boolean} [options.stockClient] the stock webview client: for a product with no client of its own.
+ *   Refused when it is older than its sources ({@link assertStockClientFresh}).
  * @param {boolean} [options.libavoid] the edge router, for the webview and the host; true by default
  * @param {string | false} [options.elkServerJar] where the ELK server jar goes, relative to `to`, as the
- *   profile names it (`elkServer.jar`); none by default. Its license goes beside it.
+ *   profile names it (`elkServer.jar`); none by default. Its license goes beside it. A name with a
+ *   version (`elk-server-<version>….jar`) must be the checkout's jar's; a name with none takes it.
  * @param {boolean} [options.license] the platform's license; true by default
  * @returns {string[]} the files of the product the call wrote or found as they were, relative to `to`
  */
@@ -114,7 +230,15 @@ export function copyDialogramAssets({
         ...(license ? sources.license : [])
     ];
     if (elkServerJar) {
-        const { jar, license: jarLicense } = elkServerJarOf(dialogramRoot);
+        const { jar, name, license: jarLicense } = elkServerJarOf(dialogramRoot);
+        const target = path.basename(elkServerJar);
+        if (/^elk-server-\d.*\.jar$/.test(target) && target !== name) {
+            throw new Error(
+                `The ELK server jar is to be copied to ${elkServerJar}, the name of another version than the `
+                    + `jar of the Dialogram checkout at ${dialogramRoot} (${name}). Name that one, in the build and `
+                    + 'in the profile (`elkServer.jar`), or a name with no version, such as `elk-server.jar`.'
+            );
+        }
         copies.push({ from: jar, to: elkServerJar });
         copies.push({ from: jarLicense, to: path.join(path.dirname(elkServerJar), 'elk-server-LICENSE') });
     }
@@ -125,6 +249,9 @@ export function copyDialogramAssets({
             `Dialogram assets missing in ${dialogramRoot}: ${missing.map(file => path.relative(dialogramRoot, file)).join(', ')}`
                 + (unbuilt ? '. Build the checkout first (`npm run build` there).' : '.')
         );
+    }
+    if (stockClient) {
+        assertStockClientFresh(dialogramRoot);
     }
     for (const copy of copies) {
         const target = path.resolve(to, copy.to);
