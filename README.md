@@ -116,8 +116,10 @@ They are published to npm under the `@dialogram` organization by
 main: the workflow builds, runs the consumer smoke test and publishes the
 tarballs (`scripts/publish-packages.mjs`). npm trusts that workflow by name
 (trusted publishing), so no npm token is stored, and each version records the
-commit it was built from (provenance). A release is a version raised in the six
-`package.json` files, merged, then tagged:
+commit it was built from (provenance). A release raises the version in the six
+`package.json` files, and the `@dialogram` dependencies between them, which
+are exact. `npm install` then updates `package-lock.json`. The change is
+merged, then tagged:
 
 ```bash
 git tag packages-0.10.1 && git push origin packages-0.10.1
@@ -144,11 +146,14 @@ same time therefore goes in three steps.
    esbuild side by side. esbuild rebuilds the bundle from the sources of the
    checkout, while tsc reports the new API, which the installed packages lack.
    The vitest suites do not type-check, so they run against the checkout.
-   `npm run build` in the product stops at the type check until step 3.
-2. Merge the Dialogram change, then release it as above. Raise the version in
-   the six `package.json` files, merge that, and push the tag
-   `packages-<version>` on main. `.github/workflows/publish.yml` publishes the
-   packages.
+   `npm run build` in the product stops at the type check until step 3. A
+   change to the webview client needs `npm run watch` in this checkout as well.
+   It rebuilds the stock client into `packages/diagram-client/dist`, and the
+   product copies that folder when it next rebuilds.
+2. Merge the Dialogram change, then release it as above. Raise the version and
+   the `@dialogram` dependencies in the six `package.json` files, run
+   `npm install`, merge that, and push the tag `packages-<version>` on main.
+   `.github/workflows/publish.yml` publishes the packages.
 3. In the product, raise the exact pins of `@dialogram/*`, `@dialogram/build`
    included, to that version, and run `npm install`. The product then builds
    from npm again. `npm run build` passes, and so does the CI of the product.
