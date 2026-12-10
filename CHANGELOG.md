@@ -8,6 +8,15 @@ platform API version.
 
 ### Added
 
+- **The packages are published to npm** under `@dialogram`, by
+  `.github/workflows/publish.yml` when a tag `packages-<version>` is pushed.
+  npm trusts the workflow (trusted publishing), so no token is stored, and
+  each tarball records where it was built (provenance).
+  `scripts/publish-packages.mjs` publishes the tarballs of
+  `pack-packages.mjs` in the order the packages depend on each other, skips
+  a version already published, refuses a tag that is not
+  `packages-<version>`, and with `--trust` names the workflow as the
+  publisher of every package once they exist.
 - **The packages can be packed for npm** (`npm run pack:packages`). Each of
   `@dialogram/shared`, `diagram-server`, `diagram-client`, `sidecar-toolkit`
   and `extension-core` builds to `lib/` (`npm run build:lib`): ESM, one file

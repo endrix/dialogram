@@ -1,0 +1,51 @@
+name: Publish packages
+
+# Publishes the @dialogram packages to npm when a tag packages-<version> is
+# pushed (scripts/publish-packages.mjs). npm trusts this workflow by name
+# (trusted publishing): it takes the token GitHub gives the job in place of an
+# npm token, and records where each tarball was built (provenance). Renaming
+# this file breaks that trust until it is set again on npm.
+#
+# The tag goes on a commit of main, which CI has tested; the consumer smoke
+# test here checks the tarballs themselves before they go out.
+
+on:
+  push:
+    tags: ['packages-*']
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: publish-packages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.1'
+          cache: npm
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: npm 11
+        # Node 22 comes with npm 10, and trusted publishing needs 11.5.1 or later.
+        run: npm install -g npm@11.12.0
+
+      - run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Consumer smoke test
+        run: npm run test:consumer
+
+      - name: Publish
+        run: node scripts/publish-packages.mjs --no-build --expect-tag "$GITHUB_REF_NAME"

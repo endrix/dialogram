@@ -111,6 +111,25 @@ product from those tarballs and loads it (`scripts/consumer-smoke/run.mjs`).
 GLSP, inversify and reflect-metadata are peer dependencies: a product has one
 copy of each, shared with the platform.
 
+They are published to npm under the `@dialogram` organization by
+`.github/workflows/publish.yml`, when a tag `packages-<version>` is pushed on
+main: the workflow builds, runs the consumer smoke test and publishes the
+tarballs (`scripts/publish-packages.mjs`). npm trusts that workflow by name
+(trusted publishing), so no npm token is stored, and each version records the
+commit it was built from (provenance). A release is a version raised in the six
+`package.json` files, merged, then tagged:
+
+```bash
+git tag packages-0.10.1 && git push origin packages-0.10.1
+```
+
+npm accepts a trusted publisher only for a package that exists, so the first
+release of a new package is published by hand, logged in to npm
+(`node scripts/publish-packages.mjs`), and the workflow is named as its
+publisher after that (`node scripts/publish-packages.mjs --trust`). A
+version already on npm is skipped, so a release that stopped half way finishes
+when it runs again. `--dry-run` shows what would go out.
+
 ## Consuming Dialogram
 
 There are two ways in, ordered from simplest to most invasive.
@@ -474,6 +493,7 @@ npm run build              # tsc -b + esbuild → out/, dist/
 npm run watch              # incremental rebuild
 npm test                   # vitest suites: diagram-server, diagram-client, extension-core, sidecar-toolkit, build
 npm run test:consumer      # pack every package, bundle and load a product built from the tarballs (needs npm run build)
+node scripts/publish-packages.mjs --dry-run   # what a release would publish to npm
 npm run check:neutrality   # the three product-neutrality gates (CI gate)
 npm run package            # vsce package → dialogram-<version>.vsix at repo root
 ```
