@@ -36,7 +36,7 @@ export {
     CREATE_NODE_FEATURES
 } from './server/sidecar-runtime-config.js';
 
-export { type RunQuestion, type RunAnswer } from './cli-run-driver.js';
+export { type RunQuestion, type RunAnswer, type CliRunRequest } from './cli-run-driver.js';
 
 export { type CliRunResult } from './cli-invocation.js';
 

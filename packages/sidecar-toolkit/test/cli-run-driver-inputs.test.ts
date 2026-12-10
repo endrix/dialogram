@@ -9,7 +9,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
-import { resetRegisteredCommands } from './vscode-mock';
+import { resetRegisteredCommands, resetWorkspace } from './vscode-mock';
 
 const spawns: string[][] = [];
 vi.mock('../src/process-control.js', () => ({
@@ -27,13 +27,21 @@ vi.mock('../src/run-event-stream-client.js', () => ({
     RunEventStreamClient: class { constructor(_o: unknown) {} start(): void {} stop(): void {} }
 }));
 
-import { CliRunDriver, plannedRunOf, runFromChatCommandId, runInputValue, type CliRunDriverConfig, type PlannedRun } from '../src/cli-run-driver';
+import {
+    CliRunDriver,
+    plannedRunOf,
+    runFromChatCommandId,
+    runInputValue,
+    type CliRunDriverConfig,
+    type CliRunRequest,
+    type PlannedRun
+} from '../src/cli-run-driver';
 
 const RUN_CMD = 'test.inputs.runWorkflow';
 
 let emitted: Array<{ uri: string; events: any[] }> = [];
 
-function makeDriver(planRun?: CliRunDriverConfig['planRun']) {
+function makeDriver(planRun?: CliRunDriverConfig['planRun'], alsoConfig: Partial<CliRunDriverConfig> = {}) {
     const config: CliRunDriverConfig = {
         settingsNamespace: 'wfLang', customEditorViewType: 'workflow.networkDiagram',
         cliCommandSettingKey: 'wfpyCommand', cliCommandDefault: 'fake-wfpy', cliPythonModule: undefined,
@@ -45,7 +53,8 @@ function makeDriver(planRun?: CliRunDriverConfig['planRun']) {
         agentToolConfigCommands: { set: 'test.inputs.set', get: 'test.inputs.get' },
         overrideState: { get: () => undefined, update: () => Promise.resolve() },
         elicitSocket: false,
-        planRun
+        planRun,
+        ...alsoConfig
     };
     const driver = new CliRunDriver(config, {
         overlay: { emitEvents: (uri: string, events: any[]) => { emitted.push({ uri, events }); } },
@@ -80,6 +89,7 @@ beforeEach(() => {
     (vscode.window as any).showOpenDialog = vi.fn(async () => (picked ? [vscode.Uri.file(picked)] : undefined));
 });
 afterEach(() => {
+    resetWorkspace();
     for (const [key, value] of Object.entries(originals)) {
         (vscode.window as any)[key] = value;
     }
@@ -241,6 +251,95 @@ describe("the chat's run", () => {
         expect(after(spawns[0], '--input')).toEqual(['Text="hi"']);
         expect((vscode.window as any).showInputBox).not.toHaveBeenCalled();
         expect(said).toMatch(/^The run of shout finished/);
+    });
+});
+
+describe("a run of a CLI with a `run` of its own", () => {
+    const asked: CliRunRequest[] = [];
+    /** A product that runs `<file>:<workflow>`, with its input file after `-i`. */
+    function productArgs(request: CliRunRequest): string[] {
+        asked.push(request);
+        const doc = request.inputs.find(input => input.name === 'Doc');
+        return [
+            'run',
+            request.workflowName ? `${request.file}:${request.workflowName}` : request.file,
+            '--no-display',
+            ...(doc ? ['-i', doc.value] : [])
+        ];
+    }
+
+    beforeEach(() => { asked.length = 0; });
+
+    it('takes the arguments it says, with the values of the inputs asked for', async () => {
+        makeDriver(async () => planned, { cliRunArgs: productArgs });
+        typed = ['hello'];
+        const uri = sourceFile();
+        const file = vscode.Uri.parse(uri).fsPath;
+        await run({ sourceUri: uri });
+        expect(asked).toEqual([{
+            file,
+            outDir: path.join(path.dirname(file), 'wf-out'),
+            workflowName: 'shout',
+            inputs: [
+                { name: 'Text', value: 'hello', type: 'str' },
+                { name: 'Doc', value: '/data/in.txt', type: 'File' }
+            ]
+        }]);
+        expect(spawns[0]).toEqual(['run', `${file}:shout`, '--no-display', '-i', '/data/in.txt']);
+    });
+
+    it("adds none of the runtime's flags, and opens no question socket", async () => {
+        // Agent tools on, and a question socket allowed: neither reaches a run
+        // whose CLI knows neither flag.
+        (vscode.workspace as any).getConfiguration = () => ({
+            get: <T>(key: string, fallback?: T) => (key === 'agentTools' ? (true as unknown as T) : fallback)
+        });
+        makeDriver(async () => planned, { cliRunArgs: productArgs, elicitSocket: undefined });
+        await run({ sourceUri: sourceFile(), inputs: { Text: '', Doc: '' } });
+        expect(spawns[0].join(' ')).not.toMatch(/--out-dir|--keep-intermediates|--workflow|--input|--agent-tools|--elicit-socket/);
+    });
+
+    it('names no workflow where neither the caller nor the plan has one', async () => {
+        makeDriver(async () => ({ inputs: [{ name: 'Doc', type: 'File' }] }), { cliRunArgs: productArgs });
+        const uri = sourceFile();
+        await run({ sourceUri: uri });
+        expect(asked[0].workflowName).toBeUndefined();
+        expect(spawns[0]).toEqual(['run', vscode.Uri.parse(uri).fsPath, '--no-display', '-i', '/data/in.txt']);
+    });
+
+    it('resumes with the values it was given, without asking again', async () => {
+        makeDriver(async () => planned, {
+            cliRunArgs: productArgs,
+            cliResumeArgs: (runDir, step) => ['--resume-from', runDir, '--at-step', String(step)]
+        });
+        const uri = sourceFile();
+        const file = vscode.Uri.parse(uri).fsPath;
+        typed = ['hello'];
+        await run({ sourceUri: uri });
+
+        const runDir = path.join(path.dirname(file), 'wf-out', 'first');
+        fs.mkdirSync(runDir, { recursive: true });
+        fs.writeFileSync(path.join(runDir, 'run.wf-queues.json'), JSON.stringify({
+            version: 1,
+            steps: [{ step: 1, actorInstanceName: 'a', journalSeq: 1 }, { step: 2, actorInstanceName: 'a', journalSeq: 2 }]
+        }), 'utf8');
+        finished.length = 0;
+        spawns.length = 0;
+        await run({ sourceUri: uri, resumeFrom: runDir, atStep: 2 });
+        expect((vscode.window as any).showInputBox).toHaveBeenCalledTimes(1);
+        expect(spawns[0]).toEqual([
+            'run', `${file}:shout`, '--no-display', '-i', '/data/in.txt',
+            '--resume-from', runDir, '--at-step', '2'
+        ]);
+    });
+
+    it("is the runtime's run where a product says no arguments of its own", async () => {
+        makeDriver(async () => planned);
+        await run({ sourceUri: sourceFile(), inputs: { Text: 'hi', Doc: '' } });
+        expect(spawns[0]).toContain('--out-dir');
+        expect(spawns[0]).not.toContain('--no-display');
+        expect(after(spawns[0], '--workflow')).toEqual(['shout']);
+        expect(after(spawns[0], '--input')).toEqual(['Text="hi"']);
     });
 });
 

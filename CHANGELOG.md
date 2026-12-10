@@ -8,6 +8,22 @@ platform API version.
 
 ### Added
 
+- **A product whose CLI has a `run` of its own says what a run takes**
+  (`SidecarProfileInput.cliRunArgs`, `runInputs`). The run driver built one
+  command line only, the workflow runtime's: `run <file> --out-dir <dir>
+  --keep-intermediates`, `--workflow`, an `--input <name>=<value>` per
+  input, the agent-tool and ACP flags of the settings, and
+  `--elicit-socket`. A CLI that takes none of these refused every run from
+  its diagram. With `cliRunArgs` the product reads the run (the file, the
+  resolved output folder, the workflow, the namespace, and each input with
+  its value) and says the arguments itself; the run then takes those alone,
+  with no flag of the runtime's and no question socket. `cliResumeArgs`
+  still applies. With `runInputs` a diagram the sidecar exports asks for
+  the inputs the product names, the way a diagram drawn from a plan asks
+  for the plan's: a `File` input is picked as a file, offering the one
+  picked last, and any other is typed. The chat's Run tool then takes
+  values for them too. A product that says neither runs as before.
+
 - **Choices of a variant from the sidecar, as the new rows of the type
   pick** (`CreateNodeVariant.choicesOp`, `choicesInTypePick`,
   `CreateNodeVariantChoice.typeName`). A variant may ask the sidecar for

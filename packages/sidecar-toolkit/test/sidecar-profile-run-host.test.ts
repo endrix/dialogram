@@ -1,14 +1,16 @@
-// The run driver's host is the platform's, field by field; the human port
-// (`askUser`) must be among them, or a running agent's question never reaches
-// the chat and the driver prompts through VS Code instead.
+// What the platform hands its run driver when a product's profile makes one:
+// the host, field by field (the human port `askUser` must be among them, or a
+// running agent's question never reaches the chat and the driver prompts
+// through VS Code instead), and the run arguments and inputs of a product
+// whose CLI has a `run` of its own.
 import { describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
 
-const constructed: Array<{ host: any }> = [];
+const constructed: Array<{ config: any; host: any }> = [];
 vi.mock('../src/cli-run-driver.js', () => ({
     CliRunDriver: class {
-        constructor(_config: unknown, host: any) {
-            constructed.push({ host });
+        constructor(config: any, host: any) {
+            constructed.push({ config, host });
         }
         registerCommands(): void {}
         watchLiveOverlay(): { dispose(): void } { return { dispose: () => {} }; }
@@ -78,5 +80,51 @@ describe("the run driver's host", () => {
         constructed.length = 0;
         createSidecarDiagramProfile(input()).runDriver!(context, platformHost() as any);
         expect(constructed[0].host.askUser).toBeUndefined();
+    });
+});
+
+describe("a product whose CLI has a `run` of its own", () => {
+    const context = { workspaceState: { get: () => undefined, update: async () => undefined }, subscriptions: [] } as any;
+
+    /** A profile of a diagram the sidecar exports, as such a product has. */
+    function driverConfig(overrides: Partial<SidecarProfileInput>): any {
+        constructed.length = 0;
+        const profile = createSidecarDiagramProfile({ ...input(), graphAcquisition: 'sidecar-export', ...overrides } as SidecarProfileInput);
+        profile.runDriver!(context, platformHost() as any);
+        return constructed[0].config;
+    }
+
+    it('hands the driver the arguments it says, and asks for the inputs it names', async () => {
+        const config = driverConfig({
+            cliRunArgs: run => ['run', `${run.file}:${run.workflowName}`, '-i', run.inputs[0]?.value ?? ''],
+            runInputs: [{ name: 'Input file', type: 'File' }]
+        });
+        expect(config.cliRunArgs({
+            file: '/w/n.py', outDir: '/w/wf-out', workflowName: 'top',
+            inputs: [{ name: 'Input file', value: '/w/in.bin', type: 'File' }]
+        })).toEqual(['run', '/w/n.py:top', '-i', '/w/in.bin']);
+        await expect(config.planRun(vscode.Uri.file('/w/n.py'), 'top')).resolves.toEqual({
+            workflowName: 'top',
+            inputs: [{ name: 'Input file', type: 'File' }]
+        });
+    });
+
+    it('asks for nothing where it names no input, and runs as the runtime does where it says no arguments', () => {
+        const config = driverConfig({});
+        expect(config.planRun).toBeUndefined();
+        expect(config.cliRunArgs).toBeUndefined();
+    });
+
+    /** The Run tool of the chat, and whether it takes values for the inputs. */
+    const runToolTakesInputs = (overrides: Partial<SidecarProfileInput>): boolean => {
+        const profile = createSidecarDiagramProfile({ ...input(), ...overrides } as SidecarProfileInput);
+        const tool = (profile.chat?.tools ?? []).find(each => each.name === 'run_workflow');
+        return Boolean(tool && 'inputs' in ((tool.inputSchema as any)?.properties ?? {}));
+    };
+
+    it("lets the chat give values for the inputs it names, and for a plan's", () => {
+        expect(runToolTakesInputs({ graphAcquisition: 'sidecar-export', runInputs: [{ name: 'Input file', type: 'File' }] })).toBe(true);
+        expect(runToolTakesInputs({})).toBe(true);
+        expect(runToolTakesInputs({ graphAcquisition: 'sidecar-export' })).toBe(false);
     });
 });
