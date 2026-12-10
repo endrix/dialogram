@@ -146,31 +146,43 @@ describe('copyDialogramAssets', () => {
 
     it('refuses a stock client older than a source it is built from, and writes nothing', () => {
         const root = fakeCheckout();
-        const client = path.join(root, 'packages/diagram-client');
-        fs.writeFileSync(path.join(client, 'package.json'), JSON.stringify({ dependencies: { '@dialogram/shared': '*', 'other': '*' } }));
+        const manifest = (folder: string, content: object): void => {
+            fs.mkdirSync(path.join(root, 'packages', folder), { recursive: true });
+            fs.writeFileSync(path.join(root, 'packages', folder, 'package.json'), JSON.stringify(content));
+        };
+        // The client depends on shared, which depends on base through its dev
+        // dependencies; base is in a folder of another name.
+        manifest('diagram-client', { name: '@dialogram/diagram-client', dependencies: { '@dialogram/shared': '*', other: '*' } });
+        manifest('shared', { name: '@dialogram/shared', devDependencies: { '@dialogram/base': '*' } });
+        manifest('base-folder', { name: '@dialogram/base' });
+        manifest('diagram-server', { name: '@dialogram/diagram-server' });
         const built = new Date(2020, 0, 1);
         const before = new Date(2019, 0, 1);
         const after = new Date(2021, 0, 1);
         const source = (file: string, time: Date): void => {
-            fs.mkdirSync(path.dirname(file), { recursive: true });
-            fs.writeFileSync(file, 'source');
-            fs.utimesSync(file, time, time);
+            fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+            fs.writeFileSync(path.join(root, file), 'source');
+            fs.utimesSync(path.join(root, file), time, time);
         };
         for (const copy of dialogramAssetSources(root).stockClient) {
             fs.utimesSync(copy.from, built, built);
         }
-        source(path.join(client, 'src/view.ts'), before);
-        source(path.join(root, 'packages/shared/src/model.ts'), before);
+        source('packages/diagram-client/src/view.ts', before);
+        source('packages/shared/src/deep/model.ts', before);
+        source('packages/base-folder/src/base.ts', before);
         // A package the client does not depend on is not its source.
-        source(path.join(root, 'packages/diagram-server/src/server.ts'), after);
+        source('packages/diagram-server/src/server.ts', after);
+        // Nor is the swap file or the backup of an editor.
+        source('packages/shared/src/deep/.model.ts.swp', after);
+        source('packages/shared/src/deep/model.ts~', after);
         const product = tempDir('product');
         expect(copyDialogramAssets({ to: product, dialogramRoot: root, stockClient: true })).toContain('dist/webview/diagram-client.js');
 
-        // A source of a package it depends on, written after the build.
-        source(path.join(root, 'packages/shared/src/model.ts'), after);
+        // A source of a package it depends on through another, written after the build.
+        source('packages/base-folder/src/base.ts', after);
         const stale = tempDir('stale');
         expect(() => copyDialogramAssets({ to: stale, dialogramRoot: root, stockClient: true }))
-            .toThrow(/is older than .*packages\/shared\/src\/model\.ts: build the checkout first/);
+            .toThrow(/is older than .*packages[\\/]base-folder[\\/]src[\\/]base\.ts: build the checkout first/);
         expect(fs.readdirSync(stale)).toEqual([]);
         expect(() => assertStockClientFresh(root)).toThrow(/older than/);
         // Without the stock client, nothing of it is checked.
@@ -179,12 +191,21 @@ describe('copyDialogramAssets', () => {
         expect(() => assertStockClientFresh(fakeCheckout({ unbuilt: true }))).not.toThrow();
     });
 
+    it('says so when a package lists an @dialogram package the checkout does not have', () => {
+        const root = fakeCheckout();
+        fs.writeFileSync(path.join(root, 'packages/diagram-client/package.json'),
+            JSON.stringify({ name: '@dialogram/diagram-client', peerDependencies: { '@dialogram/gone': '*' } }));
+        expect(() => assertStockClientFresh(root)).toThrow(/lists @dialogram\/gone, and the Dialogram checkout .* has no package of that name/);
+    });
+
     it('refuses a jar name of another version than the checkout ships, and takes a name with none', () => {
         const root = fakeCheckout();
         const product = tempDir('product');
         expect(() => copyDialogramAssets({ to: product, dialogramRoot: root, elkServerJar: 'resources/elk-server/elk-server-0.2.0-all.jar' }))
             .toThrow(/another version than the jar .*\(elk-server-0\.3\.0-all\.jar\)/);
         expect(fs.readdirSync(product)).toEqual([]);
+        expect(() => copyDialogramAssets({ to: product, dialogramRoot: root, elkServerJar: 'resources/elk-server/elk-server-0.2.0.jar' }))
+            .toThrow(/another version than the jar/);
         expect(copyDialogramAssets({ to: product, dialogramRoot: root, libavoid: false, license: false, elkServerJar: 'resources/elk-server/elk-server-0.3.0-all.jar' }))
             .toEqual(['resources/elk-server/elk-server-0.3.0-all.jar', 'resources/elk-server/elk-server-LICENSE']);
         expect(copyDialogramAssets({ to: product, dialogramRoot: root, libavoid: false, license: false, elkServerJar: 'resources/elk-server/elk-server.jar' }))

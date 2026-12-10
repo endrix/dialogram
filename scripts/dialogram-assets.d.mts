@@ -21,8 +21,10 @@ export function elkServerJarOf(dialogramRoot?: string): { jar: string; name: str
 
 /**
  * Throws when the stock client built in a Dialogram checkout is older than a source it is built
- * from (those of `@dialogram/diagram-client` and of the `@dialogram` packages it depends on).
- * A client not built at all passes: `copyDialogramAssets` says what to do then.
+ * from: a file under `src` of `@dialogram/diagram-client`, or of an `@dialogram` package it depends
+ * on, directly or through another (editor files aside). A client not built at all passes:
+ * `copyDialogramAssets` says what to do then. Throws too when a package lists an `@dialogram`
+ * package the checkout does not have.
  */
 export function assertStockClientFresh(dialogramRoot?: string): void;
 
@@ -41,7 +43,7 @@ export function copyDialogramAssets(options: {
     libavoid?: boolean;
     /**
      * Where the ELK server jar goes, relative to `to`, as the profile names it; none by default.
-     * A name with a version (`elk-server-<version>-all.jar`) must be the checkout's jar's.
+     * A name with a version (`elk-server-<version>….jar`) must be the checkout's jar's.
      */
     elkServerJar?: string | false;
     /** The platform's license; true by default. */

@@ -36,8 +36,8 @@
  * client is refused when it is older than a source it is built from
  * ({@link assertStockClientFresh}): a product's host bundle is compiled from
  * the sources as they are, and the client is copied as it was last built. And
- * a jar name with a version (`elk-server-<version>-all.jar`) must name the
- * version of the checkout: the profile names the jar by the same path, so a
+ * a jar name with a version (`elk-server-<version>-all.jar`, or any
+ * `elk-server-<version>….jar`) must be the name of the checkout's jar: the profile names the jar by the same path, so a
  * checkout that moved to another server would otherwise be shipped under the
  * old name. A name with no version (`elk-server.jar`) takes whichever the
  * checkout ships.
@@ -92,37 +92,56 @@ export function elkServerJarOf(dialogramRoot = DIALOGRAM_ROOT) {
     return { jar: path.join(dir, jars[0]), name: jars[0], license: path.join(dialogramRoot, 'elk-server/LICENSE') };
 }
 
+/** Whether a file is an editor's rather than a source: a dotfile (a swap file), `#name#` or `name~`. */
+function isEditorFile(name) {
+    return name.startsWith('.') || name.startsWith('#') || name.endsWith('~');
+}
+
 /**
- * The newest file under the folders given, by the time it was last written.
+ * A file under the folders given written after `time`, or none: the walk stops
+ * at the first. Editor files are not sources, and are passed over.
  *
  * @param {string[]} folders
- * @returns {{ file: string, mtimeMs: number } | undefined}
+ * @param {number} time
+ * @returns {string | undefined}
  */
-function newestFileIn(folders) {
-    let newest;
-    for (const folder of folders) {
-        for (const entry of fs.readdirSync(folder, { recursive: true, withFileTypes: true })) {
-            if (!entry.isFile()) {
+function fileWrittenAfter(folders, time) {
+    const pending = [...folders];
+    while (pending.length > 0) {
+        const folder = pending.pop();
+        for (const entry of fs.readdirSync(folder, { withFileTypes: true })) {
+            if (isEditorFile(entry.name)) {
                 continue;
             }
-            const file = path.join(entry.parentPath ?? entry.path, entry.name);
-            const { mtimeMs } = fs.statSync(file);
-            if (!newest || mtimeMs > newest.mtimeMs) {
-                newest = { file, mtimeMs };
+            const file = path.join(folder, entry.name);
+            if (entry.isDirectory()) {
+                pending.push(file);
+            } else if (entry.isFile() && fs.statSync(file).mtimeMs > time) {
+                return file;
             }
         }
     }
-    return newest;
+    return undefined;
+}
+
+/** The `@dialogram` packages a package lists, in any of its dependency fields. */
+function dialogramDependenciesOf(manifest) {
+    const fields = [manifest.dependencies, manifest.devDependencies, manifest.peerDependencies];
+    return fields.flatMap(field => Object.keys(field ?? {})).filter(name => name.startsWith('@dialogram/'));
 }
 
 /**
  * Throws when the stock client built in a Dialogram checkout is older than a
- * source it is built from: those of `@dialogram/diagram-client` and of the
- * `@dialogram` packages it depends on. A product compiles its host bundle from
- * the sources as they are and copies the client as it was last built, so a
- * checkout updated and not built again would give it a client that does not
- * match its host. A client not built at all is left to `copyDialogramAssets`,
- * which says what to do.
+ * source it is built from: a file under `src` of `@dialogram/diagram-client`,
+ * or of an `@dialogram` package it depends on, directly or through another.
+ * A product compiles its host bundle from the sources as they are and copies
+ * the client as it was last built, so a checkout updated and not built again
+ * would give it a client that does not match its host. A client not built at
+ * all is left to `copyDialogramAssets`, which says what to do.
+ *
+ * Only the sources are compared, by the time each was last written: a library
+ * upgraded in `node_modules`, or a build script changed, with no source
+ * changed, is not seen.
  *
  * @param {string} [dialogramRoot] the Dialogram checkout; this script's, by default
  */
@@ -133,20 +152,42 @@ export function assertStockClientFresh(dialogramRoot = DIALOGRAM_ROOT) {
     if (!fs.existsSync(built)) {
         return;
     }
-    const manifestFile = path.join(client, 'package.json');
-    const dependencies = fs.existsSync(manifestFile)
-        ? Object.keys(JSON.parse(fs.readFileSync(manifestFile, 'utf8')).dependencies ?? {})
-        : [];
-    const sources = [
-        path.join(client, 'src'),
-        ...dependencies
-            .filter(name => name.startsWith('@dialogram/'))
-            .map(name => path.join(packagesDir, name.slice('@dialogram/'.length), 'src'))
-    ].filter(folder => fs.existsSync(folder));
-    const newest = newestFileIn(sources);
-    if (newest && newest.mtimeMs > fs.statSync(built).mtimeMs) {
+    // Each package of the checkout by its name, which its folder need not be.
+    const folderOf = new Map();
+    for (const entry of fs.readdirSync(packagesDir, { withFileTypes: true })) {
+        const manifest = path.join(packagesDir, entry.name, 'package.json');
+        if (entry.isDirectory() && fs.existsSync(manifest)) {
+            folderOf.set(JSON.parse(fs.readFileSync(manifest, 'utf8')).name, path.join(packagesDir, entry.name));
+        }
+    }
+    const folders = [];
+    const pending = [client];
+    while (pending.length > 0) {
+        const folder = pending.pop();
+        if (folders.includes(folder)) {
+            continue;
+        }
+        folders.push(folder);
+        const manifest = path.join(folder, 'package.json');
+        if (!fs.existsSync(manifest)) {
+            continue;
+        }
+        for (const name of dialogramDependenciesOf(JSON.parse(fs.readFileSync(manifest, 'utf8')))) {
+            const dependency = folderOf.get(name);
+            if (!dependency) {
+                throw new Error(
+                    `${path.relative(dialogramRoot, manifest)} lists ${name}, and the Dialogram checkout at `
+                        + `${dialogramRoot} has no package of that name: the stock client cannot be checked against its sources.`
+                );
+            }
+            pending.push(dependency);
+        }
+    }
+    const sources = folders.map(folder => path.join(folder, 'src')).filter(folder => fs.existsSync(folder));
+    const newer = fileWrittenAfter(sources, fs.statSync(built).mtimeMs);
+    if (newer) {
         throw new Error(
-            `The stock client of the Dialogram checkout (${built}) is older than ${newest.file}: `
+            `The stock client of the Dialogram checkout (${built}) is older than ${newer}: `
                 + 'build the checkout first (`npm run build` there).'
         );
     }
@@ -164,7 +205,7 @@ export function assertStockClientFresh(dialogramRoot = DIALOGRAM_ROOT) {
  * @param {boolean} [options.libavoid] the edge router, for the webview and the host; true by default
  * @param {string | false} [options.elkServerJar] where the ELK server jar goes, relative to `to`, as the
  *   profile names it (`elkServer.jar`); none by default. Its license goes beside it. A name with a
- *   version (`elk-server-<version>-all.jar`) must be the checkout's jar's; a name with none takes it.
+ *   version (`elk-server-<version>….jar`) must be the checkout's jar's; a name with none takes it.
  * @param {boolean} [options.license] the platform's license; true by default
  * @returns {string[]} the files of the product the call wrote or found as they were, relative to `to`
  */
@@ -188,7 +229,7 @@ export function copyDialogramAssets({
     if (elkServerJar) {
         const { jar, name, license: jarLicense } = elkServerJarOf(dialogramRoot);
         const target = path.basename(elkServerJar);
-        if (/^elk-server-.+-all\.jar$/.test(target) && target !== name) {
+        if (/^elk-server-\d.*\.jar$/.test(target) && target !== name) {
             throw new Error(
                 `The ELK server jar is to be copied to ${elkServerJar}, the name of another version than the `
                     + `jar of the Dialogram checkout at ${dialogramRoot} (${name}). Name that one, in the build and `
