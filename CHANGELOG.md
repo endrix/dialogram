@@ -470,6 +470,17 @@ platform API version.
 
 ### Fixed
 
+- **A node can be created where the sidecar answers in the v2 shape.** The
+  probe before a node is created read `getCapabilities` in the legacy
+  nested shape only (`diagnostic.capabilities.supportedOps`, prefixed
+  names). A sidecar that answers in the v2 flat shape
+  (`diagnostic.supportedOps`, bare names), as ndf-sidecar does, had every
+  create refused as an invalid capabilities response, from the palette and
+  from the chat ("created 0 node(s)"). The probe reads either shape now,
+  through `parseCapabilitiesDiagnostic`, and compares canonical names
+  (`canonicalSidecarOp`, exported). A sidecar that sends both, as
+  hdl-sidecar does, is read as before.
+
 - **A class in a hidden folder is no type the picker offers.** The scan of
   a project for the types of a kind read every folder but a named few, so
   a class a product keeps in a folder of its own (a template under

@@ -68,7 +68,12 @@ const LEGACY_TO_CANONICAL: Record<string, string> = {
   protocolContracts: 'getCapabilities',
 };
 
-function canonicalize(op: string, prefix: string): string {
+/**
+ * The canonical, bare name of a sidecar op: `<prefix>.` (or any `<word>.`)
+ * stripped and a legacy name folded, as `SidecarCapabilities.supportedOps`
+ * holds it. `ndf.createNode` and `createNode` are both `createNode`.
+ */
+export function canonicalSidecarOp(op: string, prefix = ''): string {
   let bare = op.startsWith(`${prefix}.`) ? op.slice(prefix.length + 1) : op;
   // Defensive: strip any `<word>.` prefix even if it isn't the configured one.
   const dot = bare.indexOf('.');
@@ -89,7 +94,7 @@ export function parseCapabilitiesDiagnostic(diagnostic: any, prefix: string): Si
   const nested = diagnostic.capabilities && typeof diagnostic.capabilities === 'object' ? diagnostic.capabilities : undefined;
   const rawOps: unknown[] = flatOps ?? (Array.isArray(nested?.supportedOps) ? nested.supportedOps : []);
   if (!rawOps.length) return undefined;
-  const supportedOps = new Set(rawOps.map((o) => canonicalize(String(o), prefix)));
+  const supportedOps = new Set(rawOps.map((o) => canonicalSidecarOp(String(o), prefix)));
   const features =
     diagnostic.features && typeof diagnostic.features === 'object'
       ? (diagnostic.features as Record<string, boolean>)
