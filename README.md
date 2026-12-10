@@ -116,8 +116,10 @@ They are published to npm under the `@dialogram` organization by
 main: the workflow builds, runs the consumer smoke test and publishes the
 tarballs (`scripts/publish-packages.mjs`). npm trusts that workflow by name
 (trusted publishing), so no npm token is stored, and each version records the
-commit it was built from (provenance). A release is a version raised in the six
-`package.json` files, merged, then tagged:
+commit it was built from (provenance). A release raises the version in the six
+`package.json` files, and the `@dialogram` dependencies between them, which
+are exact. `npm install` then updates `package-lock.json`. The change is
+merged, then tagged:
 
 ```bash
 git tag packages-0.10.1 && git push origin packages-0.10.1
@@ -129,6 +131,35 @@ release of a new package is published by hand, logged in to npm
 publisher after that (`node scripts/publish-packages.mjs --trust`). A
 version already on npm is skipped, so a release that stopped half way finishes
 when it runs again. `--dry-run` shows what would go out.
+
+### Changing Dialogram and a product together
+
+A product can take the platform from a Dialogram checkout in place of npm.
+With `DIALOGRAM_ROOT` set to the checkout, the bundles and the vitest suites of
+the product read the sources there. The type check does not. It still reads
+the declarations of the `@dialogram` packages that the product installed from
+npm. A change that adds an API to Dialogram and uses it in a product at the
+same time therefore goes in three steps.
+
+1. Develop the change with `DIALOGRAM_ROOT` set to this checkout, built with
+   `npm run build`, and run `npm run watch` in the product. Watch runs tsc and
+   esbuild side by side. esbuild rebuilds the bundle from the sources of the
+   checkout. tsc reports an error at each use of the new API, because the
+   installed packages lack it. These errors are expected until step 3, and so
+   is a failing `npm run build` in the product, which stops at the type check.
+   The vitest suites do not type-check, so they run against the checkout. A
+   change to the webview client needs `npm run watch` in this checkout as well.
+   It rebuilds the stock client into `packages/diagram-client/dist`. The
+   product copies that folder only when its own bundle rebuilds, so save a
+   file of the product, or restart its watch, after a change to the client
+   alone.
+2. Merge the Dialogram change, then release it as above. Raise the version and
+   the `@dialogram` dependencies in the six `package.json` files, run
+   `npm install`, merge that, and push the tag `packages-<version>` on main.
+   `.github/workflows/publish.yml` publishes the packages.
+3. In the product, raise the exact pins of `@dialogram/*`, `@dialogram/build`
+   included, to that version, and run `npm install`. The product then builds
+   from npm again. `npm run build` passes, and so does the CI of the product.
 
 ## Consuming Dialogram
 
