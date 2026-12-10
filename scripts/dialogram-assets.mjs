@@ -86,7 +86,10 @@ export function elkServerJarOf(dialogramRoot = DIALOGRAM_ROOT) {
     if (jars.length !== 1) {
         throw new Error(
             `The Dialogram checkout at ${dialogramRoot} should have one ELK server jar in `
-                + `packages/diagram-server/resources/elk-server, and has ${jars.length ? jars.join(', ') : 'none'}.`
+                + `packages/diagram-server/resources/elk-server, and has ${jars.length ? jars.join(', ') : 'none'}. `
+                + (jars.length
+                    ? 'Remove all but the one its package.json names.'
+                    : 'Update the checkout, or build the jar there (elk-server/README.md, "Building") and copy it in.')
         );
     }
     return { jar: path.join(dir, jars[0]), name: jars[0], license: path.join(dialogramRoot, 'elk-server/LICENSE') };

@@ -139,7 +139,7 @@ describe('copyDialogramAssets', () => {
     it('refuses a checkout with no ELK server jar, or several, when the jar is asked for', () => {
         const product = tempDir('product');
         expect(() => copyDialogramAssets({ to: product, dialogramRoot: fakeCheckout({ jars: [] }), elkServerJar: 'elk.jar' }))
-            .toThrow(/one ELK server jar.*and has none/);
+            .toThrow(/one ELK server jar.*and has none\. Update the checkout, or build the jar there/);
         expect(() => elkServerJarOf(fakeCheckout({ jars: ['elk-server-0.2.0-all.jar', 'elk-server-0.3.0-all.jar'] })))
             .toThrow(/has elk-server-0\.2\.0-all\.jar, elk-server-0\.3\.0-all\.jar/);
     });
