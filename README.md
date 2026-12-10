@@ -130,6 +130,29 @@ publisher after that (`node scripts/publish-packages.mjs --trust`). A
 version already on npm is skipped, so a release that stopped half way finishes
 when it runs again. `--dry-run` shows what would go out.
 
+### Changing Dialogram and a product together
+
+A product can take the platform from a Dialogram checkout in place of npm.
+With `DIALOGRAM_ROOT` set to the checkout, the bundles and the vitest suites of
+the product read the sources there. The type check does not. It still reads
+the declarations of the `@dialogram` packages that the product installed from
+npm. A change that adds an API to Dialogram and uses it in a product at the
+same time therefore goes in three steps.
+
+1. Develop the change with `DIALOGRAM_ROOT` set to this checkout, built with
+   `npm run build`, and run `npm run watch` in the product. Watch runs tsc and
+   esbuild side by side. esbuild rebuilds the bundle from the sources of the
+   checkout, while tsc reports the new API, which the installed packages lack.
+   The vitest suites do not type-check, so they run against the checkout.
+   `npm run build` in the product stops at the type check until step 3.
+2. Merge the Dialogram change, then release it as above. Raise the version in
+   the six `package.json` files, merge that, and push the tag
+   `packages-<version>` on main. `.github/workflows/publish.yml` publishes the
+   packages.
+3. In the product, raise the exact pins of `@dialogram/*`, `@dialogram/build`
+   included, to that version, and run `npm install`. The product then builds
+   from npm again. `npm run build` passes, and so does the CI of the product.
+
 ## Consuming Dialogram
 
 There are two ways in, ordered from simplest to most invasive.
