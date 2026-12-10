@@ -27,8 +27,9 @@ describe('parseCapabilitiesDiagnostic', () => {
       },
       'calpy'
     );
-    // Flat list is preferred; connect already canonical.
+    // Both lists are read; connect already canonical, connectPorts folds to it.
     expect(caps?.supportedOps.has('connect')).toBe(true);
+    expect([...(caps?.supportedOps ?? [])].sort()).toEqual(['connect', 'createNode', 'exportGraph']);
     expect(caps?.features.stableIds).toBe(true);
   });
 

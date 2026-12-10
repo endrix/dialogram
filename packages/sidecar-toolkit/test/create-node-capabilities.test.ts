@@ -104,9 +104,22 @@ describe('the create-node capability probe', () => {
     });
 
     it('still refuses an answer that lists no ops in either shape', async () => {
-        for (const diagnostic of [undefined, {}, { supportedOps: [] }, { capabilities: { supportedOps: 'createNode' } }]) {
+        for (const diagnostic of [
+            undefined, {}, { supportedOps: [] }, { capabilities: { supportedOps: 'createNode' } },
+            { supportedOps: [{ name: 'createNode' }, null, 7] }
+        ]) {
             expect(await probe('ndf', diagnostic)).toEqual({ allowed: false, errors: ['invalid capabilities response'] });
         }
+    });
+
+    it('reads both lists of a sidecar that sends both, whichever is short', async () => {
+        const nested = { supportedOps: ['sv.listTaskTypes', 'sv.listInstanceNames', 'sv.createNode', 'sv.createPort'] };
+        // An empty flat list does not hide the nested one, as it did once the flat list was read alone.
+        expect(await probe('sv', { supportedOps: [], capabilities: nested }, WorkflowDiagramTypes.NODE_BOUNDARY_INPUT)).toEqual({ allowed: true, errors: [] });
+        // Nor does a flat list that leaves out an op the nested one names.
+        expect(await probe('sv', { supportedOps: ['createNode'], capabilities: nested }, WorkflowDiagramTypes.NODE_BOUNDARY_INPUT)).toEqual({ allowed: true, errors: [] });
+        // And the other way round.
+        expect(await probe('sv', { supportedOps: ['listTaskTypes', 'listInstanceNames', 'createNode'], capabilities: { supportedOps: ['sv.createNode'] } })).toEqual({ allowed: true, errors: [] });
     });
 
     it('reads a legacy name as its canonical one', async () => {

@@ -479,7 +479,10 @@ platform API version.
   from the chat ("created 0 node(s)"). The probe reads either shape now,
   through `parseCapabilitiesDiagnostic`, and compares canonical names
   (`canonicalSidecarOp`, exported). A sidecar that sends both, as
-  hdl-sidecar does, is read as before.
+  hdl-sidecar does, is read from both lists: the parser took the flat one
+  alone when it was there, so an op only the nested one named was hidden
+  from every reader. An entry that is not a string is no op, where the
+  parser made a name of it.
 
 - **A class in a hidden folder is no type the picker offers.** The scan of
   a project for the types of a kind read every folder but a named few, so
