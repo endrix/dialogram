@@ -10,6 +10,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import {
     DIALOGRAM_ROOT,
+    assertStockClientFresh,
     copyDialogramAssets,
     dialogramAssetSources,
     elkServerJarOf
@@ -141,6 +142,53 @@ describe('copyDialogramAssets', () => {
             .toThrow(/one ELK server jar.*and has none/);
         expect(() => elkServerJarOf(fakeCheckout({ jars: ['elk-server-0.2.0-all.jar', 'elk-server-0.3.0-all.jar'] })))
             .toThrow(/has elk-server-0\.2\.0-all\.jar, elk-server-0\.3\.0-all\.jar/);
+    });
+
+    it('refuses a stock client older than a source it is built from, and writes nothing', () => {
+        const root = fakeCheckout();
+        const client = path.join(root, 'packages/diagram-client');
+        fs.writeFileSync(path.join(client, 'package.json'), JSON.stringify({ dependencies: { '@dialogram/shared': '*', 'other': '*' } }));
+        const built = new Date(2020, 0, 1);
+        const before = new Date(2019, 0, 1);
+        const after = new Date(2021, 0, 1);
+        const source = (file: string, time: Date): void => {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, 'source');
+            fs.utimesSync(file, time, time);
+        };
+        for (const copy of dialogramAssetSources(root).stockClient) {
+            fs.utimesSync(copy.from, built, built);
+        }
+        source(path.join(client, 'src/view.ts'), before);
+        source(path.join(root, 'packages/shared/src/model.ts'), before);
+        // A package the client does not depend on is not its source.
+        source(path.join(root, 'packages/diagram-server/src/server.ts'), after);
+        const product = tempDir('product');
+        expect(copyDialogramAssets({ to: product, dialogramRoot: root, stockClient: true })).toContain('dist/webview/diagram-client.js');
+
+        // A source of a package it depends on, written after the build.
+        source(path.join(root, 'packages/shared/src/model.ts'), after);
+        const stale = tempDir('stale');
+        expect(() => copyDialogramAssets({ to: stale, dialogramRoot: root, stockClient: true }))
+            .toThrow(/is older than .*packages\/shared\/src\/model\.ts: build the checkout first/);
+        expect(fs.readdirSync(stale)).toEqual([]);
+        expect(() => assertStockClientFresh(root)).toThrow(/older than/);
+        // Without the stock client, nothing of it is checked.
+        expect(copyDialogramAssets({ to: stale, dialogramRoot: root })).not.toContain('dist/webview/diagram-client.js');
+        // A client not built at all is the copy's to report.
+        expect(() => assertStockClientFresh(fakeCheckout({ unbuilt: true }))).not.toThrow();
+    });
+
+    it('refuses a jar name of another version than the checkout ships, and takes a name with none', () => {
+        const root = fakeCheckout();
+        const product = tempDir('product');
+        expect(() => copyDialogramAssets({ to: product, dialogramRoot: root, elkServerJar: 'resources/elk-server/elk-server-0.2.0-all.jar' }))
+            .toThrow(/another version than the jar .*\(elk-server-0\.3\.0-all\.jar\)/);
+        expect(fs.readdirSync(product)).toEqual([]);
+        expect(copyDialogramAssets({ to: product, dialogramRoot: root, libavoid: false, license: false, elkServerJar: 'resources/elk-server/elk-server-0.3.0-all.jar' }))
+            .toEqual(['resources/elk-server/elk-server-0.3.0-all.jar', 'resources/elk-server/elk-server-LICENSE']);
+        expect(copyDialogramAssets({ to: product, dialogramRoot: root, libavoid: false, license: false, elkServerJar: 'resources/elk-server/elk-server.jar' }))
+            .toEqual(['resources/elk-server/elk-server.jar', 'resources/elk-server/elk-server-LICENSE']);
     });
 
     it('needs the folder of the product', () => {

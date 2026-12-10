@@ -31,6 +31,16 @@
  * is. The CSS copied is the built stylesheet, not the source
  * `diagram-client.css`, which imports files beside it and lacks the styles of
  * GLSP and the codicons.
+ *
+ * Two checks keep a product from shipping files that do not match. The stock
+ * client is refused when it is older than a source it is built from
+ * ({@link assertStockClientFresh}): a product's host bundle is compiled from
+ * the sources as they are, and the client is copied as it was last built. And
+ * a jar name with a version (`elk-server-<version>-all.jar`) must name the
+ * version of the checkout: the profile names the jar by the same path, so a
+ * checkout that moved to another server would otherwise be shipped under the
+ * old name. A name with no version (`elk-server.jar`) takes whichever the
+ * checkout ships.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -83,16 +93,78 @@ export function elkServerJarOf(dialogramRoot = DIALOGRAM_ROOT) {
 }
 
 /**
+ * The newest file under the folders given, by the time it was last written.
+ *
+ * @param {string[]} folders
+ * @returns {{ file: string, mtimeMs: number } | undefined}
+ */
+function newestFileIn(folders) {
+    let newest;
+    for (const folder of folders) {
+        for (const entry of fs.readdirSync(folder, { recursive: true, withFileTypes: true })) {
+            if (!entry.isFile()) {
+                continue;
+            }
+            const file = path.join(entry.parentPath ?? entry.path, entry.name);
+            const { mtimeMs } = fs.statSync(file);
+            if (!newest || mtimeMs > newest.mtimeMs) {
+                newest = { file, mtimeMs };
+            }
+        }
+    }
+    return newest;
+}
+
+/**
+ * Throws when the stock client built in a Dialogram checkout is older than a
+ * source it is built from: those of `@dialogram/diagram-client` and of the
+ * `@dialogram` packages it depends on. A product compiles its host bundle from
+ * the sources as they are and copies the client as it was last built, so a
+ * checkout updated and not built again would give it a client that does not
+ * match its host. A client not built at all is left to `copyDialogramAssets`,
+ * which says what to do.
+ *
+ * @param {string} [dialogramRoot] the Dialogram checkout; this script's, by default
+ */
+export function assertStockClientFresh(dialogramRoot = DIALOGRAM_ROOT) {
+    const packagesDir = path.join(dialogramRoot, 'packages');
+    const client = path.join(packagesDir, 'diagram-client');
+    const built = path.join(client, 'dist/diagram-client.js');
+    if (!fs.existsSync(built)) {
+        return;
+    }
+    const manifestFile = path.join(client, 'package.json');
+    const dependencies = fs.existsSync(manifestFile)
+        ? Object.keys(JSON.parse(fs.readFileSync(manifestFile, 'utf8')).dependencies ?? {})
+        : [];
+    const sources = [
+        path.join(client, 'src'),
+        ...dependencies
+            .filter(name => name.startsWith('@dialogram/'))
+            .map(name => path.join(packagesDir, name.slice('@dialogram/'.length), 'src'))
+    ].filter(folder => fs.existsSync(folder));
+    const newest = newestFileIn(sources);
+    if (newest && newest.mtimeMs > fs.statSync(built).mtimeMs) {
+        throw new Error(
+            `The stock client of the Dialogram checkout (${built}) is older than ${newest.file}: `
+                + 'build the checkout first (`npm run build` there).'
+        );
+    }
+}
+
+/**
  * Copy the assets a product ships into its folder `to`. Only a file whose
  * bytes changed is written, so a watch build does not touch the rest.
  *
  * @param {object} options
  * @param {string} options.to the folder of the product (its `extensionUri`)
  * @param {string} [options.dialogramRoot] the Dialogram checkout; this script's, by default
- * @param {boolean} [options.stockClient] the stock webview client: for a product with no client of its own
+ * @param {boolean} [options.stockClient] the stock webview client: for a product with no client of its own.
+ *   Refused when it is older than its sources ({@link assertStockClientFresh}).
  * @param {boolean} [options.libavoid] the edge router, for the webview and the host; true by default
  * @param {string | false} [options.elkServerJar] where the ELK server jar goes, relative to `to`, as the
- *   profile names it (`elkServer.jar`); none by default. Its license goes beside it.
+ *   profile names it (`elkServer.jar`); none by default. Its license goes beside it. A name with a
+ *   version (`elk-server-<version>-all.jar`) must be the checkout's jar's; a name with none takes it.
  * @param {boolean} [options.license] the platform's license; true by default
  * @returns {string[]} the files of the product the call wrote or found as they were, relative to `to`
  */
@@ -114,7 +186,15 @@ export function copyDialogramAssets({
         ...(license ? sources.license : [])
     ];
     if (elkServerJar) {
-        const { jar, license: jarLicense } = elkServerJarOf(dialogramRoot);
+        const { jar, name, license: jarLicense } = elkServerJarOf(dialogramRoot);
+        const target = path.basename(elkServerJar);
+        if (/^elk-server-.+-all\.jar$/.test(target) && target !== name) {
+            throw new Error(
+                `The ELK server jar is to be copied to ${elkServerJar}, the name of another version than the `
+                    + `jar of the Dialogram checkout at ${dialogramRoot} (${name}). Name that one, in the build and `
+                    + 'in the profile (`elkServer.jar`), or a name with no version, such as `elk-server.jar`.'
+            );
+        }
         copies.push({ from: jar, to: elkServerJar });
         copies.push({ from: jarLicense, to: path.join(path.dirname(elkServerJar), 'elk-server-LICENSE') });
     }
@@ -125,6 +205,9 @@ export function copyDialogramAssets({
             `Dialogram assets missing in ${dialogramRoot}: ${missing.map(file => path.relative(dialogramRoot, file)).join(', ')}`
                 + (unbuilt ? '. Build the checkout first (`npm run build` there).' : '.')
         );
+    }
+    if (stockClient) {
+        assertStockClientFresh(dialogramRoot);
     }
     for (const copy of copies) {
         const target = path.resolve(to, copy.to);
