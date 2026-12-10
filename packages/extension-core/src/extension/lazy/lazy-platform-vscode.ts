@@ -33,29 +33,51 @@ export interface LazyPlatformActivation {
     /**
      * More commands that load the platform when run, besides those of the
      * manifest (`contributes.commands`, which all have a stand-in): a command
-     * another extension runs before any diagram is open.
+     * another extension runs before any diagram is open. Every one of them is
+     * the product's own: another extension cannot register it while its
+     * stand-in holds the id, which is until the platform has loaded.
      */
     commands?: readonly string[];
+    /**
+     * The editors that load the platform when opened: by default the diagram
+     * editors the manifest names (`"dialogram": { "diagramEditors": [...] }`),
+     * which the platform registers with its own options. Another editor of
+     * the product needs no stand-in, and gets none.
+     */
+    customEditors?: readonly string[];
     /** The message shown when the load fails, from its reason. */
     failureMessage?(reason: string): string;
 }
 
+export interface LazyPlatformHandle extends LazyPlatform {
+    /**
+     * What the product's `activate` returns. It settles at once, unless VS
+     * Code's registrations cannot be routed: the platform then loads as soon
+     * as `activate` has registered the rest, and this settles once it has
+     * loaded or failed to (the failure is shown), so that VS Code runs no
+     * command of the product before its registration.
+     */
+    readonly activated: Promise<void>;
+}
+
 /**
  * The light entry of a product that bundles the platform: called first in its
- * `activate`, before it registers anything of its own.
+ * `activate`, before it registers anything of its own, and `activated`
+ * returned from it.
  *
  * It registers a stand-in for every command of the manifest and for every
- * custom editor of it, and keeps the marked sources. The first stand-in used
- * loads the platform (`activation.load`); from then on every registration of
- * a stand-in's id, by the platform, the toolkit or the product, is the
- * stand-in's handler. A command the product registers at once, before any
- * load (the steps of a walkthrough), runs at once.
+ * diagram editor it names, and keeps the marked sources. The first stand-in
+ * used loads the platform (`activation.load`). From then on, every
+ * registration of a stand-in's id, by the platform, the toolkit or the
+ * product, is the stand-in's handler, which runs once the load has ended. A
+ * command the product registers at once, before any load (the steps of a
+ * walkthrough), runs at once.
  *
- * Where VS Code's API does not let the registrations be routed, the platform
- * loads as soon as `activate` returns, with no stand-ins, as before the light
+ * Where VS Code's API does not let the registrations be routed, there are no
+ * stand-ins, and the platform loads within `activate`, as before the light
  * entry.
  */
-export function activateLazyPlatform(context: vscode.ExtensionContext, activation: LazyPlatformActivation): LazyPlatform {
+export function activateLazyPlatform(context: vscode.ExtensionContext, activation: LazyPlatformActivation): LazyPlatformHandle {
     if (activation.markedSources) {
         registerMarkedSources(context, activation.markedSources);
     }
@@ -83,30 +105,34 @@ export function activateLazyPlatform(context: vscode.ExtensionContext, activatio
             load: () => activation.load(),
             // Without the routing, no stand-in: the platform registers its own.
             commands: routing ? [...contributes.commands, ...(activation.commands ?? [])] : [],
-            customEditors: routing ? contributes.customEditors : [],
+            customEditors: routing ? (activation.customEditors ?? contributes.diagramEditors) : [],
             editorOptions: DIAGRAM_EDITOR_OPTIONS,
             failureMessage: activation.failureMessage
         }
     );
     context.subscriptions.push(platform);
+    let activated: Promise<void> = Promise.resolve();
     if (routing) {
         context.subscriptions.push(routing.restore);
     } else {
-        // After `activate` has returned, as the stand-ins would; the failure is shown by the load.
+        // Once the rest of `activate` has run (its walkthrough registered);
+        // the failure is shown by the load.
         const loaded = platform;
-        setTimeout(() => void loaded.load('the registrations of this VS Code cannot be routed').catch(() => undefined), 0);
+        activated = new Promise<void>(resolve => setTimeout(resolve, 0))
+            .then(() => loaded.load('the registrations of this VS Code cannot be routed'))
+            .catch(() => undefined);
     }
-    return platform;
+    return Object.assign(platform, { activated });
 }
 
-/** The commands and custom editors of the extension's manifest. */
-function manifestContributions(context: vscode.ExtensionContext): { commands: string[]; customEditors: string[] } {
-    const contributes = (context.extension?.packageJSON as { contributes?: Record<string, unknown> } | undefined)?.contributes;
-    const listed = (key: string, field: string): string[] => {
-        const entries = contributes?.[key];
-        return Array.isArray(entries)
-            ? entries.map(entry => (entry as Record<string, unknown> | undefined)?.[field]).filter((value): value is string => typeof value === 'string' && value !== '')
-            : [];
+/** The commands of the manifest, and the diagram editors it names. */
+function manifestContributions(context: vscode.ExtensionContext): { commands: string[]; diagramEditors: string[] } {
+    const manifest = context.extension?.packageJSON as { contributes?: { commands?: unknown }; dialogram?: { diagramEditors?: unknown } } | undefined;
+    const commands = manifest?.contributes?.commands;
+    const editors = manifest?.dialogram?.diagramEditors;
+    const named = (value: unknown): value is string => typeof value === 'string' && value !== '';
+    return {
+        commands: Array.isArray(commands) ? commands.map(entry => (entry as { command?: unknown } | undefined)?.command).filter(named) : [],
+        diagramEditors: Array.isArray(editors) ? editors.filter(named) : []
     };
-    return { commands: listed('commands', 'command'), customEditors: listed('customEditors', 'viewType') };
 }

@@ -98,22 +98,50 @@ describe('the stand-ins', () => {
         expect(commands.get('p.layout')!()).toBe('laid out');
     });
 
-    it('run a command as soon as it is registered, while the rest of the platform still loads', async () => {
+    it('run a command registered while the platform loads once the product has activated on it, as VS Code would', async () => {
         const rest = gate();
+        const ran: string[] = [];
         const { commands, platform } = harness(async p => {
-            p.adoptCommand('p.open', () => 'opened');
+            p.adoptCommand('p.open', () => ran.push('opened'));
             await rest.promise;
+            ran.push('activated');
         });
-        expect(await commands.get('p.open')!()).toBe('opened');
+        const opened = commands.get('p.open')!();
+        await Promise.resolve();
         expect(platform.state).toBe('loading');
+        // Registered, but the product has not finished activating: it waits.
+        expect(commands.get('p.open')!()).toBeInstanceOf(Promise);
         rest.open();
-        await platform.load('again');
-        expect(platform.state).toBe('loaded');
+        await opened;
+        expect(ran).toEqual(['activated', 'opened', 'opened']);
     });
 
-    it('fail a command the platform did not register, once it has loaded', async () => {
-        const { commands } = harness(() => undefined);
+    it('run a command registered before any load at once, while the platform loads', async () => {
+        const rest = gate();
+        const { commands, platform } = harness(() => rest.promise);
+        platform.adoptCommand('p.welcome', () => 'welcome');
+        const opening = commands.get('p.open')!() as Promise<unknown>;
+        expect(platform.state).toBe('loading');
+        expect(commands.get('p.welcome')!()).toBe('welcome');
+        rest.open();
+        await expect(opening).rejects.toThrow('the command p.open is not there');
+    });
+
+    it('fail a command the platform did not register, once it has loaded, and free its id', async () => {
+        const { commands, platform, lines } = harness(p => {
+            p.adoptCommand('p.open', () => 'opened');
+        });
         await expect(commands.get('p.layout')!()).rejects.toThrow('the command p.layout is not there, though the diagram platform loaded');
+        // Its stand-in is gone: VS Code takes a registration of the id again.
+        expect(commands.has('p.layout')).toBe(false);
+        expect(commands.has('p.welcome')).toBe(false);
+        expect(commands.has('p.open')).toBe(true);
+        expect(platform.adoptCommand('p.layout', () => undefined)).toBeUndefined();
+        expect(lines).toContain('[dialogram] Product: nothing registered p.layout, p.welcome as the diagram platform loaded; their stand-ins are gone');
+        // Unregistered once: the dispose of the platform leaves a new registration of the id alone.
+        commands.set('p.layout', () => 'another');
+        platform.dispose();
+        expect(commands.get('p.layout')!()).toBe('another');
     });
 
     it('show a failed load once, fail every command that waited on it with its reason, and do not load again', async () => {
@@ -278,6 +306,29 @@ describe('the stand-in editor', () => {
         const { platform, lines } = harness(() => undefined);
         platform.adoptEditor('p.diagram', provider(), { supportsMultipleEditorsPerDocument: true });
         expect(lines.some(line => line.includes('VS Code keeps those of its stand-in'))).toBe(true);
+    });
+
+    it('takes the same options written in another order without a word', () => {
+        const { platform, lines } = harness(() => undefined);
+        platform.adoptEditor('p.diagram', provider(), { supportsMultipleEditorsPerDocument: false, webviewOptions: { retainContextWhenHidden: true } });
+        expect(lines).toEqual([]);
+    });
+
+    it('waits for the product to have activated before it hands over a document', async () => {
+        const rest = gate();
+        const real = provider();
+        const order: string[] = [];
+        const { editors } = harness(async p => {
+            p.adoptEditor('p.diagram', real, EDITOR_OPTIONS);
+            await rest.promise;
+            order.push('activated');
+        });
+        const opening = editors.get('p.diagram').provider.openCustomDocument('file:///a.src', {}, {});
+        await Promise.resolve();
+        expect(real.calls).toEqual([]);
+        rest.open();
+        await opening;
+        expect([...order, ...real.calls]).toEqual(['activated', 'open file:///a.src']);
     });
 });
 

@@ -15,12 +15,13 @@ import { markedSourcesContextKey, markerOpenabilityCheck, trackMarkedSources } f
  */
 const KEPT_KEYS = Symbol.for('dialogram.markedSources.kept');
 
-function keptKeysOf(context: vscode.ExtensionContext): Set<string> {
-    const shared = globalThis as { [KEPT_KEYS]?: WeakMap<object, Set<string>> };
-    const registry = (shared[KEPT_KEYS] ??= new WeakMap<object, Set<string>>());
+/** The keys an extension keeps, each with the source extensions it was kept for. */
+function keptKeysOf(context: vscode.ExtensionContext): Map<string, readonly string[] | undefined> {
+    const shared = globalThis as { [KEPT_KEYS]?: WeakMap<object, Map<string, readonly string[] | undefined>> };
+    const registry = (shared[KEPT_KEYS] ??= new WeakMap<object, Map<string, readonly string[] | undefined>>());
     let keys = registry.get(context);
     if (!keys) {
-        keys = new Set<string>();
+        keys = new Map<string, readonly string[] | undefined>();
         registry.set(context, keys);
     }
     return keys;
@@ -41,9 +42,13 @@ export function registerMarkedSources(
     const contextKey = markedSourcesContextKey(profile.key);
     const kept = keptKeysOf(context);
     if (kept.has(contextKey)) {
+        const keptFor = (kept.get(contextKey) ?? []).join(' ');
+        const asked = (profile.sourceExtensions ?? []).join(' ');
+        if (keptFor !== asked) {
+            console.warn(`[dialogram] ${contextKey} is kept already, for the source extensions '${keptFor}', not '${asked}'`);
+        }
         return;
     }
-    kept.add(contextKey);
     const tracking = trackMarkedSources({
         contextKey,
         marker,
@@ -54,6 +59,7 @@ export function registerMarkedSources(
         onDidChange: listener => vscode.workspace.onDidChangeTextDocument(event => listener(event.document)),
         onDidClose: listener => vscode.workspace.onDidCloseTextDocument(listener)
     });
+    kept.set(contextKey, profile.sourceExtensions);
     context.subscriptions.push({
         dispose: () => {
             kept.delete(contextKey);

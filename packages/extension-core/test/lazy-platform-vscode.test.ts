@@ -56,8 +56,10 @@ import { registerMarkedSources } from '../src/extension/diagram/marked-sources-v
 const MANIFEST = {
     contributes: {
         commands: [{ command: 'p.open' }, { command: 'p.welcome' }, { title: 'no id' }],
-        customEditors: [{ viewType: 'p.diagram' }]
-    }
+        customEditors: [{ viewType: 'p.diagram' }, { viewType: 'p.preview' }]
+    },
+    // The diagram editors: the other editor of the product is its own.
+    dialogram: { diagramEditors: ['p.diagram'] }
 };
 
 function context(packageJSON: unknown = MANIFEST) {
@@ -93,14 +95,23 @@ afterEach(() => {
 });
 
 describe('activateLazyPlatform', () => {
-    it('registers a stand-in for each command and editor of the manifest, and the commands asked for besides', () => {
+    it('registers a stand-in for each command of the manifest and each diagram editor it names, and those asked for besides', async () => {
         const ctx = activated();
-        activateLazyPlatform(ctx as any, { displayName: 'Product', load: () => undefined, commands: ['p.internal'] });
+        const platform = activateLazyPlatform(ctx as any, { displayName: 'Product', load: () => undefined, commands: ['p.internal'] });
         expect([...vscodeApi.state.commands.keys()]).toEqual(['p.open', 'p.welcome', 'p.internal']);
+        expect([...vscodeApi.state.editors.keys()]).toEqual(['p.diagram']);
         expect(vscodeApi.state.editors.get('p.diagram')?.options).toEqual({
             webviewOptions: { retainContextWhenHidden: true },
             supportsMultipleEditorsPerDocument: false
         });
+        // Nothing to wait for: VS Code may count the product as activated.
+        await platform.activated;
+        expect(platform.state).toBe('waiting');
+
+        const other = activated();
+        vscodeApi.state.commands.clear();
+        activateLazyPlatform(other as any, { displayName: 'Other', load: () => undefined, customEditors: ['p.preview'] });
+        expect([...vscodeApi.state.editors.keys()]).toEqual(['p.diagram', 'p.preview']);
     });
 
     it('hands the registrations of the platform it loads to the stand-ins, and the others to VS Code', async () => {
@@ -162,7 +173,9 @@ describe('activateLazyPlatform', () => {
             expect(vscodeApi.state.commands.size).toBe(0);
             expect(vscodeApi.state.editors.size).toBe(0);
             expect(vscodeApi.api.window.registerCustomEditorProvider).toBe(vscodeApi.registerCustomEditorProvider);
-            await vi.waitFor(() => expect(platform.state).toBe('loaded'));
+            // What `activate` returns: VS Code runs no command before the platform has registered it.
+            await platform.activated;
+            expect(platform.state).toBe('loaded');
             expect(loaded).toBe(true);
         } finally {
             Object.defineProperty(vscodeApi.api.commands, 'registerCommand', { value: vscodeApi.registerCommand, writable: true, configurable: true });
@@ -194,6 +207,13 @@ describe('activateLazyPlatform', () => {
         registerMarkedSources(ctx as any, markedSources);
         expect(ctx.subscriptions.length).toBe(kept);
         expect(vscodeApi.state.contexts).toHaveLength(1);
+
+        // Kept for other source extensions: said, not kept twice.
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        registerMarkedSources(ctx as any, { ...markedSources, sourceExtensions: ['.src', '.srci'] });
+        expect(warn).toHaveBeenCalledWith("[dialogram] p.diagramSources is kept already, for the source extensions '.src', not '.src .srci'");
+        warn.mockRestore();
+        expect(ctx.subscriptions.length).toBe(kept);
 
         // Another product (another context) keeps its own.
         const other = activated();

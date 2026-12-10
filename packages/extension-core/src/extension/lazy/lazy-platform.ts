@@ -12,11 +12,19 @@
  *
  * VS Code takes one registration per command id and per editor view type. So
  * the stand-ins stay registered, and a registration of their ids is handed to
- * them (`adoptCommand`, `adoptEditor`): a stand-in with a handler calls it, and
- * one with none loads the platform first. Nothing is unregistered and
- * registered again, so a command run while the platform loads is never "not
- * found", and an editor restored at startup waits for the platform rather than
- * fail.
+ * them (`adoptCommand`, `adoptEditor`). Nothing is unregistered and registered
+ * again, so a command run while the platform loads is never "not found", and
+ * an editor restored at startup waits for the platform rather than fail.
+ *
+ * A stand-in runs its handler once the product has activated on the
+ * platform, as VS Code runs a command once its extension has activated: a
+ * handler registered during the load waits for the end of the load. One
+ * registered before any load (a walkthrough's) runs at once. The product must
+ * not wait, while it activates on the platform, for a command of its manifest:
+ * that command would wait for the end of the load.
+ *
+ * A command of the manifest that nothing registered by the end of the load
+ * loses its stand-in, so that the id is free again, as it was before.
  *
  * A failed load is shown once, and every stand-in that waited on it fails with
  * its reason. It is not tried again: the part of the product that did start
@@ -97,7 +105,18 @@ export interface LazyPlatform extends Disposable {
     adoptEditor(viewType: string, provider: unknown, options?: EditorRegistrationOptions): Disposable | undefined;
 }
 
-type Handler = { fn: (...args: any[]) => unknown; thisArg: unknown };
+/**
+ * A registered handler. `early` when it was registered before any load: it
+ * needs no platform, and runs at once.
+ */
+type Handler = { fn: (...args: any[]) => unknown; thisArg: unknown; early: boolean };
+
+/** Whether two registrations of an editor ask VS Code for the same. */
+function sameEditorOptions(a: EditorRegistrationOptions | undefined, b: EditorRegistrationOptions | undefined): boolean {
+    return (a?.supportsMultipleEditorsPerDocument ?? false) === (b?.supportsMultipleEditorsPerDocument ?? false)
+        && (a?.webviewOptions?.retainContextWhenHidden ?? false) === (b?.webviewOptions?.retainContextWhenHidden ?? false)
+        && (a?.webviewOptions?.enableFindWidget ?? false) === (b?.webviewOptions?.enableFindWidget ?? false);
+}
 
 /** The stand-ins for the commands and editors given, registered now. */
 export function createLazyPlatform(host: LazyPlatformHost, options: LazyPlatformOptions): LazyPlatform {
@@ -117,6 +136,7 @@ export function createLazyPlatform(host: LazyPlatformHost, options: LazyPlatform
             () => {
                 state = 'loaded';
                 host.log(`[dialogram] ${options.displayName}: the diagram platform loaded in ${Math.round(host.now() - started)} ms`);
+                dropUnregisteredCommands();
             },
             (error: unknown) => {
                 state = 'failed';
@@ -130,56 +150,43 @@ export function createLazyPlatform(host: LazyPlatformHost, options: LazyPlatform
         return loading;
     };
 
-    // What waits for a registration: asked again after each one.
-    const waiting = new Set<() => void>();
-    const registeredOne = (): void => {
-        for (const check of [...waiting]) {
-            check();
-        }
-    };
-
-    /**
-     * Resolves once `ready()` holds or the load has settled, and loads the
-     * platform if it is not loaded yet. Rejects as the load does.
-     */
-    const waitFor = async (ready: () => boolean, reason: string): Promise<void> => {
-        if (ready()) {
-            return;
-        }
-        let wake: () => void = () => undefined;
-        const registration = new Promise<void>(resolve => {
-            wake = resolve;
-        });
-        const check = (): void => {
-            if (ready()) {
-                wake();
-            }
-        };
-        waiting.add(check);
-        try {
-            // A registration may come while the platform loads: the stand-in
-            // runs then, not once the whole of the product has activated.
-            await Promise.race([registration, load(reason)]);
-        } finally {
-            waiting.delete(check);
-        }
-    };
+    /** Whether a handler runs now: one registered before any load, or once the load has ended well. */
+    const runsNow = (handler: Handler | undefined): handler is Handler =>
+        handler !== undefined && (handler.early || state === 'loaded');
 
     const commands = new Map<string, CommandStandIn>();
     const editors = new Map<string, EditorStandIn>();
     const registrations: Disposable[] = [];
 
+    /** The stand-ins of commands nothing registered by the end of the load: their ids are free again. */
+    const dropUnregisteredCommands = (): void => {
+        const dropped = [...commands.values()].filter(standIn => standIn.handler === undefined);
+        for (const standIn of dropped) {
+            commands.delete(standIn.id);
+            // Once: a second dispose would unregister whoever registers the id next.
+            const registration = standIn.registration;
+            if (registration) {
+                registrations.splice(registrations.indexOf(registration), 1);
+                registration.dispose();
+            }
+        }
+        if (dropped.length > 0) {
+            host.log(`[dialogram] ${options.displayName}: nothing registered ${dropped.map(standIn => standIn.id).join(', ')} as the diagram platform loaded; their stand-ins are gone`);
+        }
+    };
+
     class CommandStandIn {
         handler: Handler | undefined;
+        registration: Disposable | undefined;
 
         constructor(readonly id: string) {}
 
         readonly run = (...args: unknown[]): unknown => {
             const handler = this.handler;
-            if (handler) {
+            if (runsNow(handler)) {
                 return handler.fn.apply(handler.thisArg, args);
             }
-            return waitFor(() => this.handler !== undefined, `command ${this.id}`).then(() => {
+            return load(`command ${this.id}`).then(() => {
                 const after = this.handler;
                 if (!after) {
                     throw new Error(`${options.displayName}: the command ${this.id} is not there, though the diagram platform loaded.`);
@@ -193,9 +200,8 @@ export function createLazyPlatform(host: LazyPlatformHost, options: LazyPlatform
                 // VS Code's own answer to a second registration of an id.
                 throw new Error(`command '${this.id}' already exists`);
             }
-            const handler: Handler = { fn, thisArg };
+            const handler: Handler = { fn, thisArg, early: state === 'waiting' };
             this.handler = handler;
-            registeredOne();
             return {
                 dispose: () => {
                     if (this.handler === handler) {
@@ -208,6 +214,7 @@ export function createLazyPlatform(host: LazyPlatformHost, options: LazyPlatform
 
     class EditorStandIn implements vscode.CustomEditorProvider {
         provider: vscode.CustomEditorProvider | undefined;
+        private early = false;
         private readonly listeners = new Set<(event: any) => unknown>();
         private relay: Disposable | undefined;
 
@@ -235,17 +242,17 @@ export function createLazyPlatform(host: LazyPlatformHost, options: LazyPlatform
                 // with VS Code; the stand-in was registered as this one.
                 throw new Error(`${options.displayName}: the editor ${this.viewType} has a provider of custom documents as its stand-in, and was given another kind.`);
             }
-            if (JSON.stringify(given ?? {}) !== JSON.stringify(options.editorOptions)) {
+            if (!sameEditorOptions(given, options.editorOptions)) {
                 host.log(`[dialogram] ${options.displayName}: the editor ${this.viewType} is registered with ${JSON.stringify(given ?? {})}; VS Code keeps those of its stand-in, ${JSON.stringify(options.editorOptions)}`);
             }
             const adopted = candidate as vscode.CustomEditorProvider;
             this.provider = adopted;
+            this.early = state === 'waiting';
             this.relay = adopted.onDidChangeCustomDocument?.(event => {
                 for (const listener of [...this.listeners]) {
                     listener(event);
                 }
             });
-            registeredOne();
             return {
                 dispose: () => {
                     if (this.provider === adopted) {
@@ -257,9 +264,11 @@ export function createLazyPlatform(host: LazyPlatformHost, options: LazyPlatform
             };
         }
 
-        /** The provider, the platform loaded for it if need be. */
+        /** The provider, once the product has activated on the platform, loaded for it if need be. */
         private async loaded(): Promise<vscode.CustomEditorProvider> {
-            await waitFor(() => this.provider !== undefined, `editor ${this.viewType}`);
+            if (!(this.provider && (this.early || state === 'loaded'))) {
+                await load(`editor ${this.viewType}`);
+            }
             return this.present();
         }
 
@@ -300,7 +309,8 @@ export function createLazyPlatform(host: LazyPlatformHost, options: LazyPlatform
     for (const id of new Set(options.commands)) {
         const standIn = new CommandStandIn(id);
         try {
-            registrations.push(host.registerCommand(id, standIn.run));
+            standIn.registration = host.registerCommand(id, standIn.run);
+            registrations.push(standIn.registration);
             commands.set(id, standIn);
         } catch (error) {
             // Registered before the stand-ins were: it needs none.
