@@ -231,7 +231,8 @@ export interface SidecarProfileInput {
      * file, offering the one picked last; any other is typed. The values
      * reach `cliRunArgs`, or go as `--input <name>=<value>`, and the chat's
      * run takes them as it takes a plan's. A product whose CLI requires an
-     * input file names it here.
+     * input file names it here. A resumed run asks for nothing and takes the
+     * values it was given last.
      */
     runInputs?: Array<{ name: string; type?: string }>;
     /**
@@ -801,8 +802,11 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
     if (runs && !readOnly) {
         // The IDE's own run, so the diagram and the chat's Run tab show it. A
         // read-only diagram's chat only reads.
-        // Inputs only where the plan names them: the run hands on no others.
-        chatTools.push(runWorkflowTool(input.commands.runWorkflow, { takesInputs: input.graphAcquisition === 'cli-plan' || runInputs.length > 0 }));
+        // Inputs only where a plan or the product names them: a run with
+        // neither hands none on, and the tool would be refused every call.
+        chatTools.push(runWorkflowTool(input.commands.runWorkflow, {
+            takesInputs: (input.graphAcquisition === 'cli-plan' && Boolean(planGraph)) || runInputs.length > 0
+        }));
     }
     if (runs && input.cliResumeArgs) {
         chatTools.push(resumeFailedRunTool(input.commands.runWorkflow));

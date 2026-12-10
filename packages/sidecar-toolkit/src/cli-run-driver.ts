@@ -207,7 +207,12 @@ export interface CliRunDriverConfig {
      *  <name>=<value>` per input given a value, then the agent-tool and ACP
      *  flags the settings give and `--elicit-socket`. With it a run takes
      *  these arguments alone: no flag of the runtime's is added, and no
-     *  question socket is opened. `cliResumeArgs` still applies. */
+     *  question socket is opened. `cliResumeArgs` still applies, after
+     *  these. `run.workflowName` is absent where neither the caller nor the
+     *  plan names one, and `run.inputs` is empty for a namespace's run.
+     *  `run.outDir` is where the driver reads the runtime's live records
+     *  (the run overlay, the stream, the run folder a failed run is resumed
+     *  from): a CLI that writes none of them simply gets none of that. */
     cliRunArgs?: (run: CliRunRequest) => string[];
     /** The run arguments that resume the run in `runDir` at `step` (the
      *  product's syntax). Without it a run cannot be resumed at a step. */
@@ -1439,6 +1444,22 @@ export class CliRunDriver {
                 }
             } finally {
                 this.askingForInputs = false;
+            }
+        }
+        // A resume asks for nothing, since the firings up to the step are
+        // replayed; a CLI with a `run` of its own is started afresh all the
+        // same, and takes the values it took before. The ones remembered for
+        // this file go to it, and an input never given a value is left out.
+        if (resuming && !namespaceOnly && this.config.cliRunArgs && this.config.planRun) {
+            const planned = await this.config.planRun(sourceUri, workflowName).catch(() => undefined);
+            if (!workflowName && !namespaceName && planned?.workflowName) {
+                workflowName = planned.workflowName;
+            }
+            for (const input of planned?.inputs ?? []) {
+                const value = this.lastInputValues.get(this.inputMemoryKey(sourceUri, workflowName, input.name));
+                if (value) {
+                    givenInputs.push({ name: input.name, value, ...(input.type ? { type: input.type } : {}) });
+                }
             }
         }
 
