@@ -96,6 +96,17 @@ describe('a run of states with one way in and one way out', () => {
         expect(opened(true).children?.filter((c: any) => c.type === WorkflowDiagramTypes.NODE_STATE)).toHaveLength(5);
     });
 
+    it('stays open, with no toggle, where the producer says that runs are not folded', () => {
+        const open = { ...PROGRAM, graph: { ...PROGRAM.graph, meta: { foldRuns: false } } } as PyGraphDocument;
+        expect(compressAutomaton(open)).toBe(open);
+        const states = new GraphGModelSource().transform(open).graph.children!.filter((c: any) => c.type === WorkflowDiagramTypes.NODE_STATE) as any[];
+        expect(states.map(s => s.id)).toEqual(['read', 'a', 'b', 'c', 'd']);
+        expect(states.some(s => WorkflowDiagramMetadata.STATE_RUN in s.args)).toBe(false);
+        // Only `false` says it.
+        const unsaid = { ...PROGRAM, graph: { ...PROGRAM.graph, meta: { foldRuns: 0 } } } as PyGraphDocument;
+        expect(compressAutomaton(unsaid).graph.nodes).toHaveLength(2);
+    });
+
     it('is the node a toggle names, open while its first state stands unfolded', () => {
         for (const open of [false, true]) {
             const graph: any = new GraphGModelSource().transform(PROGRAM,
@@ -168,6 +179,11 @@ describe('a state entered from many', () => {
         const out = compressAutomaton(HUBBED).graph;
         const stubs = out.edges.filter(e => e.meta?.['stub'] === true).map(e => e.id).sort();
         expect(stubs).toEqual(many.map(n => `t:${n}:failure->fail`).sort());
+    });
+
+    it('has its ways in as stubs also where runs are not folded', () => {
+        const open = { ...HUBBED, graph: { ...HUBBED.graph, meta: { foldRuns: false } } } as PyGraphDocument;
+        expect(compressAutomaton(open).graph.edges.filter(e => e.meta?.['stub'] === true)).toHaveLength(many.length);
     });
 
     it('carries the mark to the model, where the placement leaves the stubs out', () => {
