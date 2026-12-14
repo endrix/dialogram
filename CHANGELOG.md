@@ -393,6 +393,10 @@ platform API version.
 
 ### Changed
 
+- **The packages are at 0.11.0** on npm. Since 0.10.0 they have the view, the
+  pointer, the editable rows and the search of a diagram surface, the names
+  of Run and Stop, the undo of edits made in the editor, and text fields that
+  keep their own undo keys. The platform API stays at 0.9.0.
 - **The platform's chat settings are read under the product's namespace
   first.** `useGlspMcp`, `autoLayoutAfterEdits` and `opencodeCodeMode` are
   read as VS Code reads one key: the narrowest scope that sets either
