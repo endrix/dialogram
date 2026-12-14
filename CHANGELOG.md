@@ -35,6 +35,14 @@ platform API version.
   an eye. None of it offers a run: without a run driver there is no Run,
   Stop or eye, as before. Optional and additive: the API stays at 0.9.0.
 
+- **The rates of a layout price the nodes without an edge on their own**
+  (`elkServer.rates`, `unconnected`), up to as many as a product measured.
+  elkjs lays out a flat view of a thousand such nodes in a second, and a
+  product whose elkjs goes with the square of a pass had it estimated at
+  twenty, which refused the view without Java. `msPerNodeCubed` is a rate for
+  a wide pass of thousands of nodes. Both are optional, and the platform's
+  own rates are as they were.
+
 - **The packages are published to npm** under `@dialogram`, by
   `.github/workflows/publish.yml` when a tag `packages-<version>` is pushed.
   npm trusts the workflow (trusted publishing), so no token is stored, and

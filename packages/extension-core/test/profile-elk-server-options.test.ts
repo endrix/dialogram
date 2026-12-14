@@ -74,11 +74,19 @@ describe('composeElkServerOptions', () => {
             expect(compose({ elkjs, 'elk-server': { ...elkjs, msPerNode: Number.NaN } })).not.toHaveProperty('rates');
             expect(compose({ elkjs, 'elk-server': { ...elkjs, msPerNode: -1 } })).not.toHaveProperty('rates');
             expect(compose({ elkjs, 'elk-server': { msPerSpanUnit: 1 } })).not.toHaveProperty('rates');
+            // The optional ones: a rate that is no number would make every estimate one too, and refuse nothing.
+            const none = { msPerSpanUnit: 0, msPerSpanUnitSquared: 0, msPerNode: 0, msPerNodeSquared: 0 };
+            for (const besides of [{ msPerNodeCubed: Number.NaN }, { msPerNodeCubed: -1 }, { unconnected: {} }, { unconnected: null }, { unconnected: { msPerNode: -1 } }, { unconnected: { msPerNode: 1, upTo: Number.NaN } }]) {
+                expect(compose({ elkjs: { ...elkjs, ...besides }, 'elk-server': elkjs }), JSON.stringify(besides)).not.toHaveProperty('rates');
+            }
+            for (const besides of [{ msPerNodeCubed: 2e-6 }, { ...elkjs, unconnected: { msPerNode: 1 } }, { ...elkjs, unconnected: { msPerNode: 1, upTo: 1500 } }]) {
+                expect(compose({ elkjs: { ...none, ...besides }, 'elk-server': elkjs }), JSON.stringify(besides)).toHaveProperty('rates');
+            }
             expect(compose(null)).not.toHaveProperty('rates');
             // All zero prices every graph at nothing.
             const zero = { msPerSpanUnit: 0, msPerSpanUnitSquared: 0, msPerNode: 0, msPerNodeSquared: 0 };
             expect(compose({ elkjs: zero, 'elk-server': elkjs })).not.toHaveProperty('rates');
-            expect(warned).toHaveBeenCalledTimes(6);
+            expect(warned).toHaveBeenCalledTimes(12);
             expect(String(warned.mock.calls[0][0])).toContain('elkServer.rates');
         } finally {
             warned.mockRestore();

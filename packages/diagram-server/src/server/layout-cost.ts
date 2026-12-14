@@ -47,12 +47,25 @@ export interface PassEdge {
 export interface LayoutPass {
     nodes: number;
     edges: readonly PassEdge[];
+    /**
+     * Nodes that an edge ends on which is in no pass, because its other end is
+     * in another container. Such an edge has no cost here, but its nodes are
+     * not without one ({@link PassCost.unconnected}).
+     */
+    joined?: ReadonlySet<number>;
 }
 
 /** A pass, costed: its nodes, and the layers its edges span. */
 export interface PassCost {
     cost: number;
     nodes: number;
+    /**
+     * Those of the nodes that no edge of the pass ends on. ELK has nothing to
+     * order them by and no edge to route to them, so they cost a fraction of
+     * the others where an engine goes with the square of a pass or worse
+     * ({@link LayoutRates.unconnected}). None when absent.
+     */
+    unconnected?: number;
 }
 
 /**
@@ -264,7 +277,16 @@ function placesInFlow(nodes: number, edges: readonly PassEdge[]): Int32Array {
 
 /** A pass, costed. */
 export function costOfPass(pass: LayoutPass): PassCost {
-    return { cost: layerSpan(pass.nodes, pass.edges), nodes: pass.nodes };
+    const connected = new Uint8Array(pass.nodes);
+    for (const { from, to } of pass.edges) {
+        if (from !== to && from >= 0 && from < pass.nodes && to >= 0 && to < pass.nodes) {
+            connected[from] = 1;
+            connected[to] = 1;
+        }
+    }
+    pass.joined?.forEach(node => (connected[node] = 1));
+    const unconnected = pass.nodes - connected.reduce((sum, node) => sum + node, 0);
+    return { cost: layerSpan(pass.nodes, pass.edges), nodes: pass.nodes, ...(unconnected > 0 ? { unconnected } : {}) };
 }
 
 /**
@@ -279,6 +301,16 @@ export interface LayoutRates {
     msPerSpanUnitSquared: number;
     msPerNode: number;
     msPerNodeSquared: number;
+    /** For the cube of the nodes: what a wide pass of thousands of nodes shows on elkjs. 0 when absent. */
+    msPerNodeCubed?: number;
+    /**
+     * The nodes of a pass with no edge, at a price of their own, up to as many
+     * as were measured (`upTo`, no bound when absent). More than that are
+     * priced as the connected ones are: the estimate decides what elkjs may
+     * hold the host for, and is no leave for a size nobody has seen it lay
+     * out. Without this rate every node is priced alike.
+     */
+    unconnected?: { msPerNode: number; upTo?: number };
 }
 
 /** The engines a layout runs on. */
@@ -286,9 +318,15 @@ export type LayoutEngineName = 'elkjs' | 'elk-server';
 
 /** Rough wall-clock of one pass on an engine with these rates. */
 export function estimatePassMs(pass: PassCost, rates: LayoutRates): number {
-    const { cost, nodes } = pass;
+    const { cost } = pass;
+    const apart = rates.unconnected;
+    const alone = apart && (pass.unconnected ?? 0) <= (apart.upTo ?? Infinity) ? (pass.unconnected ?? 0) : 0;
+    const nodes = pass.nodes - alone;
     return Math.round(
-        cost * rates.msPerSpanUnit + (rates.msPerNode * nodes + rates.msPerNodeSquared * nodes * nodes) + rates.msPerSpanUnitSquared * cost * cost
+        cost * rates.msPerSpanUnit +
+            rates.msPerSpanUnitSquared * cost * cost +
+            (rates.msPerNode * nodes + rates.msPerNodeSquared * nodes * nodes + (rates.msPerNodeCubed ?? 0) * nodes * nodes * nodes) +
+            (apart?.msPerNode ?? 0) * alone
     );
 }
 
@@ -339,7 +377,7 @@ export function unpricedNodesOfElkGraph(graph: ElkNode): number {
  * the pass. ELK stands a node there for the port, and so does the pass, for
  * each port an edge of the inside ends on: a unit drawn with its blocks open
  * is laid out with twice the nodes it shows. An edge that leaves its container
- * with no port to carry it is left out.
+ * with no port to carry it is left out, and its nodes are marked as joined.
  *
  * A container that asks for another algorithm than the layered one (nodes
  * placed where they are, a box of rows) is no layered pass, and is not costed
@@ -349,14 +387,16 @@ export function passesOfElkGraph(graph: ElkNode): LayoutPass[] {
     interface Place {
         pass: number;
         at: number;
+        /** The place of the container, in the pass it is a node of. */
+        container?: Place;
     }
     /** Where a child, or one of its ports, is in the pass of its container. */
     const placeOf = new Map<string, Place>();
     /** A port of a container, seen from inside: a node at the edge of the pass of that container. */
     const insideOf = new Map<string, Place>();
-    const passes: Array<{ nodes: number; edges: PassEdge[] }> = [];
+    const passes: Array<{ nodes: number; edges: PassEdge[]; joined?: Set<number> }> = [];
     const declared: Array<NonNullable<ElkNode['edges']>> = [];
-    const visit = (container: ElkNode): void => {
+    const visit = (container: ElkNode, held?: Place): void => {
         if (container.edges?.length) {
             declared.push(container.edges);
         }
@@ -368,7 +408,7 @@ export function passesOfElkGraph(graph: ElkNode): LayoutPass[] {
             const pass = passes.length;
             passes.push({ nodes: children.length, edges: [] });
             children.forEach((child, at) => {
-                const place = { pass, at };
+                const place: Place = { pass, at, ...(held ? { container: held } : {}) };
                 placeOf.set(child.id, place);
                 for (const port of child.ports ?? []) {
                     placeOf.set(port.id, place);
@@ -378,9 +418,15 @@ export function passesOfElkGraph(graph: ElkNode): LayoutPass[] {
                 insideOf.set(port.id, { pass, at: -1 });
             }
         }
-        children.forEach(visit);
+        children.forEach(child => visit(child, placeOf.get(child.id)));
     };
     visit(graph);
+    /** The node of an edge that is in no pass, and the containers around it, which the edge orders as well. */
+    const join = (end: Place | undefined): void => {
+        for (let place = end; place; place = place.container) {
+            (passes[place.pass].joined ??= new Set()).add(place.at);
+        }
+    };
     /** The node a port of a container is inside it, made the first time an edge of the inside ends there. */
     const inside = (port: Place): number => (port.at >= 0 ? port.at : (port.at = passes[port.pass].nodes++));
     const ends = (edge: any, many: 'sources' | 'targets', one: 'source' | 'target'): string[] =>
@@ -401,6 +447,9 @@ export function passesOfElkGraph(graph: ElkNode): LayoutPass[] {
                         passes[to.pass].edges.push({ from: inside(fromInside), to: to.at });
                     } else if (from && toInside && from.pass === toInside.pass) {
                         passes[from.pass].edges.push({ from: from.at, to: inside(toInside) });
+                    } else {
+                        join(from);
+                        join(to);
                     }
                 }
             }

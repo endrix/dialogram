@@ -20,6 +20,12 @@
  * left out. Lines under `--floor` milliseconds (default 20) are left out:
  * that is the cost of asking, not of laying out.
  *
+ * The two rates a product may name besides are not fitted here: the one for the
+ * cube of the nodes (`msPerNodeCubed`), and the price of the nodes without an
+ * edge (`unconnected`). The generated networks show neither. A product that
+ * names them measures flat views and wide passes of its own, and leaves the
+ * flat ones out of what it gives this script.
+ *
  * It prints the rates as the table of the source file, and for each fit the
  * lines the estimate misses by more than a factor of two.
  */
