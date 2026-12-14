@@ -271,6 +271,25 @@ describe('the milliseconds of a pass', () => {
         expect(costOfPass({ nodes: 4, edges: [...chain(4), { from: 0, to: 3 }] })).toEqual({ cost: 6, nodes: 4 });
     });
 
+    it('counts the nodes of a pass that no edge ends on', () => {
+        expect(costOfPass({ nodes: 6, edges: [{ from: 1, to: 3 }, { from: 3, to: 3 }, { from: 5, to: 5 }, { from: 0, to: 9 }] })).toEqual({
+            cost: 1,
+            nodes: 6,
+            unconnected: 4
+        });
+    });
+
+    it('prices the nodes without an edge on their own, up to as many as were measured', () => {
+        const rates = { msPerSpanUnit: 1, msPerSpanUnitSquared: 0, msPerNode: 2, msPerNodeSquared: 0.5, msPerNodeCubed: 0.1, unconnected: { msPerNode: 3, upTo: 50 } };
+        const connected = (nodes: number): number => 2 * nodes + 0.5 * nodes ** 2 + 0.1 * nodes ** 3;
+        expect(estimatePassMs({ cost: 7, nodes: 10 }, rates)).toBe(7 + connected(10));
+        expect(estimatePassMs({ cost: 7, nodes: 60, unconnected: 50 }, rates)).toBe(7 + connected(10) + 150);
+        expect(estimatePassMs({ cost: 7, nodes: 60, unconnected: 51 }, rates)).toBe(7 + connected(60));
+        expect(estimatePassMs({ cost: 0, nodes: 9000, unconnected: 9000 }, { ...rates, unconnected: { msPerNode: 3 } })).toBe(27_000);
+        // Rates that price no node apart price every node alike.
+        expect(estimatePassMs({ cost: 7, nodes: 60, unconnected: 50 }, { ...rates, unconnected: undefined })).toBe(7 + connected(60));
+    });
+
     it('sums the passes of a graph, at the rates of its preset or at the ones given', () => {
         const nested: ElkNode = {
             id: 'root',
