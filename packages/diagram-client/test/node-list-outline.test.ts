@@ -260,9 +260,9 @@ describe('its button', () => {
         expect(ids(parts.stack)).toEqual(ORDER);
     });
 
-    it('is placed under the chat\'s by the panel itself, and the hierarchy\'s under it, by the button the panel draws', () => {
-        expect(listUnder()).toEqual(['workflow-chat-toggle-btn']);
-        expect(HIERARCHY_UNDER).toEqual(['workflow-node-list-outline-toggle', 'workflow-chat-toggle-btn']);
+    it('is placed under the chat\'s by the panel itself, the tables\' between them where there are some, and the hierarchy\'s under it, by the button the panel draws', () => {
+        expect(listUnder()).toEqual(['workflow-tables-toggle', 'workflow-chat-toggle-btn']);
+        expect(HIERARCHY_UNDER).toEqual(['workflow-node-list-outline-toggle', 'workflow-tables-toggle', 'workflow-chat-toggle-btn']);
         // The id the hierarchy places under is the one the list's panel gives its button.
         expect(outlineToggleId((new TestPanel(opener) as any).config.id)).toBe(HIERARCHY_UNDER[0]);
     });
