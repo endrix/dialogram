@@ -21,6 +21,7 @@ function fakeHost(ready = true) {
         onBoundsChanged: (listener: () => void) => { bounds.push(listener); return { dispose: () => undefined }; },
         currentRoot: () => current,
         surfaceReady: () => host.ready,
+        ownView: () => undefined,
         render(root: any) { current = root; renders.forEach(listener => listener(root)); },
         boundsChanged() { bounds.forEach(listener => listener()); }
     };

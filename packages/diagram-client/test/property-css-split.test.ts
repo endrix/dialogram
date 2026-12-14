@@ -11,8 +11,9 @@
  *
  * Selectors added since the split are appended to the baseline deliberately:
  * the link of a diagram surface selection's row (`.pp-surface-link` and its
- * hover and focus states), and its note and "and N more" lines (`.pp-surface-note`,
- * `.pp-surface-more`).
+ * hover and focus states), its note and "and N more" lines (`.pp-surface-note`,
+ * `.pp-surface-more`), and a field of it whose value was refused, with the reason
+ * (`[aria-invalid]`, `.pp-field-refusal`).
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

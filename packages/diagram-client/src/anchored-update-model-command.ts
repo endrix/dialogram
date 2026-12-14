@@ -11,6 +11,7 @@ import { inject, injectable, optional } from 'inversify';
 import { FeedbackAwareUpdateModelCommand, TYPES } from '@eclipse-glsp/client';
 import type { UpdateModelAction } from '@eclipse-glsp/protocol';
 import { ViewportAnimation, type CommandExecutionContext, type GModelRoot } from '@eclipse-glsp/sprotty';
+import { DiagramSurfaceHost } from './diagram-surface-host';
 import { ToggleAnchor, absolutePosition, type Anchored, type Point } from './toggle-anchor';
 import { ViewFollow, type FollowedViewport } from './view-follow';
 import { modelViewportKey } from './viewport-preserving-set-model-command';
@@ -37,13 +38,16 @@ function finalPosition(element: any, finals: Map<unknown, Point>): Point {
  *   something out of sight, panned (and zoomed out, if it must) just far
  *   enough to bring it in.
  *
- * Unanimated, the viewport is simply the new one.
+ * Unanimated, the viewport is simply the new one. Over a surface with a view
+ * of its own the viewport stays still.
  */
 @injectable()
 export class AnchoredUpdateModelCommand extends FeedbackAwareUpdateModelCommand {
     @inject(ToggleAnchor) @optional() protected readonly anchor?: ToggleAnchor;
 
     @inject(ViewFollow) @optional() protected readonly viewFollow?: ViewFollow;
+
+    @inject(DiagramSurfaceHost) @optional() protected readonly surfaceHost?: DiagramSurfaceHost;
 
     private anchored: Anchored | undefined;
 
@@ -59,7 +63,8 @@ export class AnchoredUpdateModelCommand extends FeedbackAwareUpdateModelCommand 
         // same view: another view's model adds every node it has.
         const sameView = oldRoot.id === newRoot.id && modelViewportKey(oldRoot) === modelViewportKey(newRoot);
         this.followed = sameView ? this.viewFollow?.follow(oldRoot, newRoot) : undefined;
-        this.anchored = this.anchor?.take(newRoot, oldRoot);
+        const anchored = this.anchor?.take(newRoot, oldRoot);
+        this.anchored = this.surfaceHost?.ownView() ? undefined : anchored;
         if (this.anchored) {
             this.followed = undefined;
         }

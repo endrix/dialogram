@@ -42,6 +42,11 @@ import {
     CenterCommand,
     SetModelCommand,
     FeedbackAwareUpdateModelCommand,
+    GLSPScrollMouseListener,
+    RankedSelectMouseListener,
+    RepositionCommand,
+    SetViewportCommand,
+    ZoomMouseListener,
     ComputedBoundsApplicator,
     DefaultPngDiagramExporter,
     DefaultSvgDiagramExporter,
@@ -72,6 +77,13 @@ import { ViewToolPalette } from './view-tool-palette';
 import { ViewOptionsService } from './view-options';
 import { ViewOptionsChangedAction } from '@dialogram/shared';
 import { DiagramSurfaceHost, SurfaceClickListener } from './diagram-surface-host';
+import {
+    SurfaceAwareRepositionCommand,
+    SurfaceAwareSetViewportCommand,
+    SurfaceScrollMouseListener,
+    SurfaceSelectMouseListener,
+    SurfaceZoomMouseListener
+} from './surface-gestures';
 import { HiddenRenderRecord, SurfaceAwareCenterCommand } from './viewport-content';
 import { ViewFollow } from './view-follow';
 import { AnchoredUpdateModelCommand } from './anchored-update-model-command';
@@ -147,6 +159,15 @@ export const diagramBaseModule = new ContainerModule((bind, unbind, isBound, reb
     bind(TYPES.ISelectionListener).toService(DiagramSurfaceHost);
     bind(SurfaceClickListener).toSelf().inSingletonScope();
     bind(TYPES.MouseListener).toService(SurfaceClickListener);
+    // The press and the drag, for a surface that takes the pointer, and the
+    // wheel and what else moves the viewport, for one with a view of its own
+    // (surface-gestures.ts). GLSP's own everywhere else.
+    const replace = <T>(part: new (...args: never[]) => T) => (isBound(part) ? rebind<T>(part) : bind<T>(part));
+    replace(ZoomMouseListener).to(SurfaceZoomMouseListener).inSingletonScope();
+    replace(GLSPScrollMouseListener).to(SurfaceScrollMouseListener).inSingletonScope();
+    replace(RankedSelectMouseListener).to(SurfaceSelectMouseListener).inSingletonScope();
+    replace(SetViewportCommand).to(SurfaceAwareSetViewportCommand);
+    replace(RepositionCommand).to(SurfaceAwareRepositionCommand);
 
     // The first view of a view never shown here (once per workflow).
     bind(InitialViewportService).toSelf().inSingletonScope();

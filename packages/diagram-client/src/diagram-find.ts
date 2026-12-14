@@ -17,10 +17,14 @@
  * and each tab matches its own text of the node. A hit is selected and
  * centred.
  *
+ * A diagram surface may find in what it draws (`DiagramSurface.find`): its
+ * hits are listed after the nodes, when it answers.
+ *
  * In a palette that lists tools, the same text filters the tools, as GLSP's
  * search field does: one loupe, one box.
  */
 import { WorkflowDiagramMetadata, searchFieldsOf, type SearchField } from '@dialogram/shared';
+import type { SurfaceFound, SurfaceFoundHit } from './diagram-surface';
 
 /** What the search reads of an element of the model. */
 export interface FindElement {
@@ -263,6 +267,22 @@ export function findTrailing(match: FindMatch, scope: FindScope | undefined): st
     return match.line !== undefined ? `:${match.line + 1}` : '';
 }
 
+/** A diagram surface's part of the search: what it finds, and showing it. `find` never rejects. */
+export interface FindSurface {
+    find(text: string, limit: number): Promise<SurfaceFound>;
+    show(id: string): void;
+}
+
+/** The surface asked for a text. */
+interface Asked {
+    readonly text: string;
+    /** What it finds: for a text asked again (a new model), what it found before until it answers. */
+    found?: SurfaceFound;
+    waiting: boolean;
+    /** Enter was pressed with nothing listed yet: go to the first hit. */
+    goToFirst?: boolean;
+}
+
 export interface FindPanelOptions {
     /** The model: read for every query, since it is replaced on every update. */
     getRoot: () => FindElement | undefined;
@@ -274,6 +294,8 @@ export interface FindPanelOptions {
     onReveal: (elementId: string) => void;
     /** Clear the selection, so that the whole view is searched. */
     onClearScope: () => void;
+    /** The surface to ask beside the model, where there is one that finds. */
+    surface?: () => FindSurface | undefined;
     /** The text, each time it changes, and empty when the box closes: a palette filters its tools by it. */
     onQuery?: (text: string) => void;
 }
@@ -311,6 +333,12 @@ export class DiagramFindPanel {
     private told = '';
     /** What the list shows, so that a search with the same answer leaves its rows, and the focus on one, alone. */
     private listed = '';
+    /** How many nodes match, and how many of them are listed. */
+    private counted = { total: 0, listed: 0 };
+    /** The surface as it was asked last, its hits as they are listed, and their rows. */
+    private asked: Asked | undefined;
+    private listedHits = '';
+    private hitRows: HTMLElement[] = [];
     private debounce: ReturnType<typeof setTimeout> | undefined;
 
     constructor(private readonly options: FindPanelOptions) {
@@ -346,7 +374,9 @@ export class DiagramFindPanel {
                 // The list may still be that of the text before the last
                 // keys: the search waits for a pause in the typing.
                 this.search();
-                this.results.querySelector<HTMLElement>('.diagram-find-result')?.click();
+                if (!this.goToFirst() && this.asked?.waiting) {
+                    this.asked.goToFirst = true;
+                }
             }
         });
         inputRow.appendChild(this.input);
@@ -417,7 +447,7 @@ export class DiagramFindPanel {
         this.options.onQuery?.(this.told);
         this.input.focus();
         this.input.select();
-        this.search();
+        this.search(true);
     }
 
     hide(): void {
@@ -427,7 +457,15 @@ export class DiagramFindPanel {
             this.debounce = undefined;
         }
         this.told = '';
+        this.asked = undefined;
         this.options.onQuery?.('');
+    }
+
+    /** Go to the first hit listed; false when there is none. */
+    private goToFirst(): boolean {
+        const first = this.results.querySelector<HTMLElement>('.diagram-find-result');
+        first?.click();
+        return !!first;
     }
 
     toggle(): void {
@@ -438,16 +476,19 @@ export class DiagramFindPanel {
         }
     }
 
-    /** Search again, the model or the selection having changed. */
-    refresh(): void {
+    /** Search again, the model (`newModel`) or the selection having changed. */
+    refresh(newModel = false): void {
         if (this.isOpen) {
-            this.search();
+            this.search(newModel);
         }
     }
 
     private schedule(): void {
         if (this.debounce) {
             clearTimeout(this.debounce);
+        }
+        if (this.asked) {
+            this.asked.goToFirst = false;
         }
         this.debounce = setTimeout(() => this.search(), 150);
     }
@@ -509,7 +550,8 @@ export class DiagramFindPanel {
         this.scopeRow.replaceChildren(...parts);
     }
 
-    private search(): void {
+    /** @param anew whether what the surface found for this text before may be out of date */
+    private search(anew = false): void {
         if (this.debounce) {
             clearTimeout(this.debounce);
             this.debounce = undefined;
@@ -532,6 +574,9 @@ export class DiagramFindPanel {
         }
         if (this.input.value.trim() === '') {
             this.listed = '';
+            this.listedHits = '';
+            this.hitRows = [];
+            this.asked = undefined;
             this.summary.textContent = '';
             this.results.replaceChildren();
             return;
@@ -546,12 +591,71 @@ export class DiagramFindPanel {
             scope: this.scope
         }, this.options.getById);
         const listed = JSON.stringify([total, this.scope?.name, matches]);
-        if (listed === this.listed) {
+        if (listed !== this.listed) {
+            this.listed = listed;
+            this.listedHits = '';
+            this.hitRows = [];
+            this.results.replaceChildren(...matches.map(match => this.drawMatch(match)));
+        }
+        this.counted = { total, listed: matches.length };
+        this.askSurface(anew);
+        this.listHits();
+    }
+
+    /**
+     * Ask the surface, where the search is one it can answer: in the whole
+     * view, and for a text. A field's tab says which text of a node is read,
+     * and nothing of the surface.
+     */
+    private askSurface(anew: boolean): void {
+        const surface = this.options.surface?.();
+        if (!surface || this.regex || this.scope) {
+            this.asked = undefined;
             return;
         }
-        this.listed = listed;
-        this.summary.textContent = findSummary(total, matches.length);
-        this.results.replaceChildren(...matches.map(match => this.drawMatch(match)));
+        const text = this.input.value.trim();
+        const before = this.asked?.text === text ? this.asked : undefined;
+        if (before && !anew) {
+            return;
+        }
+        const asked: Asked = { text, found: before?.found, waiting: true, goToFirst: before?.goToFirst };
+        this.asked = asked;
+        void surface.find(text, FIND_LIMIT).then(found => {
+            // Another text was asked since, or the box closed.
+            if (this.asked !== asked) {
+                return;
+            }
+            asked.found = found;
+            asked.waiting = false;
+            this.listHits();
+            if (asked.goToFirst) {
+                asked.goToFirst = false;
+                this.goToFirst();
+            }
+        });
+    }
+
+    /** The surface's hits after the nodes found, and the count of both. */
+    private listHits(): void {
+        const found = this.asked?.found ?? { hits: [], total: 0 };
+        const key = JSON.stringify(found.hits);
+        if (key !== this.listedHits) {
+            this.listedHits = key;
+            this.hitRows.forEach(row => row.remove());
+            this.hitRows = found.hits.map(hit => this.drawHit(hit));
+            this.results.append(...this.hitRows);
+        }
+        const total = this.counted.total + found.total;
+        const waiting = this.asked?.waiting === true;
+        // Said, since nothing found would read as nothing there.
+        const nodesOnly = this.regex && !this.scope && this.options.surface?.() !== undefined;
+        const summary = waiting && total === 0
+            ? 'searching…'
+            : `${findSummary(total, this.counted.listed + found.hits.length)}${waiting ? ', searching…' : ''}${
+                nodesOnly ? ' (an expression is searched in nodes only)' : ''}`;
+        if (summary !== this.summary.textContent) {
+            this.summary.textContent = summary;
+        }
     }
 
     /**
@@ -584,23 +688,32 @@ export class DiagramFindPanel {
         return this.options.getSelected().filter(isFindable).map(element => element.id).join('\n');
     }
 
-    private drawMatch(match: FindMatch): HTMLElement {
+    private drawHit(hit: SurfaceFoundHit): HTMLElement {
+        return this.drawRow(hit.text, hit.detail, () => this.options.surface?.()?.show(hit.id));
+    }
+
+    private drawRow(text: string, said: string | undefined, go: () => void): HTMLElement {
         const row = document.createElement('button');
         row.className = 'diagram-find-result';
-        row.addEventListener('click', () => {
+        row.addEventListener('click', go);
+        const primary = document.createElement('span');
+        primary.className = 'diagram-find-result-primary';
+        primary.textContent = text;
+        row.appendChild(primary);
+        if (said) {
+            const detail = document.createElement('span');
+            detail.className = 'diagram-find-result-detail';
+            detail.textContent = said;
+            row.appendChild(detail);
+        }
+        return row;
+    }
+
+    private drawMatch(match: FindMatch): HTMLElement {
+        const row = this.drawRow(match.primary, match.detail, () => {
             this.passed = { id: match.elementId, seen: false, before: this.selectedIds() };
             this.options.onReveal(match.elementId);
         });
-        const primary = document.createElement('span');
-        primary.className = 'diagram-find-result-primary';
-        primary.textContent = match.primary;
-        row.appendChild(primary);
-        if (match.detail) {
-            const detail = document.createElement('span');
-            detail.className = 'diagram-find-result-detail';
-            detail.textContent = match.detail;
-            row.appendChild(detail);
-        }
         const trailing = findTrailing(match, this.scope);
         if (trailing) {
             const context = document.createElement('span');

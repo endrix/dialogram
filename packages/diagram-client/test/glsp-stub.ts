@@ -448,6 +448,13 @@ const viewportModelModule = requireGlsp('sprotty/lib/features/viewport/model');
 export const CenterCommand = centerFitModule.CenterCommand;
 export const FitToScreenCommand = centerFitModule.FitToScreenCommand;
 export const limitViewport = viewportModelModule.limitViewport;
+// The wheel, the pan and the commands that move the viewport, as GLSP has
+// them: what stays still over a surface with a view of its own would move here.
+export const ZoomMouseListener = requireGlsp('sprotty/lib/features/viewport/zoom').ZoomMouseListener;
+export const SetViewportCommand = requireGlsp('sprotty/lib/features/viewport/viewport').SetViewportCommand;
+export const GLSPScrollMouseListener = requireGlsp('@eclipse-glsp/client/lib/features/viewport/glsp-scroll-mouse-listener').GLSPScrollMouseListener;
+export const RankedSelectMouseListener = requireGlsp('@eclipse-glsp/client/lib/features/select/select-mouse-listener').RankedSelectMouseListener;
+export const RepositionCommand = requireGlsp('@eclipse-glsp/client/lib/features/viewport/reposition').RepositionCommand;
 
 export const ModifyCSSFeedbackAction = {
     KIND: 'modifyCSSFeedback',

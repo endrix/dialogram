@@ -142,5 +142,8 @@
 ".property-panel .pp-surface-link:hover": 1,
 ".property-panel .pp-surface-link:focus-visible": 1,
 ".property-panel .pp-surface-note": 2,
-".property-panel .pp-surface-more": 1
+".property-panel .pp-surface-more": 1,
+".pp-field-refusal": 1,
+".property-panel .param-map-input[aria-invalid=]": 1,
+".property-panel .param-map-input[aria-invalid=]:focus": 1
 }

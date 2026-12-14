@@ -386,7 +386,9 @@ async function drawEverything<T>(run: () => T, context: SvgExportContext | undef
     try {
         if (dispatcher) {
             await dispatcher.dispatch(InitializeCanvasBoundsAction.create({ x: 0, y: 0, width: EXPORT_CANVAS_PX, height: EXPORT_CANVAS_PX }));
-            if (viewport) {
+            // A surface with a view of its own is not asked to fit it: that
+            // view is the reader's, and could not be put back.
+            if (viewport && !mountedSurfaceHost()?.ownView()) {
                 // All of it, a selection or none: a fit that names nothing
                 // frames the selection, and what lay further than half the
                 // grown canvas from it would not be drawn.

@@ -50,6 +50,7 @@ import { TYPES, limitViewport, type IActionHandler, type ViewerOptions } from '@
 import { ChangeBoundsOperation, type Action } from '@eclipse-glsp/protocol';
 import { canvasInSight } from './canvas-in-sight';
 import { overlaysOn } from './canvas-overlays';
+import { DiagramSurfaceHost } from './diagram-surface-host';
 import { FIT_MARGIN, largestFreeArea, viewportCentredIn, type Rect } from './fit-geometry';
 import { InitialViewportService } from './initial-viewport-service';
 import { ToggleAnchor } from './toggle-anchor';
@@ -485,6 +486,9 @@ export class ViewFollow implements IActionHandler {
     @inject(ToggleAnchor) @optional()
     protected readonly anchor?: ToggleAnchor;
 
+    @inject(DiagramSurfaceHost) @optional()
+    protected readonly surfaceHost?: DiagramSurfaceHost;
+
     /** The reader's last move or resize, until the model that answers it. */
     private ownMove: OwnMove | undefined;
 
@@ -517,7 +521,7 @@ export class ViewFollow implements IActionHandler {
         if (!old || oldRoot === newRoot || old.type === 'NONE' || typeof old.zoom !== 'number' || !old.scroll) {
             return undefined;
         }
-        if (this.initialViewport?.waiting() || this.anchor?.awaits(newRoot)) {
+        if (this.initialViewport?.waiting() || this.anchor?.awaits(newRoot) || this.surfaceHost?.ownView()) {
             return undefined;
         }
         const canvas = canvasInSight(oldRoot);

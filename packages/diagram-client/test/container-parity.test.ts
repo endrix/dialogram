@@ -59,6 +59,9 @@
  * listener), the record of what the hidden render drew (bound to itself and as a hidden vnode
  * postprocessor), and Center bound to the `SurfaceAwareCenterCommand` that frames the content as
  * Fit does (viewport-content.ts).
+ * So are the viewer's parts that do otherwise over a surface (surface-gestures.ts): GLSP's wheel,
+ * scroll and select listeners, its set-viewport and its reposition command, each bound to a
+ * subclass that is GLSP's own over no surface.
  * So is `IDiagramStartup -> SvgExportStartup`, which records the dispatcher and the
  * model's root for the export, which redraws the whole diagram for full detail and
  * puts the view back (svg-export-command.ts).

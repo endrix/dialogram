@@ -28,19 +28,15 @@ import { ChangeBoundsListener, ChangeBoundsTool, FeedbackMoveMouseListener } fro
 import type { ISelectionListener } from '@eclipse-glsp/client';
 import type { MouseListener } from '@eclipse-glsp/sprotty';
 import { injectable } from 'inversify';
+import { DRAG_THRESHOLD_PX } from './drag-threshold';
+
+export { DRAG_THRESHOLD_PX };
 
 /**
- * Pointer travel, in screen pixels, below which a press-drag-release is treated
- * as a click rather than a move. Measured as Chebyshev distance from the press
- * point (`Point.maxDistance`), matching GLSP's own comparison.
- *
- * Four pixels absorbs the tremor of a double-click without swallowing a
- * deliberate nudge — a user who means to move a node moves it further than
- * this, and anything below it would be lost in the diagram's own grid anyway.
+ * Move-feedback listener that ignores sub-threshold pointer travel, measured
+ * as Chebyshev distance from the press point (`Point.maxDistance`), GLSP's own
+ * comparison.
  */
-export const DRAG_THRESHOLD_PX = 4;
-
-/** Move-feedback listener that ignores sub-threshold pointer travel. */
 export class WorkflowFeedbackMoveMouseListener extends FeedbackMoveMouseListener {
     constructor(tool: ChangeBoundsTool) {
         super(tool);

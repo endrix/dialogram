@@ -8,6 +8,23 @@ platform API version.
 
 ### Added
 
+- **A diagram surface can have a view of its own**
+  (`DiagramSurface.ownView`), for a drawing the one viewport cannot show: two
+  axes that zoom apart, several panes. It is handed the wheel, the drag of
+  the canvas and every Fit (the palette's, the command's, `context.fit` and
+  the first view), and the platform's viewport stays at 0, 0 and zoom 1,
+  whatever asks to move it.
+- **A diagram surface can take the pointer** (`press`, `drag`, `release`,
+  `hover`). A press it takes does not pan: the drag is its own, outside the
+  canvas too, and is released exactly once, as cancelled after Escape, when
+  the window loses the focus and when the diagram goes away.
+- **The rows of a surface's selection can be edited** in the property panel
+  (`SurfaceRow.edit`, `DiagramSurface.commitField`), in the fields a node has.
+  What is typed is kept while the surface reports its selection again, is
+  committed to the things it was typed for when others are selected, and a
+  value the surface refuses has its reason under it.
+- **The palette's search box finds on a surface too** (`DiagramSurface.find`,
+  `showFound`): its hits are listed after the graph's nodes.
 - **The packages are published to npm** under `@dialogram`, by
   `.github/workflows/publish.yml` when a tag `packages-<version>` is pushed.
   npm trusts the workflow (trusted publishing), so no token is stored, and

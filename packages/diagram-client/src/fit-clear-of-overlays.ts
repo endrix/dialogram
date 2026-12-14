@@ -18,6 +18,9 @@
  * element frames the selection where there is one, unless it is marked as
  * framing the whole drawing (`ofWholeDrawing`). A fit that names no
  * `maxZoom` zooms no further than the profile's `clientBehavior.fitMaxZoom`.
+ *
+ * Over a surface with a view of its own the fit is the surface's
+ * (`ownView.fit`), and the viewport stays still.
  */
 import { Dimension, FitToScreenCommand, type Bounds, type Viewport } from '@eclipse-glsp/client';
 import type { GModelRoot } from '@eclipse-glsp/sprotty';
@@ -37,6 +40,10 @@ export class FitClearOfOverlaysCommand extends FitToScreenCommand {
     protected readonly hiddenRender?: HiddenRenderRecord;
 
     override initialize(model: GModelRoot): void {
+        if (this.surfaceHost?.ownView()) {
+            this.surfaceHost.fitOwnView();
+            return;
+        }
         const bounds = viewportContentBounds(
             model as never,
             this.getElementIds() ?? [],

@@ -29,7 +29,8 @@ export interface ProducerField {
     description?: string;
 }
 
-function strings(value: unknown): string[] | undefined {
+/** The non-blank strings of a list a producer or a surface gave; nothing when there are none. */
+export function strings(value: unknown): string[] | undefined {
     if (!Array.isArray(value)) {
         return undefined;
     }

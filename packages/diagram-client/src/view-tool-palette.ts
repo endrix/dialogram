@@ -37,6 +37,7 @@ import { CenterAction, FitToScreenAction, SelectAction } from '@eclipse-glsp/pro
 import { WorkflowDiagramMetadata } from '@dialogram/shared';
 import { inject, injectable, optional } from 'inversify';
 import { DiagramFindPanel, type FindElement } from './diagram-find';
+import { DiagramSurfaceHost } from './diagram-surface-host';
 import { settingsNamespace } from './profile';
 import { ViewOptionsService } from './view-options';
 import { drawViewOptionGroups, safeStorage, VIEW_OPTIONS_CLASS, ViewOptionsCollapse } from './view-options-palette';
@@ -102,6 +103,9 @@ export function paletteKeyOf(args: Record<string, unknown> | undefined): string 
 @injectable()
 export class ViewToolPalette extends ToolPalette {
     @inject(ViewOptionsService) @optional() protected readonly viewOptions?: ViewOptionsService;
+
+    /** A diagram surface that finds in what it draws is asked beside the model. */
+    @inject(DiagramSurfaceHost) @optional() protected readonly surfaceHost?: DiagramSurfaceHost;
 
     private itemsDynamic = false;
     private paletteKey: string | undefined;
@@ -174,6 +178,7 @@ export class ViewToolPalette extends ToolPalette {
                 onClearScope: () => void this.actionDispatcher.dispatch(
                     SelectAction.create({ selectedElementsIDs: [], deselectedElementsIDs: true })
                 ),
+                surface: () => this.surfaceHost?.finder(),
                 onQuery: text => this.filterTools(text)
             });
             if (this.bodyDiv) {
@@ -189,7 +194,7 @@ export class ViewToolPalette extends ToolPalette {
                 onModelRootChanged?: (listener: () => void) => unknown;
             } | undefined;
             context?.onSelectionChanged?.(() => this.findPanel?.refresh());
-            context?.onModelRootChanged?.(() => this.findPanel?.refresh());
+            context?.onModelRootChanged?.(() => this.findPanel?.refresh(true));
         }
         return this.findPanel;
     }
