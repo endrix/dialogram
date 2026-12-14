@@ -89,19 +89,19 @@ extension. Webview assets are served from Dialogram's own install directory.
 
 | Package | Role |
 | --- | --- |
-| `packages/shared` | Browser-safe types/constants shared by GLSP server and client: diagram types, DI binding keys, the seam interfaces (`DiagramModelSource`, `EditStrategy`, `DiagramEditBackend`, `ExecutionOverlaySink`, …) |
-| `packages/diagram-server` | GLSP server: graph building, edit-operation handling, ELK layout, layout persistence, execution-overlay plumbing, load-time performance breadcrumbs |
-| `packages/diagram-client` | GLSP/Sprotty webview client — ships the stock diagram **and** is consumable as a library (`createDiagramContainer`, `DiagramWebviewChannel`). See its [README](packages/diagram-client/README.md) for the full consumer contract |
-| `packages/extension-core` | Profile-driven runtime: custom-editor activation, chat backend (ACP/opencode sessions, context injection, in-process MCP tools), run-event streaming. **`src/api.ts` is the public API contract** (future `@dialogram/api` package) |
-| `packages/sidecar-toolkit` | Everything for *sidecar-backed* consumers: the CLI graph model source, the 16 edit-operation handlers, the run driver, Python navigation, and `createSidecarDiagramProfile` — the one-call profile assembler |
-| `packages/build` | `@dialogram/build`: what a product builds with. `dialogramBuild` (esbuild options with the decorator check), `singleCopy` (one copy of GLSP, inversify, reflect-metadata, sprotty and elkjs in a bundle) and `copyDialogramAssets` (the run-time files a product ships) |
+| [`packages/shared`](packages/shared/README.md) | Browser-safe types/constants shared by GLSP server and client: diagram types, DI binding keys, the seam interfaces (`DiagramModelSource`, `EditStrategy`, `DiagramEditBackend`, `ExecutionOverlaySink`, …) |
+| [`packages/diagram-server`](packages/diagram-server/README.md) | GLSP server: graph building, edit-operation handling, ELK layout, layout persistence, execution-overlay plumbing, load-time performance breadcrumbs |
+| [`packages/diagram-client`](packages/diagram-client/README.md) | GLSP/Sprotty webview client — ships the stock diagram **and** is consumable as a library (`createDiagramContainer`, `DiagramWebviewChannel`). See its [README](packages/diagram-client/README.md) for the full consumer contract |
+| [`packages/extension-core`](packages/extension-core/README.md) | Profile-driven runtime: custom-editor activation, chat backend (ACP/opencode sessions, context injection, in-process MCP tools), run-event streaming. **`src/api.ts` is the public API contract** (future `@dialogram/api` package) |
+| [`packages/sidecar-toolkit`](packages/sidecar-toolkit/README.md) | Everything for *sidecar-backed* consumers: the CLI graph model source, the 16 edit-operation handlers, the run driver, Python navigation, and `createSidecarDiagramProfile` — the one-call profile assembler |
+| [`packages/build`](packages/build/README.md) | `@dialogram/build`: what a product builds with. `dialogramBuild` (esbuild options with the decorator check), `singleCopy` (one copy of GLSP, inversify, reflect-metadata, sprotty and elkjs in a bundle) and `copyDialogramAssets` (the run-time files a product ships) |
 | `packages/extension` | The host extension shell: manifest, `activate()`, and the esbuild recipes for the two Node bundles and the webview assets |
 
 In the checkout, only `packages/extension` has a real build. The inner
 packages resolve to their sources (`exports` points at `src`), and esbuild
 resolves `@dialogram/*` imports straight to TypeScript sources.
 
-The packages are also built to be published, all at one version (0.11.0).
+The packages are also built to be published, all at one version (0.12.0).
 `npm run build:lib` compiles each to `lib/` (ESM, one file per source, by
 esbuild with the tsconfig of the package, so the legacy decorators stay;
 declarations by `tsc`). `npm run pack:packages` packs each into
@@ -563,6 +563,12 @@ consumer's profile input — never to extend the allow-list.
 
 - [`packages/diagram-client/README.md`](packages/diagram-client/README.md)
   — the complete client-library consumer contract.
+- The READMEs of the other packages, as npm shows them:
+  [`shared`](packages/shared/README.md),
+  [`diagram-server`](packages/diagram-server/README.md),
+  [`sidecar-toolkit`](packages/sidecar-toolkit/README.md),
+  [`extension-core`](packages/extension-core/README.md) and
+  [`build`](packages/build/README.md).
 
 ## Status
 

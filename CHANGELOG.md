@@ -418,6 +418,18 @@ platform API version.
 
 ### Changed
 
+- **Every package has a README**, which its npm page shows: what it is for,
+  the install command with its peer dependencies, an example that was built
+  from the packed packages, its main exports and what to mind. The one of
+  `@dialogram/diagram-client` keeps its contract and has lost what was out of
+  date: the build is `dialogramBuild` and `singleCopy` of `@dialogram/build`,
+  the package has an `exports` map, the page needs one element with the
+  client id, and its examples pass a strict type check.
+- **The packages are at 0.12.0** on npm. Since 0.11.0 they have inputs of a
+  run that depend on the file and the graph, rates of a layout for the nodes
+  without an edge, runs of states that a producer keeps open, the fixes of the
+  sidecar toolkit and the light entry, and their READMEs. The platform API
+  stays at 0.9.0.
 - **The packages are at 0.11.0** on npm. Since 0.10.0 they have the view, the
   pointer, the editable rows and the search of a diagram surface, the names
   of Run and Stop, the undo of edits made in the editor, and text fields that
