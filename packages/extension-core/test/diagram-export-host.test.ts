@@ -60,6 +60,27 @@ describe('a diagram export answered for a panel', () => {
         expect(Buffer.from(bytes).toString('utf8')).toBe('<svg/>');
     });
 
+    it('saves the rows of a table as CSV, in a dialog that says so', async () => {
+        const showSaveDialog = vi.fn(async (options: any) => options.defaultUri);
+        const showInformationMessage = vi.fn(async (_message: string, ..._buttons: string[]) => undefined);
+        const writeFile = vi.fn(async () => undefined);
+        (vscode.window as any).showSaveDialog = showSaveDialog;
+        (vscode.window as any).showInformationMessage = showInformationMessage;
+        (vscode.workspace as any).fs = { writeFile };
+        const host = { documentUri: DOC, post: () => undefined };
+        const csv = 'Row,Works\r\nlif0,85.3\r\n';
+
+        expect(await answerDiagramExport({ type: 'dialogram.table.extracted', payload: { csv, name: 'fir-rows', rows: 1 } }, host)).toBe(true);
+        expect(showSaveDialog.mock.calls[0][0]).toMatchObject({ title: 'Export table as CSV', filters: { 'CSV file': ['csv'] } });
+        const [target, bytes] = writeFile.mock.calls[0] as unknown as [vscode.Uri, Uint8Array];
+        expect(target.fsPath).toBe('/ws/fir-rows.csv');
+        expect(Buffer.from(bytes).toString('utf8')).toBe(csv);
+        expect(showInformationMessage.mock.calls[0][0]).toContain('(1 row)');
+
+        await answerDiagramExport({ type: 'dialogram.table.extracted', payload: { csv: '' } }, host);
+        expect(showSaveDialog).toHaveBeenCalledTimes(1);
+    });
+
     it('offers the file in the folder the panel names, where it names one', async () => {
         const showSaveDialog = vi.fn(async () => undefined);
         (vscode.window as any).showSaveDialog = showSaveDialog;

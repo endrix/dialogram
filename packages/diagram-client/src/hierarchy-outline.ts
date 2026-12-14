@@ -94,7 +94,9 @@ export function outlineToggleId(panelId: string): string {
 }
 /** The node list's panel (`node-list-outline.ts`). */
 export const NODE_LIST_PANEL_ID = 'workflow-node-list-outline';
-/** The node list's button, directly under the chat's; the hierarchy's sits under it when it is there. */
+/** The button of the tables' panel (`tables-panel.ts`), directly under the chat's; the outlines' sit under it. */
+export const TABLES_TOGGLE_ID = 'workflow-tables-toggle';
+/** The node list's button, directly under the chat's, or the tables' where there is one; the hierarchy's sits under it when it is there. */
 export const NODE_LIST_TOGGLE_ID = outlineToggleId(NODE_LIST_PANEL_ID);
 /** The class of a row's family colour, an existing class of the stylesheet. */
 const FAMILY_COLOR_CLASS = 'workflow-hierarchy-outline-chip';
@@ -139,7 +141,7 @@ const HIERARCHY_PANEL: OutlinePanelConfig = {
     shortcut: 'o',
     // Under the node list's when there is one, so the list's button sits
     // above it and showing the list moves only the chat's.
-    under: [NODE_LIST_TOGGLE_ID, CHAT_TOGGLE_ID],
+    under: [NODE_LIST_TOGGLE_ID, TABLES_TOGGLE_ID, CHAT_TOGGLE_ID],
     hostRows: true
 };
 

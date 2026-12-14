@@ -442,6 +442,16 @@ startStockDiagram({ features: [new ContainerModule(bind => { bind(DiagramSurface
   the whole canvas when no free area has room for the margin; a zoom the
   limits stop keeps it in the middle, and on the canvas by the same rule.
   `context.freeArea()` is that area, the canvas less the platform's overlays.
+  `context.freeArea({ underPalette: true })` lets the palette lie over it: the
+  reader puts the palette away with a click, and a drawing that fills its
+  area then keeps its size while the palette opens and closes. Bring what you
+  select out from under it: `context.paletteArea()` says what it covers, and
+  is `undefined` while it is put away.
+- `overview()` says something of the whole you draw: sections as a
+  selection's, in the property panel while nothing is selected, after the
+  view's own name and facts. Their links come to `followLink`;
+  `context.overviewChanged()` has them drawn again. With it, a click on
+  nothing brings the panel back to the view.
   `reveal` and `fit` are animated unless `{ animate: false }`; `setViewport`,
   for your own pan and zoom, is not unless `{ animate: true }`.
 - The zoom limits are those of the surface used: with several bound, the
@@ -470,6 +480,55 @@ startStockDiagram({ features: [new ContainerModule(bind => { bind(DiagramSurface
   outline reaches the host's `outline.activate`, which can tell the surface
   with `postToWebview`. Each editor of a file has its own surface; a
   `postToWebview` reaches all of them, `ctx.postToWebview` only the asker.
+
+**Tables.** Lists of what the diagram is about, in a panel along the bottom
+of the canvas, one tab a table. Bind a `DiagramTables` (`diagram-tables.ts`),
+and a button opens it from the floating stack, under the chat's; `T` does
+too.
+
+```ts
+import { DiagramTables, type DiagramTable, type DiagramTablesContext } from '@dialogram/diagram-client';
+
+let context: DiagramTablesContext | undefined;
+const parts: DiagramTable = {
+    id: 'parts',
+    title: 'Parts',
+    length: names.length,
+    idOf: row => names[row],
+    sort: { column: 'area', descending: true },
+    columns: [
+        { id: 'name', title: 'Part', value: row => names[row] },
+        { id: 'area', title: 'Area', numeric: true, value: row => areas[row],
+          cell: row => ({ text: `${areas[row]} µm²`, share: areas[row] / total }) }   // text with a bar before it
+    ]
+};
+bind(DiagramTables).toConstantValue({
+    id: 'my-tables',
+    mount(c) { context = c; },
+    tables: () => [parts],
+    picked: (table, row) => select(row)          // select it in the diagram
+});
+```
+
+- A table says how many rows it has and what a column holds of row `i`.
+  Nothing is copied, and only the rows in view are asked for what they show,
+  so a hundred thousand rows will do.
+- The order by a column, the filter, the keys and the export to CSV are the
+  platform's, and work on `value`; `cell` is only how it is shown (a bar, a
+  colour, a codicon, the secondary ink), always as text.
+- Call `context.changed()` when the rows, their number or the tables changed:
+  `tables()` is asked again. `context.select(table, row)` marks the row of
+  what was selected in the diagram, and brings it into sight; it does not come
+  back as `picked`.
+- With no table there is no button. `opened(table)` says when a table is
+  looked at, for rows that are costly to have; `empty` is what it says until
+  they are there.
+- The panel is an overlay as the palette is: Fit and `freeArea()` keep clear
+  of it, and the crumbs stand above it.
+- A diagram module of your own binds the panel too:
+  `bind(TablesPanel).toSelf().inSingletonScope()` and
+  `bind(TYPES.IGModelRootListener).toService(TablesPanel)`, with
+  `tables-panel.css`.
 
 **A card of your own over the canvas.** Fit, Center and a surface's
 `reveal` keep the drawing clear of the platform's overlays (the palette, the

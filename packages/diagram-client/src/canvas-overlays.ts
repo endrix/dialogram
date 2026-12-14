@@ -25,6 +25,9 @@ import { overlaps } from './fit-geometry';
  */
 export const CANVAS_OVERLAY_ATTRIBUTE = 'data-canvas-overlay';
 
+/** The palette: the one overlay the reader puts away and brings back with a click. */
+export const PALETTE_OVERLAY = '.tool-palette';
+
 /**
  * The overlays. The chat card (bottom centre, half the width) and the outline
  * (left) float over the canvas as the palette does; the docked property panel
@@ -32,7 +35,7 @@ export const CANVAS_OVERLAY_ATTRIBUTE = 'data-canvas-overlay';
  * is a product's own, marked with {@link CANVAS_OVERLAY_ATTRIBUTE}.
  */
 export const CANVAS_OVERLAYS = [
-    '.tool-palette',
+    PALETTE_OVERLAY,
     '.minimize-palette-button',
     '.floating-tool-btn',
     '.workflow-breadcrumb-overlay',
@@ -42,6 +45,8 @@ export const CANVAS_OVERLAYS = [
     '.property-panel.floating:not(.collapsed)',
     '.workflow-chat-panel.visible',
     '.workflow-hierarchy-outline:not([hidden])',
+    // The tables along the bottom (tables-panel.ts).
+    '.workflow-tables-panel:not([hidden])',
     // The red bar over a graph kept from the last build (graph-status.ts).
     '.workflow-stale-bar',
     `[${CANVAS_OVERLAY_ATTRIBUTE}]:not([${CANVAS_OVERLAY_ATTRIBUTE}="false"]):not([hidden])`

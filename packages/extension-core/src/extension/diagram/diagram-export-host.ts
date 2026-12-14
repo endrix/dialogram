@@ -2,7 +2,8 @@
  * The host's side of a diagram export (diagram-client svg-export-command.ts):
  * the question the webview asks (`dialogram.ui.quickPick`, and the input box
  * of the same bridge), the file it hands over to be saved
- * (`dialogram.svg.extracted`, `dialogram.png.extracted`) and a failure
+ * (`dialogram.svg.extracted`, `dialogram.png.extracted`, and the rows of a
+ * table, `dialogram.table.extracted`, tables-panel.ts) and a failure
  * (`dialogram.svg.failed`).
  *
  * The platform's editor provider answers its webviews with it. A product's
@@ -71,6 +72,9 @@ export async function answerDiagramExport(message: unknown, host: DiagramExportH
         case 'dialogram.png.extracted':
             await saveExtractedPng(host, payload);
             return true;
+        case 'dialogram.table.extracted':
+            await saveExtractedTable(host, payload);
+            return true;
         case 'dialogram.svg.failed': {
             const reason = payload.reason as string | undefined;
             const format = payload.format === 'PNG' ? 'PNG' : 'SVG';
@@ -118,10 +122,24 @@ async function saveExtractedPng(host: DiagramExportHost, payload: { data?: unkno
     await saveExport(host, { bytes, name: payload.name, format: 'PNG', extension: 'png', detail: '' });
 }
 
+/** Save a table's rows, as the reader has them in order and filtered: CSV, through the same dialog. */
+async function saveExtractedTable(host: DiagramExportHost, payload: { csv?: unknown; name?: unknown; rows?: unknown }): Promise<void> {
+    if (typeof payload.csv !== 'string' || payload.csv.length === 0) {
+        return;
+    }
+    await saveExport(host, {
+        bytes: Buffer.from(payload.csv, 'utf8'),
+        name: payload.name,
+        format: 'CSV',
+        extension: 'csv',
+        detail: typeof payload.rows === 'number' ? ` (${payload.rows} ${payload.rows === 1 ? 'row' : 'rows'})` : ''
+    });
+}
+
 /** Ask where, write, and offer to open or reveal what was written. */
 async function saveExport(
     host: DiagramExportHost,
-    file: { bytes: Uint8Array; name: unknown; format: 'SVG' | 'PNG'; extension: string; detail: string }
+    file: { bytes: Uint8Array; name: unknown; format: 'SVG' | 'PNG' | 'CSV'; extension: string; detail: string }
 ): Promise<void> {
     const base = exportBaseName(file.name, host.documentUri);
     const source = vscode.Uri.parse(host.documentUri);
@@ -129,9 +147,9 @@ async function saveExport(
     const fileName = `${base}.${file.extension}`;
 
     const target = await vscode.window.showSaveDialog({
-        title: `Export diagram as ${file.format}`,
+        title: file.format === 'CSV' ? 'Export table as CSV' : `Export diagram as ${file.format}`,
         defaultUri: folder ? vscode.Uri.file(path.join(folder, fileName)) : vscode.Uri.file(fileName),
-        filters: { [`${file.format} image`]: [file.extension] },
+        filters: { [file.format === 'CSV' ? 'CSV file' : `${file.format} image`]: [file.extension] },
         saveLabel: 'Export'
     });
     if (!target) {

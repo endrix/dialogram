@@ -39,7 +39,7 @@ import type { FindSurface } from './diagram-find';
 import { hostMessaging } from './host-messages';
 import { strings } from './producer-fields';
 import { FIT_MARGIN, keepOnCanvas, largestFreeArea, viewportCentredIn, viewportClearOf, withinZoomLimits } from './fit-geometry';
-import { overlaysOn } from './canvas-overlays';
+import { CANVAS_OVERLAYS, overlaysOn, PALETTE_OVERLAY } from './canvas-overlays';
 import { fitMaxZoom } from './profile';
 import { isTypingTarget } from './typing-target';
 
@@ -255,6 +255,7 @@ export class DiagramSurfaceHost implements ISelectionListener {
     private readonly selectionListeners = new Set<(selection: SurfaceSelection | undefined, cause: SurfaceSelectionCause) => void>();
     private readonly renderListeners = new Set<(root: ViewportRoot) => void>();
     private readonly boundsListeners = new Set<() => void>();
+    private readonly overviewListeners = new Set<() => void>();
 
     /** The surface bound, if any: the last one, when a product bound several. */
     surface(): DiagramSurface | undefined {
@@ -588,7 +589,13 @@ export class DiagramSurfaceHost implements ISelectionListener {
             fit: options => {
                 void this.actionDispatcher.dispatch(FitToScreenAction.create([], { animate: options?.animate !== false }));
             },
-            freeArea: () => this.freeArea(),
+            freeArea: options => this.freeArea(options),
+            paletteArea: () => this.paletteArea(),
+            overviewChanged: () => {
+                for (const listener of [...this.overviewListeners]) {
+                    listener();
+                }
+            },
             theme: () => this.theme,
             host: hostMessaging
         };
@@ -606,13 +613,47 @@ export class DiagramSurfaceHost implements ISelectionListener {
         ));
     }
 
-    /** The largest part of the canvas the overlays leave free, in the canvas's CSS pixels. */
-    freeArea(): { x: number; y: number; width: number; height: number } | undefined {
+    /** The largest part of the canvas the overlays leave free, in the canvas's CSS pixels; with the palette over it where that is asked for. */
+    freeArea(options?: { underPalette?: boolean }): { x: number; y: number; width: number; height: number } | undefined {
         const canvas = this.root?.canvasBounds;
         if (!canvas || !(canvas.width > 0 && canvas.height > 0)) {
             return undefined;
         }
-        return largestFreeArea(canvas, overlaysOn(canvas));
+        const overlays = options?.underPalette === true ? CANVAS_OVERLAYS.filter(selector => selector !== PALETTE_OVERLAY) : CANVAS_OVERLAYS;
+        return largestFreeArea(canvas, overlaysOn(canvas, overlays));
+    }
+
+    /** What the open palette covers. Put away it is there still, with no height (`view-tool-palette.ts`). */
+    private paletteArea(): { x: number; y: number; width: number; height: number } | undefined {
+        const canvas = this.root?.canvasBounds;
+        return canvas && canvas.width > 0 && canvas.height > 0 ? overlaysOn(canvas, [PALETTE_OVERLAY])[0] : undefined;
+    }
+
+    // ── What the surface says of the whole ───────────────────────────────
+
+    /** Whether the surface says anything of the whole it draws (`DiagramSurface.overview`). */
+    hasOverview(): boolean {
+        return this.mounted() && typeof this.surface()?.overview === 'function';
+    }
+
+    /** Its sections now, checked as a selection's are, and none to edit: there is nothing selected a value could go to. */
+    overview(): readonly SurfaceSection[] {
+        if (!this.hasOverview()) {
+            return [];
+        }
+        try {
+            const sections = this.surface()!.overview!();
+            return (normalizeSurfaceSelection({ ids: [], title: '', sections: sections ?? [] })?.sections ?? [])
+                .map(section => ({ ...section, rows: section.rows.map(({ label, value }) => ({ label, value })) }));
+        } catch (error) {
+            this.warn('overview', error);
+            return [];
+        }
+    }
+
+    onOverviewChanged(listener: () => void): SurfaceDisposable {
+        this.overviewListeners.add(listener);
+        return { dispose: () => this.overviewListeners.delete(listener) };
     }
 
     private reveal(bounds: SurfaceBounds, options: { animate?: boolean; fit?: boolean; maxZoom?: number }): void {

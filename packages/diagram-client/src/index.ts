@@ -306,3 +306,15 @@ export { CANVAS_OVERLAY_ATTRIBUTE } from './canvas-overlays';
 // the chat panel starts (`ensureFloatingButtonStack`).
 export { HierarchyOutlinePanel } from './hierarchy-outline';
 export { ensureFloatingButtonStack, FLOATING_BUTTON_STACK_ID } from './floating-panels';
+// Tables: lists of what the diagram is about, in a panel along the bottom of
+// the canvas (diagram-tables.ts; README §4). A product with a diagram module
+// of its own binds the panel as a singleton and an `IGModelRootListener`, as
+// the outline panel above; its styles are `tables-panel.css`.
+export {
+    DiagramTables,
+    type DiagramTable,
+    type DiagramTablesContext,
+    type TableCell,
+    type TableColumn
+} from './diagram-tables';
+export { TablesPanel } from './tables-panel';

@@ -21,6 +21,7 @@
 @import './graph-status.css';
 @import './floating-buttons.css';
 @import './hierarchy-outline.css';
+@import './tables-panel.css';
 @import './diagram-find.css';
 @import './status-line.css';
 @import './view-options.css';
@@ -152,7 +153,8 @@
 /* --- Always-visible breadcrumb overlay (bottom-left of the canvas) --- */
 .workflow-breadcrumb-overlay {
     position: fixed;
-    bottom: calc(var(--workflow-wf-nav-height, 28px) + 16px);
+    /* Above the tables' panel while it is open (tables-panel.ts). */
+    bottom: calc(var(--workflow-wf-nav-height, 28px) + 16px + var(--workflow-tables-room, 0px));
     left: 12px;
     z-index: 1001;
     max-width: min(50vw, 640px);

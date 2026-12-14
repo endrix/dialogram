@@ -273,9 +273,16 @@ export interface DiagramSurfaceContext {
      * palette, the buttons, the breadcrumb, the chat card, the outline, a
      * floating property panel), in CSS pixels from the canvas's top-left;
      * `undefined` until the canvas has a size. Fit and Center place the
-     * content there.
+     * content there. With `underPalette` the palette may lie over the area:
+     * the reader puts it away with a click, and content that keeps its size
+     * while it opens and closes is easier to read (`paletteArea` says what
+     * it covers).
      */
-    freeArea(): { x: number; y: number; width: number; height: number } | undefined;
+    freeArea(options?: { underPalette?: boolean }): { x: number; y: number; width: number; height: number } | undefined;
+    /** What the open palette covers of the canvas, in CSS pixels from its top-left; `undefined` while it is put away. */
+    paletteArea(): { x: number; y: number; width: number; height: number } | undefined;
+    /** What `overview` says changed: the property panel draws it again, if it is what it shows. */
+    overviewChanged(): void;
     /** The theme now. */
     theme(): SurfaceTheme;
     /** The product's channel to its extension host. */
@@ -409,7 +416,15 @@ export interface DiagramSurface {
      * the view. A view that moves under a resting pointer tells nothing.
      */
     hover?(at: SurfacePoint | undefined): void;
-    /** A link of the selection's rows was clicked in the property panel. */
+    /**
+     * What the surface says of the whole it draws, for the property panel
+     * while nothing is selected: sections after the view's own name and
+     * facts, their links handed to `followLink`. Asked for each time the panel
+     * draws the view; `context.overviewChanged()` has it drawn again. With it
+     * a click on nothing brings the panel back to the view, as Escape does.
+     */
+    overview?(): readonly SurfaceSection[] | undefined;
+    /** A link of the selection's rows, or of the overview's, was clicked in the property panel. */
     followLink?(link: string): void;
     /**
      * A field of the selection (`SurfaceRow.edit`) was changed in the property
