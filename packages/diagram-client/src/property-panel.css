@@ -280,6 +280,29 @@
     color: var(--vscode-descriptionForeground);
 }
 
+/* A value the surface refused (surface-fields.ts), as .property-input.error. */
+.property-panel .param-map-input[aria-invalid="true"] {
+    border-color: var(--vscode-inputValidation-errorBorder, #f44747);
+    background: var(--vscode-inputValidation-errorBackground, rgba(244, 71, 71, 0.1));
+}
+
+/* Red with the focus in it too, over the accent of diagram-client.css: thicker then, for the keyboard. */
+.property-panel .param-map-input[aria-invalid="true"]:focus {
+    border-color: var(--vscode-inputValidation-errorBorder, #f44747);
+    box-shadow: 0 0 0 1px var(--vscode-inputValidation-errorBorder, #f44747);
+}
+
+/* As VS Code's own inputs say it: its error text alone (errorForeground) is too pale on a light panel. */
+.pp-field-refusal {
+    padding: 2px 6px;
+    border: 1px solid var(--vscode-inputValidation-errorBorder, #f44747);
+    border-radius: 3px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--vscode-inputValidation-errorForeground, var(--vscode-foreground));
+    background: var(--vscode-inputValidation-errorBackground, rgba(244, 71, 71, 0.1));
+}
+
 .pp-num-field {
     display: flex;
     align-items: center;

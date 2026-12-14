@@ -66,7 +66,7 @@ function fit(m: any, extra: { hidden?: HiddenRenderRecord; surface?: object; opt
     Object.assign(command as any, {
         viewerOptions: extra.options ?? OPTIONS,
         hiddenRender: extra.hidden,
-        surfaceHost: extra.surface ? { content: () => extra.surface } : undefined
+        surfaceHost: extra.surface ? { content: () => extra.surface, ownView: () => undefined } : undefined
     });
     command.initialize(m);
     return (command as any).newViewport;
@@ -77,7 +77,7 @@ function center(m: any, retainZoom: boolean, extra: { surface?: object; whole?: 
     const command = new SurfaceAwareCenterCommand((extra.whole ? ofWholeDrawing(action) : action) as never);
     Object.assign(command as any, {
         viewerOptions: OPTIONS,
-        surfaceHost: extra.surface ? { content: () => extra.surface } : undefined
+        surfaceHost: extra.surface ? { content: () => extra.surface, ownView: () => undefined } : undefined
     });
     command.initialize(m);
     return (command as any).newViewport;

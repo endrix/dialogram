@@ -63,8 +63,10 @@ export interface SurfaceZoomLimits {
 }
 
 /**
- * A click on the canvas where no diagram element is: the press and the
- * release a few pixels apart at most, so a pan is never a click.
+ * A place of the pointer on the canvas. `click` gets one where no diagram
+ * element is: the press and the release a few pixels apart at most, so a pan
+ * is never a click. A drag that leaves the canvas has its place outside it:
+ * `canvasX` below 0, or past the canvas's width.
  */
 export interface SurfacePoint {
     /** Where, in the model's coordinates. */
@@ -74,8 +76,13 @@ export interface SurfacePoint {
     readonly canvasX: number;
     readonly canvasY: number;
     readonly button: number;
-    /** 1 for a click, 2 for the second click of a double click. */
+    /**
+     * 1 for a click, 2 for the second click of a double click, and the same
+     * from a `press` to its `release`; 0 for `hover` and the wheel, which
+     * press nothing.
+     */
     readonly clickCount: number;
+    /** The modifier keys held, whatever the place is of. */
     readonly shiftKey: boolean;
     readonly ctrlKey: boolean;
     readonly altKey: boolean;
@@ -96,12 +103,36 @@ export interface SurfaceValuePart {
 /** What a row says: plain text, or parts of which some are links. */
 export type SurfaceValue = string | number | boolean | readonly SurfaceValuePart[];
 
+/** How a row's value is edited in the property panel: in an input, or in a list where it has `choices`. */
+export interface SurfaceRowEdit {
+    /** The surface's own name for the field: what `commitField` is given. */
+    readonly field: string;
+    /**
+     * The only values it takes, in this order. The one it holds is offered
+     * too, and a blank one is offered as "(unset)". A list with no choices is
+     * a list with nothing else to choose, not an input.
+     */
+    readonly choices?: readonly string[];
+    /** Values worth offering, where it takes others too. */
+    readonly suggestions?: readonly string[];
+    /** Shown under the field. */
+    readonly description?: string;
+    /**
+     * The things selected differ here: the field is empty and says so, the
+     * row's `value` is not shown in it, and it is committed only once
+     * something is typed or chosen.
+     */
+    readonly mixed?: boolean;
+}
+
 /** One labelled value, as the property panel shows a node's. */
 export interface SurfaceRow {
     readonly label: string;
     readonly value: SurfaceValue;
     /** The whole value leads there: shorthand for a value of one part with this link. */
     readonly link?: string;
+    /** The value can be edited, where the surface has `commitField`: a plain row without it. */
+    readonly edit?: SurfaceRowEdit;
 }
 
 /** A titled list of rows: a section of the property panel. */
@@ -122,7 +153,10 @@ export interface SurfaceSection {
 export interface SurfaceSelection {
     /**
      * The surface's own stable ids for what is selected. They reach the chat
-     * and a profile's selection hooks; they name nothing in the graph.
+     * and a profile's selection hooks; they name nothing in the graph. With
+     * fields to edit they tell the things of one file from another's, as a
+     * typed value goes to the ids it was typed for (`commitField`), or the
+     * selection is cleared before other data is taken (`modelChanged`).
      */
     readonly ids: readonly string[];
     /** What the panel's Name row and the chat call it. */
@@ -137,6 +171,23 @@ export interface SurfaceSelection {
     readonly sections?: readonly SurfaceSection[];
     /** Where it is: Center and Fit frame it while it is selected. */
     readonly bounds?: SurfaceBounds;
+}
+
+/** What a surface finds for a text: how many things in all, and the first of them. */
+export interface SurfaceFound {
+    /** All there are, which may be more than the hits given: the box says so. */
+    readonly total: number;
+    readonly hits: readonly SurfaceFoundHit[];
+}
+
+/** One thing a surface found: a row of the search box. */
+export interface SurfaceFoundHit {
+    /** The surface's own id for it, handed back to `showFound`. */
+    readonly id: string;
+    /** The text that matched. */
+    readonly text: string;
+    /** What is said after it, dimmed. */
+    readonly detail?: string;
 }
 
 /** The model the diagram shows, as far as a surface is concerned. */
@@ -199,7 +250,8 @@ export interface DiagramSurfaceContext {
     viewport(): SurfaceViewport | undefined;
     /**
      * Move the view, within the zoom limits. Not animated unless
-     * `animate: true`: it is what a surface's own pan or zoom calls.
+     * `animate: true`: it is what a surface's own pan or zoom calls. It does
+     * nothing on a surface with a view of its own (`ownView`).
      */
     setViewport(viewport: { scrollX: number; scrollY: number; zoom: number }, options?: { animate?: boolean }): void;
     /**
@@ -210,10 +262,11 @@ export interface DiagramSurfaceContext {
      * area (the whole canvas when no free area has room for the margin),
      * within the zoom limits and on the canvas by the same rule. A fit zooms
      * no further than `maxZoom`, else the profile's `clientBehavior.fitMaxZoom`.
-     * Animated unless `animate: false`.
+     * Animated unless `animate: false`. It does nothing on a surface with a
+     * view of its own (`ownView`).
      */
     reveal(bounds: SurfaceBounds, options?: { animate?: boolean; fit?: boolean; maxZoom?: number }): void;
-    /** What the palette's Fit does. Animated unless `animate: false`. */
+    /** What the palette's Fit does: `ownView.fit` where the surface has it. Animated unless `animate: false`. */
     fit(options?: { animate?: boolean }): void;
     /**
      * The largest part of the canvas the platform's overlays leave free (the
@@ -227,6 +280,37 @@ export interface DiagramSurfaceContext {
     theme(): SurfaceTheme;
     /** The product's channel to its extension host. */
     readonly host: HostMessaging;
+}
+
+/**
+ * A view a surface moves itself, for a drawing the one viewport cannot show:
+ * two axes that zoom apart (time and value), several panes. The platform
+ * hands it the gestures that move the view elsewhere, and leaves its own
+ * viewport at `scrollX` 0, `scrollY` 0 and `zoom` 1, whatever asks to move it.
+ * So a place of the pointer has `x` and `y` equal to `canvasX` and `canvasY`.
+ * None of these draws: call `context.requestRender()` once the view moved.
+ */
+export interface SurfaceOwnView {
+    /**
+     * The wheel turned over the canvas, a diagram element included. `at` says
+     * where, and which modifier keys are held. A pinch on a trackpad reaches
+     * a page as the wheel with `ctrlKey` set, so the two cannot be told
+     * apart. The deltas are in CSS pixels, positive down and to the right, as
+     * the browser gives them: with Shift held it may give the turn as `deltaX`.
+     */
+    wheel(at: SurfacePoint, deltaX: number, deltaY: number): void;
+    /** The canvas is dragged: the pointer moved by this much, in CSS pixels, and the content goes with it. */
+    pan(dx: number, dy: number): void;
+    /**
+     * Show everything, in this part of the canvas (CSS pixels from its
+     * top-left), which the platform's overlays leave free: the whole canvas
+     * when they leave none. It is what the palette's Fit, the command,
+     * `context.fit` and the first view ask for, whichever first view the
+     * profile names (`clientBehavior.initialView`). The first view comes once
+     * the canvas has a size and `bounds`, where the surface has it, answers.
+     * A view the reader goes back to gets none: `modelChanged` tells of it.
+     */
+    fit(free: { x: number; y: number; width: number; height: number }): void;
 }
 
 /**
@@ -246,6 +330,12 @@ export interface DiagramSurface {
      */
     readonly zoomLimits?: SurfaceZoomLimits;
     /**
+     * The surface moves its own view. Without it the platform's viewport is
+     * the view, and `render` says where it is. Center does nothing on a
+     * surface that has it: what is selected is the surface's to show.
+     */
+    readonly ownView?: SurfaceOwnView;
+    /**
      * Make the element to draw in. The platform puts it under the diagram's
      * SVG, sized to the canvas, at the first render of a real model, and
      * calls `render` right after when the canvas has a size; else `render`
@@ -255,7 +345,8 @@ export interface DiagramSurface {
     /**
      * Draw the viewport. Called on every viewport change (a pan, a zoom, each
      * frame of an animated Fit), the first one included, and after
-     * `requestRender`. Keep it to a frame's budget.
+     * `requestRender`. Keep it to a frame's budget. For a surface with
+     * `ownView` only the canvas's size and pixel ratio change.
      */
     render(viewport: SurfaceViewport): void;
     /**
@@ -263,7 +354,14 @@ export interface DiagramSurface {
      * it has nothing. Fit and Center frame it together with the graph.
      */
     bounds?(): SurfaceBounds | undefined;
-    /** A model arrived with other `graph.meta.surface` data than the last (and once at first). */
+    /**
+     * A model arrived with other `graph.meta.surface` data than the last (and
+     * once at first). A value may be typed in a field of the selection still,
+     * where the person went to another window: clear the selection
+     * (`context.setSelection(undefined)`) before taking data in which its ids
+     * could name other things, so that `commitField` gets the value while the
+     * ids name what it was typed for.
+     */
     modelChanged?(model: SurfaceModel): void;
     /** The theme changed; `render` follows. */
     themeChanged?(theme: SurfaceTheme): void;
@@ -278,8 +376,75 @@ export interface DiagramSurface {
      * Escape or by the surface.
      */
     click?(point: SurfacePoint): void;
+    /**
+     * The main button goes down where no diagram element is. Answer true to
+     * take the press: the view does not pan, and `drag` and `release` follow.
+     * Until the release another button does nothing, and no context menu opens.
+     * Any other answer leaves it to the platform, which pans as before.
+     */
+    press?(at: SurfacePoint): boolean;
+    /**
+     * The pointer moves after a press the surface took, on the canvas or
+     * outside it. It begins once the pointer is 4 px from the press, the
+     * distance that makes a press on a node a move of it, and then comes for
+     * each move: before that, the press may still be a click.
+     */
+    drag?(at: SurfacePoint): void;
+    /**
+     * A press the surface took is over: told exactly once for each. The
+     * button came up, or (`cancelled`) the person pressed Escape, the window
+     * lost the focus, or the diagram is going away; `at` is then the last
+     * place known, and so it is for a button that came up where the page
+     * could not hear it, which is learnt when the pointer is back. Escape
+     * cancels the press and leaves the selection. After a press that did not
+     * become a drag, and was not cancelled, `click` follows, as it does
+     * without `press`.
+     */
+    release?(at: SurfacePoint, cancelled: boolean): void;
+    /**
+     * The pointer is over the canvas with no button down, and no diagram
+     * element under it: at most once a frame, with the last place.
+     * `undefined`, once, when it left: the canvas, for a diagram element or
+     * one of the platform's overlays, or for a drag, of the surface's or of
+     * the view. A view that moves under a resting pointer tells nothing.
+     */
+    hover?(at: SurfacePoint | undefined): void;
     /** A link of the selection's rows was clicked in the property panel. */
     followLink?(link: string): void;
+    /**
+     * A field of the selection (`SurfaceRow.edit`) was changed in the property
+     * panel: on Enter or when the focus leaves it, for another part of the
+     * page or of the window, a list as it is chosen from, and never with the
+     * value it holds. When the window itself loses the focus, what is typed
+     * stays in the field for the person to come back to; it comes here then
+     * once they are in the field again and leave it, or if something else is
+     * selected, or the selection cleared, meanwhile. Escape gives it up.
+     * A field the selection reported for the same ids no longer offers is
+     * dropped, with what was typed in it.
+     *
+     * `ids` are those the value was typed for, which may no longer be the ones
+     * selected: the value is for them alone (see `SurfaceSelection.ids`). Do
+     * the edit, and report what is selected now (`context.setSelection`), with
+     * what it holds now, not the `ids` given here: that would select them
+     * again. The same ids keep the focus, the caret and what is being typed.
+     *
+     * Answer a sentence to refuse the value: the panel shows it under the
+     * field, and keeps what was typed. Where something else is selected by
+     * the time of the answer the panel does not show it, and the surface tells
+     * the person itself.
+     */
+    commitField?(ids: readonly string[], field: string, value: string): string | undefined | Promise<string | undefined>;
+    /**
+     * The things drawn that this text finds, at most `limit` of them as hits,
+     * for the palette's search box: it lists them after the graph's own nodes.
+     * Asked once the person pauses in the typing, and again for a new model,
+     * a diagram with an empty graph included; not for a regular expression,
+     * nor while the search is confined to a node. An answer that comes after
+     * a later text's is dropped, and a rejected promise finds nothing.
+     */
+    find?(text: string, limit: number): Promise<SurfaceFound>;
+    /** A hit of `find` was picked in the search box: select it and bring it in sight. */
+    showFound?(id: string): void;
     /** The platform cleared the surface's selection (Escape, a click on a node). */
     selectionCleared?(): void;
     /** An image of what is drawn, for the palette's export button. Without it, the export is the SVG's. */

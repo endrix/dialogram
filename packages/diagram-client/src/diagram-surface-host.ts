@@ -1,7 +1,8 @@
 /**
  * The platform's side of a diagram surface (`diagram-surface.ts`): it mounts
  * the surface under the SVG, tells it every viewport, gives Fit and Center its
- * bounds, carries its clicks in and its selection out, and disposes it.
+ * bounds, carries its clicks in and its selection out, and disposes it. What
+ * the viewer itself must do otherwise over a surface is `surface-gestures.ts`.
  *
  * It is the main viewer's postprocessor: Sprotty renders on every viewport
  * change, each frame of an animation included, and calls `postUpdate` after
@@ -22,6 +23,8 @@ import {
     surfacesBound,
     type DiagramSurfaceContext,
     type SurfaceBounds,
+    type SurfaceFound,
+    type SurfaceOwnView,
     type SurfacePoint,
     type SurfaceRow,
     type SurfaceSection,
@@ -31,7 +34,10 @@ import {
     type SurfaceValue,
     type SurfaceDisposable
 } from './diagram-surface';
+import { DRAG_THRESHOLD_PX } from './drag-threshold';
+import type { FindSurface } from './diagram-find';
 import { hostMessaging } from './host-messages';
+import { strings } from './producer-fields';
 import { FIT_MARGIN, keepOnCanvas, largestFreeArea, viewportCentredIn, viewportClearOf, withinZoomLimits } from './fit-geometry';
 import { overlaysOn } from './canvas-overlays';
 import { fitMaxZoom } from './profile';
@@ -54,6 +60,33 @@ export const SURFACE_MOUNTED_EVENT = 'dialogram-surface-mounted';
  * selected, Escape, or a click on nothing for a surface that hears no clicks.
  */
 export type SurfaceSelectionCause = 'surface' | 'graph' | 'escape' | 'click';
+
+/** How many CSS pixels a line of the wheel is, where the browser counts in lines. */
+const WHEEL_LINE_PX = 16;
+
+/** What of a mouse event says where the pointer is, and how. */
+type PointerPlace = Pick<MouseEvent, 'clientX' | 'clientY' | 'button' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>;
+
+/** A press the surface took, until its release. */
+interface HeldPress {
+    /** Where it was, in the page. */
+    readonly x: number;
+    readonly y: number;
+    readonly clickCount: number;
+    /** The last place the surface could know of. */
+    at: SurfacePoint;
+    dragged: boolean;
+    /** Stop hearing the page. */
+    stop: () => void;
+}
+
+function nextFrame(run: () => void): void {
+    if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(run);
+    } else {
+        setTimeout(run, 0);
+    }
+}
 
 /** The root as the host reads it: plain fields of Sprotty's viewport root. */
 export interface ViewportRoot {
@@ -132,10 +165,26 @@ export function normalizeSurfaceSelection(selection: SurfaceSelection): SurfaceS
     const rowValue = (row: SurfaceRow): SurfaceValue => typeof row.link === 'string' && !Array.isArray(row.value)
         ? [{ text: String(row.value ?? ''), link: row.link }]
         : value(row.value);
+    const rowEdit = (edit: SurfaceRow['edit']): Pick<SurfaceRow, 'edit'> => {
+        if (!edit || typeof edit.field !== 'string' || edit.field === '') {
+            return {};
+        }
+        // A blank choice is one, and a list with nothing to choose is still a list.
+        const choices = Array.isArray(edit.choices) ? edit.choices.filter(choice => typeof choice === 'string') : undefined;
+        const suggestions = strings(edit.suggestions);
+        return {
+            edit: {
+                field: edit.field,
+                ...(choices ? { choices } : suggestions ? { suggestions } : {}),
+                ...(typeof edit.description === 'string' && edit.description !== '' ? { description: edit.description } : {}),
+                ...(edit.mixed === true ? { mixed: true } : {})
+            }
+        };
+    };
     const sections: SurfaceSection[] = Array.isArray(selection.sections)
         ? selection.sections.filter((section: SurfaceSection) => section && typeof section.title === 'string' && Array.isArray(section.rows)).map((section: SurfaceSection) => ({
             title: section.title,
-            rows: section.rows.filter(row => row && typeof row.label === 'string').map(row => ({ label: row.label, value: rowValue(row) })),
+            rows: section.rows.filter(row => row && typeof row.label === 'string').map(row => ({ label: row.label, value: rowValue(row), ...rowEdit(row.edit) })),
             ...(typeof section.more === 'number' && section.more > 0 ? { more: Math.floor(section.more) } : {}),
             ...(section.collapsed ? { collapsed: true } : {})
         }))
@@ -189,6 +238,17 @@ export class DiagramSurfaceHost implements ISelectionListener {
     private theme: SurfaceTheme = { kind: 'dark' };
     private disposed = false;
     private readonly teardown: Array<() => void> = [];
+
+    private held: HeldPress | undefined;
+    /** The last press was the surface's, dragged or cancelled. */
+    private pressSpent = false;
+    /** What the next frame tells `hover`: a place, or `'left'`. */
+    private hoverNext: SurfacePoint | 'left' | undefined;
+    /** The last `hover` told a place. */
+    private hovered = false;
+
+    /** The last `find` failed, and was logged. */
+    private findFailed = false;
 
     private selection: SurfaceSelection | undefined;
     private graphSelectionSize = 0;
@@ -355,7 +415,8 @@ export class DiagramSurfaceHost implements ISelectionListener {
     }
 
     private viewport(): SurfaceViewport | undefined {
-        return surfaceViewportOf(this.root, typeof window === 'undefined' ? 1 : window.devicePixelRatio);
+        const viewport = surfaceViewportOf(this.root, typeof window === 'undefined' ? 1 : window.devicePixelRatio);
+        return viewport && this.ownView() ? { ...viewport, scrollX: 0, scrollY: 0, zoom: 1 } : viewport;
     }
 
     /** Draw when the viewport changed, or always when `force`. */
@@ -393,15 +454,10 @@ export class DiagramSurfaceHost implements ISelectionListener {
             return;
         }
         this.renderQueued = true;
-        const run = () => {
+        nextFrame(() => {
             this.renderQueued = false;
             this.draw(true);
-        };
-        if (typeof requestAnimationFrame === 'function') {
-            requestAnimationFrame(run);
-        } else {
-            setTimeout(run, 0);
-        }
+        });
     }
 
     /** A new model: the surface hears its data when that changed. */
@@ -490,6 +546,7 @@ export class DiagramSurfaceHost implements ISelectionListener {
         if (this.disposed) {
             return;
         }
+        this.endPress(true);
         this.disposed = true;
         for (const undo of this.teardown.splice(0)) {
             try {
@@ -539,7 +596,7 @@ export class DiagramSurfaceHost implements ISelectionListener {
 
     private setViewport(viewport: { scrollX: number; scrollY: number; zoom: number }, animate: boolean): void {
         const root = this.root;
-        if (!root || ![viewport.scrollX, viewport.scrollY, viewport.zoom].every(Number.isFinite) || !(viewport.zoom > 0)) {
+        if (!root || this.ownView() || ![viewport.scrollX, viewport.scrollY, viewport.zoom].every(Number.isFinite) || !(viewport.zoom > 0)) {
             return;
         }
         void this.actionDispatcher.dispatch(SetViewportAction.create(
@@ -582,42 +639,253 @@ export class DiagramSurfaceHost implements ISelectionListener {
         }
     }
 
+    // ── A surface with a view of its own ─────────────────────────────────
+
+    /** The view the surface moves itself: where it has one, the platform's viewport stays still. */
+    ownView(): SurfaceOwnView | undefined {
+        return this.disposed ? undefined : this.surface()?.ownView;
+    }
+
+    /** The wheel, for the surface's own view, its deltas in CSS pixels whatever unit the browser counts in. */
+    wheelOwnView(event: WheelEvent): void {
+        const root = this.root;
+        if (!root || !this.mounted()) {
+            return;
+        }
+        const unit = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? root.canvasBounds.height : 1;
+        this.callOwnView('wheel', view => view.wheel(this.pointAt(event, root, 0), event.deltaX * unit, event.deltaY * unit));
+    }
+
+    /** The canvas dragged by this many CSS pixels. */
+    panOwnView(dx: number, dy: number): void {
+        this.callOwnView('pan', view => view.pan(dx, dy));
+    }
+
+    /** Fit, whoever asks for it; nothing while the canvas has no size, as Fit does nothing then. */
+    fitOwnView(): void {
+        const viewport = this.viewport();
+        if (viewport) {
+            const free = this.freeArea() ?? { x: 0, y: 0, width: viewport.width, height: viewport.height };
+            this.callOwnView('fit', view => view.fit(free));
+        }
+    }
+
+    private callOwnView(hook: string, call: (view: SurfaceOwnView) => void): void {
+        const view = this.ownView();
+        if (!view || !this.mounted()) {
+            return;
+        }
+        try {
+            call(view);
+        } catch (error) {
+            this.warn(`ownView.${hook}`, error);
+        }
+    }
+
+    /** The place of the pointer, as a surface is told it. */
+    private pointAt(event: PointerPlace, root: ViewportRoot, clickCount: number): SurfacePoint {
+        const svg = this.pane?.parentElement?.querySelector(':scope > svg') as SVGElement | null | undefined;
+        const origin = svg?.getBoundingClientRect() ?? { left: root.canvasBounds.x, top: root.canvasBounds.y };
+        const canvasX = event.clientX - origin.left;
+        const canvasY = event.clientY - origin.top;
+        const { scroll, zoom } = this.ownView() ? { scroll: { x: 0, y: 0 }, zoom: 1 } : root;
+        return {
+            x: scroll.x + canvasX / zoom,
+            y: scroll.y + canvasY / zoom,
+            canvasX,
+            canvasY,
+            button: event.button,
+            clickCount,
+            shiftKey: event.shiftKey,
+            ctrlKey: event.ctrlKey,
+            altKey: event.altKey,
+            metaKey: event.metaKey
+        };
+    }
+
     /**
      * A click where no diagram element is, from `SurfaceClickListener`. A
      * surface that hears clicks decides what one means, a clear included; one
      * that does not (it selects from a host message, say) has its selection
      * cleared by a click on nothing, as a node's is.
      */
-    click(event: { clientX: number; clientY: number; button: number; detail: number; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): void {
+    click(event: PointerPlace & { detail: number }): void {
         const surface = this.surface();
         const root = this.root;
-        if (!surface || !root || !this.mounted()) {
+        if (!surface || !root || !this.mounted() || this.pressSpent) {
             return;
         }
         if (!surface.click) {
             this.clearSelection('click');
             return;
         }
-        const svg = this.pane?.parentElement?.querySelector(':scope > svg') as SVGElement | null | undefined;
-        const origin = svg?.getBoundingClientRect() ?? { left: root.canvasBounds.x, top: root.canvasBounds.y };
-        const canvasX = event.clientX - origin.left;
-        const canvasY = event.clientY - origin.top;
-        const point: SurfacePoint = {
-            x: root.scroll.x + canvasX / root.zoom,
-            y: root.scroll.y + canvasY / root.zoom,
-            canvasX,
-            canvasY,
-            button: event.button,
-            clickCount: Math.max(1, event.detail || 1),
-            shiftKey: event.shiftKey,
-            ctrlKey: event.ctrlKey,
-            altKey: event.altKey,
-            metaKey: event.metaKey
-        };
         try {
-            surface.click(point);
+            surface.click(this.pointAt(event, root, Math.max(1, event.detail || 1)));
         } catch (error) {
             this.warn('click', error);
+        }
+    }
+
+    // ── The pointer, for a surface that takes it ─────────────────────────
+
+    /**
+     * The main button down, from the viewer's scroll listener, which pans
+     * only after a press the surface leaves (`SurfaceScrollMouseListener`):
+     * the surface is asked where no diagram element is (`free`). True when it
+     * took the press.
+     */
+    press(event: MouseEvent, free: boolean): boolean {
+        // A button that came up where nobody heard it, and is down again.
+        this.endPress(false);
+        this.pressSpent = false;
+        const surface = this.surface();
+        const root = this.root;
+        if (!free || !surface?.press || !root || !this.mounted()) {
+            return false;
+        }
+        const clickCount = Math.max(1, event.detail || 1);
+        const at = this.pointAt(event, root, clickCount);
+        try {
+            if (surface.press(at) !== true) {
+                return false;
+            }
+        } catch (error) {
+            this.warn('press', error);
+            return false;
+        }
+        this.held = { x: event.clientX, y: event.clientY, clickCount, at, dragged: false, stop: this.holdPointer() };
+        return true;
+    }
+
+    /** Whether the last press was the surface's, dragged or cancelled: no click, and no selection. */
+    pressWasSpent(): boolean {
+        return this.pressSpent;
+    }
+
+    /**
+     * Hear the pointer on the whole page while the surface holds it, before
+     * anyone else: the moves are the surface's alone (GLSP's marquee, its
+     * hovers and the overlays outside the canvas would answer them too), and
+     * so is Escape. Another button does nothing meanwhile, and opens no
+     * context menu. No text is selected by a drag that leaves the canvas: the
+     * selection is stopped, and not the press's default, since Chrome sends a
+     * page in an iframe, as a webview is, no move from outside it after a
+     * press whose default was prevented. Returns how to stop.
+     */
+    private holdPointer(): () => void {
+        const move = (event: MouseEvent) => {
+            event.stopPropagation();
+            this.dragTo(event);
+        };
+        const up = (event: MouseEvent) => {
+            const root = this.root;
+            if (event.button === 0 && root && this.held) {
+                this.endPress(false, this.pointAt(event, root, this.held.clickCount));
+            } else {
+                other(event);
+            }
+        };
+        const other = (event: MouseEvent) => {
+            if (event.button !== 0) {
+                event.stopPropagation();
+            }
+        };
+        const menu = (event: Event) => {
+            event.stopPropagation();
+            event.preventDefault();
+        };
+        const key = (event: KeyboardEvent) => {
+            if (event.key === 'Escape') {
+                event.stopPropagation();
+                event.preventDefault();
+                this.endPress(true);
+            }
+        };
+        const lost = () => this.endPress(true);
+        const select = (event: Event) => event.preventDefault();
+        window.addEventListener('mousemove', move, true);
+        window.addEventListener('mouseup', up, true);
+        window.addEventListener('mousedown', other, true);
+        window.addEventListener('contextmenu', menu, true);
+        window.addEventListener('keydown', key, true);
+        window.addEventListener('selectstart', select, true);
+        window.addEventListener('blur', lost);
+        return () => {
+            window.removeEventListener('mousemove', move, true);
+            window.removeEventListener('mouseup', up, true);
+            window.removeEventListener('mousedown', other, true);
+            window.removeEventListener('contextmenu', menu, true);
+            window.removeEventListener('keydown', key, true);
+            window.removeEventListener('selectstart', select, true);
+            window.removeEventListener('blur', lost);
+        };
+    }
+
+    private dragTo(event: MouseEvent): void {
+        const held = this.held;
+        const root = this.root;
+        if (!held || !root) {
+            return;
+        }
+        if ((event.buttons & 1) === 0) {
+            this.endPress(false);
+            return;
+        }
+        held.at = this.pointAt(event, root, held.clickCount);
+        if (!held.dragged) {
+            if (Math.hypot(event.clientX - held.x, event.clientY - held.y) < DRAG_THRESHOLD_PX) {
+                return;
+            }
+            held.dragged = true;
+            this.hover(undefined);
+            this.tellHover();
+        }
+        try {
+            this.surface()?.drag?.(held.at);
+        } catch (error) {
+            this.warn('drag', error);
+        }
+    }
+
+    /** The press the surface took is over: told once, whatever ends it. */
+    private endPress(cancelled: boolean, at?: SurfacePoint): void {
+        const held = this.held;
+        if (!held) {
+            return;
+        }
+        this.held = undefined;
+        held.stop();
+        this.pressSpent = held.dragged || cancelled;
+        try {
+            this.surface()?.release?.(at ?? held.at, cancelled);
+        } catch (error) {
+            this.warn('release', error);
+        }
+    }
+
+    /** The pointer over the canvas with no button down, or away from it: told at the next frame. */
+    hover(event: MouseEvent | undefined): void {
+        const root = this.root;
+        if (!this.surface()?.hover || !root || !this.mounted() || (!event && !this.hovered && !this.hoverNext)) {
+            return;
+        }
+        if (!this.hoverNext) {
+            nextFrame(() => this.tellHover());
+        }
+        this.hoverNext = event ? this.pointAt(event, root, 0) : 'left';
+    }
+
+    private tellHover(): void {
+        const next = this.hoverNext;
+        this.hoverNext = undefined;
+        if (!next || this.disposed || (next === 'left' && !this.hovered)) {
+            return;
+        }
+        this.hovered = next !== 'left';
+        try {
+            this.surface()?.hover?.(next === 'left' ? undefined : next);
+        } catch (error) {
+            this.warn('hover', error);
         }
     }
 
@@ -627,6 +895,56 @@ export class DiagramSurfaceHost implements ISelectionListener {
             this.surface()?.followLink?.(link);
         } catch (error) {
             this.warn('followLink', error);
+        }
+    }
+
+    /** Whether the selection's fields can be edited: a row with `edit` is a plain row otherwise. */
+    commitsFields(): boolean {
+        return !this.disposed && typeof this.surface()?.commitField === 'function';
+    }
+
+    /** A field of the selection was changed: answers why the surface did not take it, or nothing. */
+    async commitField(ids: readonly string[], field: string, value: string): Promise<string | undefined> {
+        try {
+            const refusal = await this.surface()?.commitField?.(ids, field, value);
+            return typeof refusal === 'string' && refusal !== '' ? refusal : undefined;
+        } catch (error) {
+            this.warn('commitField', error);
+            return 'This could not be changed.';
+        }
+    }
+
+    /** The surface's part of the search box, where it has `find` (`diagram-find.ts`). */
+    finder(): FindSurface | undefined {
+        const surface = this.disposed ? undefined : this.surface();
+        return typeof surface?.find === 'function'
+            ? { find: (text, limit) => this.find(surface, text, limit), show: id => this.showFound(surface, id) }
+            : undefined;
+    }
+
+    /** What the surface finds: nothing when it fails, which is logged once, not at every key typed. */
+    private async find(surface: DiagramSurface, text: string, limit: number): Promise<SurfaceFound> {
+        try {
+            const found = await surface.find!(text, limit);
+            this.findFailed = false;
+            const hits = (Array.isArray(found?.hits) ? found.hits : [])
+                .filter(hit => typeof hit?.id === 'string' && typeof hit.text === 'string')
+                .slice(0, limit);
+            return { total: Number.isFinite(found?.total) ? Math.max(Math.floor(found.total), hits.length) : hits.length, hits };
+        } catch (error) {
+            if (!this.findFailed) {
+                this.findFailed = true;
+                this.warn('find', error);
+            }
+            return { total: 0, hits: [] };
+        }
+    }
+
+    private showFound(surface: DiagramSurface, id: string): void {
+        try {
+            surface.showFound?.(id);
+        } catch (error) {
+            this.warn('showFound', error);
         }
     }
 
@@ -750,7 +1068,8 @@ export async function toBytes(image: unknown): Promise<Uint8Array | undefined> {
 
 /**
  * A click where no diagram element is, for the surface: a press and release
- * on the root, a few pixels apart at most, so a pan is not a click.
+ * on the root, a few pixels apart at most, so a pan is not a click. And the
+ * pointer over the root with no button down, for a surface that hovers.
  */
 @injectable()
 export class SurfaceClickListener extends MouseListener {
@@ -767,9 +1086,19 @@ export class SurfaceClickListener extends MouseListener {
     override mouseUp(target: unknown, event: MouseEvent): never[] {
         const pressed = this.pressed;
         this.pressed = undefined;
-        if (pressed && this.isRoot(target) && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 4) {
+        if (pressed && this.isRoot(target) && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < DRAG_THRESHOLD_PX) {
             this.surfaceHost.click(event);
         }
+        return [];
+    }
+
+    override mouseMove(target: unknown, event: MouseEvent): never[] {
+        this.surfaceHost.hover(event.buttons === 0 && this.isRoot(target) ? event : undefined);
+        return [];
+    }
+
+    override mouseLeave(): never[] {
+        this.surfaceHost.hover(undefined);
         return [];
     }
 

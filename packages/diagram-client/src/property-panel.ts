@@ -4,6 +4,7 @@ import { ISelectionListener, IActionDispatcher, TYPES } from '@eclipse-glsp/clie
 import { renderDocumentMarkdownSafe } from './markdown';
 import { html, render, nothing, type TemplateResult } from 'lit';
 import { createRef, ref } from 'lit/directives/ref.js';
+import { repeat } from 'lit/directives/repeat.js';
 import type { GModelRoot } from '@eclipse-glsp/sprotty';
 import { CenterAction, DeleteElementOperation, SelectAction } from '@eclipse-glsp/protocol';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes, portTypesUsed } from '@dialogram/shared';
@@ -32,7 +33,8 @@ import { readPanelFolds, restorePanelFolds } from './panel-folds';
 import { isReadOnlyView } from './read-only-view';
 import { elementPanelSignature, networkPanelSignature } from './panel-signature';
 import { DiagramSurfaceHost, SURFACE_MOUNTED_EVENT, type SurfaceSelectionCause } from './diagram-surface-host';
-import type { SurfaceSelection, SurfaceValue, SurfaceValuePart } from './diagram-surface';
+import type { SurfaceRow, SurfaceSelection, SurfaceValue, SurfaceValuePart } from './diagram-surface';
+import { SurfaceFields } from './surface-fields';
 
 /**
  * IGModelRootListener interface — fire on every model root change
@@ -82,6 +84,17 @@ export function changedArgs(
         .map(key => String(key ?? '').trim())
         .filter(key => key !== '' && !guiOnlyKeys.has(key) && !kept.has(key) && hasValue(loaded, key) && hasValue(shown, key));
     return { argUpdates, argRemovals };
+}
+
+/** A surface's rows by what they are of, its field or its label, so a row that comes or goes moves no other. */
+function rowKeys(rows: readonly SurfaceRow[]): (row: SurfaceRow) => string {
+    const seen = new Map<string, number>();
+    const keys = new Map(rows.map(row => {
+        const name = row.edit ? `field:${row.edit.field}` : `row:${row.label}`;
+        seen.set(name, (seen.get(name) ?? 0) + 1);
+        return [row, `${name}#${seen.get(name)}`];
+    }));
+    return row => keys.get(row)!;
 }
 
 /** How long a Save that had nothing to send says so on its button. */
@@ -226,6 +239,13 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
 
     /** Whether the panel shows the surface's selection (`showSurfaceSelection`). */
     private showingSurface = false;
+    /** The surface's selection as it was last drawn, and its sections in the page. */
+    private drawnSurface: { selection: SurfaceSelection; sections: Array<{ title: string; element: HTMLElement }> } | undefined;
+    /** The fields of that selection, where the surface has some to edit. */
+    private readonly surfaceFields = new SurfaceFields(
+        async (ids, field, value) => this.surfaceHost?.commitField(ids, field, value),
+        () => this.redrawSurfaceSelection()
+    );
 
     /**
      * With nothing selected and nothing else shown, over a mounted surface
@@ -275,6 +295,9 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             return;
         }
         if (cause !== 'graph' && cause !== 'click' && this.showingSurface) {
+            if (cause === 'escape') {
+                this.surfaceFields.giveUp();
+            }
             this.showNoSelection();
         } else if (cause === 'click' && this.showingSurface) {
             this.showViewOnSelectionCleared();
@@ -322,19 +345,57 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
      * node's), then its sections, rows as the producer's facts are drawn. A
      * value's links go back to the surface (`followLink`), not to the host:
      * they are the surface's own strings and carry no `href`, so the panel's
-     * link handling leaves them alone.
+     * link handling leaves them alone. A selection with fields to edit that is
+     * reported again, as a surface does after each edit, is drawn into what is
+     * there, so the field typed in keeps its focus and its caret.
      */
     protected showSurfaceSelection(selection: SurfaceSelection): void {
         const content = document.getElementById('property-content');
         if (!content) {
             return;
         }
-        content.innerHTML = '';
-        this.typedNotCommitted = false;
+        if (!this.showingSurface || !this.surfaceFields.areOf(selection.ids)) {
+            if (!this.leaveSurfaceFields()) {
+                return;
+            }
+            content.innerHTML = '';
+            this.drawnSurface = undefined;
+        }
         this.lastRenderedNodeId = undefined;
         // Nothing of the model's: a model change neither redraws nor replaces it.
         this.shown = undefined;
         this.showingSurface = true;
+        if (this.surfaceHost?.commitsFields()) {
+            this.surfaceFields.report(selection);
+        }
+        this.surfaceFields.draw(() => this.drawSurfaceSelection(content, selection));
+        if (this.chrome.pinned) {
+            this.chrome.show();
+        }
+    }
+
+    /**
+     * Something else is drawn: what is typed in a surface's field is committed
+     * first. False when the surface reported a selection as it took it: that
+     * one is drawn, and what was to be drawn is out of date.
+     */
+    private leaveSurfaceFields(): boolean {
+        const selection = this.surfaceHost?.currentSelection();
+        return !this.surfaceFields.leave() || this.surfaceHost?.currentSelection() === selection;
+    }
+
+    /** Draw the surface's selection again: what one of its fields says changed. */
+    private redrawSurfaceSelection(): void {
+        const content = document.getElementById('property-content');
+        const selection = this.drawnSurface?.selection;
+        if (content && this.showingSurface && selection) {
+            this.surfaceFields.draw(() => this.drawSurfaceSelection(content, selection));
+        }
+    }
+
+    private drawSurfaceSelection(content: HTMLElement, selection: SurfaceSelection): void {
+        this.typedNotCommitted = this.surfaceFields.holdTyped();
+        const editable = this.surfaceHost?.commitsFields() === true;
         const row = (label: string, value: SurfaceValue) => html`<div class="pp-arow">
             <span class="pp-akey">${label}</span>
             <span class="pp-aval pp-aval-wrap">${this.surfaceValue(value)}</span>
@@ -352,23 +413,42 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                   </span>
               </div>`
             : nothing;
-        content.appendChild(this.litSection('Basic Info', {
-            body: html`${row('Name', selection.title)}${selection.kind ? row('Type', selection.kind) : nothing}${opens}${selection.note
-                ? html`<div class="pp-surface-note">${selection.note}</div>`
-                : nothing}`,
-            extraClass: 'pp-surface-selection'
-        }));
-        for (const section of selection.sections ?? []) {
-            content.appendChild(this.litSection(section.title, {
-                body: html`${section.rows.map(r => row(r.label, r.value))}${section.more
+        const wanted = [
+            {
+                title: 'Basic Info',
+                body: html`${row('Name', selection.title)}${selection.kind ? row('Type', selection.kind) : nothing}${opens}${selection.note
+                    ? html`<div class="pp-surface-note">${selection.note}</div>`
+                    : nothing}`,
+                extraClass: 'pp-surface-selection'
+            },
+            ...(selection.sections ?? []).map(section => ({
+                title: section.title,
+                body: html`${repeat(section.rows, rowKeys(section.rows), r => editable && r.edit
+                    ? this.surfaceFields.template({ ...r, edit: r.edit })
+                    : row(r.label, r.value))}${section.more
                     ? html`<div class="pp-surface-more">and ${section.more} more</div>`
                     : nothing}`,
                 collapsed: section.collapsed
-            }));
-        }
-        if (this.chrome.pinned) {
-            this.chrome.show();
-        }
+            }))
+        ];
+        // A section that is there already is drawn into, and stays where it is.
+        const before = [...(this.drawnSurface?.sections ?? [])];
+        const sections = wanted.map(({ title, ...section }) => {
+            const at = before.findIndex(each => each.title === title);
+            if (at < 0) {
+                return { title, element: this.litSection(title, section) };
+            }
+            const [kept] = before.splice(at, 1);
+            render(section.body, kept.element.querySelector('.property-section-content') as HTMLElement);
+            return kept;
+        });
+        before.forEach(({ element }) => element.remove());
+        sections.forEach(({ element }, i) => {
+            if (content.children[i] !== element) {
+                content.insertBefore(element, content.children[i] ?? null);
+            }
+        });
+        this.drawnSurface = { selection, sections };
     }
 
     private surfaceValue(value: SurfaceValue): TemplateResult | string {
@@ -666,6 +746,9 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
     }
 
     protected showNoSelection(): void {
+        if (!this.leaveSurfaceFields()) {
+            return;
+        }
         this.lastRenderedNodeId = undefined;
         this.showingSurface = false;
         const content = document.getElementById('property-content');
@@ -694,6 +777,8 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
 
         const requestAgentDiscovery = options.requestAgentDiscovery !== false;
 
+        // What was typed in a surface's field is committed first; the node is drawn whatever it answers.
+        this.surfaceFields.leave();
         content.innerHTML = '';
         this.typedNotCommitted = false;
         this.showingSurface = false;

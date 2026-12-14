@@ -572,5 +572,33 @@
         "op": "bind",
         "scope": "singleton",
         "to": "self"
+    },
+    {
+        "id": "ZoomMouseListener",
+        "op": "bind",
+        "scope": "singleton",
+        "to": "SurfaceZoomMouseListener"
+    },
+    {
+        "id": "GLSPScrollMouseListener",
+        "op": "bind",
+        "scope": "singleton",
+        "to": "SurfaceScrollMouseListener"
+    },
+    {
+        "id": "RankedSelectMouseListener",
+        "op": "bind",
+        "scope": "singleton",
+        "to": "SurfaceSelectMouseListener"
+    },
+    {
+        "id": "SetViewportCommand",
+        "op": "bind",
+        "to": "SurfaceAwareSetViewportCommand"
+    },
+    {
+        "id": "RepositionCommand",
+        "op": "bind",
+        "to": "SurfaceAwareRepositionCommand"
     }
 ]

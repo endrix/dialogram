@@ -205,7 +205,7 @@ export function frameBounds(
  * limits. Content that fits the canvas is never left partly off it: where the
  * free area is narrower than it, it stops a margin inside the canvas's edge.
  * Content larger than the canvas covers all of it, as near the free area's
- * middle as that allows.
+ * middle as that allows. Over a surface with a view of its own it does nothing.
  */
 @injectable()
 export class SurfaceAwareCenterCommand extends CenterCommand {
@@ -230,6 +230,9 @@ export class SurfaceAwareCenterCommand extends CenterCommand {
     protected readonly hiddenRender?: HiddenRenderRecord;
 
     override initialize(model: GModelRoot): void {
+        if (this.surfaceHost?.ownView()) {
+            return;
+        }
         const bounds = viewportContentBounds(
             model as never,
             this.getElementIds() ?? [],

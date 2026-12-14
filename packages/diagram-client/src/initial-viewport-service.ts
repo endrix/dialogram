@@ -117,7 +117,7 @@ export class InitialViewportService {
     centerSoon(): void {
         this.later(() => {
             this.shown++;
-            void this.actionDispatcher.dispatch(initialViewAction(clientBehavior().initialView));
+            void this.actionDispatcher.dispatch(this.firstView());
         });
     }
 
@@ -173,6 +173,11 @@ export class InitialViewportService {
         }
     }
 
+    /** The profile's first view; a fit, whichever it names, over a surface with a view of its own, which knows no centre. */
+    private firstView(): Action {
+        return initialViewAction(this.surfaceHost?.ownView() ? 'fit' : clientBehavior().initialView);
+    }
+
     private fire(root?: ViewportRoot): void {
         const before = this.pending;
         if (!before) {
@@ -183,7 +188,7 @@ export class InitialViewportService {
         const shown = unsized ? { before } as { before: Snapshot; after?: Snapshot } : undefined;
         this.shownOn = shown;
         this.shown++;
-        void Promise.resolve(this.actionDispatcher.dispatch(initialViewAction(clientBehavior().initialView))).then(() => {
+        void Promise.resolve(this.actionDispatcher.dispatch(this.firstView())).then(() => {
             const now = this.surfaceHost?.currentRoot();
             if (shown && this.shownOn === shown && now) {
                 shown.after = { zoom: now.zoom, scroll: { ...now.scroll } };

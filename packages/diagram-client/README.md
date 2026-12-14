@@ -345,7 +345,10 @@ const surface: DiagramSurface = {
     mount(c) { context = c; return canvas; },        // put under the SVG, sized to the canvas
     render(viewport) { draw(canvas, viewport); },    // every viewport change, the first included
     bounds: () => dataBounds,                        // Fit and Center frame it with the graph
-    modelChanged({ data }) { load(data); context.boundsChanged(); context.requestRender(); },
+    modelChanged({ data }) {
+        context.setSelection(undefined);             // first: a value still typed is committed to the old data
+        load(data); context.boundsChanged(); context.requestRender();
+    },
     click(point) { context.setSelection(pick(point.x, point.y)); },   // a click on no diagram element
     followLink(link) { context.setSelection(selectionFor(link)); },   // a link in the panel's rows
     exportImage: () => new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
@@ -368,6 +371,23 @@ startStockDiagram({ features: [new ContainerModule(bind => { bind(DiagramSurface
   no diagram element too, which leaves the panel as it is, or shows the
   view's facts where the product asks for them (below). A row's `link`, or
   a value's parts with links, come back to `followLink`.
+- A row of the selection can be edited: give it `edit: { field, choices?,
+  suggestions?, description?, mixed? }` and give the surface
+  `commitField(ids, field, value)`. The panel shows the control a node's
+  field has, commits it on Enter or when the focus leaves it (a list as it is
+  chosen from), and puts the value back on Escape. Do the edit, then call
+  `setSelection` again with what is selected now: with the same ids the field
+  typed in keeps its focus, its caret and its text. Answer a sentence, or a
+  promise of one, to refuse the value: it is shown under the field, unless
+  something else is selected by then; tell the person yourself in that case.
+  A `mixed` field, for things that differ, is empty until something is typed
+  in it. Without `commitField` the row is a plain one.
+- A typed value goes to the ids it was typed for: when something else is
+  selected it is committed first, to those. While the person is in another
+  window it stays in the field uncommitted, and after that too until they are
+  in the field again and leave it; a model may come meanwhile.
+  So either your ids tell the things of one file from another's, or
+  `modelChanged` clears the selection before it takes the new data, as above.
 - A double-click on no diagram element reaches `click` with `clickCount: 2`
   (after the first click's `1`) and is yours alone: with a `click`, the
   platform does not show the root's properties there, so what you select
@@ -377,6 +397,30 @@ startStockDiagram({ features: [new ContainerModule(bind => { bind(DiagramSurface
   Escape or by you. A node or a selection of yours in the panel is never
   replaced by them because a model came, and a click on nothing that you
   leave unanswered leaves the panel as it is.
+- To drag things of your own, take the press: `press(at)` is asked when the
+  main button goes down where no diagram element is, and a press it answers
+  `true` to does not pan. `drag(at)` then comes for each move, outside the
+  canvas too, once the pointer is 4 px from the press, and `release(at,
+  cancelled)` exactly once: `cancelled` after Escape, which leaves the
+  selection, when the window loses the focus, and when the diagram goes
+  away. A press released without a drag is a `click` too, after its
+  `release`. `hover(at)` says where the pointer is with no button down, at
+  most once a frame, and `undefined` once it left the canvas, for a diagram
+  element or an overlay too.
+- A drawing the one viewport cannot show (two axes that zoom apart, several
+  panes) has a view of its own: `ownView: { wheel(at, deltaX, deltaY),
+  pan(dx, dy), fit(free) }`, all in CSS pixels. The platform's viewport then
+  stays at 0, 0 and zoom 1, whatever asks to move it: `render` is called for
+  the canvas's size and pixel ratio alone, a point's `x` and `y` are the
+  canvas's, and Center, `setViewport` and `reveal` do nothing. `fit` is what
+  the palette's Fit, the command, `context.fit` and the first view call.
+  Call `context.requestRender()` once your view moved. The modifier keys are
+  on `at`; a trackpad's pinch is a wheel with `ctrlKey`.
+- The palette's search box looks in the drawing too: `find(text, limit)`
+  answers `{ total, hits: [{ id, text, detail? }] }`, listed after the
+  graph's own nodes, and `showFound(id)` is called for the hit picked. The
+  surface is not asked for a regular expression, nor while the search is
+  confined to a node.
 - `context.reveal(bounds)` centres a rectangle in the free area at the zoom
   there is, as Center does: a rectangle that fits the canvas but not the
   free area stays on the canvas, a margin inside its edge, and one wider or
