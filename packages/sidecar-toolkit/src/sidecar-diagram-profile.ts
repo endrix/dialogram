@@ -113,6 +113,20 @@ interface RunHost extends CliRunDriverHost {
     }): void;
 }
 
+/** An input a run asks for: its name, and its type where the product names one (`File`: a file is picked). */
+export interface RunInput {
+    name: string;
+    type?: string;
+}
+
+/** The run whose inputs are asked for ({@link SidecarProfileInput.runInputs}). */
+export interface RunInputsRequest {
+    /** The file run, a path. */
+    file: string;
+    /** The graph of the file that runs, where the run names one. */
+    workflowName?: string;
+}
+
 /**
  * One flat literal of the product values a shell owns: everything sidecar- or
  * product-specific the platform needs enters here.
@@ -236,8 +250,19 @@ export interface SidecarProfileInput {
      * run takes them as it takes a plan's. A product whose CLI requires an
      * input file names it here. A resumed run asks for nothing and takes the
      * values it was given last.
+     *
+     * A list is asked for by every run. A function answers for the run given,
+     * where what a run takes depends on the file or on the graph it names;
+     * none is asked for where it answers an empty list. It is asked before
+     * each run, the chat's included, and before a resumed one that
+     * `cliRunArgs` starts afresh, which takes its last values. It may take its time
+     * (a sidecar's answer). Where it fails, the reason is in the run output, a
+     * run from the diagram asks for nothing and the CLI says what it lacks,
+     * and a run from the chat that gives inputs is not started, so a product
+     * that can still name an input names it rather than fail. A platform older
+     * than the function asks for nothing.
      */
-    runInputs?: Array<{ name: string; type?: string }>;
+    runInputs?: RunInput[] | ((run: RunInputsRequest) => RunInput[] | Promise<RunInput[]>);
     /**
      * Whether the product's CLI runs a diagram (`<cli> run <file> --out-dir ...`),
      * which the toolkit's run driver calls. Default `true`. `false` for a
@@ -701,6 +726,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             sidecarCommandSettingKey: sidecarCommand.settingKey,
             sidecarCommandDefault: sidecarCommand.commandDefault,
             sidecarOperationPrefix: input.sidecarOperationPrefix,
+            acceptedOperationPrefixes: input.acceptedOperationPrefixes,
             exportOp: input.exportOp,
             scopeArgKey: input.scopeArgKey
         })
@@ -795,13 +821,14 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
     const runs = input.cliRuns !== false;
     // What a run asks for where the plan does not name it.
     const runInputs = input.graphAcquisition === 'cli-plan' ? [] : input.runInputs ?? [];
+    const asksRunInputs = typeof runInputs === 'function' || runInputs.length > 0;
     if (runs && !readOnly) {
         // The IDE's own run, so the diagram and the chat's Run tab show it. A
         // read-only diagram's chat only reads.
         // Inputs only where a plan or the product names them: a run with
         // neither hands none on, and the tool would be refused every call.
         chatTools.push(runWorkflowTool(input.commands.runWorkflow, {
-            takesInputs: (input.graphAcquisition === 'cli-plan' && Boolean(planGraph)) || runInputs.length > 0
+            takesInputs: (input.graphAcquisition === 'cli-plan' && Boolean(planGraph)) || asksRunInputs
         }));
     }
     if (runs && input.cliResumeArgs) {
@@ -848,11 +875,14 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
                     const planned = await planGraph(sourceUri.fsPath, workflowName ? { [input.scopeArgKey ?? 'workflow']: workflowName } : {});
                     return planned.ok ? plannedRunOf(planned.response?.diagnostic?.graph) : undefined;
                 }
-                : runInputs.length > 0
-                    ? async (_sourceUri, workflowName) => ({
-                        ...(workflowName ? { workflowName } : {}),
-                        inputs: runInputs.map(runInput => ({ ...runInput }))
-                    })
+                : asksRunInputs
+                    ? async (sourceUri, workflowName) => {
+                        const named = workflowName ? { workflowName } : {};
+                        const inputs = typeof runInputs === 'function'
+                            ? await runInputs({ file: sourceUri.fsPath, ...named })
+                            : runInputs;
+                        return { ...named, inputs: inputs.map(runInput => ({ ...runInput })) };
+                    }
                     : undefined
         };
         const driver = new CliRunDriver(config, {
@@ -898,6 +928,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
                     settingsNamespace: input.settingsNamespace,
                     settingKey: analysisPathsSettingKey,
                     sidecarOperationPrefix: input.sidecarOperationPrefix,
+                    acceptedOperationPrefixes: input.acceptedOperationPrefixes,
                     sidecarCommand: resolveSidecarCommand
                 });
             }

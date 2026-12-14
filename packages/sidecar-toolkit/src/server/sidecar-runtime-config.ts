@@ -769,6 +769,11 @@ export class SidecarRuntimeService {
         return sidecarOp(this.cfg, opName);
     }
 
+    /** The prefixes the sidecar's ops may have: its own first, then the others the product accepts. */
+    get operationPrefixes(): string[] {
+        return [...new Set([this.cfg.sidecarOperationPrefix, ...(this.cfg.acceptedOperationPrefixes ?? [])])];
+    }
+
     rewriteSidecarOperation(operation: string): string {
         const dot = operation.indexOf('.');
         if (dot <= 0) {

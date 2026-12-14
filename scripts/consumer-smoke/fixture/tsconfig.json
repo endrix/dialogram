@@ -5,10 +5,11 @@
         "moduleResolution": "bundler",
         "lib": ["ES2020", "DOM", "DOM.Iterable"],
         "types": ["node", "vscode"],
-        // As the products that assemble their profile with the toolkit build: under
-        // strictNullChecks, the run question of the toolkit (`context: string | null`)
-        // is not the one of the API (`context: string`).
+        // Not strict, as the products that assemble their profile with the toolkit build,
+        // but with the null checks: the profile of the toolkit must be the one of the API
+        // for a product that has them on.
         "strict": false,
+        "strictNullChecks": true,
         "noEmit": true,
         "skipLibCheck": false
     },

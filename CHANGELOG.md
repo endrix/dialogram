@@ -72,6 +72,17 @@ platform API version.
   file of the platform from `lib`) and loaded in Node, and its assets are
   copied from the installed packages.
 
+- **What a run asks for can depend on the file and the graph that runs.**
+  `SidecarProfileInput.runInputs` takes a function besides the list: it is
+  given the file and the graph a run names, and answers the inputs to ask
+  for, at once or as a promise. An empty list asks for nothing. The chat's
+  run asks it too, and so does a resumed run that `cliRunArgs` starts
+  afresh. Why it failed is in the run output. The list still does what it
+  did.
+  `RunInput` and `RunInputsRequest` are exported. Optional and additive:
+  the API stays at 0.9.0, and a product that gives a function needs the
+  packages that have it.
+
 - **A product whose CLI has a `run` of its own says what a run takes**
   (`SidecarProfileInput.cliRunArgs`, `runInputs`). The run driver built one
   command line only, the workflow runtime's: `run <file> --out-dir <dir>
@@ -590,6 +601,40 @@ platform API version.
   alone when it was there, so an op only the nested one named was hidden
   from every reader. An entry that is not a string is no op, where the
   parser made a name of it.
+
+- **The capabilities of the sidecar are asked once, not before every
+  create.** The probe before a node is created started a sidecar each
+  time. It now shares the answer that the other edits keep for the
+  session, under the sidecar command: another command is asked anew. The
+  answer is forgotten when an op fails, and a create is never refused on
+  the word of an old answer: the sidecar is asked again first, so an
+  update of it counts at once. An ask that got no answer is no longer kept
+  by `getSidecarCapabilities` either.
+
+- **Only the prefix of the product is stripped from the name of a sidecar
+  op.** Any word before a dot was, so `view.createNode` counted as
+  `createNode`. The prefixes are `sidecarOperationPrefix` and
+  `acceptedOperationPrefixes`.
+
+- **A run from the diagram goes to the run folder of its workspace
+  folder.** The run driver read the run-output setting without the file,
+  so the value of a folder in a workspace of several was ignored, while
+  the live overlay and the history looked for the run there.
+
+- **A failed load of the platform is one message.** With the platform
+  loaded on first use (`@dialogram/extension-core/lazy`), a command of the
+  palette that started a load that failed showed the message of the
+  product and, over it, the error dialog of VS Code for a failed command.
+  The command now ends without a result, and a command run after the
+  failure shows the message again. The reason stays in the log of the
+  extension host, and `load()` of the handle still fails with it.
+
+- **The question of a running agent has one type.** `RunQuestion` of the
+  toolkit allowed `null` for `context` and `choices`, and
+  `DiagramRunQuestion` of the API did not, so a product built with
+  `strictNullChecks` could not hand its profile on. What the runtime sends
+  as `null` is left out. The consumer smoke test checks types with
+  `strictNullChecks` now.
 
 - **A class in a hidden folder is no type the picker offers.** The scan of
   a project for the types of a kind read every folder but a named few, so

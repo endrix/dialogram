@@ -1,5 +1,8 @@
-import { describe, it, expect } from 'vitest';
-import { canonicalSidecarOp, parseCapabilitiesDiagnostic } from '../src/sidecar-capabilities.js';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import * as path from 'node:path';
+import { afterAll, describe, it, expect } from 'vitest';
+import { canonicalSidecarOp, getSidecarCapabilities, parseCapabilitiesDiagnostic } from '../src/sidecar-capabilities.js';
 
 describe('parseCapabilitiesDiagnostic', () => {
   it('parses the v2 flat shape (wfpy) with bare canonical ops', () => {
@@ -57,9 +60,73 @@ describe('parseCapabilitiesDiagnostic', () => {
   });
 
   it('gives the canonical name of an op, prefixed or bare', () => {
-    expect(canonicalSidecarOp('ndf.createNode')).toBe('createNode');
-    expect(canonicalSidecarOp('createNode')).toBe('createNode');
+    expect(canonicalSidecarOp('ndf.createNode', 'ndf')).toBe('createNode');
+    expect(canonicalSidecarOp('createNode', 'ndf')).toBe('createNode');
     expect(canonicalSidecarOp('calpy.connectPorts', 'calpy')).toBe('connect');
     expect(canonicalSidecarOp('exportWorkflowGraph')).toBe('exportGraph');
+  });
+
+  it('strips the prefixes of the product alone: another word before a dot is part of the name', () => {
+    expect(canonicalSidecarOp('legacy.createNode', ['calpy', 'legacy'])).toBe('createNode');
+    expect(canonicalSidecarOp('view.createNode', 'ndf')).toBe('view.createNode');
+    expect(canonicalSidecarOp('ndf.view.export', 'ndf')).toBe('view.export');
+    expect(canonicalSidecarOp('.createNode', '')).toBe('.createNode');
+    const caps = parseCapabilitiesDiagnostic({ supportedOps: ['ndf.createNode', 'view.deleteNode'] }, 'ndf');
+    expect([...(caps?.supportedOps ?? [])]).toEqual(['createNode', 'view.deleteNode']);
+  });
+});
+
+describe('getSidecarCapabilities', () => {
+  const dirs: string[] = [];
+  afterAll(() => dirs.forEach((dir) => rmSync(dir, { recursive: true, force: true })));
+
+  it('keeps an answer, and asks again after an ask that got none', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sidecar-caps-'));
+    dirs.push(dir);
+    const asks = path.join(dir, 'asks');
+    const answer = path.join(dir, 'answer.json');
+    const sidecar = path.join(dir, 'p-sidecar');
+    // A sidecar that fails until its answer is there, and counts the asks.
+    writeFileSync(sidecar, `#!/bin/sh\necho ask >> '${asks}'\ncat > /dev/null\ncat '${answer}'\n`, { mode: 0o755 });
+    const file = path.join(dir, 'a.py');
+    writeFileSync(file, '');
+    const options = { sidecarCommand: sidecar, sidecarOperationPrefix: 'p' };
+    const asked = () => readFileSync(asks, 'utf8').trim().split('\n').length;
+
+    expect(await getSidecarCapabilities(file, options)).toBeUndefined();
+    writeFileSync(answer, JSON.stringify({ status: 'ok', diagnostic: { supportedOps: ['p.createNode'] } }));
+    expect([...((await getSidecarCapabilities(file, options))?.supportedOps ?? [])]).toEqual(['createNode']);
+    expect(asked()).toBe(2);
+    await getSidecarCapabilities(file, options);
+    expect(asked()).toBe(2);
+  });
+
+  it('keeps the refusal of a sidecar that has no getCapabilities', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sidecar-caps-'));
+    dirs.push(dir);
+    const asks = path.join(dir, 'asks');
+    const sidecar = path.join(dir, 'p-sidecar');
+    writeFileSync(
+      sidecar,
+      `#!/bin/sh\necho ask >> '${asks}'\ncat > /dev/null\necho '{"status":"error","message":"unknown op"}'\n`,
+      { mode: 0o755 }
+    );
+    const options = { sidecarCommand: sidecar, sidecarOperationPrefix: 'p' };
+    expect(await getSidecarCapabilities(path.join(dir, 'a.py'), options)).toBeUndefined();
+    expect(await getSidecarCapabilities(path.join(dir, 'b.py'), options)).toBeUndefined();
+    expect(readFileSync(asks, 'utf8').trim().split('\n')).toHaveLength(1);
+  });
+
+  it('reads the ops under every prefix the product accepts', async () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'sidecar-caps-'));
+    dirs.push(dir);
+    const sidecar = path.join(dir, 'p-sidecar');
+    const answer = JSON.stringify({ status: 'ok', diagnostic: { supportedOps: ['p.createNode', 'q.deleteNode'] } });
+    writeFileSync(sidecar, `#!/bin/sh\ncat > /dev/null\necho '${answer}'\n`, { mode: 0o755 });
+    const options = { sidecarCommand: sidecar, sidecarOperationPrefix: 'p' };
+    const opsOf = async (accepted?: string[]) =>
+      [...((await getSidecarCapabilities(path.join(dir, 'a.py'), { ...options, acceptedOperationPrefixes: accepted }))?.supportedOps ?? [])];
+    expect(await opsOf()).toEqual(['createNode', 'q.deleteNode']);
+    expect(await opsOf(['p', 'q'])).toEqual(['createNode', 'deleteNode']);
   });
 });
