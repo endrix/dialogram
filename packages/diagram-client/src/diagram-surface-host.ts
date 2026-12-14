@@ -41,6 +41,7 @@ import { strings } from './producer-fields';
 import { FIT_MARGIN, keepOnCanvas, largestFreeArea, viewportCentredIn, viewportClearOf, withinZoomLimits } from './fit-geometry';
 import { overlaysOn } from './canvas-overlays';
 import { fitMaxZoom } from './profile';
+import { isTypingTarget } from './typing-target';
 
 /** The body class while a surface is mounted: what the platform's CSS keys on. */
 export const SURFACE_BODY_CLASS = 'dialogram-has-surface';
@@ -200,16 +201,6 @@ export function normalizeSurfaceSelection(selection: SurfaceSelection): SurfaceS
         sections,
         ...(isValidBounds(selection.bounds) ? { bounds: { ...selection.bounds } } : {})
     };
-}
-
-/** A key a person types into: Escape there is the field's, not the diagram's. */
-function isTypingTarget(target: EventTarget | null): boolean {
-    const element = target as HTMLElement | null;
-    if (!element || typeof element.closest !== 'function') {
-        return false;
-    }
-    return element.isContentEditable
-        || !!element.closest('input, textarea, select, [contenteditable="true"], .workflow-chat-panel, .monaco-editor');
 }
 
 /** The host of the one diagram in this webview, for the palette's export button. */

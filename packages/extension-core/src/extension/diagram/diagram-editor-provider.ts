@@ -28,6 +28,7 @@ import { type DiagramClientBehavior, type DiagramProfile, type DiagramWatchAffec
 import { listAcpConnectors, watchAcpConnectorChoice, workspaceDirFor } from '../chat/acp-connectors';
 import { normalizeSourceUriKey } from '@dialogram/diagram-server/server/uri-keys';
 import type { OutOfBandWrite } from '@dialogram/diagram-server/server/out-of-band-writes';
+import { documentChanged, documentSaved, readsAsLeft, whileSaving } from '@dialogram/diagram-server/operations/edits-in-the-editor';
 import { matchesSourceExtension, sourceWatchGlobs } from './source-extensions';
 import { besideColumnFor, inPlace } from './open-in-place';
 import type { OutlineHost } from './outline-host';
@@ -297,6 +298,7 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
         // Listen for document changes for live preview (debounced)
         extensionContext.subscriptions.push(
             vscode.workspace.onDidChangeTextDocument(e => {
+                this.keepEditorUndo(e);
                 this.handleDocumentChange(e);
             })
         );
@@ -304,6 +306,7 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
         // Listen for document saves to trigger diagram updates (immediate, force reload)
         extensionContext.subscriptions.push(
             vscode.workspace.onDidSaveTextDocument(doc => {
+                documentSaved(doc);
                 this.handleDocumentSave(doc);
             })
         );
@@ -842,6 +845,30 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
             }
         }
         return affected;
+    }
+
+    /**
+     * VS Code's own undo or redo of a diagram's edit is saved, as the edit
+     * was, where a diagram shows the file, and the history of the diagram
+     * that made the edit follows. The first provider that shows it does so.
+     */
+    private keepEditorUndo(event: vscode.TextDocumentChangeEvent): void {
+        const { document } = event;
+        const undone = documentChanged(event);
+        if (!undone || undone.saved || !this.isShown(this.canonicalizeUriString(document.uri))) {
+            return;
+        }
+        undone.saved = true;
+        undone.edit?.history?.follow(undone.edit, text => readsAsLeft(document, text));
+        void whileSaving(document, () => document.save()).catch(error => {
+            console.warn(`[WorkflowEditorProvider] ${document.uri.toString()} could not be saved after an undo:`, error);
+        });
+    }
+
+    /** Whether an editor shows the file `canonical` names: its own document, or one navigated into in place. */
+    private isShown(canonical: string): boolean {
+        return this.editorsOfDocument(canonical).length > 0
+            || [...this.editors.values()].some(({ view }) => !!view?.shownSourceUri && this.canonicalizeUriString(view.shownSourceUri) === canonical);
     }
 
     /**

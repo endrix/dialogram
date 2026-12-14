@@ -59,6 +59,27 @@ export function refused(command: Command | undefined): boolean {
     return false;
 }
 
+/** A command that edits a file in the editor, where VS Code's own undo (Edit > Undo) can take the edit back behind the stack. */
+export interface CommandInTheEditor extends Command {
+    /** The stack the command is in, alone or in a compound; set by the stack. */
+    history?: Pick<WorkflowCommandStack, 'follow'>;
+    /** The file, and the text undoing (redoing) the command gives it; none while it has no edit in the editor. */
+    putsBack(phase: 'undo' | 'redo'): { uri: string; text: string } | undefined;
+}
+
+/** `command`, or the parts of a compound and of the compounds in it, in order. */
+function leavesOf(command: Command): Command[] {
+    return command instanceof CompoundCommand ? partsOf(command).flatMap(leavesOf) : [command];
+}
+
+/** The text undoing (redoing) `command` gives the one file it edited; none for edits in several files: no one text says that all are undone. */
+function putsBack(command: Command, phase: 'undo' | 'redo'): string | undefined {
+    const files = leavesOf(command).filter(part => !changedNothing(part))
+        .map(part => (part as Partial<CommandInTheEditor>).putsBack?.(phase));
+    const last = phase === 'undo' ? files[0] : files[files.length - 1];
+    return files.every(file => file && file.uri === last?.uri) ? last?.text : undefined;
+}
+
 /**
  * The files `command`, executed, undone or redone, wrote out of band (its
  * producer, or its undo where the editor's copy lagged), each as it is now.
@@ -198,11 +219,24 @@ export class WorkflowCommandStack extends DefaultCommandStack {
     @optional()
     protected readonly outOfBandWriteSink?: OutOfBandWriteSink;
 
+    /** The command being executed, and whether VS Code took it back meanwhile. */
+    private executing: Command | undefined;
+    private takenBack = false;
+
     override async execute(command: Command): Promise<void> {
+        for (const part of leavesOf(command) as Array<Partial<CommandInTheEditor>>) {
+            if (typeof part.putsBack === 'function') {
+                part.history = this;
+            }
+        }
+        this.executing = command;
+        this.takenBack = false;
         try {
             await command.execute();
         } catch (error) {
             this.handleError(error);
+        } finally {
+            this.executing = undefined;
         }
         if (changedNothing(command)) {
             return;
@@ -216,6 +250,30 @@ export class WorkflowCommandStack extends DefaultCommandStack {
         ++this.top;
         if (this.saveIndex >= this.top) {
             this.saveIndex = -2;
+        }
+        if (this.takenBack) {
+            --this.top;
+        }
+    }
+
+    /**
+     * VS Code's own undo or redo took `edit` back, or made it again. Where
+     * the file now reads the text its entry puts back, the entry moves to
+     * the other side. Else (one edit of a compound, an entry with others on
+     * top) the stack stays as it is.
+     */
+    follow(edit: CommandInTheEditor, reads: (text: string) => boolean): void {
+        const done = (entry: Command | undefined, phase: 'undo' | 'redo'): boolean => {
+            const text = entry && leavesOf(entry).includes(edit) ? putsBack(entry, phase) : undefined;
+            return text !== undefined && reads(text);
+        };
+        if (edit === this.executing) {
+            // It is not in the stack yet.
+            this.takenBack = done(edit, 'undo');
+        } else if (done(this.commands[this.top], 'undo')) {
+            --this.top;
+        } else if (done(this.commands[this.top + 1], 'redo')) {
+            ++this.top;
         }
     }
 
