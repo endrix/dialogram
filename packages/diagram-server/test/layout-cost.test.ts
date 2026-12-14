@@ -279,6 +279,24 @@ describe('the milliseconds of a pass', () => {
         });
     });
 
+    it('does not take a node for one without an edge whose edge runs to another container', () => {
+        const passes = passesOfElkGraph({
+            id: 'root',
+            children: [
+                { id: 'a', children: [{ id: 'a0' }, { id: 'a1' }] },
+                { id: 'b', children: [{ id: 'b0' }, { id: 'b1' }, { id: 'b2' }] },
+                { id: 'c' }
+            ],
+            edges: [{ id: 'e', sources: ['a0'], targets: ['b2'] }]
+        });
+        // The edge orders the two containers as well: only `c` of the root has none.
+        expect(passes.map(pass => costOfPass(pass))).toEqual([
+            { cost: 0, nodes: 3, unconnected: 1 },
+            { cost: 0, nodes: 2, unconnected: 1 },
+            { cost: 0, nodes: 3, unconnected: 2 }
+        ]);
+    });
+
     it('prices the nodes without an edge on their own, up to as many as were measured', () => {
         const rates = { msPerSpanUnit: 1, msPerSpanUnitSquared: 0, msPerNode: 2, msPerNodeSquared: 0.5, msPerNodeCubed: 0.1, unconnected: { msPerNode: 3, upTo: 50 } };
         const connected = (nodes: number): number => 2 * nodes + 0.5 * nodes ** 2 + 0.1 * nodes ** 3;

@@ -33,7 +33,8 @@ const RATE_NAMES = ['msPerSpanUnit', 'msPerSpanUnitSquared', 'msPerNode', 'msPer
 
 /**
  * The rates a profile names, when they can price a layout: both engines, each
- * with its four rates, finite, not negative and not all zero. A profile reaches the
+ * with its four rates and the ones it may have besides, finite, not negative
+ * and not all zero. A profile reaches the
  * platform across the extension API, from code no compiler of ours has seen.
  * Rates with one missing would fail every layout, and one that is not a
  * number would make every estimate one too: no graph would go to the server,
@@ -46,12 +47,15 @@ export function usableRates(rates: unknown): ElkServerOptions['rates'] {
     }
     const usable = ENGINE_NAMES.every(engine => {
         const ofEngine = (rates as Record<string, unknown> | null)?.[engine] as Record<string, unknown> | undefined;
-        const numbers = RATE_NAMES.map(name => ofEngine?.[name]);
+        const apart = ofEngine?.unconnected as Record<string, unknown> | undefined;
+        // What grows with the graph, and then the price and the bound of the nodes without an edge.
+        const growing = [...RATE_NAMES.map(name => ofEngine?.[name]), ofEngine?.msPerNodeCubed ?? 0];
+        const others = apart === undefined ? [] : [apart?.msPerNode, apart?.upTo ?? 0];
         // Rates that are all zero price every graph at nothing: none would go to the server, and none be refused.
-        return numbers.every(rate => typeof rate === 'number' && Number.isFinite(rate) && rate >= 0) && numbers.some(rate => (rate as number) > 0);
+        return [...growing, ...others].every(rate => typeof rate === 'number' && Number.isFinite(rate) && rate >= 0) && growing.some(rate => (rate as number) > 0);
     });
     if (!usable) {
-        console.warn('[dialogram layout] the layout rates of the profile (elkServer.rates) are not four numbers, one of them above zero, for each of elkjs and elk-server: layouts are priced with the rates of the platform');
+        console.warn('[dialogram layout] the layout rates of the profile (elkServer.rates) are not numbers of zero or more, one of them above zero, for each of elkjs and elk-server: layouts are priced with the rates of the platform');
         return undefined;
     }
     return rates as ElkServerOptions['rates'];
