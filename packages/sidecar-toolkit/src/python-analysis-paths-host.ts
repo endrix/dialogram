@@ -30,6 +30,8 @@ export interface PythonAnalysisPathsConfig {
     /** The boolean setting, under `settingsNamespace`, that turns this off. */
     settingKey: string;
     sidecarOperationPrefix: string;
+    /** Prefixes the sidecar's answer may name ops with besides that one. */
+    acceptedOperationPrefixes?: readonly string[];
     /** The sidecar command for a file, as the diagram resolves it. */
     sidecarCommand(file: string): string;
 }
@@ -45,7 +47,11 @@ async function readText(file: string): Promise<string | undefined> {
 }
 
 function vscodeHost(config: PythonAnalysisPathsConfig, log: (message: string) => void): PythonAnalysisHost {
-    const options = (file: string) => ({ sidecarCommand: config.sidecarCommand(file), sidecarOperationPrefix: config.sidecarOperationPrefix });
+    const options = (file: string) => ({
+        sidecarCommand: config.sidecarCommand(file),
+        sidecarOperationPrefix: config.sidecarOperationPrefix,
+        acceptedOperationPrefixes: config.acceptedOperationPrefixes
+    });
     const setting = `${config.settingsNamespace}.${config.settingKey}`;
     return {
         folderOf(file) {

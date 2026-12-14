@@ -723,6 +723,20 @@ describe('the engine a graph goes to', () => {
             expect(byProduct.calls).toBe(0);
         });
 
+        it('leaves a flat view of closed symbols to elkjs without Java, as large as one was measured, and no larger', async () => {
+            const flat = { ...rates, elkjs: { ...rates.elkjs, unconnected: { msPerNode: 1, upTo: 1500 } } };
+            const symbols = (count: number): ElkNode => ({ id: 'root', children: Array.from({ length: count }, (_, i) => ({ id: `n${i}` })) });
+            const js = elkjs();
+            const switching = new SwitchingElk(js, { ...server(undefined), failure: 'no Java' }, { engine: 'auto', rates: flat });
+
+            await switching.layout(symbols(1500));
+            expect(js.calls).toBe(1);
+            expect(switching.serverFailure).toBe('no Java');
+            await expect(switching.layout(symbols(2500))).rejects.toBeInstanceOf(LayoutRefusedError);
+            await expect(new SwitchingElk(js, server(undefined), { engine: 'auto', rates }).layout(symbols(1500))).rejects.toBeInstanceOf(LayoutRefusedError);
+            expect(js.calls).toBe(1);
+        });
+
         it('says their estimate beside what the layout took', async () => {
             const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
             try {

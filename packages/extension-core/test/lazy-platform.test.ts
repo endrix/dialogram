@@ -144,26 +144,41 @@ describe('the stand-ins', () => {
         expect(commands.get('p.layout')!()).toBe('another');
     });
 
-    it('show a failed load once, fail every command that waited on it with its reason, and do not load again', async () => {
+    it('show a failed load as one message, with no failed command for VS Code to show again, and do not load again', async () => {
         const { commands, platform, errors, lines, loads } = harness(() => {
             throw new Error('the bundle is broken');
         });
-        const results = await Promise.allSettled([commands.get('p.open')!(), commands.get('p.layout')!()]);
-        expect(results.map(result => result.status)).toEqual(['rejected', 'rejected']);
-        expect((results[0] as PromiseRejectedResult).reason.message).toBe('the bundle is broken');
-        expect(errors).toEqual(['Product: the diagrams did not start (the bundle is broken). The extension host log has the details. Reload the window to try again.']);
+        // VS Code shows a command that fails from the palette in a dialog of its own.
+        await expect(Promise.all([commands.get('p.open')!(), commands.get('p.layout')!()])).resolves.toEqual([undefined, undefined]);
+        const message = 'Product: the diagrams did not start (the bundle is broken). The extension host log has the details. Reload the window to try again.';
+        expect(errors).toEqual([message]);
         expect(lines.some(line => line.includes('did not load') && line.includes('the bundle is broken'))).toBe(true);
+        expect(lines).toContain('[dialogram] Product: p.open did not run: the diagram platform did not load');
         expect(platform.state).toBe('failed');
-        await expect(commands.get('p.open')!()).rejects.toThrow('the bundle is broken');
+        // Run again, a command does nothing either: it says why, and loads nothing.
+        await expect(commands.get('p.open')!()).resolves.toBeUndefined();
+        expect(errors).toEqual([message, message]);
         expect(loads()).toBe(1);
-        expect(errors).toHaveLength(1);
+        // The product's own code hears the reason.
+        await expect(platform.load('asked by the product')).rejects.toThrow('the bundle is broken');
+        expect(errors).toHaveLength(2);
+    });
+
+    it('fail a command whose own handler fails, once the platform has loaded', async () => {
+        const { commands, errors } = harness(p => {
+            p.adoptCommand('p.open', () => {
+                throw new Error('no such file');
+            });
+        });
+        await expect(commands.get('p.open')!()).rejects.toThrow('no such file');
+        expect(errors).toEqual([]);
     });
 
     it('show the product\'s own words for a failed load', async () => {
         const { commands, errors } = harness(() => Promise.reject(new Error('no module')), {
             failureMessage: reason => `The diagrams of Product did not start: ${reason}.`
         });
-        await expect(commands.get('p.open')!()).rejects.toThrow('no module');
+        await commands.get('p.open')!();
         expect(errors).toEqual(['The diagrams of Product did not start: no module.']);
     });
 

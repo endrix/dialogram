@@ -58,6 +58,8 @@ export function parseEdgeRoles(raw: unknown): SidecarEdgeRole[] | undefined {
 interface CapabilityQueryOptions {
   sidecarCommand: string;
   sidecarOperationPrefix: string;
+  /** Prefixes the sidecar's answer may name ops with besides that one. */
+  acceptedOperationPrefixes?: readonly string[];
 }
 
 /** Legacy → canonical op name folding (mirrors each sidecar's own alias map). */
@@ -70,22 +72,27 @@ const LEGACY_TO_CANONICAL: Record<string, string> = {
 };
 
 /**
- * The canonical, bare name of a sidecar op: `<prefix>.` (or any `<word>.`)
- * stripped and a legacy name folded, as `SidecarCapabilities.supportedOps`
- * holds it. `ndf.createNode` and `createNode` are both `createNode`.
+ * The canonical, bare name of a sidecar op, as `SidecarCapabilities.supportedOps`
+ * holds it: the prefix of the product (or the first of its prefixes that the op
+ * has) stripped, and a legacy name folded. With `ndf`, `ndf.createNode` and
+ * `createNode` are both `createNode`. Another prefix is part of the name:
+ * `view.createNode` is an op of its own, not `createNode`.
  */
-export function canonicalSidecarOp(op: string, prefix = ''): string {
-  let bare = op.startsWith(`${prefix}.`) ? op.slice(prefix.length + 1) : op;
-  // Defensive: strip any `<word>.` prefix even if it isn't the configured one.
-  const dot = bare.indexOf('.');
-  if (dot >= 0) bare = bare.slice(dot + 1);
+export function canonicalSidecarOp(op: string, prefix: string | readonly string[] = []): string {
+  const prefixes = typeof prefix === 'string' ? [prefix] : prefix;
+  const own = prefixes.find((p) => p !== '' && op.startsWith(`${p}.`));
+  const bare = own === undefined ? op : op.slice(own.length + 1);
   return LEGACY_TO_CANONICAL[bare] ?? bare;
 }
 
 const cache = new Map<string, Promise<SidecarCapabilities | undefined>>();
 
+function prefixesOf(options: CapabilityQueryOptions): string[] {
+  return [options.sidecarOperationPrefix, ...(options.acceptedOperationPrefixes ?? [])];
+}
+
 function cacheKey(options: CapabilityQueryOptions): string {
-  return `${options.sidecarOperationPrefix}::${options.sidecarCommand}`;
+  return `${prefixesOf(options).join(',')}::${options.sidecarCommand}`;
 }
 
 /**
@@ -93,8 +100,9 @@ function cacheKey(options: CapabilityQueryOptions): string {
  * form. A sidecar that sends both lists does what either names: the two are
  * read together, so neither a short flat list nor a short nested one hides an
  * op. An entry that is not a string is no op; a list of none is no answer.
+ * `prefix` is the prefix of the product's ops, or all of those it accepts.
  */
-export function parseCapabilitiesDiagnostic(diagnostic: any, prefix: string): SidecarCapabilities | undefined {
+export function parseCapabilitiesDiagnostic(diagnostic: any, prefix: string | readonly string[]): SidecarCapabilities | undefined {
   if (!diagnostic || typeof diagnostic !== 'object') return undefined;
   const flatOps: unknown[] = Array.isArray(diagnostic.supportedOps) ? diagnostic.supportedOps : [];
   const nested = diagnostic.capabilities && typeof diagnostic.capabilities === 'object' ? diagnostic.capabilities : undefined;
@@ -119,8 +127,10 @@ export function parseCapabilitiesDiagnostic(diagnostic: any, prefix: string): Si
 /**
  * Query (and cache) the capabilities of the sidecar for a workflow file. Never
  * throws; returns undefined if the sidecar is unavailable or pre-v2 (no
- * getCapabilities). Cached per (prefix, sidecarCommand) since capabilities are a
- * property of the binary, not the file.
+ * getCapabilities). Cached per (prefixes, sidecarCommand) since capabilities are
+ * a property of the binary, not the file. A refusal is kept too: a sidecar
+ * without the op has none the next time either. An ask that got no answer is
+ * not: the sidecar may be there the next time.
  */
 export function getSidecarCapabilities(
   filePath: string,
@@ -132,11 +142,13 @@ export function getSidecarCapabilities(
   const pending = (async () => {
     try {
       const res = await invokeSidecarOp(filePath, options, 'getCapabilities', {});
-      if (!res.ok || !res.response) return undefined;
-      return parseCapabilitiesDiagnostic(res.response.diagnostic, options.sidecarOperationPrefix);
+      if (res.ok && res.response) return parseCapabilitiesDiagnostic(res.response.diagnostic, prefixesOf(options));
+      if (res.failure === 'rejected') return undefined;
     } catch {
-      return undefined;
+      // no answer, below
     }
+    cache.delete(key);
+    return undefined;
   })();
   cache.set(key, pending);
   return pending;

@@ -26,9 +26,14 @@
  * A command of the manifest that nothing registered by the end of the load
  * loses its stand-in, so that the id is free again, as it was before.
  *
- * A failed load is shown once, and every stand-in that waited on it fails with
- * its reason. It is not tried again: the part of the product that did start
- * keeps its registrations, and a second start would register them twice.
+ * A failed load is shown as one message. The commands that waited on it end
+ * without a result and do not fail: VS Code shows a failed command of the
+ * palette, a button or a key in its own way, which would say the same a second
+ * time. A command run after the failure shows the message again, since it does
+ * nothing either. An editor that waited does fail, with the reason: VS Code
+ * shows it where the diagram would be. The load is not tried again: the part
+ * of the product that did start keeps its registrations, and a second start
+ * would register them twice.
  *
  * The vscode surface is passed in, so the bookkeeping is tested without it.
  */
@@ -55,7 +60,7 @@ export interface LazyPlatformHost {
         provider: vscode.CustomEditorProvider,
         options: EditorRegistrationOptions
     ): Disposable;
-    /** Shows a failure to load, once. */
+    /** Shows a failure to load: when it fails, and at each command run after it. */
     showError(message: string): void;
     /** A line for the extension host log. */
     log(message: string): void;
@@ -90,7 +95,8 @@ export interface LazyPlatform extends Disposable {
     readonly state: LazyPlatformState;
     /**
      * Loads the platform, once, for `reason` (logged). Settles when the
-     * product has activated on it; a second call returns the same promise.
+     * product has activated on it, and fails with the reason when the load
+     * does; a second call returns the same promise.
      */
     load(reason: string): Promise<void>;
     /**
@@ -122,6 +128,8 @@ function sameEditorOptions(a: EditorRegistrationOptions | undefined, b: EditorRe
 export function createLazyPlatform(host: LazyPlatformHost, options: LazyPlatformOptions): LazyPlatform {
     let state: LazyPlatformState = 'waiting';
     let loading: Promise<void> | undefined;
+    /** What the failed load shows, once it has failed. */
+    let failure = '';
 
     const load = (reason: string): Promise<void> => {
         if (loading) {
@@ -142,8 +150,9 @@ export function createLazyPlatform(host: LazyPlatformHost, options: LazyPlatform
                 state = 'failed';
                 const reasonOf = error instanceof Error ? error.message : String(error);
                 host.logError(`[dialogram] ${options.displayName}: the diagram platform did not load: ${error instanceof Error && error.stack ? error.stack : reasonOf}`);
-                host.showError(options.failureMessage?.(reasonOf)
-                    ?? `${options.displayName}: the diagrams did not start (${reasonOf}). The extension host log has the details. Reload the window to try again.`);
+                failure = options.failureMessage?.(reasonOf)
+                    ?? `${options.displayName}: the diagrams did not start (${reasonOf}). The extension host log has the details. Reload the window to try again.`;
+                host.showError(failure);
                 throw error;
             }
         );
@@ -186,13 +195,24 @@ export function createLazyPlatform(host: LazyPlatformHost, options: LazyPlatform
             if (runsNow(handler)) {
                 return handler.fn.apply(handler.thisArg, args);
             }
-            return load(`command ${this.id}`).then(() => {
-                const after = this.handler;
-                if (!after) {
-                    throw new Error(`${options.displayName}: the command ${this.id} is not there, though the diagram platform loaded.`);
+            const failedBefore = state === 'failed';
+            return load(`command ${this.id}`).then(
+                () => {
+                    const after = this.handler;
+                    if (!after) {
+                        throw new Error(`${options.displayName}: the command ${this.id} is not there, though the diagram platform loaded.`);
+                    }
+                    return after.fn.apply(after.thisArg, args);
+                },
+                () => {
+                    // Shown already when it failed just now, for every command that waited.
+                    if (failedBefore) {
+                        host.showError(failure);
+                    }
+                    host.log(`[dialogram] ${options.displayName}: ${this.id} did not run: the diagram platform did not load`);
+                    return undefined;
                 }
-                return after.fn.apply(after.thisArg, args);
-            });
+            );
         };
 
         adopt(fn: (...args: any[]) => unknown, thisArg: unknown): Disposable {

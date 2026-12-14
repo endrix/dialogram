@@ -22,6 +22,8 @@ export interface SidecarEditBackendConfig {
     sidecarCommandSettingKey: string;
     sidecarCommandDefault: string;
     sidecarOperationPrefix: string;
+    /** Prefixes the sidecar's answer may name ops with besides that one. */
+    acceptedOperationPrefixes?: readonly string[];
     /** Graph-export op name (without prefix). Default `exportGraph`, which every sidecar answers to. */
     exportOp?: string;
     /** Arg key used to scope ops to a sub-graph (today `'workflow'`). */
@@ -56,7 +58,8 @@ export function createSidecarEditBackend(cfg: SidecarEditBackendConfig): Diagram
 
     const invokeOptions = (uri: string) => ({
         sidecarCommand: resolveSidecarCommand(uri),
-        sidecarOperationPrefix: cfg.sidecarOperationPrefix
+        sidecarOperationPrefix: cfg.sidecarOperationPrefix,
+        acceptedOperationPrefixes: cfg.acceptedOperationPrefixes
     });
 
     return {

@@ -24,7 +24,7 @@ The whole `src/extension.ts` of a product for files `*.flow`:
 
 ```ts
 import type * as vscode from 'vscode';
-import { activateProfileRuntime, type DiagramProfile, type DiagramProfileHandle } from '@dialogram/extension-core';
+import { activateProfileRuntime, type DiagramProfileHandle } from '@dialogram/extension-core';
 import { createSidecarDiagramProfile, type SidecarProfileInput } from '@dialogram/sidecar-toolkit';
 
 const input: SidecarProfileInput = {
@@ -55,8 +55,7 @@ const input: SidecarProfileInput = {
 };
 
 export function activate(context: vscode.ExtensionContext): Promise<DiagramProfileHandle> {
-    // The cast: under `strict`, the two packages type one optional field of a run's question differently.
-    return activateProfileRuntime(context, createSidecarDiagramProfile(input) as DiagramProfile);
+    return activateProfileRuntime(context, createSidecarDiagramProfile(input));
 }
 ```
 

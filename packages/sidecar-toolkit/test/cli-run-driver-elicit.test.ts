@@ -178,11 +178,13 @@ describe('CliRunDriver: the ACP connector, the permission policy and the human p
         const replies = await ask(socketPath, [
             { type: 'question', id: 1, agent: 'planner', model: 'opus', question: 'Write core/cpu.py',
               context: 'The agent asks permission for this tool call.', choices: ['Always Allow', 'Allow', 'Reject'], timeout_ms: 600000 },
-            { type: 'question', id: 2, agent: 'planner', question: 'Proceed?', choices: null }
+            { type: 'question', id: 2, agent: 'planner', question: 'Proceed?', context: null, choices: null }
         ]);
         expect(replies).toEqual([{ id: 1, answer: 'Reject' }, { id: 2, declined: true, reason: 'user said no' }]);
         expect(asked[0].question).toBe('Write core/cpu.py');
         expect(asked[0].choices).toEqual(['Always Allow', 'Allow', 'Reject']);
+        // What the runtime sends as `null` is left out: the platform's question has no null in it.
+        expect(asked[1]).toEqual({ type: 'question', id: 2, agent: 'planner', question: 'Proceed?' });
         expect(host.appended.some((l) => l.includes('Agent planner: Write core/cpu.py'))).toBe(true);
         finishRun!();
         await run;

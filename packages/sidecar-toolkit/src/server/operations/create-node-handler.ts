@@ -15,7 +15,7 @@ import { ReversibleWorkspaceEditCommand } from '@dialogram/diagram-server/operat
 import { AgentCreateNodeOutcomeSink } from '@dialogram/diagram-server/server/agent-create-node-outcome';
 import { CREATE_NODE_EXPRESSIONS, requiredParametersOf, askArguments } from './node-arguments';
 import { SidecarInvoker, SidecarInvocationResult } from './sidecar-invoker';
-import { canonicalSidecarOp, parseCapabilitiesDiagnostic } from '../../sidecar-capabilities';
+import type { SidecarCapabilities } from '../../sidecar-capabilities';
 import type {
     CreateNodeVariant,
     CreateNodeVariantCandidate,
@@ -678,35 +678,33 @@ export class CreateNodeOperationHandler extends OperationHandler {
         return this.sidecar.sendSidecarListDetailed(sourceUri, payload);
     }
 
-    private async sendSidecarCapabilitiesDetailed(sourceUri: string): Promise<SidecarInvocationResult> {
-        return this.sidecar.sendSidecarCapabilitiesDetailed(sourceUri);
-    }
-
     private async ensureCreateCapabilities(sourceUri: string, elementTypeId: string): Promise<boolean> {
         if (!this.sidecar.createNodeBehavior().capabilityProbeBeforeCreate) {
             return true;
         }
 
-        const capabilitiesResult = await this.sendSidecarCapabilitiesDetailed(sourceUri);
-        if (!capabilitiesResult.ok) {
-            this.showSidecarFailure('query create-node capabilities', capabilitiesResult);
-            return false;
-        }
-
-        // Either shape of the contract: the v2 flat list of bare names
+        // Either shape of the contract is read: the v2 flat list of bare names
         // (`diagnostic.supportedOps`, as ndf-sidecar answers) or the legacy
         // nested one of prefixed names (`diagnostic.capabilities.supportedOps`).
-        // Reading only the nested one refused every create of a v2 sidecar.
-        const capabilities = parseCapabilitiesDiagnostic(capabilitiesResult.response?.diagnostic, '');
+        const requiredOps = this.requiredOpsForElementType(elementTypeId);
+        const missingFrom = (capabilities: SidecarCapabilities): string[] =>
+            requiredOps.filter(op => !capabilities.supportedOps.has(this.sidecar.canonicalOp(op)));
+        // An answer given before lets a create through, and refuses none.
+        const { result, capabilities } = await this.sidecar.askCapabilities(
+            sourceUri,
+            kept => kept !== undefined && missingFrom(kept).length === 0
+        );
+        if (!result.ok) {
+            this.showSidecarFailure('query create-node capabilities', result);
+            return false;
+        }
         if (!capabilities) {
             void vscode.window.showErrorMessage(
                 this.sidecar.createNodeStrings().invalidCapabilitiesResponse
             );
             return false;
         }
-
-        const requiredOps = this.requiredOpsForElementType(elementTypeId);
-        const missing = requiredOps.filter(op => !capabilities.supportedOps.has(canonicalSidecarOp(op)));
+        const missing = missingFrom(capabilities);
         if (missing.length === 0) {
             return true;
         }

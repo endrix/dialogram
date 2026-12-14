@@ -122,6 +122,15 @@ export class SwitchingElk implements ELK {
         private readonly layoutOnPort: typeof layoutOnServer = layoutOnServer
     ) {}
 
+    /**
+     * Why the server could not be started when it was last asked for, so that
+     * elkjs lays out what it may. Nothing while it runs, or was never asked:
+     * an estimate shown before a layout prices the engine that will run it.
+     */
+    get serverFailure(): string | undefined {
+        return this.server.failure;
+    }
+
     async layout<T extends ElkNode>(graph: T, args?: ElkLayoutArguments): Promise<LaidOut<T>> {
         const size = elkGraphSize(graph);
         // By the rates of the product when it measured its own, else by those of the preset the graph asks for.

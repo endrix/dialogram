@@ -549,14 +549,18 @@ export type ElkServerSettingName = 'engine' | 'javaPath' | 'javaOpts' | 'serverT
 /**
  * What a layout costs on one engine, for `DiagramProfile.elkServer.rates`:
  * milliseconds for each layer an edge spans and for each node of a pass, and
- * for the square of each. The shape of `LayoutRates` in diagram-server
- * `layout-cost.ts`, which says how the rates of the platform were fitted.
+ * for the square of each, and for the cube of the nodes. `unconnected` prices
+ * the nodes of a pass that have no edge on their own, up to as many as were
+ * measured. The shape of `LayoutRates` in diagram-server `layout-cost.ts`,
+ * which says how the rates of the platform were fitted.
  */
 export interface ElkEngineRates {
   msPerSpanUnit: number;
   msPerSpanUnitSquared: number;
   msPerNode: number;
   msPerNodeSquared: number;
+  msPerNodeCubed?: number;
+  unconnected?: { msPerNode: number; upTo?: number };
 }
 
 /**

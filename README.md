@@ -101,7 +101,7 @@ In the checkout, only `packages/extension` has a real build. The inner
 packages resolve to their sources (`exports` points at `src`), and esbuild
 resolves `@dialogram/*` imports straight to TypeScript sources.
 
-The packages are also built to be published, all at one version (0.11.1).
+The packages are also built to be published, all at one version (0.12.0).
 `npm run build:lib` compiles each to `lib/` (ESM, one file per source, by
 esbuild with the tsconfig of the package, so the legacy decorators stay;
 declarations by `tsc`). `npm run pack:packages` packs each into

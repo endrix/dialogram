@@ -4,6 +4,7 @@ import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import * as vscode from 'vscode';
 
+import { canonicalSidecarOp, parseCapabilitiesDiagnostic } from '../src/sidecar-capabilities.js';
 import { CreateNodeOperationHandler } from '../src/server/operations/create-node-handler.js';
 import type { CreateNodeStrings, CreateNodeBehavior } from '../src/server/sidecar-runtime-config.js';
 import { WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
@@ -74,6 +75,16 @@ function calpySidecar() {
     };
 }
 
+/** What the sidecar of a handler says it can do, as its invoker hands it on. */
+function sidecarCanDo(handler: CreateNodeOperationHandler, supportedOps: string[]): void {
+    const { sidecar } = handler as any;
+    sidecar.canonicalOp = (op: string) => canonicalSidecarOp(op, 'calpy');
+    sidecar.askCapabilities = async () => ({
+        result: { ok: true, response: { status: 'ok' } },
+        capabilities: parseCapabilitiesDiagnostic({ capabilities: { supportedOps } }, 'calpy')
+    });
+}
+
 function wfpySidecar() {
     return {
         settingsNamespace: () => 'wfLang',
@@ -130,17 +141,7 @@ describe('workflow create node handler', () => {
                 }
             };
             (handler as any).sidecar = calpySidecar();
-            (handler as any).sendSidecarCapabilitiesDetailed = async () => ({
-                ok: true,
-                response: {
-                    status: 'ok',
-                    diagnostic: {
-                        capabilities: {
-                            supportedOps: ['calpy.listTaskTypes', 'calpy.createTaskType', 'calpy.listInstanceNames', 'calpy.createNode']
-                        }
-                    }
-                }
-            });
+            sidecarCanDo(handler, ['calpy.listTaskTypes', 'calpy.createTaskType', 'calpy.listInstanceNames', 'calpy.createNode']);
             (handler as any).sendSidecarListDetailed = async () => ({
                 ok: false,
                 message: 'unsupported operation calpy.listTaskTypes',
@@ -209,17 +210,7 @@ describe('workflow create node handler', () => {
                 }
             };
             (handler as any).sidecar = calpySidecar();
-            (handler as any).sendSidecarCapabilitiesDetailed = async () => ({
-                ok: true,
-                response: {
-                    status: 'ok',
-                    diagnostic: {
-                        capabilities: {
-                            supportedOps: ['calpy.listTaskTypes']
-                        }
-                    }
-                }
-            });
+            sidecarCanDo(handler, ['calpy.listTaskTypes']);
             let listCalls = 0;
             (handler as any).sendSidecarListDetailed = async () => {
                 listCalls += 1;
@@ -297,17 +288,7 @@ describe('workflow create node handler', () => {
                 }
             };
             (handler as any).sidecar = calpySidecar();
-            (handler as any).sendSidecarCapabilitiesDetailed = async () => ({
-                ok: true,
-                response: {
-                    status: 'ok',
-                    diagnostic: {
-                        capabilities: {
-                            supportedOps: ['calpy.listTaskTypes', 'calpy.createTaskType', 'calpy.listInstanceNames', 'calpy.createNode']
-                        }
-                    }
-                }
-            });
+            sidecarCanDo(handler, ['calpy.listTaskTypes', 'calpy.createTaskType', 'calpy.listInstanceNames', 'calpy.createNode']);
             (handler as any).sendSidecarListDetailed = async () => ({
                 ok: true,
                 response: {
@@ -379,17 +360,7 @@ describe('workflow create node handler', () => {
                 }
             };
             (handler as any).sidecar = calpySidecar();
-            (handler as any).sendSidecarCapabilitiesDetailed = async () => ({
-                ok: true,
-                response: {
-                    status: 'ok',
-                    diagnostic: {
-                        capabilities: {
-                            supportedOps: ['calpy.listTaskTypes', 'calpy.createTaskType', 'calpy.listInstanceNames', 'calpy.createNode']
-                        }
-                    }
-                }
-            });
+            sidecarCanDo(handler, ['calpy.listTaskTypes', 'calpy.createTaskType', 'calpy.listInstanceNames', 'calpy.createNode']);
             (handler as any).sendSidecarListDetailed = async () => ({
                 ok: true,
                 response: {
@@ -464,17 +435,7 @@ describe('workflow create node handler', () => {
                 }
             };
             (handler as any).sidecar = calpySidecar();
-            (handler as any).sendSidecarCapabilitiesDetailed = async () => ({
-                ok: true,
-                response: {
-                    status: 'ok',
-                    diagnostic: {
-                        capabilities: {
-                            supportedOps: ['calpy.listWorkflowTypes', 'calpy.createWorkflowType', 'calpy.listInstanceNames', 'calpy.createNode']
-                        }
-                    }
-                }
-            });
+            sidecarCanDo(handler, ['calpy.listWorkflowTypes', 'calpy.createWorkflowType', 'calpy.listInstanceNames', 'calpy.createNode']);
             (handler as any).sendSidecarListDetailed = async () => {
                 listCalls += 1;
                 return {
@@ -539,13 +500,10 @@ describe('workflow create node handler', () => {
                     sourceUri: 'file:///tmp/calpy-self-picker.py', 'wf:workflowName': 'Main', [WorkflowDiagramMetadata.WORKFLOW_NAME]: 'Main'
                 } } };
                 (handler as any).sidecar = calpySidecar();
-                (handler as any).sendSidecarCapabilitiesDetailed = async () => ({
-                    ok: true,
-                    response: { status: 'ok', diagnostic: { capabilities: { supportedOps: [
-                        'calpy.listWorkflowTypes', 'calpy.listTaskTypes', 'calpy.createWorkflowType', 'calpy.createTaskType',
-                        'calpy.listInstanceNames', 'calpy.createNode'
-                    ] } } }
-                });
+                sidecarCanDo(handler, [
+                    'calpy.listWorkflowTypes', 'calpy.listTaskTypes', 'calpy.createWorkflowType', 'calpy.createTaskType',
+                    'calpy.listInstanceNames', 'calpy.createNode'
+                ]);
                 (handler as any).sendSidecarListDetailed = async () => ({ ok: true, response: { status: 'ok', diagnostic: { types } } });
                 await (handler.createCommand({ kind: 'createNode', elementTypeId, args: {} } as any) as any).execute();
             }
@@ -912,10 +870,7 @@ describe('workflow create node handler', () => {
             };
             (handler as any).layoutPersistence = layoutPersistence;
             (handler as any).sidecar = calpySidecar();
-            (handler as any).sendSidecarCapabilitiesDetailed = async () => ({
-                ok: true,
-                response: { status: 'ok', diagnostic: { capabilities: { supportedOps: ['calpy.listTaskTypes', 'calpy.createTaskType', 'calpy.listInstanceNames', 'calpy.createNode'] } } }
-            });
+            sidecarCanDo(handler, ['calpy.listTaskTypes', 'calpy.createTaskType', 'calpy.listInstanceNames', 'calpy.createNode']);
             (handler as any).sendSidecarListDetailed = async (_uri: string, payload: { op: string }) => ({
                 ok: true,
                 response: { status: 'ok', diagnostic: payload.op === 'calpy.listInstanceNames' ? { names: ['first'] } : { types: ['Add'] } }

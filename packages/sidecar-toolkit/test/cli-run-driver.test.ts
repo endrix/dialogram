@@ -274,6 +274,51 @@ describe('CliRunDriver: where a run starts', () => {
     });
 });
 
+describe('CliRunDriver: where a run writes', () => {
+    const temps: string[] = [];
+    beforeEach(() => {
+        spawnCalls.length = 0;
+        resetRegisteredCommands();
+    });
+    afterEach(() => {
+        resetWorkspace();
+        for (const dir of temps.splice(0)) {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it('takes the run folder the workspace folder of the file sets, where the live overlay is read too', async () => {
+        const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cli-run-driver-out-')));
+        temps.push(root);
+        const [first, second] = ['first', 'second'].map(name => {
+            fs.mkdirSync(path.join(root, name));
+            const file = path.join(root, name, 'pipeline.py');
+            fs.writeFileSync(file, '# fixture\n', 'utf8');
+            return file;
+        });
+        openWorkspaceFolders(path.dirname(first), path.dirname(second));
+        // Two folders open: the workspace sets one folder for runs, the second overrides it.
+        Object.assign(vscode.workspace, {
+            getConfiguration: (_section: string, scope?: vscode.Uri) => ({
+                get: <T>(key: string, fallback?: T) => (key !== 'runOutputDir'
+                    ? fallback
+                    : (scope?.fsPath.startsWith(path.dirname(second)) ? 'runs-of-second' : 'runs') as T)
+            })
+        });
+        const driver = new CliRunDriver(makeConfig(makeOverrideState()), makeHost() as any);
+        driver.registerCommands(makeContext());
+
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${first}` });
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${second}` });
+
+        const outDirs = spawnCalls.map(call => call.args[call.args.indexOf('--out-dir') + 1]);
+        expect(outDirs).toEqual([path.join(root, 'first', 'runs'), path.join(root, 'second', 'runs-of-second')]);
+        fs.mkdirSync(outDirs[1]);
+        fs.writeFileSync(path.join(outDirs[1], 'run.wf-viewer.live.json'), JSON.stringify({ runId: 'r1', running: true }));
+        expect(await (driver as any).computeLiveOverlaySignature(vscode.Uri.file(second))).toMatch(/^r1\|1\|/);
+    });
+});
+
 // The driver now owns the `run.wf-viewer.live.json` file knowledge (name, schema,
 // and out-dir resolution) that extension-core's editor provider used to read
 // directly. `watchLiveOverlay` registers interest in a source URI and an

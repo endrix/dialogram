@@ -244,9 +244,22 @@ export interface RunQuestion {
     model?: string;
     runId?: string;
     question: string;
+    context?: string;
+    choices?: string[];
+    timeoutMs?: number;
+}
+
+/** A question as the runtime writes it on the socket, where what it leaves out may be `null`. */
+type WireRunQuestion = Omit<RunQuestion, 'context' | 'choices'> & {
+    type?: string;
     context?: string | null;
     choices?: string[] | null;
-    timeoutMs?: number;
+};
+
+/** The question of a line, with what is `null` there left out, as {@link RunQuestion} and the platform's `DiagramRunQuestion` have it. */
+function runQuestionOf(wire: WireRunQuestion): RunQuestion {
+    const { context, choices, ...rest } = wire;
+    return { ...rest, ...(context != null ? { context } : {}), ...(choices != null ? { choices } : {}) };
 }
 
 /** The user's answer: one of the choices (or free text), or a refusal. */
@@ -616,10 +629,7 @@ export class CliRunDriver {
      * its own.
      */
     private async followExternalRun(key: string, uri: vscode.Uri): Promise<void> {
-        const outDir = this.resolveLiveOverlayOutDir(uri);
-        if (!outDir) {
-            return;
-        }
+        const outDir = this.runOutDirOf(uri);
         const discoveryFilePath = path.join(outDir, 'run.wf-stream.live.json');
         const discovery = await readStreamDiscovery(discoveryFilePath);
         if (!discovery) {
@@ -725,11 +735,7 @@ export class CliRunDriver {
      * sentinel collapses into the caller's `previous === next` equality check).
      */
     private async computeLiveOverlaySignature(sourceUri: vscode.Uri): Promise<string | undefined> {
-        const runOutDir = this.resolveLiveOverlayOutDir(sourceUri);
-        if (!runOutDir) {
-            return undefined;
-        }
-
+        const runOutDir = this.runOutDirOf(sourceUri);
         const liveOverlayPath = path.join(runOutDir, 'run.wf-viewer.live.json');
         try {
             const [overlayText, overlayStat] = await Promise.all([
@@ -764,12 +770,12 @@ export class CliRunDriver {
     }
 
     /**
-     * Resolve the run output directory for the live-overlay watch. URI-scoped
-     * config read (mirrors the provider's old `resolveRunOutDir`), so folder-level
-     * `runOutputDir` overrides are honored. Distinct from {@link resolveRunOutDir}
-     * (the run command's non-scoped resolver), which stays unchanged.
+     * The folder the runs of a file go to: the run-output setting as the file
+     * has it, so that of its workspace folder wins over the workspace's. A
+     * relative one is under the folder of the file. The run writes there and
+     * the live-overlay watch reads there, so both ask here.
      */
-    private resolveLiveOverlayOutDir(forUri: vscode.Uri): string | undefined {
+    private runOutDirOf(forUri: vscode.Uri): string {
         const cfg = vscode.workspace.getConfiguration(this.config.settingsNamespace, forUri);
         const raw = cfg.get<string>(this.config.runOutputDirSettingKey, 'wf-out');
         if (path.isAbsolute(raw)) {
@@ -849,17 +855,6 @@ export class CliRunDriver {
         }
     }
 
-    private async resolveRunOutDir(forUri: vscode.Uri): Promise<string | undefined> {
-        const cfg = vscode.workspace.getConfiguration(this.config.settingsNamespace);
-        const raw = cfg.get<string>(this.config.runOutputDirSettingKey, 'wf-out');
-        if (path.isAbsolute(raw)) {
-            return raw;
-        }
-
-        const fileDir = path.dirname(forUri.fsPath);
-        return path.resolve(fileDir, raw);
-    }
-
     private elicitSourceUri: string | undefined;
     private elicitServer: net.Server | undefined;
     private elicitSocketPath: string | undefined;
@@ -879,16 +874,17 @@ export class CliRunDriver {
             let chain: Promise<void> = Promise.resolve();
             lines.on('line', (line) => {
                 chain = chain.then(async () => {
-                    let question: RunQuestion;
+                    let wire: WireRunQuestion;
                     try {
-                        question = JSON.parse(line) as RunQuestion;
+                        wire = JSON.parse(line) as WireRunQuestion;
                     } catch {
                         this.host.output.appendLine(`[wf-lang ask] not JSON: ${line.slice(0, 200)}`);
                         return;
                     }
-                    if ((question as { type?: string }).type !== 'question' && typeof question.question !== 'string') {
+                    if (wire.type !== 'question' && typeof wire.question !== 'string') {
                         return;
                     }
+                    const question = runQuestionOf(wire);
                     const answer = await this.answerQuestion(question);
                     const reply = answer.declined || answer.answer === undefined
                         ? { id: question.id, declined: true, reason: answer.reason ?? 'declined' }
@@ -958,7 +954,7 @@ export class CliRunDriver {
                 const typed = await vscode.window.showInputBox({
                     title: `${who} asks`,
                     prompt: question.question,
-                    placeHolder: question.context ?? undefined,
+                    placeHolder: question.context,
                     ignoreFocusOut: true
                 });
                 answer = typed === undefined ? { declined: true, reason: 'dismissed' } : { answer: typed };
@@ -1235,11 +1231,14 @@ export class CliRunDriver {
         }
         let planned: PlannedRun | undefined;
         if (this.config.planRun) {
-            planned = await this.config.planRun(sourceUri, workflowName).catch(() => undefined);
+            const plan = await this.planOf(sourceUri, workflowName);
+            planned = plan.planned;
             if (!planned && Object.keys(inputs).length > 0) {
                 // The plan names the inputs; without it the run would drop them all.
-                return 'Not started: the workflow could not be planned, so its inputs cannot be handed on. '
-                    + 'Call validate_workflow to see why, and fix that first.';
+                return plan.failure !== undefined
+                    ? `Not started: what the run takes could not be found out (${plan.failure}), so its inputs cannot be handed on.`
+                    : 'Not started: the workflow could not be planned, so its inputs cannot be handed on. '
+                        + 'Call validate_workflow to see why, and fix that first.';
             }
             workflowName ??= planned?.workflowName;
             const unknown = planned ? Object.keys(inputs).filter(name => !planned.inputs.some(input => input.name === name)) : [];
@@ -1384,6 +1383,17 @@ export class CliRunDriver {
         return { ok: true, message };
     }
 
+    /** The plan of a run. A plan that fails is none; why is in the run output, and in `failure`. */
+    private async planOf(sourceUri: vscode.Uri, workflowName: string | undefined): Promise<{ planned?: PlannedRun; failure?: string }> {
+        try {
+            return { planned: await this.config.planRun?.(sourceUri, workflowName) };
+        } catch (error) {
+            const failure = error instanceof Error ? error.message : String(error);
+            this.host.output.appendLine(`[wf-lang] What the run takes could not be found out: ${failure}`);
+            return { failure };
+        }
+    }
+
     private async runWorkflow(args?: RunWorkflowArgs): Promise<unknown> {
         if (this.activeRun) {
             const runningLabel = this.activeRun.workflowName?.trim() || path.basename(this.activeRun.sourceUri.fsPath);
@@ -1413,15 +1423,17 @@ export class CliRunDriver {
         const resuming = typeof args?.resumeFrom === 'string' && args.resumeFrom.trim() !== '';
         // A namespace's run is not the diagram's workflow: its inputs are not the plan's.
         const namespaceOnly = Boolean(namespaceName) && !workflowName;
-        if (!resuming && !namespaceOnly && this.config.planRun) {
-            if (this.askingForInputs) {
-                const message = 'A run is waiting for its inputs: answer or cancel it first.';
-                void vscode.window.showWarningMessage(message);
-                return { error: message };
-            }
+        const resumesAfresh = resuming && Boolean(this.config.cliRunArgs);
+        const plans = !namespaceOnly && (!resuming || resumesAfresh) && Boolean(this.config.planRun);
+        if (plans && this.askingForInputs) {
+            const message = 'A run is waiting for its inputs: answer or cancel it first.';
+            void vscode.window.showWarningMessage(message);
+            return { error: message };
+        }
+        if (plans && !resuming) {
             this.askingForInputs = true;
             try {
-                const planned = args?.planned ?? await this.config.planRun(sourceUri, workflowName).catch(() => undefined);
+                const planned = args?.planned ?? (await this.planOf(sourceUri, workflowName)).planned;
                 if (!workflowName && !namespaceName && planned?.workflowName) {
                     workflowName = planned.workflowName;
                 }
@@ -1450,8 +1462,12 @@ export class CliRunDriver {
         // replayed; a CLI with a `run` of its own is started afresh all the
         // same, and takes the values it took before. The ones remembered for
         // this file go to it, and an input never given a value is left out.
-        if (resuming && !namespaceOnly && this.config.cliRunArgs && this.config.planRun) {
-            const planned = await this.config.planRun(sourceUri, workflowName).catch(() => undefined);
+        if (plans && resuming) {
+            // No second run starts while the plan is on its way.
+            this.askingForInputs = true;
+            const { planned } = await this.planOf(sourceUri, workflowName).finally(() => {
+                this.askingForInputs = false;
+            });
             if (!workflowName && !namespaceName && planned?.workflowName) {
                 workflowName = planned.workflowName;
             }
@@ -1463,11 +1479,7 @@ export class CliRunDriver {
             }
         }
 
-        const runOutDir = await this.resolveRunOutDir(sourceUri);
-        if (!runOutDir) {
-            vscode.window.showErrorMessage(`Cannot resolve ${this.config.settingsNamespace}.${this.config.runOutputDirSettingKey} (no workspace folder found).`);
-            return { error: `Cannot resolve ${this.config.settingsNamespace}.${this.config.runOutputDirSettingKey} (no workspace folder found).` };
-        }
+        const runOutDir = this.runOutDirOf(sourceUri);
 
         const isPython = sourceUri.fsPath.endsWith('.py');
         // The run root and the CLI by the rules `runCli` starts a product's CLI by too (`cli-invocation.ts`).

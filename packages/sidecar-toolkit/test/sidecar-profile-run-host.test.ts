@@ -109,6 +109,28 @@ describe("a product whose CLI has a `run` of its own", () => {
         });
     });
 
+    it('asks for what a function answers for the file and the graph that runs', async () => {
+        const asked: unknown[] = [];
+        const config = driverConfig({
+            runInputs: async run => {
+                asked.push(run);
+                return run.workflowName === 'reads_file' ? [{ name: 'Input file', type: 'File' }] : [];
+            }
+        });
+        await expect(config.planRun(vscode.Uri.file('/w/n.py'), 'reads_file')).resolves.toEqual({
+            workflowName: 'reads_file',
+            inputs: [{ name: 'Input file', type: 'File' }]
+        });
+        await expect(config.planRun(vscode.Uri.file('/w/n.py'), 'counts')).resolves.toEqual({ workflowName: 'counts', inputs: [] });
+        // A run that names no graph says so: the file alone is given.
+        await expect(config.planRun(vscode.Uri.file('/w/n.py'), undefined)).resolves.toEqual({ inputs: [] });
+        expect(asked).toEqual([
+            { file: '/w/n.py', workflowName: 'reads_file' },
+            { file: '/w/n.py', workflowName: 'counts' },
+            { file: '/w/n.py' }
+        ]);
+    });
+
     it('asks for nothing where it names no input, and runs as the runtime does where it says no arguments', () => {
         const config = driverConfig({});
         expect(config.planRun).toBeUndefined();
@@ -125,6 +147,8 @@ describe("a product whose CLI has a `run` of its own", () => {
     it("lets the chat give values for the inputs it names, and for a plan's", () => {
         expect(runToolTakesInputs({ graphAcquisition: 'sidecar-export', runInputs: [{ name: 'Input file', type: 'File' }] })).toBe(true);
         expect(runToolTakesInputs({})).toBe(true);
+        // A function may name some for one file and none for another.
+        expect(runToolTakesInputs({ graphAcquisition: 'sidecar-export', runInputs: () => [] })).toBe(true);
         expect(runToolTakesInputs({ graphAcquisition: 'sidecar-export' })).toBe(false);
     });
 });

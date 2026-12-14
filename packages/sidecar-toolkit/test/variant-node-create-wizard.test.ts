@@ -139,6 +139,10 @@ async function runCreate(
     /** What to type into each input box; undefined cancels there. */
     type: (prompt: string) => string | undefined = () => undefined
 ) {
+    // A folder of its own: the wizard looks for types in the files around this
+    // one, and in the shared temporary folder that is every file of the machine.
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'variant-entry-'));
+    const file = path.join(dir, 'flow.py');
     const handler = new CreateNodeOperationHandler();
     const workspaceAny = vscode.workspace as any;
     const windowAny = vscode.window as any;
@@ -155,7 +159,7 @@ async function runCreate(
     const inputPrompts: string[] = [];
 
     workspaceAny.openTextDocument = async () => ({
-        uri: { fsPath: '/tmp/flow.py', toString: () => 'file:///tmp/flow.py' },
+        uri: { fsPath: file, toString: () => `file://${file}` },
         getText: () => 'from wfpy import workflow\n\n@workflow\ndef Main():\n    pass\n'
     });
     workspaceAny.applyEdit = async () => false;
@@ -175,7 +179,7 @@ async function runCreate(
 
     try {
         (handler as any).modelState = {
-            root: { args: { sourceUri: 'file:///tmp/flow.py', 'wf:workflowName': 'Main' } }
+            root: { args: { sourceUri: `file://${file}`, 'wf:workflowName': 'Main' } }
         };
         (handler as any).sidecar = {
             settingsNamespace: () => 'wfLang',
@@ -203,6 +207,7 @@ async function runCreate(
         workspaceAny.applyEdit = original.applyEdit;
         windowAny.showQuickPick = original.showQuickPick;
         windowAny.showInputBox = original.showInputBox;
+        await fs.rm(dir, { recursive: true, force: true });
     }
 
     return { quickPickTitles, quickPickLabels, inputPrompts };
