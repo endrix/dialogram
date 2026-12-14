@@ -6,7 +6,9 @@
 export {
     createSidecarDiagramProfile,
     type SidecarProfileInput,
-    type SidecarDialogramApi
+    type SidecarDialogramApi,
+    type RunInput,
+    type RunInputsRequest
 } from './sidecar-diagram-profile.js';
 
 export {

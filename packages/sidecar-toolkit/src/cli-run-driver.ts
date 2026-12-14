@@ -244,9 +244,22 @@ export interface RunQuestion {
     model?: string;
     runId?: string;
     question: string;
+    context?: string;
+    choices?: string[];
+    timeoutMs?: number;
+}
+
+/** A question as the runtime writes it on the socket, where what it leaves out may be `null`. */
+type WireRunQuestion = Omit<RunQuestion, 'context' | 'choices'> & {
+    type?: string;
     context?: string | null;
     choices?: string[] | null;
-    timeoutMs?: number;
+};
+
+/** The question of a line, with what is `null` there left out, as {@link RunQuestion} and the platform's `DiagramRunQuestion` have it. */
+function runQuestionOf(wire: WireRunQuestion): RunQuestion {
+    const { context, choices, ...rest } = wire;
+    return { ...rest, ...(context != null ? { context } : {}), ...(choices != null ? { choices } : {}) };
 }
 
 /** The user's answer: one of the choices (or free text), or a refusal. */
@@ -616,10 +629,7 @@ export class CliRunDriver {
      * its own.
      */
     private async followExternalRun(key: string, uri: vscode.Uri): Promise<void> {
-        const outDir = this.resolveLiveOverlayOutDir(uri);
-        if (!outDir) {
-            return;
-        }
+        const outDir = this.runOutDirOf(uri);
         const discoveryFilePath = path.join(outDir, 'run.wf-stream.live.json');
         const discovery = await readStreamDiscovery(discoveryFilePath);
         if (!discovery) {
@@ -725,11 +735,7 @@ export class CliRunDriver {
      * sentinel collapses into the caller's `previous === next` equality check).
      */
     private async computeLiveOverlaySignature(sourceUri: vscode.Uri): Promise<string | undefined> {
-        const runOutDir = this.resolveLiveOverlayOutDir(sourceUri);
-        if (!runOutDir) {
-            return undefined;
-        }
-
+        const runOutDir = this.runOutDirOf(sourceUri);
         const liveOverlayPath = path.join(runOutDir, 'run.wf-viewer.live.json');
         try {
             const [overlayText, overlayStat] = await Promise.all([
@@ -764,12 +770,12 @@ export class CliRunDriver {
     }
 
     /**
-     * Resolve the run output directory for the live-overlay watch. URI-scoped
-     * config read (mirrors the provider's old `resolveRunOutDir`), so folder-level
-     * `runOutputDir` overrides are honored. Distinct from {@link resolveRunOutDir}
-     * (the run command's non-scoped resolver), which stays unchanged.
+     * The folder the runs of a file go to: the run-output setting as the file
+     * has it, so that of its workspace folder wins over the workspace's. A
+     * relative one is under the folder of the file. The run writes there and
+     * the live-overlay watch reads there, so both ask here.
      */
-    private resolveLiveOverlayOutDir(forUri: vscode.Uri): string | undefined {
+    private runOutDirOf(forUri: vscode.Uri): string {
         const cfg = vscode.workspace.getConfiguration(this.config.settingsNamespace, forUri);
         const raw = cfg.get<string>(this.config.runOutputDirSettingKey, 'wf-out');
         if (path.isAbsolute(raw)) {
@@ -849,17 +855,6 @@ export class CliRunDriver {
         }
     }
 
-    private async resolveRunOutDir(forUri: vscode.Uri): Promise<string | undefined> {
-        const cfg = vscode.workspace.getConfiguration(this.config.settingsNamespace);
-        const raw = cfg.get<string>(this.config.runOutputDirSettingKey, 'wf-out');
-        if (path.isAbsolute(raw)) {
-            return raw;
-        }
-
-        const fileDir = path.dirname(forUri.fsPath);
-        return path.resolve(fileDir, raw);
-    }
-
     private elicitSourceUri: string | undefined;
     private elicitServer: net.Server | undefined;
     private elicitSocketPath: string | undefined;
@@ -879,16 +874,17 @@ export class CliRunDriver {
             let chain: Promise<void> = Promise.resolve();
             lines.on('line', (line) => {
                 chain = chain.then(async () => {
-                    let question: RunQuestion;
+                    let wire: WireRunQuestion;
                     try {
-                        question = JSON.parse(line) as RunQuestion;
+                        wire = JSON.parse(line) as WireRunQuestion;
                     } catch {
                         this.host.output.appendLine(`[wf-lang ask] not JSON: ${line.slice(0, 200)}`);
                         return;
                     }
-                    if ((question as { type?: string }).type !== 'question' && typeof question.question !== 'string') {
+                    if (wire.type !== 'question' && typeof wire.question !== 'string') {
                         return;
                     }
+                    const question = runQuestionOf(wire);
                     const answer = await this.answerQuestion(question);
                     const reply = answer.declined || answer.answer === undefined
                         ? { id: question.id, declined: true, reason: answer.reason ?? 'declined' }
@@ -958,7 +954,7 @@ export class CliRunDriver {
                 const typed = await vscode.window.showInputBox({
                     title: `${who} asks`,
                     prompt: question.question,
-                    placeHolder: question.context ?? undefined,
+                    placeHolder: question.context,
                     ignoreFocusOut: true
                 });
                 answer = typed === undefined ? { declined: true, reason: 'dismissed' } : { answer: typed };
@@ -1463,11 +1459,7 @@ export class CliRunDriver {
             }
         }
 
-        const runOutDir = await this.resolveRunOutDir(sourceUri);
-        if (!runOutDir) {
-            vscode.window.showErrorMessage(`Cannot resolve ${this.config.settingsNamespace}.${this.config.runOutputDirSettingKey} (no workspace folder found).`);
-            return { error: `Cannot resolve ${this.config.settingsNamespace}.${this.config.runOutputDirSettingKey} (no workspace folder found).` };
-        }
+        const runOutDir = this.runOutDirOf(sourceUri);
 
         const isPython = sourceUri.fsPath.endsWith('.py');
         // The run root and the CLI by the rules `runCli` starts a product's CLI by too (`cli-invocation.ts`).

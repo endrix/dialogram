@@ -3,16 +3,24 @@ import { AgentEditOutcomeSink } from '@dialogram/diagram-server/server/agent-edi
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
 import { SidecarRuntimeService, type CreateNodeStrings, type CreateNodeBehavior, CreateNodeVariant } from '../sidecar-runtime-config';
-import { parseCapabilitiesDiagnostic, type SidecarCapabilities, type SidecarEdgeRole } from '../../sidecar-capabilities';
+import { canonicalSidecarOp, parseCapabilitiesDiagnostic, type SidecarCapabilities, type SidecarEdgeRole } from '../../sidecar-capabilities';
 import { invokeSidecar, type SidecarOpResult } from '../../sidecar-transport';
 
 /** What one sidecar request came back as; the transport's result. */
 export type SidecarInvocationResult = SidecarOpResult;
 
+/** What a sidecar answered when it was asked what it can do. */
+export interface SidecarCapabilitiesAnswer {
+    /** The answer, as the transport gave it. */
+    result: SidecarInvocationResult;
+    /** The ops and features in it; absent when the ask failed, or the answer lists no op. */
+    capabilities?: SidecarCapabilities;
+}
+
 @injectable()
 export class SidecarInvoker {
     /** What each sidecar command says it can do, asked once per session. */
-    private readonly capabilitiesByCommand = new Map<string, Promise<SidecarCapabilities | undefined>>();
+    private readonly capabilitiesByCommand = new Map<string, Promise<SidecarCapabilitiesAnswer>>();
 
     /** Where an agent's diagram tool reads what its edits were answered (see AgentEditOutcomeSink). */
     @inject(AgentEditOutcomeSink)
@@ -30,6 +38,11 @@ export class SidecarInvoker {
 
     sidecarOp(opName: string): string {
         return this.runtimeProfile.sidecarOp(opName);
+    }
+
+    /** The bare, canonical name of an op of this product (`sidecar-capabilities.ts`). */
+    canonicalOp(op: string): string {
+        return canonicalSidecarOp(op, this.runtimeProfile.operationPrefixes);
     }
 
     rewriteSidecarOperation(operation: string): string {
@@ -113,31 +126,55 @@ export class SidecarInvoker {
         return (await this.capabilities(sourceUri))?.supportedOps.has(op) === true;
     }
 
+    private async capabilities(sourceUri: string): Promise<SidecarCapabilities | undefined> {
+        return (await this.askCapabilities(sourceUri)).capabilities;
+    }
+
     /**
      * What the sidecar says it can do: asked once per sidecar command for the
      * session, not on every edit. Each ask is a process of its own, and what
-     * a sidecar offers does not change while it is running. A failed ask is
-     * not kept, so the next one tries again.
+     * a sidecar offers does not change while it is the same one. The answer
+     * is kept under the command, so another command is asked anew, and not
+     * past a sign that the sidecar is another one or gone ({@link invokeSidecar}
+     * forgets it). A failed ask is not kept, so the next one tries again.
+     *
+     * `keptWillDo` says whether an answer given before is enough. When it is
+     * not, the sidecar is asked again: it may have been updated since, so
+     * nothing is refused on the word of an old answer.
      */
-    private async capabilities(sourceUri: string): Promise<SidecarCapabilities | undefined> {
-        let key: string;
-        try {
-            key = this.sidecarCommand(vscode.Uri.parse(sourceUri));
-        } catch {
-            key = sourceUri;
+    async askCapabilities(
+        sourceUri: string,
+        keptWillDo: (capabilities: SidecarCapabilities | undefined) => boolean = () => true
+    ): Promise<SidecarCapabilitiesAnswer> {
+        const key = this.capabilitiesKey(sourceUri);
+        const asked = this.capabilitiesByCommand.get(key);
+        if (asked) {
+            const kept = await asked;
+            if (!kept.result.ok || keptWillDo(kept.capabilities)) {
+                return kept;
+            }
         }
-        let pending = this.capabilitiesByCommand.get(key);
-        if (!pending) {
-            pending = this.sendSidecarCapabilitiesDetailed(sourceUri).then(result => {
-                if (!result.ok || !result.response) {
+        const pending: Promise<SidecarCapabilitiesAnswer> = this.sendSidecarCapabilitiesDetailed(sourceUri).then(result => {
+            if (!result.ok || !result.response) {
+                if (this.capabilitiesByCommand.get(key) === pending) {
                     this.capabilitiesByCommand.delete(key);
-                    return undefined;
                 }
-                return parseCapabilitiesDiagnostic(result.response.diagnostic, '');
-            });
-            this.capabilitiesByCommand.set(key, pending);
-        }
+                return { result };
+            }
+            const capabilities = parseCapabilitiesDiagnostic(result.response.diagnostic, this.runtimeProfile.operationPrefixes);
+            return { result, ...(capabilities ? { capabilities } : {}) };
+        });
+        this.capabilitiesByCommand.set(key, pending);
         return pending;
+    }
+
+    /** The sidecar command an answer is kept under; the file's own when it has none. */
+    private capabilitiesKey(sourceUri: string): string {
+        try {
+            return this.sidecarCommand(vscode.Uri.parse(sourceUri));
+        } catch {
+            return sourceUri;
+        }
     }
 
     async sendSidecarOp(sourceUri: string, payload: { op: string; args: Record<string, unknown> }): Promise<boolean> {
@@ -160,11 +197,17 @@ export class SidecarInvoker {
         // Every diagram edit comes through here, and the caller awaits it inside a
         // workspace edit, so the transport always answers: a child that never
         // settles, or never starts, is a message, not a stranded edit.
-        return invokeSidecar({
+        const result = await invokeSidecar({
             command,
             file: URI.parse(sourceUri).fsPath,
             op: this.rewriteSidecarOperation(payload.op),
             args: payload.args
         });
+        // A sidecar that did not start, died or does not know the op may have
+        // been replaced: what it said it can do is asked for again.
+        if (!result.ok && (result.failure !== 'rejected' || result.code === 'unknown_operation')) {
+            this.capabilitiesByCommand.delete(command);
+        }
+        return result;
     }
 }

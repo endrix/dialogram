@@ -190,7 +190,7 @@ describe('activateLazyPlatform', () => {
                 throw new Error('broken bundle');
             }
         });
-        await expect(vscodeApi.state.commands.get('p.open')!()).rejects.toThrow('broken bundle');
+        await expect(vscodeApi.state.commands.get('p.open')!()).resolves.toBeUndefined();
         expect(vscodeApi.state.errors).toEqual([
             'Product: the diagrams did not start (broken bundle). The extension host log has the details. Reload the window to try again.'
         ]);

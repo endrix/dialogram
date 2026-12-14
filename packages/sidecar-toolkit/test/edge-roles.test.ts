@@ -77,6 +77,7 @@ function modelState() {
 function invokerWith(capabilities: unknown, asks = { count: 0 }, answers: Array<boolean> = []): any {
     const invoker: any = {
         capabilitiesByCommand: new Map(),
+        runtimeProfile: { operationPrefixes: ['ndf'] },
         sidecarOp: (op: string) => `ndf.${op}`,
         undoLabelSuffix: () => ' (ndf)',
         sidecarCommand: () => 'ndf-sidecar',
@@ -87,7 +88,9 @@ function invokerWith(capabilities: unknown, asks = { count: 0 }, answers: Array<
         }
     };
     invoker.edgeRoles = SidecarInvoker.prototype.edgeRoles.bind(invoker);
-    invoker.capabilities = (SidecarInvoker.prototype as any).capabilities.bind(invoker);
+    for (const method of ['capabilities', 'askCapabilities', 'capabilitiesKey']) {
+        invoker[method] = (SidecarInvoker.prototype as any)[method].bind(invoker);
+    }
     return invoker;
 }
 
