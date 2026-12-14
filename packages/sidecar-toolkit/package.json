@@ -1,6 +1,6 @@
 {
     "name": "@dialogram/sidecar-toolkit",
-    "version": "0.11.0",
+    "version": "0.11.1",
     "description": "Dialogram: a diagram profile assembled from a sidecar process or a command-line tool.",
     "license": "(EPL-2.0 OR GPL-2.0 WITH Classpath-exception-2.0)",
     "author": "Endri Bezati",
@@ -52,8 +52,8 @@
         "test": "vitest run"
     },
     "dependencies": {
-        "@dialogram/diagram-server": "0.11.0",
-        "@dialogram/shared": "0.11.0",
+        "@dialogram/diagram-server": "0.11.1",
+        "@dialogram/shared": "0.11.1",
         "vscode-uri": "^3.0.8",
         "zod": "^4.4.3"
     },

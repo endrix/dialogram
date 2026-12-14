@@ -1,15 +1,27 @@
 # @dialogram/diagram-client
 
-The GLSP/Sprotty diagram-client library that runs inside a VS Code webview. It
-ships the stock workflow diagram (built into this package's
-`dist/diagram-client.*` by Dialogram's `npm run build`, and copied to
-`dist/webview/diagram-client.*` of the extension that serves it by
-`scripts/dialogram-assets.mjs`) AND is consumable as a library: a custom-view consumer
-assembles a diagram from the neutral base + its own view modules with
-`createDiagramContainer`, and serves its own bundle.
+The webview half of [Dialogram](https://github.com/endrix/dialogram), a platform for diagram editors in VS Code: the client, on
+Eclipse GLSP and Sprotty, that draws a diagram and takes the reader's edits. The package holds two things. One is the stock client,
+built (`dist/diagram-client.js` and `dist/diagram-client.css`), which a product ships as it is. The other is a library, from which a
+product composes a client of its own: the stock diagram with its modules added, or the neutral base with views of its own.
 
-The stock consumers (wfpy / calpy) load the prebuilt stock bundle unchanged. This
-document is for the OTHER path — a consumer with fully custom views (SP4 mlir).
+You do not install it by hand for the stock client: `@dialogram/extension-core` brings it, and `copyDialogramAssets` of
+[`@dialogram/build`](https://www.npmjs.com/package/@dialogram/build) copies it into `dist/webview/` of your extension. Name it in your
+own `package.json` when you bundle a client of your own. This document is for that case.
+
+## Install
+
+```bash
+npm install --save-dev @dialogram/diagram-client @eclipse-glsp/client@2.7.0 @eclipse-glsp/layout-elk@2.7.0 \
+    @eclipse-glsp/protocol@2.7.0 @eclipse-glsp/sprotty@2.7.0 @eclipse-glsp/vscode-integration-webview@2.7.0 \
+    inversify@^6.1.3 reflect-metadata@^0.2.2
+npm install --save-dev @dialogram/build esbuild
+```
+
+All but the first of the first command are peer dependencies; npm installs them by itself when you leave them out. The second
+command is for the build of your client (§3). The code runs in the webview, not in Node. Set `experimentalDecorators` and
+`skipLibCheck` in your `tsconfig.json`: inversify is written for the first, and the types of some of GLSP's own dependencies need the
+second.
 
 ## Consuming the client library
 
@@ -31,12 +43,15 @@ The library deliberately does **not** re-export GLSP/Sprotty. A custom-view
 consumer imports `configureModelElement`, `RectangularNodeView`,
 `PolylineEdgeView`, `IView`, `svg`, `ContainerModule`, etc. from
 `@eclipse-glsp/client` / `@eclipse-glsp/sprotty` / `inversify` **directly**, and
-must resolve them to the SAME GLSP 2.5.x major the library resolves to (a second
-GLSP realm means divergent DI Symbols and a broken container).
+must resolve them to the SAME copies the library resolves to, at the version its
+peer dependencies name (a second GLSP realm means divergent DI Symbols and a
+broken container).
 
-There is intentionally **no exported starter class**: the stock
-`WorkflowDiagramStarter` self-instantiates on import (it *is* the shipped stock
-webview entry). A custom-view consumer brings its own
+The package root exports **no starter**. The stock start-up is
+`startStockDiagram`, imported by its path
+(`@dialogram/diagram-client/stock-starter`), because it brings GLSP's VS Code
+webview integration with it; it starts the stock diagram with your modules added.
+A consumer with views of its own alone brings its own
 `class extends GLSPStarter` and wires the two library calls inside it (see §4).
 
 ### 2. Contracts (do not break these)
@@ -55,17 +70,14 @@ handle so libraries that call it internally do not throw. The library's channel,
 the chat panel, and any custom feature all share that ONE handle — never acquire
 it a second time.
 
-**DOM-anchor contract.** The GLSP starter/webview-widget assumes the host HTML
-exposes these ids, keyed on the SAME `clientId` you pass to
-`createDiagramContainer`:
-
-- `#${clientId}_container` — the Sprotty diagram host element,
-- `#${clientId}_popup` — the hover/popup layer,
-- `#${clientId}_hidden` — the offscreen measuring layer,
-- a loading element toggled while the model builds.
-
-A consumer serving its own webview HTML (via `clientAssets`) MUST reproduce these
-ids or the loader / popup / measuring break.
+**DOM-anchor contract.** The diagram is drawn into the element whose id is the
+`clientId` you pass to `createDiagramContainer`. The HTML of the editor provider
+has it, whichever bundle `clientAssets` (§5) names. A page that you write
+yourself, such as a panel that draws with this client, MUST hold it before the
+bundle runs: `<div id="${clientId}">`, or `<div id="${clientId}_container">`, in
+which GLSP's webview widget makes it. Without it nothing is drawn. The offscreen
+measuring layer (`${clientId}_hidden`) and the hover layer (`sprotty-popup`) are
+made when the page has none.
 
 **Parser-blocking script timing.** Load the client bundle with a **classic**
 `<script nonce="…" src="…">` tag — parser-blocking on purpose. It runs (and
@@ -75,16 +87,19 @@ installs the messenger via the starter ctor) synchronously, in document order,
 message flush, and early host notifications (the diagram identifier, an
 in-progress run's overlay batch) are dropped before a handler exists.
 
-### 3. The esbuild recipe (from the shells)
+### 3. The esbuild recipe
 
-The two extension shells bundle the stock client with esbuild (see
-`packages/extension/esbuild.mjs`, the `glspClientCtx` context). A custom-view
-consumer uses the SAME option family for its own entry, adding `jsxFactory` for
-custom SVG views:
+The stock client is bundled with esbuild (`packages/extension/esbuild.mjs` of the
+repository). Your own entry is bundled with the SAME options, and with
+`jsxFactory` when it has custom SVG views. `dialogramBuild` and `singleCopy` come
+from [`@dialogram/build`](https://www.npmjs.com/package/@dialogram/build):
 
 ```js
-await esbuild.build({
-    entryPoints: ['src/webview-app.ts'], // your entry: imports createDiagramContainer
+import * as esbuild from 'esbuild';
+import { dialogramBuild, singleCopy } from '@dialogram/build';
+
+await esbuild.build(dialogramBuild({
+    entryPoints: ['src/webview-app.ts'], // your entry: imports createDiagramContainer or startStockDiagram
     outdir: 'dist/webview',
     bundle: true,
     format: 'iife',                      // webviews are not module-scoped
@@ -103,8 +118,9 @@ await esbuild.build({
     define: {
         'process.env.NODE_ENV': '"production"',
         global: 'window'
-    }
-});
+    },
+    plugins: [singleCopy({ resolveDir: process.cwd() })] // one GLSP, one inversify
+}, { packagesDir: null }));              // the packages are installed
 ```
 
 Notes:
@@ -112,56 +128,56 @@ Notes:
 - Fonts (codicons) are inlined as data URIs, so the CSP needs `font-src … data:`.
 - The library is authored in ESM; esbuild resolves and bundles it fine even if the
   consumer's own `tsconfig` is CommonJS (the module mismatch is papered over by
-  the bundler — the `tsc -b` type-check is a separate, consumer-side concern).
+  the bundler — the type-check is a separate, consumer-side concern).
 
-The consumer-path proof test (`test/consumer-build.test.ts`) runs exactly this
-build headlessly against a fixture that imports `createDiagramContainer`, so this
-recipe is exercised in CI.
-
-**Path imports need an alias.** The package has no `exports` map, so a
-product built against a Dialogram checkout maps `@dialogram/<pkg>[/<subpath>]`
-to the package sources itself. That is what makes the path imports in §4
-(`@dialogram/diagram-client/stock-starter`,
-`@dialogram/diagram-client/diagram-client.css`) resolve:
-
-```js
-const { dialogramBuild } = await import(
-    pathToFileURL(path.join(dialogramRoot, 'scripts/esbuild-dialogram.mjs')).href
-);
-
-await esbuild.build(dialogramBuild({
-    // ...the options above, your own plugins among them
-}, { packagesDir: path.join(dialogramRoot, 'packages') }));
-```
-
-Use esbuild's `alias`, not an `onResolve` plugin. esbuild applies a
-`tsconfig.json` only to a path its own resolver found, so a module a plugin
-resolves is compiled without the package's `experimentalDecorators`, with
-standard decorators, and inversify's property `@inject` throws when the bundle
-loads ("Cannot read properties of undefined (reading 'prototype')"). It shows
-only once a decorated module is first imported by package name, which is why a
-plugin can seem to work. `dialogramBuild` adds the alias (`dialogramAlias`)
-and plugins around yours:
+`dialogramBuild` adds plugins around yours:
 - before them, a check that fails the build, naming the module, when one was
-  compiled with standard decorators;
-- after them, the refusal of a `@dialogram/` path the alias does not map and
-  `external` does not name, which esbuild would otherwise look for in
-  `node_modules` (another checkout, perhaps), so a plugin of yours may serve
-  such a path;
+  compiled with standard decorators: inversify's property `@inject` throws when
+  such a bundle loads ("Cannot read properties of undefined (reading
+  'prototype')");
 - last, the write: only when no `onEnd` failed the build, and only the files
   that changed, so a failed build leaves the last good bundle.
 
-The wrapper writes the bundle itself (leave `write` out); `{ inMemory: true }`
+It writes the bundle itself (leave `write` out); `{ inMemory: true }`
 leaves the outputs in `outputFiles` instead, checked all the same. A "build
 succeeded" line belongs in `{ onWritten }`, which runs once the files are on
-disk: a plugin's `onEnd` of yours runs before the write. The extension's own
-build and the SVG renderer build this way.
+disk: a plugin's `onEnd` of yours runs before the write.
 
-A product with its own `node_modules` also pins GLSP, Sprotty and inversify to
-the platform's copy, so the bundle has one inversify realm (chisel-ide's
-`esbuild.mjs`, `pinPlatformRealmPlugin`). `test/stock-starter-build.test.ts`
-builds a product entry through this alias and checks its stylesheet order, and
-that a decorated module imported by package name keeps its legacy decorators.
+`singleCopy` resolves every import of GLSP, Sprotty, inversify, reflect-metadata
+and elkjs from one folder, yours here, so the bundle has one inversify realm.
+`extraCopies(result.metafile)` of the same package names what is in a bundle
+twice (build with `metafile: true`).
+
+**Against a checkout.** The package has an `exports` map: installed, the path
+imports in §4 (`@dialogram/diagram-client/stock-starter`,
+`@dialogram/diagram-client/diagram-client.css`) resolve by themselves. A product
+built against a Dialogram checkout instead takes the helpers from there and names
+the checkout's packages, which maps `@dialogram/<pkg>[/<subpath>]` to their
+sources:
+
+```js
+const { dialogramBuild, singleCopy } = await import(
+    pathToFileURL(path.join(dialogramRoot, 'packages/build/src/index.mjs')).href
+);
+
+await esbuild.build(dialogramBuild({
+    // ...the options above, with singleCopy({ resolveDir: dialogramRoot })
+}, { packagesDir: path.join(dialogramRoot, 'packages') }));
+```
+
+The mapping is esbuild's `alias` (`dialogramAlias`), not an `onResolve` plugin:
+esbuild applies a `tsconfig.json` only to a path its own resolver found, so a
+module a plugin resolves is compiled without the package's
+`experimentalDecorators`. It shows only once a decorated module is first imported
+by package name, which is why a plugin can seem to work. With the alias, a
+`@dialogram/` path that it does not map and `external` does not name is refused,
+after your plugins: esbuild would otherwise look for it in `node_modules`
+(another checkout, perhaps).
+
+The repository tests these builds: `test/consumer-build.test.ts` bundles a
+fixture that imports `createDiagramContainer`, `test/stock-starter-build.test.ts`
+a product entry through the alias, with its stylesheet order and its decorators,
+and `scripts/consumer-smoke` a product that installs the packed packages.
 
 ### 4. Wiring your starter
 
@@ -177,9 +193,8 @@ so those you cannot replace this way. Do not pass a stock module in
 `features`: the starter already loads them, and it throws rather than register
 them twice.
 
-`@dialogram/diagram-client/stock-starter` is a path import. The package has no
-`exports` map, so your bundler must resolve `@dialogram/<pkg>/<subpath>` to
-`packages/<pkg>/src/<subpath>.ts`, as the alias in §3 does.
+`@dialogram/diagram-client/stock-starter` is a path import, which the package
+root does not repeat. Built against a checkout, it needs the alias in §3.
 
 ```ts
 // Import the starter FIRST: its imports bring GLSP's own stylesheets, and
@@ -209,7 +224,7 @@ import { ContainerModule } from 'inversify';
 import { AnnotationEditor } from '@dialogram/diagram-client';
 
 export const myFeaturesModule = new ContainerModule(bind => {
-    bind(AnnotationEditor).toConstantValue({
+    bind<AnnotationEditor>(AnnotationEditor).toConstantValue({
         annotationName: 'retry',     // edits @retry(...)
         reservedArgs: ['times'],     // the free rows skip it
         render({ args, body }) {
@@ -238,7 +253,7 @@ import { ContainerModule } from 'inversify';
 import { NodeSectionContribution, createPropertySection } from '@dialogram/diagram-client';
 
 export const myFeaturesModule = new ContainerModule(bind => {
-    bind(NodeSectionContribution).toConstantValue({
+    bind<NodeSectionContribution>(NodeSectionContribution).toConstantValue({
         id: 'owner',
         infoRows: node => [{ label: 'Owner', value: String(node.args?.['my:owner'] ?? '') }],
         last: node => {
@@ -271,7 +286,7 @@ import { ContainerModule } from 'inversify';
 import { AnnotationTemplate } from '@dialogram/diagram-client';
 
 export const myFeaturesModule = new ContainerModule(bind => {
-    bind(AnnotationTemplate).toConstantValue({
+    bind<AnnotationTemplate>(AnnotationTemplate).toConstantValue({
         annotationName: 'retry',
         label: '@retry (run again on failure)',
         async compose({ existing }) {
@@ -286,10 +301,7 @@ There is one template per annotation name, and a later binding replaces an
 earlier one. The wizard lists them before its own "Custom annotation…" entry
 (`custom`), which a template cannot replace.
 
-The stock bundle binds no editors, sections or templates. wfpy-ide's own
-bundle is an example of all three: its `src/webview/agent-ui/` holds the
-`@tool` and `@agent` editors, the agent sections (Basic Info's Skill row,
-Agent Tools, the live Agent Context) and the `@tool` and `@viewer` templates.
+The stock bundle binds no editors, sections or templates.
 
 **Node openers.** A double-click on a node opens its definition, unless the
 network navigation opens something for it. To open something else for some
@@ -297,7 +309,7 @@ of your nodes, bind a `NodeOpener` with an `id`: its `open(node, { sourceUri })`
 returns the actions to run, or `undefined` to leave the node to the platform.
 Openers are asked in the order their ids were first bound, and the first
 that answers wins; a later binding for an id replaces the earlier one. The
-stock bundle binds none; wfpy-ide's binds its `@viewer` opener.
+stock bundle binds none.
 
 **A view's own facts.** The facts a producer states for the view itself
 (`graph.meta.facts`, `[{ label, value, markdown? }]`, on the root as
@@ -336,6 +348,7 @@ CSS pixel `((x - scrollX) * zoom, (y - scrollY) * zoom)` of your element.
 import { ContainerModule } from 'inversify';
 import { DiagramSurface, type DiagramSurfaceContext } from '@dialogram/diagram-client';
 import { startStockDiagram } from '@dialogram/diagram-client/stock-starter';
+import { dataBounds, draw, load, pick, selectionFor } from './my-drawing'; // your own code
 
 let context: DiagramSurfaceContext;
 const canvas = document.createElement('canvas');
@@ -344,14 +357,14 @@ const surface: DiagramSurface = {
     zoomLimits: { min: 0.01, max: 5000 },          // over clientBehavior.zoomLimits, over GLSP's 0.1–20
     mount(c) { context = c; return canvas; },        // put under the SVG, sized to the canvas
     render(viewport) { draw(canvas, viewport); },    // every viewport change, the first included
-    bounds: () => dataBounds,                        // Fit and Center frame it with the graph
+    bounds: () => dataBounds(),                      // Fit and Center frame it with the graph
     modelChanged({ data }) {
         context.setSelection(undefined);             // first: a value still typed is committed to the old data
         load(data); context.boundsChanged(); context.requestRender();
     },
     click(point) { context.setSelection(pick(point.x, point.y)); },   // a click on no diagram element
     followLink(link) { context.setSelection(selectionFor(link)); },   // a link in the panel's rows
-    exportImage: () => new Promise(resolve => canvas.toBlob(resolve, 'image/png'))
+    exportImage: () => new Promise(resolve => canvas.toBlob(blob => resolve(blob ?? undefined), 'image/png'))
 };
 startStockDiagram({ features: [new ContainerModule(bind => { bind(DiagramSurface).toConstantValue(surface); })] });
 ```
@@ -363,7 +376,7 @@ startStockDiagram({ features: [new ContainerModule(bind => { bind(DiagramSurface
   `onHostMessage(listener)` (also `context.host`), heard on the host by
   `DiagramProfile.onWebviewMessage` and answered with `postToWebview`. Types
   starting with `dialogram.` or `chat.` are the platform's and are refused.
-  Do not reach for `window.__calVscodeApi`.
+  Do not reach for the VS Code handle that the host HTML keeps on `window`.
 - A selection (`setSelection({ ids, title, kind?, note?, source?, sections?, bounds? })`)
   is drawn by the property panel as a node's is, put in the chat's context,
   framed by Fit and Center by its `bounds`, and cleared by Escape or a node
@@ -433,11 +446,11 @@ startStockDiagram({ features: [new ContainerModule(bind => { bind(DiagramSurface
   for your own pan and zoom, is not unless `{ animate: true }`.
 - The zoom limits are those of the surface used: with several bound, the
   last, a later binding of an `id` taking an earlier one's place.
-- The host and the server are the installed Dialogram's, not your bundle's.
-  Until the release that bumps the API to 0.9, nothing at run time tells a
-  Dialogram that understands `meta.surface` from one that does not: an older
+- In a product on the installed Dialogram extension, the host and the server
+  are that extension's, not your bundle's. Require API 0.9
+  (`isApiVersionCompatible` of `@dialogram/extension-core/api`): an older
   server leaves `modelChanged`'s `data` undefined, as a producer that sends
-  none does. Require 0.9 once it is out.
+  none does.
 - The first view is a fit no larger than drawn unless the profile's
   `clientBehavior.initialView` says `'center'` (zoom 1) or `'fit'` (a fit that
   may magnify). It is done once the canvas has a size and `bounds()` answers:
@@ -482,7 +495,9 @@ centred or fitted again.
 
 ```ts
 import 'reflect-metadata';
+import type { ContainerConfiguration } from '@eclipse-glsp/client';
 import { GLSPStarter } from '@eclipse-glsp/vscode-integration-webview';
+import type { Container } from 'inversify';
 import { createDiagramContainer, installDiagramWebviewChannel } from '@dialogram/diagram-client';
 import { myViewsModule, myFeaturesModule } from './my-modules';
 
@@ -496,7 +511,7 @@ class MyDiagramStarter extends GLSPStarter {
         installDiagramWebviewChannel(this.messenger as never);
     }
 
-    createContainer(...cfg: unknown[]): unknown {
+    createContainer(...cfg: ContainerConfiguration): Container {
         const id = (globalThis as { diagramIdentifier?: { clientId?: string } }).diagramIdentifier;
         const clientId = typeof id?.clientId === 'string' ? id.clientId : '';
         // Your modules compose AFTER the neutral base, in array order.
@@ -516,16 +531,15 @@ binding. Use the flag as a convenience OR list the module explicitly, never both
 ### 5. Serving your bundle via `DiagramProfile.clientAssets`
 
 The neutral editor provider builds the webview HTML from your profile's
-`clientAssets` (data only — the SP2c bundle-boundary lesson):
+`clientAssets` (data only: paths, never code, for the bundle boundary):
 
 ```ts
-const MY_PROFILE: DiagramProfile = {
-    // …the rest of the profile…
-    clientAssets: {
-        scriptPath: '/abs/path/to/lib/webview/webview-app.js', // your esbuild output
-        stylePath: '/abs/path/to/lib/webview/webview-app.css',  // the sibling stylesheet
-        localResourceRoots: ['/abs/path/to/lib/webview', '/abs/path/to/lib/codicons']
-    }
+import type { DiagramProfile } from '@dialogram/extension-core';
+
+export const clientAssets: DiagramProfile['clientAssets'] = {
+    scriptPath: '/abs/path/to/dist/webview/webview-app.js', // your esbuild output
+    stylePath: '/abs/path/to/dist/webview/webview-app.css', // the sibling stylesheet
+    localResourceRoots: ['/abs/path/to/dist/webview']
 };
 ```
 
@@ -534,8 +548,9 @@ const MY_PROFILE: DiagramProfile = {
   (the webview otherwise serves a stale bundle across rebuilds).
 - `localResourceRoots` EXTENDS — never replaces — the stock roots, so both your
   assets and the platform's codicons remain loadable under the CSP.
-- Omit `clientAssets` entirely and the provider falls back to the stock
-  `dist/webview/diagram-client.*` paths, byte-identically to today.
+- Omit `clientAssets` entirely and the provider serves the stock client,
+  `dist/webview/diagram-client.js` and `.css`. A path that cannot be read is
+  served all the same, with a warning in the log, not replaced by the stock one.
 
 ### 6. Following the view options in your modules
 
@@ -549,7 +564,7 @@ dispatches each time what is checked changes (the first model that has the
 groups, a reader's click, a change the host made):
 
 ```ts
-import { ContainerModule } from 'inversify';
+import { ContainerModule, inject, injectable } from 'inversify';
 import { configureActionHandler } from '@eclipse-glsp/client';
 import { ViewOptionsChangedAction, ViewOptionsService } from '@dialogram/diagram-client';
 
@@ -565,6 +580,7 @@ class MyRenderer {
         // `action.changed` is the lines that turned, `action.groups` all of them.
         this.redraw(this.options.isChecked('kinds', 'a') !== false);
     }
+    private redraw(showsA: boolean): void { /* your drawing */ }
 }
 ```
 
@@ -572,3 +588,25 @@ The platform binds `ViewOptionsService` and a handler of its own for the
 action, so the action is known whether or not you handle it. The state is the
 host's, per file, kept beside the layout; do not keep a copy of it in the
 webview's storage.
+
+## The six packages
+
+| Package | What it holds |
+| --- | --- |
+| [`@dialogram/extension-core`](https://www.npmjs.com/package/@dialogram/extension-core) | The runtime in the extension host: it makes a diagram editor from a `DiagramProfile`. It brings the next four. |
+| [`@dialogram/sidecar-toolkit`](https://www.npmjs.com/package/@dialogram/sidecar-toolkit) | A profile assembled from a sidecar process or a command-line tool. |
+| [`@dialogram/diagram-server`](https://www.npmjs.com/package/@dialogram/diagram-server) | The GLSP server: the model made from a graph, the edits, the layout. |
+| [`@dialogram/diagram-client`](https://www.npmjs.com/package/@dialogram/diagram-client) | The client in the webview: the stock diagram, and the parts to compose another. |
+| [`@dialogram/shared`](https://www.npmjs.com/package/@dialogram/shared) | Types and constants that the server, the client and a product share. |
+| [`@dialogram/build`](https://www.npmjs.com/package/@dialogram/build) | What a product builds with: esbuild options and checks, and the files it ships. Installed by itself. |
+
+The version of all six is the same, and each asks for exactly that version of the others: raise them together.
+
+## More
+
+- [The bundle boundary](https://github.com/endrix/dialogram/blob/main/README.md#the-bundle-boundary-law),
+  [the product that bundles the platform](https://github.com/endrix/dialogram/blob/main/README.md#2-build-time-library-custom-views-and-model-source) and
+  [the `DiagramProfile` contract](https://github.com/endrix/dialogram/blob/main/README.md#the-diagramprofile-contract).
+- [Changelog](https://github.com/endrix/dialogram/blob/main/CHANGELOG.md) and [issues](https://github.com/endrix/dialogram/issues).
+
+License: EPL-2.0, or GPL-2.0 with the Classpath exception ([LICENSE](https://github.com/endrix/dialogram/blob/main/LICENSE)).
