@@ -84,7 +84,11 @@ export class TablesPanel {
     private source: DiagramTables | undefined;
     private started = false;
     private tables: readonly DiagramTable[] = [];
+    /** The table shown, or the one that is when the panel opens. */
     private tab: string | undefined;
+    /** The one the reader chose last, here or in another diagram: shown whenever it is there. */
+    private chosen: string | undefined;
+    /** Whether the reader has the panel open. It stands there once there is a table (`stand`). */
     private open = false;
     private height = HEIGHT;
     private readonly kept = new Map<string, Kept>();
@@ -107,10 +111,21 @@ export class TablesPanel {
     private spacer!: HTMLElement;
     private empty!: HTMLElement;
 
-    /** The first model starts it; a later one changes nothing by itself: the product says when its tables did. */
-    modelRootChanged(_root: unknown): void {
-        if (!this.started && typeof document !== 'undefined' && document.body) {
+    /** The first model starts it; a later one changes nothing in the tables: the product says when they did. */
+    modelRootChanged(root: { readonly type?: string }): void {
+        // Sprotty's empty placeholder comes before it.
+        if (root.type === 'NONE' || typeof document === 'undefined' || !document.body) {
+            return;
+        }
+        if (!this.started) {
             this.start();
+        }
+        if (this.source) {
+            // The stack and the chat's button are put in place by others that hear of the model too.
+            requestAnimationFrame(() => {
+                placeInButtonStack(this.toggle, document, [CHAT_TOGGLE_ID]);
+                this.place();
+            });
         }
     }
 
@@ -122,12 +137,10 @@ export class TablesPanel {
         }
         this.build();
         this.height = Number(this.read('height')) || HEIGHT;
-        this.tab = this.read('tab') ?? undefined;
+        this.chosen = this.read('tab') ?? undefined;
+        this.open = this.read('open') === '1';
         this.call('mount', source => source.mount?.(this.context()));
         this.load();
-        if (this.read('open') === '1' && this.tables.length) {
-            this.setOpen(true, false);
-        }
     }
 
     private context(): DiagramTablesContext {
@@ -144,29 +157,45 @@ export class TablesPanel {
                 }
             },
             open: table => {
+                if (this.stale.tables) {
+                    this.load();
+                }
                 if (table !== undefined) {
                     this.show(table);
                 }
                 this.setOpen(true);
             },
-            shown: () => (this.open && !this.panel.hidden ? this.tab : undefined)
+            shown: () => (this.panel.hidden ? undefined : this.tab)
         };
     }
 
     // ── The tables ──────────────────────────────────────────────────────
 
+    private has(id: string | undefined): boolean {
+        return this.tables.some(table => table.id === id);
+    }
+
     /** Ask for the tables: what they are called and how many there are may have changed with their rows. */
     private load(): void {
         this.stale.tables = false;
         this.stale.rows = true;
+        const was = this.tab;
         this.tables = this.call('tables', source => source.tables()) ?? [];
-        if (!this.tables.some(table => table.id === this.tab)) {
-            this.tab = this.tables[0]?.id;
+        this.tab = [this.chosen, was].find(id => this.has(id)) ?? this.tables[0]?.id;
+        if (this.tab !== was && was !== undefined && this.filterTimer !== undefined) {
+            // What is being typed is for the table that goes.
+            clearTimeout(this.filterTimer);
+            this.filterTimer = undefined;
+            this.keptOf(was).filter = this.filter.value.trim();
         }
         this.toggle.hidden = this.tables.length === 0;
         placeInButtonStack(this.toggle, document, [CHAT_TOGGLE_ID]);
-        this.panel.hidden = !this.open || this.tables.length === 0;
         this.drawTabs();
+        const stood = !this.panel.hidden;
+        this.stand();
+        if (stood && this.tab !== undefined && this.tab !== was) {
+            this.drawTab(this.tab);
+        }
     }
 
     private keptOf(table: string): Kept {
@@ -184,15 +213,16 @@ export class TablesPanel {
     }
 
     private show(id: string): void {
-        if (id === this.tab || !this.tables.some(table => table.id === id)) {
+        this.chosen = id;
+        this.write('tab', id);
+        if (id === this.tab || !this.has(id)) {
             return;
         }
         this.settleFilter();
         this.tab = id;
-        this.write('tab', id);
         this.stale.rows = true;
         this.drawTabs();
-        if (this.open) {
+        if (!this.panel.hidden) {
             this.drawTab(id);
         }
     }
@@ -250,9 +280,7 @@ export class TablesPanel {
         this.queued = true;
         requestAnimationFrame(() => {
             this.queued = false;
-            if (this.open || this.tables.length === 0) {
-                this.draw();
-            }
+            this.draw();
         });
     }
 
@@ -501,27 +529,35 @@ export class TablesPanel {
 
     // ── The panel ───────────────────────────────────────────────────────
 
-    private setOpen(open: boolean, keep = true): void {
-        if (open && this.tables.length === 0) {
+    private setOpen(open: boolean): void {
+        this.open = open;
+        this.write('open', open ? '1' : '0');
+        if (open && this.stale.tables) {
+            this.load();
+        }
+        this.stand();
+        if (!this.panel.hidden) {
+            raiseFloatingPanel(this.panel);
+        }
+    }
+
+    /** The panel is there while the reader has it open and there is a table to show. */
+    private stand(): void {
+        const there = this.open && this.tables.length > 0;
+        this.toggle.classList.toggle('active', there);
+        this.toggle.setAttribute('aria-expanded', String(there));
+        if (there === !this.panel.hidden) {
             return;
         }
-        const was = this.open;
-        this.open = open;
-        if (keep) {
-            this.write('open', open ? '1' : '0');
-        }
-        this.panel.hidden = !open;
-        this.toggle.classList.toggle('active', open);
-        this.toggle.setAttribute('aria-expanded', String(open));
-        if (open) {
+        const focused = this.panel.contains(document.activeElement);
+        this.panel.hidden = !there;
+        if (there) {
             raiseFloatingPanel(this.panel);
             this.place();
-            if (!was && this.tab !== undefined) {
-                this.drawTab(this.tab);
-            }
+            this.drawTab(this.tab!);
         } else {
             document.body.style.removeProperty('--workflow-tables-room');
-            if (this.panel.contains(document.activeElement)) {
+            if (focused) {
                 this.toggle.focus();
             }
             announceFloatingPanelsMoved();

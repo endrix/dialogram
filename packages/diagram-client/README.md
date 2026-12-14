@@ -447,13 +447,13 @@ startStockDiagram({ features: [new ContainerModule(bind => { bind(DiagramSurface
   area then keeps its size while the palette opens and closes. Bring what you
   select out from under it: `context.paletteArea()` says what it covers, and
   is `undefined` while it is put away.
+  `reveal` and `fit` are animated unless `{ animate: false }`; `setViewport`,
+  for your own pan and zoom, is not unless `{ animate: true }`.
 - `overview()` says something of the whole you draw: sections as a
   selection's, in the property panel while nothing is selected, after the
   view's own name and facts. Their links come to `followLink`;
   `context.overviewChanged()` has them drawn again. With it, a click on
   nothing brings the panel back to the view.
-  `reveal` and `fit` are animated unless `{ animate: false }`; `setViewport`,
-  for your own pan and zoom, is not unless `{ animate: true }`.
 - The zoom limits are those of the surface used: with several bound, the
   last, a later binding of an `id` taking an earlier one's place.
 - In a product on the installed Dialogram extension, the host and the server
@@ -517,7 +517,8 @@ bind(DiagramTables).toConstantValue({
   platform's, and work on `value`; `cell` is only how it is shown (a bar, a
   colour, a codicon, the secondary ink), always as text.
 - Call `context.changed()` when the rows, their number or the tables changed:
-  `tables()` is asked again. `context.select(table, row)` marks the row of
+  `tables()` is asked again, also while the panel is closed, as it says
+  whether there is a button. `context.select(table, row)` marks the row of
   what was selected in the diagram, and brings it into sight; it does not come
   back as `picked`.
 - With no table there is no button. `opened(table)` says when a table is

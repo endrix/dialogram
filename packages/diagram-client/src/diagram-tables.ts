@@ -83,7 +83,7 @@ export interface DiagramTable {
 export interface DiagramTablesContext {
     /**
      * Something of the tables changed: they are asked for again at the next
-     * frame, once for several calls, if the panel is open, and when it opens.
+     * frame, once for several calls.
      * The reader's order, filter and place in the list are kept.
      */
     changed(): void;
@@ -93,7 +93,7 @@ export interface DiagramTablesContext {
      * told to `picked`. A row that is not in the table yet is marked once it is.
      */
     select(table: string, row: string | undefined): void;
-    /** Open the panel, on this table where it is given. */
+    /** Open the panel, on this table where it is given; once there is a table, or that one, where there is none yet. */
     open(table?: string): void;
     /** The table shown, or `undefined` while the panel is closed. */
     shown(): string | undefined;

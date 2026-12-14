@@ -13,6 +13,7 @@ import { installPage } from './panel-harness/harness';
 import { TestPanel, resetPanel, rootOf, section } from './panel-harness/panel';
 import { probeSurface } from './surface-probe';
 import type { DiagramSurface, SurfaceSection } from '../src/diagram-surface';
+import { SURFACE_MOUNTED_EVENT } from '../src/diagram-surface-host';
 
 vi.mock('../src/vscode-ui', async () => (await import('./panel-harness/harness')).vscodeUiModule());
 
@@ -64,6 +65,20 @@ describe('what a surface says of the whole it draws', () => {
         p.context.setSelection(selection);
         p.context.setSelection(undefined);
         expect(rows('Run')).toHaveLength(2);
+    });
+
+    it('is there where the surface comes after a view that has facts of its own', () => {
+        const probe = probeSurface({ overview: () => run });
+        const panel = new TestPanel();
+        (panel as any).surfaceHost = probe.host;
+        (panel as any).installNodeSections();
+        installPage({ viewFactsWhileNothingSelected: true });
+        const mounted = vi.spyOn(probe.host, 'mounted').mockReturnValue(false);
+        panel.modelRootChanged(root() as never);
+        const before = titles();
+        mounted.mockRestore();
+        document.dispatchEvent(new Event(SURFACE_MOUNTED_EVENT));
+        expect([before, titles()]).toEqual([['View', 'Facts'], ['View', 'Facts', 'Run', 'Files']]);
     });
 
     it('is drawn into where it changes: a section open stays open and in its place', () => {

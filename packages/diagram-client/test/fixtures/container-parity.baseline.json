@@ -368,6 +368,17 @@
         "to": "service:NodeListOutlinePanel"
     },
     {
+        "id": "TablesPanel",
+        "op": "bind",
+        "scope": "singleton",
+        "to": "self"
+    },
+    {
+        "id": "Symbol(stub.IGModelRootListener)",
+        "op": "bind",
+        "to": "service:TablesPanel"
+    },
+    {
         "handler": "WorkflowGoToErrorActionHandler",
         "kind": "dialogram.goToError",
         "op": "actionHandler"

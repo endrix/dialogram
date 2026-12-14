@@ -49,7 +49,7 @@ export function orderOf(table: DiagramTable, filter: string, sort: TableSort | u
     const rows = new Int32Array(Math.max(0, table.length));
     for (let row = 0; row < table.length; row += 1) {
         if (words.length) {
-            const text = table.columns.map(column => column.value(row) ?? '').join('\n').toLowerCase();
+            const text = table.columns.map(column => searched(column.value(row))).join('\n').toLowerCase();
             if (!words.every(([typed, plain]) => text.includes(typed) || (plain !== '' && text.includes(plain)))) {
                 continue;
             }
@@ -75,6 +75,11 @@ export function orderOf(table: DiagramTable, filter: string, sort: TableSort | u
         const by = typeof x === 'number' && typeof y === 'number' ? x - y : compareText(String(x), String(y));
         return by === 0 ? a - b : by * way;
     });
+}
+
+/** A value as the filter reads it: a figure of many places also by the three that are shown. */
+function searched(value: string | number | undefined): string {
+    return typeof value === 'number' && !Number.isInteger(value) ? `${value}\n${Math.round(value * 1000) / 1000}` : String(value ?? '');
 }
 
 const isNothing = (value: unknown): boolean => value === undefined || value === null || value === '' || Number.isNaN(value);

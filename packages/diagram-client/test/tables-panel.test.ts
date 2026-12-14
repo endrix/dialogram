@@ -163,16 +163,19 @@ describe('the rows of a table', () => {
         expect([el('.workflow-tables-empty').hidden, shown().length]).toEqual([true, 3]);
     });
 
-    it('are asked for once for many changes, and not while the panel is closed', () => {
-        const tables = vi.fn(() => given);
+    it('are read once for many changes, and not while the panel is closed', () => {
+        const value = vi.fn((row: number) => row);
+        const tables = vi.fn(() => [{ ...rows, columns: [{ id: 'v', title: 'V', value }] }]);
         start([{ id: 'probe', mount: c => { context = c; }, tables }]);
         const before = tables.mock.calls.length;
         context.changed();
         context.changed();
         frame();
-        expect(tables).toHaveBeenCalledTimes(before);
+        // What tables there are is asked all the same: none, and the button goes.
+        expect([tables.mock.calls.length, value.mock.calls.length]).toEqual([before + 1, 0]);
         toggle().click();
         expect(tables).toHaveBeenCalledTimes(before + 1);
+        expect(value).toHaveBeenCalled();
         context.changed();
         context.changed();
         frame();
@@ -319,6 +322,101 @@ describe('what is kept', () => {
         start();
         expect(context.shown()).toBe('firings');
         expect(tab('Firings').getAttribute('aria-selected')).toBe('true');
+    });
+
+    it('waits for the tables where the product has them later, and for the one that was shown', () => {
+        localStorage.setItem('dialogram.tables.open', '1');
+        localStorage.setItem('dialogram.tables.tab', 'firings');
+        given = [];
+        start();
+        expect([toggle().hidden, context.shown()]).toEqual([true, undefined]);
+        given = [rows];
+        context.changed();
+        frame();
+        expect([toggle().hidden, context.shown()]).toEqual([false, 'rows']);
+        given = [rows, firings];
+        context.changed();
+        frame();
+        expect([context.shown(), opened.mock.calls]).toEqual(['firings', [['rows'], ['firings']]]);
+    });
+});
+
+describe('tables that come and go', () => {
+    const room = () => document.body.style.getPropertyValue('--workflow-tables-room');
+    it('take the panel, its button and its room with them, and bring them back', () => {
+        start();
+        toggle().click();
+        expect(room()).not.toBe('');
+        given = [];
+        context.changed();
+        frame();
+        expect([toggle().hidden, context.shown(), room()]).toEqual([true, undefined, '']);
+        given = [rows];
+        context.changed();
+        frame();
+        expect([toggle().hidden, context.shown(), room() !== '']).toEqual([false, 'rows', true]);
+    });
+
+    it('take the button with them while the panel is closed', () => {
+        start();
+        given = [];
+        context.changed();
+        frame();
+        expect(toggle().hidden).toBe(true);
+    });
+
+    it('are opened by name as soon as they are there, and before that once they are', () => {
+        given = [rows];
+        start();
+        given = [rows, firings];
+        context.changed();
+        context.open('firings');
+        expect([context.shown(), opened.mock.calls]).toEqual(['firings', [['firings']]]);
+        given = [];
+        context.changed();
+        frame();
+        context.open('rows');
+        expect(context.shown()).toBeUndefined();
+        given = [rows, firings];
+        context.changed();
+        frame();
+        expect(context.shown()).toBe('rows');
+    });
+
+    it('keep the words typed over them to themselves', () => {
+        start();
+        context.open('firings');
+        type('180000');
+        given = [rows];
+        context.changed();
+        frame();
+        expect([context.shown(), shown().length, el<HTMLInputElement>('.workflow-tables-filter').value]).toEqual(['rows', 3, '']);
+        given = [rows, firings];
+        context.changed();
+        frame();
+        expect([shown(), el<HTMLInputElement>('.workflow-tables-filter').value]).toEqual([['180,000'], '180000']);
+    });
+});
+
+describe('its start', () => {
+    it('is the diagram, and not the empty placeholder before it', () => {
+        panel = new TablesPanel();
+        Object.assign(panel as any, { contributed: [{ id: 'probe', tables: () => given }] });
+        panel.modelRootChanged({ type: 'NONE' });
+        expect(toggle()).toBeNull();
+        panel.modelRootChanged({ type: 'graph' });
+        expect(toggle().hidden).toBe(false);
+    });
+
+    it('puts the button into a stack that is made after it', () => {
+        document.body.replaceChildren();
+        start();
+        expect(toggle().parentElement).toBe(document.body);
+        document.body.replaceChildren(toggle(), el(`#workflow-tables-panel`));
+        ensureFloatingButtonStack().innerHTML = `<button id="${CHAT_TOGGLE_ID}"></button>`;
+        panel.modelRootChanged({ type: 'graph' });
+        frame();
+        expect(toggle().parentElement!.className).toContain('workflow-fab-stack');
     });
 });
 

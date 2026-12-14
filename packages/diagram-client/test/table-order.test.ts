@@ -29,6 +29,11 @@ describe('the order of a table\'s rows', () => {
         expect(order('', 'time', true)).toEqual([0, 1, 3, 4, 2]);
     });
 
+    it('finds a figure of many places by the three that are shown', () => {
+        const one: DiagramTable = { id: 'o', title: 'O', length: 1, idOf: String, columns: [{ id: 'v', title: 'V', value: () => 1234.5678 }] };
+        expect(['1,234.568', '1234.568', '1234.5678', '1234.57'].map(words => orderOf(one, words, undefined).length)).toEqual([1, 1, 1, 0]);
+    });
+
     it('asks a column once a row, however long the table', () => {
         const value = vi.fn((row: number) => -row);
         const long: DiagramTable = { id: 'l', title: 'L', length: 20_000, idOf: String, columns: [{ id: 'v', title: 'V', value }] };

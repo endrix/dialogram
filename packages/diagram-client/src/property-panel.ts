@@ -240,7 +240,12 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         if (this.surfaceHost) {
             this.surfaceHost.onSelectionChanged((selection, cause) => this.surfaceSelectionChanged(selection, cause));
             this.surfaceHost.onOverviewChanged(() => this.overviewChanged());
-            document.addEventListener(SURFACE_MOUNTED_EVENT, () => this.showViewWhileNothingShown());
+            document.addEventListener(SURFACE_MOUNTED_EVENT, () => {
+                // The view may have been drawn before the surface could say anything of it.
+                if (!this.showViewWhileNothingShown()) {
+                    this.overviewChanged();
+                }
+            });
         }
     }
 
