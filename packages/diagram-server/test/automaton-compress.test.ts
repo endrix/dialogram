@@ -182,8 +182,18 @@ describe('a state entered from many', () => {
     });
 
     it('has its ways in as stubs also where runs are not folded', () => {
-        const open = { ...HUBBED, graph: { ...HUBBED.graph, meta: { foldRuns: false } } } as PyGraphDocument;
-        expect(compressAutomaton(open).graph.edges.filter(e => e.meta?.['stub'] === true)).toHaveLength(many.length);
+        // The way back from the hub goes through a run: fail → r1 → r2 → r3 → s.
+        const run = ['r1', 'r2', 'r3'];
+        const both = doc([...HUBBED.graph.nodes, ...run.map(n => state(n))], [
+            ...HUBBED.graph.edges.filter(e => e.from !== 'state:fail'),
+            t('fail', 'x', 'r1'), t('r1', 'x', 'r2'), t('r2', 'x', 'r3'), t('r3', 'resync', 's')
+        ]);
+        const stubs = (d: PyGraphDocument) => compressAutomaton(d).graph.edges.filter(e => e.meta?.['stub'] === true).map(e => e.id).sort();
+        expect(compressAutomaton(both).graph.nodes).toHaveLength(both.graph.nodes.length - run.length + 1);
+        const open = { ...both, graph: { ...both.graph, meta: { foldRuns: false } } } as PyGraphDocument;
+        expect(compressAutomaton(open).graph.nodes).toEqual(both.graph.nodes);
+        expect(stubs(open)).toEqual(many.map(n => `t:${n}:failure->fail`).sort());
+        expect(stubs(open)).toEqual(stubs(both));
     });
 
     it('carries the mark to the model, where the placement leaves the stubs out', () => {
