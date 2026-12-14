@@ -257,6 +257,25 @@ describe('the order and the filter', () => {
         expect(shown()[0]).toBe('lif0 | 85.3%');
     });
 
+    it('begin as the table says where it says so later, until the reader chooses', () => {
+        start();
+        toggle().click();
+        context.select('rows', 'arb');
+        frame();
+        expect(shown()[0]).toBe('co0 | 13%');
+        given = [{ ...rows, sort: { column: 'busy', descending: true } }];
+        context.changed();
+        frame();
+        expect(shown()[0]).toBe('lif0 | 85.3%');
+        // The third turn of a head: the rows as they are given, which holds too.
+        el('[data-column="busy"]').click();
+        el('[data-column="busy"]').click();
+        expect([shown()[0], el('[data-column="busy"]').getAttribute('aria-sort')]).toEqual(['co0 | 13%', 'none']);
+        context.changed();
+        frame();
+        expect(el('[data-column="busy"]').getAttribute('aria-sort')).toBe('none');
+    });
+
     it('keep to the words typed, and say how many rows are left', () => {
         start();
         toggle().click();

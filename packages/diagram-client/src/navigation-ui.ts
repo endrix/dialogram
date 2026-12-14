@@ -802,8 +802,9 @@ export class WorkflowNavigationUi {
         const singularLabel = navigationEntityLabel();
         const pluralLabel = navigationEntityLabel(true);
 
-        // Workflows / Used By: shown when there's something to pick.
-        this.workflowsFabEl.hidden = meta.available.length === 0;
+        // Workflows / Used By: shown when there's something to pick. Picking the
+        // one on screen does nothing, so it alone is nothing to pick.
+        this.workflowsFabEl.hidden = meta.available.every(name => name === meta.selected);
         this.workflowsFabEl.title = `Switch ${singularLabel.toLowerCase()} (${pluralLabel.toLowerCase()} in this file)`;
         this.usedByFabEl.hidden = meta.parentWorkflows.length === 0;
         this.usedByFabEl.title = `Jump to a caller ${singularLabel.toLowerCase()}`;

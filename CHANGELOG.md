@@ -434,6 +434,8 @@ platform API version.
 
 ### Changed
 
+- The button that switches between the workflows of a file is not shown where
+  the one on screen is all the file has.
 - **Every package has a README**, which its npm page shows: what it is for,
   the install command with its peer dependencies, an example that was built
   from the packed packages, its main exports and what to mind. The one of

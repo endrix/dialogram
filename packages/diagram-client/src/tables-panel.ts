@@ -67,7 +67,8 @@ interface View {
 }
 /** What the reader did with a table, kept while another is shown. */
 interface Kept {
-    sort: TableSort | undefined;
+    /** The order the reader chose, null for the rows as they are given; none yet: the order the product gives, whenever it does. */
+    sort?: TableSort | null;
     filter: string;
     scrollTop: number;
     picked?: string;
@@ -171,11 +172,15 @@ export class TablesPanel {
     private keptOf(table: string): Kept {
         let kept = this.kept.get(table);
         if (!kept) {
-            const sort = this.tables.find(each => each.id === table)?.sort;
-            kept = { sort: sort && { column: sort.column, descending: sort.descending === true }, filter: '', scrollTop: 0, widths: new Map() };
+            kept = { filter: '', scrollTop: 0, widths: new Map() };
             this.kept.set(table, kept);
         }
         return kept;
+    }
+
+    private sortOf({ id, sort }: DiagramTable): TableSort | undefined {
+        const chosen = this.keptOf(id).sort;
+        return chosen === undefined ? sort && { column: sort.column, descending: sort.descending === true } : chosen ?? undefined;
     }
 
     private show(id: string): void {
@@ -215,7 +220,7 @@ export class TablesPanel {
         table.columns.forEach((column, i) => kept.widths.set(column.id, widths[i]));
         return {
             table,
-            rows: orderOf(table, kept.filter, kept.sort),
+            rows: orderOf(table, kept.filter, this.sortOf(table)),
             // What the panel is wider than all of them goes to the columns by their widths.
             columns: widths.map(width => `minmax(${width}px, ${width}fr)`).join(' '),
             width: widths.reduce((sum, width) => sum + width, 0)
@@ -292,7 +297,7 @@ export class TablesPanel {
 
     private drawHeads(): void {
         const { view } = this;
-        const sort = view && this.keptOf(view.table.id).sort;
+        const sort = view && this.sortOf(view.table);
         this.heads.replaceChildren(...(view?.table.columns ?? []).map(column => {
             const head = element('button', `workflow-tables-head${column.numeric ? ' numeric' : ''}`);
             head.type = 'button';
@@ -440,7 +445,7 @@ export class TablesPanel {
             return;
         }
         const kept = this.keptOf(view.table.id);
-        kept.sort = nextSort(column, kept.sort);
+        kept.sort = nextSort(column, this.sortOf(view.table)) ?? null;
         this.stale.rows = true;
         this.reveal = kept.picked !== undefined;
         this.body.scrollTop = 0;
