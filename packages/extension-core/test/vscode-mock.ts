@@ -120,6 +120,12 @@ export enum FileType {
     SymbolicLink = 64
 }
 
+/** Why a document changed, where VS Code's own undo or redo did it. */
+export enum TextDocumentChangeReason {
+    Undo = 1,
+    Redo = 2
+}
+
 export class TextEdit {
     constructor(
         public readonly range: Range,

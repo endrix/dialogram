@@ -28,6 +28,7 @@ const NAVIGATE_SYMBOL_ARG = 'wf:navigateSymbol';
 const NAVIGATE_TARGET_IS_DEFINITION_ARG = 'wf:navigateTargetIsDefinition';
 
 import { VIEW_ARG, parseViewArg, parseViewsMeta } from './graph-load-request-options';
+import { hasNodeToLayOut } from './layout-snapshot';
 
 const PROMPT_LABEL_EDIT_KIND = 'dialogram.promptLabelEdit';
 const EDIT_PARAMETERS_KIND = 'dialogram.editParameters';
@@ -509,7 +510,7 @@ export class WorkflowContextMenuItemProvider extends ContextMenuItemProvider {
             // The layouts in a submenu of their own: Default Layout is the
             // product's (`defaultLayout`, else the boundary flow), the others
             // are the ones a reader may try instead.
-            items.push({
+            const layouts: MenuItem = {
                 id: LAYOUT_MENU_ID,
                 label: 'Layout',
                 sortString: 'g2',
@@ -548,7 +549,12 @@ export class WorkflowContextMenuItemProvider extends ContextMenuItemProvider {
                         actions: [{ kind: LAYOUT_FREE_PORTS_KIND, isOperation: true } as any]
                     }
                 ]
-            });
+            };
+            // None of them does anything on a canvas with no node: a graph
+            // that is empty, or one a product's surface draws.
+            if (hasNodeToLayOut(this.modelState.root)) {
+                items.push(layouts);
+            }
 
             const workflowDefinitionTarget = workflowDefinitionTargetFromRoot(element, sourceUri);
             if (workflowDefinitionTarget) {

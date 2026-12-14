@@ -38,6 +38,16 @@ export interface DiagramClientBehavior {
      * panel says Task and Network or Workflow.
      */
     kindLabels?: { instance?: string; network?: string };
+    /**
+     * The product's words for a run in the palette's header: `start` and
+     * `stop` are the tooltip and the accessible name of the Run and Stop
+     * icons, as plain text. Unset, empty or not a string, they are "Run
+     * workflow" and "Stop workflow run". `edgeToggle: false` leaves out the
+     * eye that hides what a run put on the edges, for a product whose runs put
+     * nothing there; what one did put there is then always shown. It offers
+     * nothing by itself: without a run driver there is no Run, Stop or eye.
+     */
+    run?: { start?: string; stop?: string; edgeToggle?: boolean };
     /** Cross-file navigation UI uses the network entity vocabulary. */
     networkNavigationLabels?: boolean;
     /** Sentinel option value/default for the agent CLI-tools "none" selection. */
