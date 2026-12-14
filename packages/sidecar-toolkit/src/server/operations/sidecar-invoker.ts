@@ -135,8 +135,8 @@ export class SidecarInvoker {
      * session, not on every edit. Each ask is a process of its own, and what
      * a sidecar offers does not change while it is the same one. The answer
      * is kept under the command, so another command is asked anew, and not
-     * past a sign that the sidecar is another one or gone ({@link invokeSidecar}
-     * forgets it). A failed ask is not kept, so the next one tries again.
+     * past an op that failed, since the sidecar may be another one by then
+     * ({@link invokeSidecar} forgets it). A failed ask is not kept either.
      *
      * `keptWillDo` says whether an answer given before is enough. When it is
      * not, the sidecar is asked again: it may have been updated since, so
@@ -203,9 +203,10 @@ export class SidecarInvoker {
             op: this.rewriteSidecarOperation(payload.op),
             args: payload.args
         });
-        // A sidecar that did not start, died or does not know the op may have
-        // been replaced: what it said it can do is asked for again.
-        if (!result.ok && (result.failure !== 'rejected' || result.code === 'unknown_operation')) {
+        // After a failure the sidecar may be another one: it did not start, it
+        // died, or it does not know an op it listed, which each sidecar says
+        // with a code of its own or none. What it can do is asked for again.
+        if (!result.ok) {
             this.capabilitiesByCommand.delete(command);
         }
         return result;

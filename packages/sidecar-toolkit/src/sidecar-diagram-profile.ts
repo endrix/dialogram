@@ -254,10 +254,13 @@ export interface SidecarProfileInput {
      * A list is asked for by every run. A function answers for the run given,
      * where what a run takes depends on the file or on the graph it names;
      * none is asked for where it answers an empty list. It is asked before
-     * each run, the chat's and a resumed one included, and may take its time
-     * (a sidecar's answer). Where it fails, the run asks for nothing and the
-     * CLI says what it lacks, so a product that can still name an input names
-     * it rather than fail. A platform older than the function asks for nothing.
+     * each run, the chat's included, and before a resumed one that
+     * `cliRunArgs` starts afresh, which takes its last values. It may take its time
+     * (a sidecar's answer). Where it fails, the reason is in the run output, a
+     * run from the diagram asks for nothing and the CLI says what it lacks,
+     * and a run from the chat that gives inputs is not started, so a product
+     * that can still name an input names it rather than fail. A platform older
+     * than the function asks for nothing.
      */
     runInputs?: RunInput[] | ((run: RunInputsRequest) => RunInput[] | Promise<RunInput[]>);
     /**
@@ -723,6 +726,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             sidecarCommandSettingKey: sidecarCommand.settingKey,
             sidecarCommandDefault: sidecarCommand.commandDefault,
             sidecarOperationPrefix: input.sidecarOperationPrefix,
+            acceptedOperationPrefixes: input.acceptedOperationPrefixes,
             exportOp: input.exportOp,
             scopeArgKey: input.scopeArgKey
         })
@@ -924,6 +928,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
                     settingsNamespace: input.settingsNamespace,
                     settingKey: analysisPathsSettingKey,
                     sidecarOperationPrefix: input.sidecarOperationPrefix,
+                    acceptedOperationPrefixes: input.acceptedOperationPrefixes,
                     sidecarCommand: resolveSidecarCommand
                 });
             }

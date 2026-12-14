@@ -49,7 +49,9 @@ platform API version.
   `SidecarProfileInput.runInputs` takes a function besides the list: it is
   given the file and the graph a run names, and answers the inputs to ask
   for, at once or as a promise. An empty list asks for nothing. The chat's
-  run and a resumed run ask it too. The list still does what it did.
+  run asks it too, and so does a resumed run that `cliRunArgs` starts
+  afresh. Why it failed is in the run output. The list still does what it
+  did.
   `RunInput` and `RunInputsRequest` are exported. Optional and additive:
   the API stays at 0.9.0, and a product that gives a function needs the
   packages that have it.
@@ -534,11 +536,10 @@ platform API version.
   create.** The probe before a node is created started a sidecar each
   time. It now shares the answer that the other edits keep for the
   session, under the sidecar command: another command is asked anew. The
-  answer is forgotten when the sidecar does not start, stops, or does not
-  know an op, and a create is never refused on the word of an old answer:
-  the sidecar is asked again first, so an update of it counts at once. An
-  ask that got no answer is no longer kept by `getSidecarCapabilities`
-  either.
+  answer is forgotten when an op fails, and a create is never refused on
+  the word of an old answer: the sidecar is asked again first, so an
+  update of it counts at once. An ask that got no answer is no longer kept
+  by `getSidecarCapabilities` either.
 
 - **Only the prefix of the product is stripped from the name of a sidecar
   op.** Any word before a dot was, so `view.createNode` counted as

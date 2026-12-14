@@ -58,6 +58,8 @@ export function parseEdgeRoles(raw: unknown): SidecarEdgeRole[] | undefined {
 interface CapabilityQueryOptions {
   sidecarCommand: string;
   sidecarOperationPrefix: string;
+  /** Prefixes the sidecar's answer may name ops with besides that one. */
+  acceptedOperationPrefixes?: readonly string[];
 }
 
 /** Legacy → canonical op name folding (mirrors each sidecar's own alias map). */
@@ -85,8 +87,12 @@ export function canonicalSidecarOp(op: string, prefix: string | readonly string[
 
 const cache = new Map<string, Promise<SidecarCapabilities | undefined>>();
 
+function prefixesOf(options: CapabilityQueryOptions): string[] {
+  return [options.sidecarOperationPrefix, ...(options.acceptedOperationPrefixes ?? [])];
+}
+
 function cacheKey(options: CapabilityQueryOptions): string {
-  return `${options.sidecarOperationPrefix}::${options.sidecarCommand}`;
+  return `${prefixesOf(options).join(',')}::${options.sidecarCommand}`;
 }
 
 /**
@@ -121,9 +127,10 @@ export function parseCapabilitiesDiagnostic(diagnostic: any, prefix: string | re
 /**
  * Query (and cache) the capabilities of the sidecar for a workflow file. Never
  * throws; returns undefined if the sidecar is unavailable or pre-v2 (no
- * getCapabilities). Cached per (prefix, sidecarCommand) since capabilities are a
- * property of the binary, not the file. An ask that got no answer is not kept:
- * the sidecar may be there the next time.
+ * getCapabilities). Cached per (prefixes, sidecarCommand) since capabilities are
+ * a property of the binary, not the file. A refusal is kept too: a sidecar
+ * without the op has none the next time either. An ask that got no answer is
+ * not: the sidecar may be there the next time.
  */
 export function getSidecarCapabilities(
   filePath: string,
@@ -135,7 +142,8 @@ export function getSidecarCapabilities(
   const pending = (async () => {
     try {
       const res = await invokeSidecarOp(filePath, options, 'getCapabilities', {});
-      if (res.ok && res.response) return parseCapabilitiesDiagnostic(res.response.diagnostic, options.sidecarOperationPrefix);
+      if (res.ok && res.response) return parseCapabilitiesDiagnostic(res.response.diagnostic, prefixesOf(options));
+      if (res.failure === 'rejected') return undefined;
     } catch {
       // no answer, below
     }

@@ -59,7 +59,7 @@ function makeDriver(planRun?: CliRunDriverConfig['planRun'], alsoConfig: Partial
     const driver = new CliRunDriver(config, {
         overlay: { emitEvents: (uri: string, events: any[]) => { emitted.push({ uri, events }); } },
         requestRefresh: () => {},
-        output: { show: () => {}, append: () => {}, appendLine: () => {} }
+        output: { show: () => {}, append: () => {}, appendLine: (line: string) => { outputLines.push(line); } }
     } as any);
     driver.registerCommands({ subscriptions: [] } as any);
     return driver;
@@ -69,6 +69,7 @@ const planned: PlannedRun = { workflowName: 'shout', inputs: [{ name: 'Text', ty
 let typed: Array<string | undefined>;
 let picked: string | undefined;
 let finished: string[];
+let outputLines: string[] = [];
 const originals: any = {};
 const tempDirs: string[] = [];
 
@@ -77,6 +78,7 @@ beforeEach(() => {
     spawns.length = 0;
     emitted = [];
     finished = [];
+    outputLines = [];
     typed = [];
     picked = '/data/in.txt';
     for (const key of ['showInformationMessage', 'showErrorMessage', 'showWarningMessage', 'showInputBox', 'showOpenDialog']) {
@@ -236,6 +238,14 @@ describe("the chat's run", () => {
         expect(spawns).toEqual([]);
     });
 
+    it('says why what a run takes could not be found out, in the run output too', async () => {
+        makeDriver(async () => { throw new Error('the sidecar is down'); });
+        const said = await fromChat({ file: fileOf(sourceFile()), inputs: { Text: 'hi' } });
+        expect(said).toBe('Not started: what the run takes could not be found out (the sidecar is down), so its inputs cannot be handed on.');
+        expect(outputLines.join('\n')).toContain('the sidecar is down');
+        expect(spawns).toEqual([]);
+    });
+
     it('starts nothing when given inputs a run here cannot take', async () => {
         // No plan to name the inputs: they would be dropped, and the run "finish" with nothing.
         makeDriver();
@@ -331,6 +341,26 @@ describe("a run of a CLI with a `run` of its own", () => {
             'run', `${file}:shout`, '--no-display', '-i', '/data/in.txt',
             '--resume-from', runDir, '--at-step', '2'
         ]);
+    });
+
+    it('starts one run where a second is asked for while a resumed one finds out what it takes', async () => {
+        let planReady: () => void = () => undefined;
+        const planning = new Promise<void>(resolve => { planReady = resolve; });
+        makeDriver(async () => { await planning; return planned; }, { cliRunArgs: productArgs, cliResumeArgs: () => [] });
+        const uri = sourceFile();
+        const runDir = path.join(path.dirname(vscode.Uri.parse(uri).fsPath), 'wf-out', 'runs', 'r1');
+        fs.mkdirSync(runDir, { recursive: true });
+        fs.writeFileSync(path.join(runDir, 'run.wf-queues.json'), JSON.stringify({
+            version: 1,
+            steps: [{ step: 1, actorInstanceName: 'a', journalSeq: 1 }, { step: 2, actorInstanceName: 'a', journalSeq: 2 }]
+        }), 'utf8');
+        const first = vscode.commands.executeCommand(RUN_CMD, { sourceUri: uri, resumeFrom: runDir, atStep: 2 });
+        const second = vscode.commands.executeCommand(RUN_CMD, { sourceUri: uri, resumeFrom: runDir, atStep: 2 });
+        planReady();
+        expect(await second).toEqual({ error: 'A run is waiting for its inputs: answer or cancel it first.' });
+        await first;
+        expect(spawns).toHaveLength(1);
+        await vi.waitFor(() => expect(finished).toContain('Workflow run finished.'), { timeout: 4000 });
     });
 
     it("is the runtime's run where a product says no arguments of its own", async () => {

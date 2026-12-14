@@ -1231,11 +1231,14 @@ export class CliRunDriver {
         }
         let planned: PlannedRun | undefined;
         if (this.config.planRun) {
-            planned = await this.config.planRun(sourceUri, workflowName).catch(() => undefined);
+            const plan = await this.planOf(sourceUri, workflowName);
+            planned = plan.planned;
             if (!planned && Object.keys(inputs).length > 0) {
                 // The plan names the inputs; without it the run would drop them all.
-                return 'Not started: the workflow could not be planned, so its inputs cannot be handed on. '
-                    + 'Call validate_workflow to see why, and fix that first.';
+                return plan.failure !== undefined
+                    ? `Not started: what the run takes could not be found out (${plan.failure}), so its inputs cannot be handed on.`
+                    : 'Not started: the workflow could not be planned, so its inputs cannot be handed on. '
+                        + 'Call validate_workflow to see why, and fix that first.';
             }
             workflowName ??= planned?.workflowName;
             const unknown = planned ? Object.keys(inputs).filter(name => !planned.inputs.some(input => input.name === name)) : [];
@@ -1380,6 +1383,17 @@ export class CliRunDriver {
         return { ok: true, message };
     }
 
+    /** The plan of a run. A plan that fails is none; why is in the run output, and in `failure`. */
+    private async planOf(sourceUri: vscode.Uri, workflowName: string | undefined): Promise<{ planned?: PlannedRun; failure?: string }> {
+        try {
+            return { planned: await this.config.planRun?.(sourceUri, workflowName) };
+        } catch (error) {
+            const failure = error instanceof Error ? error.message : String(error);
+            this.host.output.appendLine(`[wf-lang] What the run takes could not be found out: ${failure}`);
+            return { failure };
+        }
+    }
+
     private async runWorkflow(args?: RunWorkflowArgs): Promise<unknown> {
         if (this.activeRun) {
             const runningLabel = this.activeRun.workflowName?.trim() || path.basename(this.activeRun.sourceUri.fsPath);
@@ -1409,15 +1423,17 @@ export class CliRunDriver {
         const resuming = typeof args?.resumeFrom === 'string' && args.resumeFrom.trim() !== '';
         // A namespace's run is not the diagram's workflow: its inputs are not the plan's.
         const namespaceOnly = Boolean(namespaceName) && !workflowName;
-        if (!resuming && !namespaceOnly && this.config.planRun) {
-            if (this.askingForInputs) {
-                const message = 'A run is waiting for its inputs: answer or cancel it first.';
-                void vscode.window.showWarningMessage(message);
-                return { error: message };
-            }
+        const resumesAfresh = resuming && Boolean(this.config.cliRunArgs);
+        const plans = !namespaceOnly && (!resuming || resumesAfresh) && Boolean(this.config.planRun);
+        if (plans && this.askingForInputs) {
+            const message = 'A run is waiting for its inputs: answer or cancel it first.';
+            void vscode.window.showWarningMessage(message);
+            return { error: message };
+        }
+        if (plans && !resuming) {
             this.askingForInputs = true;
             try {
-                const planned = args?.planned ?? await this.config.planRun(sourceUri, workflowName).catch(() => undefined);
+                const planned = args?.planned ?? (await this.planOf(sourceUri, workflowName)).planned;
                 if (!workflowName && !namespaceName && planned?.workflowName) {
                     workflowName = planned.workflowName;
                 }
@@ -1446,8 +1462,12 @@ export class CliRunDriver {
         // replayed; a CLI with a `run` of its own is started afresh all the
         // same, and takes the values it took before. The ones remembered for
         // this file go to it, and an input never given a value is left out.
-        if (resuming && !namespaceOnly && this.config.cliRunArgs && this.config.planRun) {
-            const planned = await this.config.planRun(sourceUri, workflowName).catch(() => undefined);
+        if (plans && resuming) {
+            // No second run starts while the plan is on its way.
+            this.askingForInputs = true;
+            const { planned } = await this.planOf(sourceUri, workflowName).finally(() => {
+                this.askingForInputs = false;
+            });
             if (!workflowName && !namespaceName && planned?.workflowName) {
                 workflowName = planned.workflowName;
             }

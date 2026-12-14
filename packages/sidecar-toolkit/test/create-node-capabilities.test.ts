@@ -213,11 +213,13 @@ describe('the answer of the create-node capability probe', () => {
         expect((await create(invoker, 'ndf')).allowed).toBe(true);
     });
 
-    it('is forgotten when the sidecar stops, or no longer knows an op', async () => {
+    it('is forgotten when an op fails: the sidecar may be another one, and each says so its own way', async () => {
         for (const [script, keeps] of [
             ['exit 3', false],
-            [`echo '{"status":"error","message":"unsupported","diagnostic":{"code":"unknown_operation"}}'`, false],
-            [`echo '{"status":"error","message":"no such node","diagnostic":{"code":"not_found"}}'`, true]
+            [`echo '{"status":"error","message":"unknown operation","diagnostic":{"code":"unknown_operation"}}'`, false],
+            [`echo '{"status":"error","message":"not supported","diagnostic":{"code":"unsupported_op"}}'`, false],
+            [`echo '{"status":"error","message":"Unknown op"}'`, false],
+            [`echo '{"status":"ok"}'`, true]
         ] as const) {
             const dir = mkdtempSync(path.join(tmpdir(), 'create-caps-'));
             try {
@@ -226,7 +228,7 @@ describe('the answer of the create-node capability probe', () => {
                 const sidecar = { ...sidecarWith(NDF_OPS), command };
                 const invoker = invokerOn(sidecar);
                 await create(invoker, 'ndf');
-                expect(await invoker.sendSidecarOp(`file://${dir}/a.ndf`, { op: 'ndf.createNode', args: {} })).toBe(false);
+                expect(await invoker.sendSidecarOp(`file://${dir}/a.ndf`, { op: 'ndf.createNode', args: {} })).toBe(keeps);
                 await create(invoker, 'ndf');
                 expect([script, sidecar.asks]).toEqual([script, keeps ? 1 : 2]);
             } finally {
