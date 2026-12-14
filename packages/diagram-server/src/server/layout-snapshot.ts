@@ -7,7 +7,7 @@
  * also keep the unselected part of the diagram where it was. These are those
  * steps, written once.
  */
-import { GEdge, GModelIndex, GModelRoot, GPort, ModelState } from '@eclipse-glsp/server';
+import { GEdge, GModelIndex, GModelRoot, GNode, GPort, ModelState } from '@eclipse-glsp/server';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes, WORKFLOW_LAYOUT_PERSISTENCE_KEY, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import type { WorkflowDiagramModel } from '@dialogram/shared';
 import { buildEdgeSignatureCounts, edgeRouteKeyFor, type Point } from '../routing/persisted-edge-routes';
@@ -64,6 +64,17 @@ export function nodeLayoutKeyOf(element: any): string | undefined {
 export function isMovableNode(element: any): boolean {
     const type = element?.type as string | undefined;
     return typeof type === 'string' && type.startsWith('node:');
+}
+
+/**
+ * Whether `root` holds anything a layout would move: a node, at any depth.
+ * Default, Compact, Untangled and Free Ports hand ELK the nodes, with the
+ * ports on each and the wires between them; Serpentine Mesh places the
+ * movable nodes itself and reroutes the wires. A unit's own ports are nodes
+ * (`node:boundary:…`) and count; a port that is on no node is moved by none.
+ */
+export function hasNodeToLayOut(root: any): boolean {
+    return ((root?.children ?? []) as any[]).some(child => child instanceof GNode || isMovableNode(child) || hasNodeToLayOut(child));
 }
 
 /** The id of the nearest movable node at or above `elementId`. */

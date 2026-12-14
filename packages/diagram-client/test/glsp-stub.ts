@@ -467,3 +467,8 @@ export const SetViewportAction = {
     KIND: 'viewport',
     create: (elementId: string, newViewport: unknown, options: { animate?: boolean } = {}) => ({ kind: 'viewport', elementId, newViewport, animate: options.animate ?? true })
 };
+
+/** As sprotty's: the classes a codicon is drawn by. */
+export function codiconCSSClasses(codiconId: string): string[] {
+    return ['codicon', `codicon-${codiconId}`];
+}

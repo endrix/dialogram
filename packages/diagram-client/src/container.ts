@@ -41,6 +41,7 @@ import { workflowFeaturesModule } from './stock-features.module';
 import { applyViewportLimits } from './viewport-limits';
 import { DiagramSurface } from './diagram-surface';
 import { clientBehavior } from './profile';
+import { keepUndoInTextFields } from './typing-target';
 
 /** Options for {@link createDiagramContainer}. */
 export interface DiagramContainerOptions {
@@ -153,6 +154,9 @@ export function createDiagramContainer(
     // After every module: GLSP's diagram options, loaded last, fix the zoom
     // range a product module could not rebind (viewport-limits.ts).
     applyViewportLimits(created as never, TYPES.ViewerOptions, DiagramSurface, clientBehavior().zoomLimits);
+    // Here and not in the stock starter: every page with a diagram makes its
+    // container with this function, the stock client and a product's bundle.
+    keepUndoInTextFields();
     return created;
 }
 

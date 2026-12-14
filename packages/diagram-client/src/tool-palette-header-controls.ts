@@ -2,7 +2,7 @@ import { codiconCSSClasses } from '@eclipse-glsp/sprotty';
 import { VscodeUi } from './vscode-ui';
 import { exportDiagram } from './svg-export-command';
 import { SURFACE_MOUNTED_EVENT, mountedSurfaceHost } from './diagram-surface-host';
-import { commandId, feedbackEdgesVisibleStorageKey, queueTraceVisibleStorageKey, runHeaderControls } from './profile';
+import { commandId, feedbackEdgesVisibleStorageKey, queueTraceVisibleStorageKey, runHeaderControls, runHeaderWords } from './profile';
 
 type DiagramContext = {
     sourceUri?: string;
@@ -171,6 +171,7 @@ async function exec(command: string, args: unknown[] = []): Promise<void> {
 
 function patchHeaderTools(headerTools: HTMLElement): void {
     const offered = runHeaderControls();
+    const words = runHeaderWords();
     // 1) Replace reset-viewport behavior: screen-normal -> fit + center
     const resetIcon = headerTools.querySelector('i.codicon.codicon-screen-normal') as HTMLElement | null;
     if (resetIcon) {
@@ -188,7 +189,7 @@ function patchHeaderTools(headerTools: HTMLElement): void {
     if (offered.run && !headerTools.querySelector('i.codicon.codicon-play.cal-run-workflow')) {
         const runIcon = createHeaderIcon('play');
         runIcon.classList.add('cal-run-workflow');
-        runIcon.title = 'Run workflow';
+        runIcon.title = words.start;
         runIcon.setAttribute('aria-label', runIcon.title);
         runIcon.onclick = () => {
             void (async () => {
@@ -215,7 +216,7 @@ function patchHeaderTools(headerTools: HTMLElement): void {
     if (offered.stop && !headerTools.querySelector('i.codicon.codicon-debug-stop.cal-stop-workflow')) {
         const stopIcon = createHeaderIcon('debug-stop');
         stopIcon.classList.add('cal-stop-workflow');
-        stopIcon.title = 'Stop workflow run';
+        stopIcon.title = words.stop;
         stopIcon.setAttribute('aria-label', stopIcon.title);
         stopIcon.onclick = () => {
             void (async () => {
@@ -268,6 +269,12 @@ function patchHeaderTools(headerTools: HTMLElement): void {
         };
 
         headerTools.insertBefore(queueIcon, headerTools.firstChild);
+    } else if (offered.run && !offered.edgeToggle) {
+        // A product that leaves the eye out: what it would hide is shown. A
+        // reader who hid it while there was an eye has no other way back.
+        setQueueTraceVisible(true);
+        const ctx = getDiagramContext();
+        void exec(commandId('setQueueTraceVisible'), [{ visible: true, sourceUri: ctx?.sourceUri, workflowName: ctx?.workflowName }]);
     }
 
     // 5) Add the feedback-loop highlight toggle.

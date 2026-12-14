@@ -13,7 +13,8 @@
  * the file is asked on disk, and written there: the copy, given the edit and
  * saved, would be saved over a file VS Code holds to be newer.
  */
-import { promises as fs } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { promises as fs, readFileSync } from 'node:fs';
 import * as vscode from 'vscode';
 
 /** The text of the file `uri` names, on disk; nothing when it is not a file that can be read. */
@@ -23,6 +24,18 @@ export async function textOnDisk(uri: vscode.Uri): Promise<string | undefined> {
     }
     try {
         return await fs.readFile(uri.fsPath, 'utf8');
+    } catch {
+        return undefined;
+    }
+}
+
+/** As {@link textOnDisk}, at once. */
+export function textOnDiskNow(uri: vscode.Uri): string | undefined {
+    if (uri.scheme !== 'file') {
+        return undefined;
+    }
+    try {
+        return readFileSync(uri.fsPath, 'utf8');
     } catch {
         return undefined;
     }
@@ -50,6 +63,11 @@ export function forTheEditor(text: string): string {
  */
 export function sameText(a: string, b: string): boolean {
     return a === b || lineBreaksAlike(forTheEditor(a)) === lineBreaksAlike(forTheEditor(b));
+}
+
+/** One digest for texts that are the {@link sameText}. */
+export function digestOf(text: string): string {
+    return createHash('sha1').update(lineBreaksAlike(forTheEditor(text))).digest('hex');
 }
 
 /**

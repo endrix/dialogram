@@ -110,10 +110,17 @@ export function offersRun(): boolean {
     return clientBehavior().runDriver !== false;
 }
 
-/** The run controls the palette header adds, by {@link offersRun}. */
+/** The run controls the palette header adds, by {@link offersRun}; the eye, unless the product leaves it out. */
 export function runHeaderControls(): { run: boolean; stop: boolean; edgeToggle: boolean } {
     const runs = offersRun();
-    return { run: runs, stop: runs, edgeToggle: runs };
+    return { run: runs, stop: runs, edgeToggle: runs && clientBehavior().run?.edgeToggle !== false };
+}
+
+/** What the Run and Stop icons say: the product's words (`clientBehavior.run`), else the platform's. */
+export function runHeaderWords(): { start: string; stop: string } {
+    const words = clientBehavior().run;
+    const or = (word: unknown, stock: string): string => (typeof word === 'string' && word.trim() !== '' ? word : stock);
+    return { start: or(words?.start, 'Run workflow'), stop: or(words?.stop, 'Stop workflow run') };
 }
 
 /**

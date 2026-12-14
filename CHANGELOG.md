@@ -8,6 +8,16 @@ platform API version.
 
 ### Added
 
+- **A product says what its run is called** (`clientBehavior.run`). `start`
+  and `stop` are the tooltip and the accessible name of the Run and Stop
+  icons of the palette's header, as plain text; unset, empty or not a
+  string, they say "Run workflow" and "Stop workflow run" as before.
+  `edgeToggle: false` leaves out the eye that hides what a run put on the
+  edges, for a product whose runs put nothing there. What a run does put
+  there is then always shown, also to a reader who hid it while there was
+  an eye. None of it offers a run: without a run driver there is no Run,
+  Stop or eye, as before. Optional and additive: the API stays at 0.9.0.
+
 - **The packages are published to npm** under `@dialogram`, by
   `.github/workflows/publish.yml` when a tag `packages-<version>` is pushed.
   npm trusts the workflow (trusted publishing), so no token is stored, and
@@ -506,6 +516,45 @@ platform API version.
   unpacked, 18 files to 16).
 
 ### Fixed
+
+- **An edit made in the editor stays undoable after its save changes the
+  text.** A final newline added on save, or format on save, made every undo
+  of that edit refuse ("the document changed outside the diagram"). Undo and
+  redo of `ReversibleWorkspaceEditCommand` compare now with the text the
+  save wrote, read from the file the moment VS Code says it is saved: an
+  edit made meanwhile, through another tab on the file say, or a letter
+  typed while the save was being prepared, is not taken for the save's. The
+  save is the command's own or the product's in `afterApply('execute')`,
+  which returns its promise. An edit somebody makes after the save still
+  makes undo refuse, and what a producer writes on disk itself is undone as
+  before.
+- **Undo of an edit made in the editor keeps what came while it was
+  computed.** The text undo puts back was read before the command worked out
+  its edit (and asked its question), so what was typed or edited in another
+  tab meanwhile went with the undo. It is read right before the edit is
+  applied now.
+- **VS Code's own undo of a diagram's edit is saved, and the diagram's
+  history follows.** Edit > Undo knows the edits a diagram makes in the
+  editor: it changed the drawing and not the file, nothing said so, and the
+  diagram's next undo refused. Where a diagram shows the file, the undo (or
+  redo) of such an edit is saved now, and the edit moves to the other side
+  of the history of the diagram that made it. What a reader typed in a text
+  editor of the file and undoes there is left unsaved, as before.
+- **An edit VS Code refuses leaves no entry to undo.** It left one that did
+  nothing and kept those below it from being undone. It is said now:
+  "Cannot do '…': VS Code refused the edit."
+- **Undo and redo typed in a text field stay in the field.** Ctrl+Z, Ctrl+Y
+  and Ctrl+Shift+Z (and with Cmd) pressed in the chat, the property panel
+  or a field of a product's own undid the diagram's last edit: the page's
+  script of VS Code takes them from the window and sends them to the host.
+  They end at the document now while the focus is in a field that can be
+  typed in, in every page `createDiagramContainer` makes, and the browser
+  undoes in the field. A listener of the page on the way there hears them
+  as before, as does the host for every other key and with the focus on the
+  canvas.
+- **No Layout entry in the menu of a canvas that has no node.** None of the
+  layouts does anything there: an empty graph, or one a product's surface
+  draws. The rest of that menu stays.
 
 - **A node can be created where the sidecar answers in the v2 shape.** The
   probe before a node is created read `getCapabilities` in the legacy

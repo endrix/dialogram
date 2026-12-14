@@ -1,7 +1,8 @@
 import * as vscode from 'vscode';
-import type { CommandThatMayChangeNothing, CommandThatMayRefuse } from '../server/command-stack';
+import type { CommandInTheEditor, CommandThatMayChangeNothing, CommandThatMayRefuse, WorkflowCommandStack } from '../server/command-stack';
 import type { CommandThatWritesOutOfBand, OutOfBandWrite } from '../server/out-of-band-writes';
-import { fileTheCopyLags, forTheEditor, messageOf, sameOnDisk, sameText, textOnDisk, writeOnDisk } from './file-on-disk';
+import { applyInTheEditor, readsAsLeft, whileSaving } from './edits-in-the-editor';
+import { fileTheCopyLags, forTheEditor, messageOf, sameOnDisk, textOnDisk, writeOnDisk } from './file-on-disk';
 
 /**
  * The edits a command applies; nothing (or no edit) when there is nothing to
@@ -18,7 +19,12 @@ export interface ReversibleWorkspaceEditCommandOptions {
     label: string;
     uri: vscode.Uri;
     computeEdits: ComputeTextEdits;
-    /** Optional hook invoked after a successful execute/undo/redo, told which. */
+    /**
+     * Optional hook invoked after a successful execute/undo/redo, told which.
+     * A product whose edits are applied in the editor saves the document here
+     * after `execute` and returns the save's promise: undo then knows what the
+     * save changed of the text. An undo and a redo are saved by the command.
+     */
     afterApply?: (phase: ApplyPhase) => void | Promise<void>;
 }
 
@@ -40,10 +46,14 @@ function sortEditsDescending(edits: vscode.TextEdit[]): vscode.TextEdit[] {
     });
 }
 
-export class ReversibleWorkspaceEditCommand implements CommandThatMayChangeNothing, CommandThatMayRefuse, CommandThatWritesOutOfBand {
+export class ReversibleWorkspaceEditCommand implements CommandThatMayChangeNothing, CommandThatMayRefuse, CommandThatWritesOutOfBand, CommandInTheEditor {
+    /** Set by the command stack that holds it. */
+    history?: Pick<WorkflowCommandStack, 'follow'>;
     private beforeText: string | undefined;
     private afterText: string | undefined;
     private unchanged = false;
+    /** The edit is made in the editor, not by its producer on disk. */
+    private inTheEditor = false;
     private refusedLast = false;
     /** The file as its producer left it, when the last execute had it written out of band. */
     private writtenOutOfBand: OutOfBandWrite | undefined;
@@ -77,10 +87,21 @@ export class ReversibleWorkspaceEditCommand implements CommandThatMayChangeNothi
         const workspaceEdit = new vscode.WorkspaceEdit();
         workspaceEdit.set(this.options.uri, sortedEdits);
 
-        const applied = await vscode.workspace.applyEdit(workspaceEdit);
+        this.inTheEditor = (this as any)._sourceAfterText === undefined;
+        // What was typed, or edited in another tab, while the edits were
+        // computed is not this edit's to undo.
+        const found = this.inTheEditor ? await vscode.workspace.openTextDocument(this.options.uri) : doc;
+        if (this.inTheEditor) {
+            this.beforeText = found.getText();
+        }
+        const applied = await this.apply(found, workspaceEdit);
         if (!applied) {
             this.beforeText = undefined;
             this.afterText = undefined;
+            if (this.inTheEditor) {
+                this.unchanged = true;
+                void vscode.window.showWarningMessage(`Cannot do '${this.options.label}': VS Code refused the edit.`);
+            }
             return;
         }
 
@@ -109,7 +130,11 @@ export class ReversibleWorkspaceEditCommand implements CommandThatMayChangeNothi
             this.unchanged = overrideBefore === overrideAfter;
         }
 
-        await this.options.afterApply?.('execute');
+        await whileSaving(found, () => this.options.afterApply?.('execute'), this);
+    }
+
+    private async apply(doc: vscode.TextDocument, edit: vscode.WorkspaceEdit): Promise<boolean> {
+        return this.inTheEditor ? applyInTheEditor(doc, edit, this) : vscode.workspace.applyEdit(edit);
     }
 
     async undo(): Promise<void> {
@@ -140,7 +165,7 @@ export class ReversibleWorkspaceEditCommand implements CommandThatMayChangeNothi
 
         const doc = await vscode.workspace.openTextDocument(uri);
         const onDisk = await fileTheCopyLags(uri, doc);
-        if (onDisk !== undefined ? !sameOnDisk(onDisk, from) : !sameText(doc.getText(), from)) {
+        if (onDisk !== undefined ? !sameOnDisk(onDisk, from) : !readsAsLeft(doc, from)) {
             this.refusedLast = true;
             void vscode.window.showWarningMessage(
                 `Cannot ${phase} '${this.options.label}' because the document changed outside the diagram.`
@@ -162,12 +187,12 @@ export class ReversibleWorkspaceEditCommand implements CommandThatMayChangeNothi
         } else {
             const workspaceEdit = new vscode.WorkspaceEdit();
             workspaceEdit.set(uri, [new vscode.TextEdit(fullDocumentRange(doc), forTheEditor(to))]);
-            const applied = await vscode.workspace.applyEdit(workspaceEdit);
+            const applied = await this.apply(doc, workspaceEdit);
             if (!applied) {
                 this.refusedLast = true;
                 return;
             }
-            await this.persist(doc);
+            await whileSaving(doc, () => this.persist(doc), this);
             this.savedInTheEditor = uri.toString();
         }
         await this.options.afterApply?.(phase);
@@ -192,11 +217,12 @@ export class ReversibleWorkspaceEditCommand implements CommandThatMayChangeNothi
     }
 
     /**
-     * Whether the last execute changed nothing: no edit to apply, or, for an
-     * edit written out of band, the file on disk before it ran is the text
-     * its handler read after writing. An edit VS Code refused to apply is
-     * not counted: what was written out of band before it is not known; nor
-     * is one applied in band, which is kept whatever it did.
+     * Whether the last execute changed nothing: no edit to apply, one to make
+     * in the editor that VS Code refused, or, for an edit written out of
+     * band, the file on disk before it ran is the text its handler read after
+     * writing. An edit written out of band is not counted when VS Code
+     * refuses what is applied after it; nor is one applied in band, which is
+     * kept whatever it did.
      */
     changedNothing(): boolean {
         return this.unchanged;
@@ -225,6 +251,11 @@ export class ReversibleWorkspaceEditCommand implements CommandThatMayChangeNothi
      */
     outOfBandWrites(): readonly OutOfBandWrite[] {
         return this.writtenOutOfBand ? [this.writtenOutOfBand] : [];
+    }
+
+    putsBack(phase: 'undo' | 'redo'): { uri: string; text: string } | undefined {
+        const text = phase === 'undo' ? this.beforeText : this.afterText;
+        return this.inTheEditor && text !== undefined ? { uri: this.options.uri.toString(), text } : undefined;
     }
 
     /** The file the last undo or redo put back in the editor, and saved. */
