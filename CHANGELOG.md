@@ -42,6 +42,12 @@ platform API version.
   twenty, which refused the view without Java. `msPerNodeCubed` is a rate for
   a wide pass of thousands of nodes. Both are optional, and the platform's
   own rates are as they were.
+- **A producer can keep the runs of its automaton open**
+  (`graph.meta.foldRuns: false`). Three states or more in a row are folded
+  into one that lists the actions between them, which hides what a state says
+  of itself: the share of a run's time an action takes, in a timeline's
+  action graph. The ways into a hub are stubs as before. Unset, runs are
+  folded as they were.
 
 - **The packages are published to npm** under `@dialogram`, by
   `.github/workflows/publish.yml` when a tag `packages-<version>` is pushed.

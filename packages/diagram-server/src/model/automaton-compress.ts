@@ -22,6 +22,10 @@
  *
  * A run the reader unfolds is drawn as its states again; its first state
  * says so (`meta.run`, `meta.runOpen`), for the toggle that folds it back.
+ *
+ * A producer whose states each say something of their own (the share of a
+ * run's time an action takes) says `graph.meta.foldRuns: false`: a fold would
+ * hide that. Its runs are drawn as their states, without a toggle.
  */
 import type { StateStep } from '@dialogram/shared';
 import type { PyGraphDocument, PyGraphEdge, PyGraphNode } from './graph-gmodel-source';
@@ -118,7 +122,8 @@ export function stepsOf(run: readonly string[], transitions: readonly PyGraphEdg
  * `doc` with its runs folded and the ways into its hubs marked as stubs; the
  * document itself when it has no automaton. `open` names folded states the
  * reader has unfolded (by their ids, `foldId`): those runs stay as they are,
- * their first state marked as the one that folds them again.
+ * their first state marked as the one that folds them again. A document that
+ * says `graph.meta.foldRuns: false` has no run folded, and none to fold.
  */
 export function compressAutomaton(doc: PyGraphDocument, open: OpenRuns = new Set<string>()): PyGraphDocument {
     const nodes = doc.graph.nodes;
@@ -137,7 +142,8 @@ export function compressAutomaton(doc: PyGraphDocument, open: OpenRuns = new Set
     const inside = new Set<string>();
     // The first state of each unfolded run, and the run it opens.
     const unfolded = new Map<string, { id: string; label: string }>();
-    for (const run of foldableRuns(states, transitions)) {
+    const runs = doc.graph.meta?.['foldRuns'] === false ? [] : foldableRuns(states, transitions);
+    for (const run of runs) {
         const id = foldId(run[0]);
         const first = byId.get(run[0])!;
         const last = byId.get(run[run.length - 1])!;
