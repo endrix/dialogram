@@ -43,9 +43,11 @@ import {
     SetModelCommand,
     FeedbackAwareUpdateModelCommand,
     GLSPScrollMouseListener,
+    MoveViewportHandler,
     RankedSelectMouseListener,
     RepositionCommand,
     SetViewportCommand,
+    ZoomHandler,
     ZoomMouseListener,
     ComputedBoundsApplicator,
     DefaultPngDiagramExporter,
@@ -80,8 +82,10 @@ import { DiagramSurfaceHost, SurfaceClickListener } from './diagram-surface-host
 import {
     SurfaceAwareRepositionCommand,
     SurfaceAwareSetViewportCommand,
+    SurfaceMoveViewportHandler,
     SurfaceScrollMouseListener,
     SurfaceSelectMouseListener,
+    SurfaceZoomHandler,
     SurfaceZoomMouseListener
 } from './surface-gestures';
 import { HiddenRenderRecord, SurfaceAwareCenterCommand } from './viewport-content';
@@ -160,12 +164,14 @@ export const diagramBaseModule = new ContainerModule((bind, unbind, isBound, reb
     bind(SurfaceClickListener).toSelf().inSingletonScope();
     bind(TYPES.MouseListener).toService(SurfaceClickListener);
     // The press and the drag, for a surface that takes the pointer, and the
-    // wheel and what else moves the viewport, for one with a view of its own
+    // wheel, the keys and what else moves the viewport, for one with a view of its own
     // (surface-gestures.ts). GLSP's own everywhere else.
     const replace = <T>(part: new (...args: never[]) => T) => (isBound(part) ? rebind<T>(part) : bind<T>(part));
     replace(ZoomMouseListener).to(SurfaceZoomMouseListener).inSingletonScope();
     replace(GLSPScrollMouseListener).to(SurfaceScrollMouseListener).inSingletonScope();
     replace(RankedSelectMouseListener).to(SurfaceSelectMouseListener).inSingletonScope();
+    replace(MoveViewportHandler).to(SurfaceMoveViewportHandler).inSingletonScope();
+    replace(ZoomHandler).to(SurfaceZoomHandler).inSingletonScope();
     replace(SetViewportCommand).to(SurfaceAwareSetViewportCommand);
     replace(RepositionCommand).to(SurfaceAwareRepositionCommand);
 

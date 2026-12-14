@@ -23,6 +23,11 @@ platform API version.
 - **A diagram surface can draw under the palette**
   (`context.freeArea({ underPalette: true })`), and is told what the palette
   covers (`context.paletteArea`).
+- **The keys move a surface's own view** (`DiagramSurface.ownView`): an arrow
+  calls its `pan`, + and - its new `zoom`, and Center (the command, Ctrl+0)
+  its new `center`, which shows what is selected. They did nothing before.
+  Both members are optional; without them + and -, and Center, still do
+  nothing there.
 
 - **A diagram surface can have a view of its own**
   (`DiagramSurface.ownView`), for a drawing the one viewport cannot show: two

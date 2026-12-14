@@ -422,11 +422,14 @@ startStockDiagram({ features: [new ContainerModule(bind => { bind(DiagramSurface
   element or an overlay too.
 - A drawing the one viewport cannot show (two axes that zoom apart, several
   panes) has a view of its own: `ownView: { wheel(at, deltaX, deltaY),
-  pan(dx, dy), fit(free) }`, all in CSS pixels. The platform's viewport then
-  stays at 0, 0 and zoom 1, whatever asks to move it: `render` is called for
-  the canvas's size and pixel ratio alone, a point's `x` and `y` are the
-  canvas's, and Center, `setViewport` and `reveal` do nothing. `fit` is what
-  the palette's Fit, the command, `context.fit` and the first view call.
+  pan(dx, dy), fit(free), zoom?(factor), center?(free) }`, all in CSS pixels.
+  The platform's viewport then stays at 0, 0 and zoom 1, whatever asks to move
+  it: `render` is called for the canvas's size and pixel ratio alone, a point's
+  `x` and `y` are the canvas's, and `setViewport` and `reveal` do nothing.
+  `fit` is what the palette's Fit, the command, `context.fit` and the first
+  view call. The keys are the surface's too: an arrow calls `pan`, 40 px at a
+  time (4 with Shift), + and - call `zoom`, and the Center command and Ctrl+0
+  call `center`, which shows what is selected.
   Call `context.requestRender()` once your view moved. The modifier keys are
   on `at`; a trackpad's pinch is a wheel with `ctrlKey`.
 - The palette's search box looks in the drawing too: `find(text, limit)`

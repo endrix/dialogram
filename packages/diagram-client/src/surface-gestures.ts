@@ -4,9 +4,10 @@
  * A surface that takes the pointer (`press`) is asked before the viewer pans,
  * and what it dragged deselects nothing.
  *
- * A surface with a view of its own (`ownView`) gets the wheel and the drag of
- * the canvas, and the platform's viewport stays still. Everything that moves
- * the viewport ends in a command: a fit (`fit-clear-of-overlays.ts`), a centre
+ * A surface with a view of its own (`ownView`) gets the wheel, the drag of the
+ * canvas and the keys that move and zoom the view (the arrows, + and -), and
+ * the platform's viewport stays still. Everything that moves the viewport ends
+ * in a command: a fit (`fit-clear-of-overlays.ts`), a centre
  * (`viewport-content.ts`), a set viewport (the wheel, the pan, the arrow keys,
  * the keyboard's zoom and an action's, a node toggled) and GLSP's reposition
  * (its search, its keyboard navigation). The last two are here. A model moves
@@ -18,14 +19,17 @@
  */
 import {
     GLSPScrollMouseListener,
+    MoveViewportHandler,
     RankedSelectMouseListener,
     RepositionCommand,
     SetViewportCommand,
+    ZoomHandler,
     ZoomMouseListener,
     type CommandExecutionContext,
-    type CommandReturn
+    type CommandReturn,
+    type ZoomAction
 } from '@eclipse-glsp/client';
-import type { GModelElement, GModelRoot, Viewport } from '@eclipse-glsp/sprotty';
+import type { GModelElement, GModelRoot, ICommand, MoveViewportAction, Viewport } from '@eclipse-glsp/sprotty';
 import type { Action } from '@eclipse-glsp/protocol';
 import { inject, injectable } from 'inversify';
 import { DiagramSurfaceHost, asViewportRoot } from './diagram-surface-host';
@@ -87,6 +91,37 @@ export class SurfaceSelectMouseListener extends RankedSelectMouseListener {
     override mouseUp(target: GModelElement, event: MouseEvent): (Action | Promise<Action>)[] {
         this.hasDragged ||= this.surfaceHost.pressWasSpent();
         return super.mouseUp(target, event);
+    }
+}
+
+/** CSS pixels of a view of its own for each one an arrow key moves the platform's: 40 for a key, as a browser scrolls a page, and 4 with Shift. */
+const KEY_STEP = 4;
+
+/** The arrow keys: they move the surface's view where it has one of its own. */
+@injectable()
+export class SurfaceMoveViewportHandler extends MoveViewportHandler {
+    @inject(DiagramSurfaceHost)
+    protected readonly surfaceHost!: DiagramSurfaceHost;
+
+    override handle(action: MoveViewportAction): void | Action | ICommand {
+        if (!this.surfaceHost.ownView()) {
+            return super.handle(action);
+        }
+        this.surfaceHost.panOwnView(-action.moveX * KEY_STEP, -action.moveY * KEY_STEP);
+    }
+}
+
+/** + and -: they zoom the surface's view where it has one of its own. */
+@injectable()
+export class SurfaceZoomHandler extends ZoomHandler {
+    @inject(DiagramSurfaceHost)
+    protected readonly surfaceHost!: DiagramSurfaceHost;
+
+    override handle(action: ZoomAction): void | Action {
+        if (!this.surfaceHost.ownView()) {
+            return super.handle(action);
+        }
+        this.surfaceHost.zoomOwnView(action.zoomFactor);
     }
 }
 

@@ -455,6 +455,14 @@ export const SetViewportCommand = requireGlsp('sprotty/lib/features/viewport/vie
 export const GLSPScrollMouseListener = requireGlsp('@eclipse-glsp/client/lib/features/viewport/glsp-scroll-mouse-listener').GLSPScrollMouseListener;
 export const RankedSelectMouseListener = requireGlsp('@eclipse-glsp/client/lib/features/select/select-mouse-listener').RankedSelectMouseListener;
 export const RepositionCommand = requireGlsp('@eclipse-glsp/client/lib/features/viewport/reposition').RepositionCommand;
+// And its keys, with what handles them: the arrows, + and -.
+const viewportHandlerModule = requireGlsp('@eclipse-glsp/client/lib/features/viewport/viewport-handler');
+const viewportKeyModule = requireGlsp('@eclipse-glsp/client/lib/features/viewport/viewport-key-listener');
+export const MoveViewportHandler = viewportHandlerModule.MoveViewportHandler;
+export const ZoomHandler = viewportHandlerModule.ZoomHandler;
+export const MoveViewportKeyListener = viewportKeyModule.MoveViewportKeyListener;
+export const ZoomKeyListener = viewportKeyModule.ZoomKeyListener;
+export const ZoomAction = requireGlsp('@eclipse-glsp/client/lib/features/viewport/zoom-viewport-action').ZoomAction;
 
 export const ModifyCSSFeedbackAction = {
     KIND: 'modifyCSSFeedback',

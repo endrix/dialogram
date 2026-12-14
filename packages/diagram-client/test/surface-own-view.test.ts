@@ -8,14 +8,17 @@
  */
 import 'reflect-metadata';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CenterAction, FitToScreenAction, SetViewportAction } from '@eclipse-glsp/protocol';
+import { CenterAction, FitToScreenAction, MoveViewportAction, SetViewportAction } from '@eclipse-glsp/protocol';
+import { MoveViewportKeyListener, ZoomAction, ZoomKeyListener } from '@eclipse-glsp/client';
 import { frame, probeSurface, withHost, type SurfaceProbe } from './surface-probe';
 import { FitClearOfOverlaysCommand } from '../src/fit-clear-of-overlays';
 import { SurfaceAwareCenterCommand } from '../src/viewport-content';
 import {
     SurfaceAwareRepositionCommand,
     SurfaceAwareSetViewportCommand,
+    SurfaceMoveViewportHandler,
     SurfaceScrollMouseListener,
+    SurfaceZoomHandler,
     SurfaceZoomMouseListener
 } from '../src/surface-gestures';
 import { InitialViewportService } from '../src/initial-viewport-service';
@@ -87,6 +90,64 @@ describe('the gestures over a surface with a view of its own', () => {
         scroll.mouseDown(probe.root, mouse('mousedown', { clientX: 100, clientY: 100, buttons: 1 }));
         const [pan] = scroll.mouseMove(probe.root, mouse('mousemove', { clientX: 110, clientY: 95, buttons: 1 }));
         expect(pan.newViewport).toEqual({ scroll: { x: -10, y: 5 }, zoom: 1 });
+    });
+});
+
+describe('the keys over a surface with a view of its own', () => {
+    /** A key pressed over the canvas: what GLSP's listeners make of it, handled as the dispatcher does. */
+    const press = (probe: SurfaceProbe, code: string, more: KeyboardEventInit = {}): any[] => {
+        const none = { getSelectedElementIDs: () => [] };
+        const move: any = Object.assign(new MoveViewportKeyListener() as any, { selectionService: none, changeBoundsManager: { usePositionSnap: (event: KeyboardEvent) => !event.shiftKey } });
+        const zoom: any = Object.assign(new ZoomKeyListener() as any, { selectionService: none });
+        const event = new KeyboardEvent('keydown', { code, key: more.key ?? code, ...more });
+        const context = { modelRoot: probe.root, viewport: probe.root };
+        const handlers: Record<string, any> = {
+            [MoveViewportAction.KIND]: Object.assign(withHost(new SurfaceMoveViewportHandler() as any, probe), { editorContextService: context }),
+            [ZoomAction.KIND]: Object.assign(withHost(new SurfaceZoomHandler() as any, probe), { editorContextService: context })
+        };
+        return [...move.keyDown(probe.root, event), ...zoom.keyDown(probe.root, event)].map(action => handlers[action.kind]?.handle(action) ?? action);
+    };
+    const keyed = { ...ownView, zoom: () => undefined, center: () => undefined };
+
+    it('move it: the content goes the other way, a step finer with Shift', () => {
+        const probe = probeSurface({ ownView: keyed });
+        for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp']) {
+            press(probe, key);
+        }
+        expect(probe.told('pan')).toEqual([[-40, -0], [40, -0], [-0, -40], [-0, 40]]);
+        const [coarse] = probe.told('pan')[0];
+        // A view the platform moves goes 10 px, as GLSP has it.
+        expect(press(probeSurface(), 'ArrowRight')).toEqual([expect.objectContaining({ newViewport: { scroll: { x: 10, y: 0 }, zoom: 1 } })]);
+        expect(Math.abs(coarse)).toBe(40);
+    });
+
+    it('zoom it, by the factor alone', () => {
+        const probe = probeSurface({ ownView: keyed });
+        press(probe, 'Equal', { key: '+', shiftKey: true });
+        press(probe, 'Minus', { key: '-' });
+        expect(probe.told('zoom')).toEqual([[1.2], [0.8]]);
+        expect(press(probeSurface(), 'Minus', { key: '-' })).toEqual([expect.objectContaining({ newViewport: expect.objectContaining({ zoom: 0.8 }) })]);
+    });
+
+    it('do nothing where it has no zoom, and a factor that is none is not handed on', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        press(probeSurface({ ownView }), 'Minus', { key: '-' });
+        const probe = probeSurface({ ownView: keyed });
+        for (const factor of [0, -1, NaN]) {
+            probe.host.zoomOwnView(factor);
+        }
+        expect(probe.told('zoom')).toEqual([]);
+        expect(warn).not.toHaveBeenCalled();
+        warn.mockRestore();
+    });
+
+    it('and Center, asked for by a key or the command, is its center, the free area handed over; not one of an element', () => {
+        const probe = probeSurface({ ownView: keyed });
+        const center = (ids: string[], on = probe) => run(new SurfaceAwareCenterCommand(CenterAction.create(ids, { animate: false }) as never), on);
+        center([]);
+        center(['node']);
+        expect(probe.told('center')).toEqual([[{ x: 0, y: 0, width: 800, height: 600 }]]);
+        expect(() => center([], probeSurface({ ownView }))).not.toThrow();
     });
 });
 
