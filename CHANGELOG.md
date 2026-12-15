@@ -518,6 +518,15 @@ platform API version.
   date: the build is `dialogramBuild` and `singleCopy` of `@dialogram/build`,
   the package has an `exports` map, the page needs one element with the
   client id, and its examples pass a strict type check.
+- **The packages are at 0.13.0** on npm. Since 0.12.0 they have tables
+  along the bottom of the canvas and what a surface says of the whole drawing,
+  the keys that move a surface's own view, local versions of the packages
+  between two releases, a view queue and a state store among the flow
+  symbols, GLSP 2.9.0, the model of a chat's session in its picker, and the
+  undo of a producer's write that VS Code refused to copy into the editor. A
+  product that takes them raises its own `@eclipse-glsp` pins to 2.9.0 with
+  them and needs VS Code 1.90 or later (see GLSP 2.9.0 above). The platform
+  API stays at 0.9.0.
 - **The packages are at 0.12.0** on npm. Since 0.11.0 they have inputs of a
   run that depend on the file and the graph, rates of a layout for the nodes
   without an edge, runs of states that a producer keeps open, the fixes of the
