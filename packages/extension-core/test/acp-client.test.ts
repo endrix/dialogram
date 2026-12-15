@@ -896,6 +896,69 @@ describe('ACPClientService', () => {
     });
   });
 
+  // The agent says a session's model in its answer to session/new, and again
+  // in a `config_option_update`, at a turn or whenever it changes.
+  describe('the model the agent reports during a session', () => {
+    const report = (update: any) => {
+      const handler = vi.mocked(ClientSideConnection).mock.calls[0][0] as any;
+      return handler({}).sessionUpdate({ sessionId: 'test-session-123', update });
+    };
+    const modelUpdate = (model: string) => ({
+      sessionUpdate: 'config_option_update',
+      configOptions: [{ id: 'model', category: 'model', type: 'select', currentValue: model, options: [] }],
+    });
+
+    beforeEach(async () => {
+      await client.start('/test/workspace');
+      await client.createSession('/test/workspace', 'Test Session');
+    });
+
+    it('is the session\'s from then on, and is told once', async () => {
+      expect(client.getSessionModel('test-session-123')).toBe('provider-1');
+      const told = vi.fn();
+      client.on('providerChanged', told);
+
+      await report(modelUpdate('local/small'));
+      await report(modelUpdate('local/small'));
+
+      expect(client.getSessionModel('test-session-123')).toBe('local/small');
+      expect(told).toHaveBeenCalledTimes(1);
+      expect(told).toHaveBeenCalledWith({ sessionId: 'test-session-123', provider: 'local/small' });
+    });
+
+    it('is told once when the agent\'s answer to a choice names the model chosen', async () => {
+      const told = vi.fn();
+      client.on('providerChanged', told);
+      mockConnection.setSessionConfigOption.mockResolvedValueOnce({ configOptions: modelUpdate('provider-2').configOptions });
+
+      await client.setProvider('test-session-123', 'provider-2');
+
+      expect(told.mock.calls).toEqual([[{ sessionId: 'test-session-123', provider: 'provider-2' }]]);
+    });
+
+    it('is not told for the session that only reads the agent\'s models', async () => {
+      client.forgetSessions();
+      const told = vi.fn();
+      client.on('providerChanged', told);
+
+      await client.warmUpModelCatalog();
+
+      expect(await client.listProviders()).toHaveLength(2);
+      expect(told).not.toHaveBeenCalled();
+    });
+
+    it('leaves the model as it was when an update names none', async () => {
+      const told = vi.fn();
+      client.on('providerChanged', told);
+
+      await report({ sessionUpdate: 'config_option_update', configOptions: [{ id: 'mode', category: 'mode', currentValue: 'plan', options: [] }] });
+      await report({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hi' } });
+
+      expect(client.getSessionModel('test-session-123')).toBe('provider-1');
+      expect(told).not.toHaveBeenCalled();
+    });
+  });
+
   describe('event handling', () => {
     beforeEach(async () => {
       await client.start('/test/workspace');

@@ -254,6 +254,12 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
   private timeline: TimelineItem[] = [];
   private sessions: SessionEntry[] = [];
   private models: ModelEntry[] = [];
+  /**
+   * The model the chat is on, as the host says it ('' while the agent has not
+   * said it). The picker shows it, or "Default model", and never the list's
+   * first entry in its place: a chat that runs on another model than the one
+   * shown may send its text where the reader thinks it does not go.
+   */
   private currentModel = '';
   /** True when the session is in a reverted state (shows the redo banner). */
   private reverted = false;
@@ -648,6 +654,8 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
         if (!data?.session?.id) this.restorePending();
         if (data?.session?.id) {
           this.currentSessionId = data.session.id;
+          // The model the agent said the chat is on; none said, none shown.
+          this.currentModel = typeof data.model === 'string' ? data.model : '';
           // A fresh session starts with an empty transcript — clear whatever the
           // previous session left on screen so its rows don't leak in. A brand-new
           // session has no history to replay, so drop the replay guard too, and
@@ -755,6 +763,8 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
         break;
 
       case 'chat.providerChanged':
+        // The model of another chat than the one shown (switched from since).
+        if (typeof data?.sessionId === 'string' && data.sessionId !== this.currentSessionId) break;
         if (data?.provider) {
           this.currentModel = data.provider;
           this.update();
@@ -968,9 +978,8 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
       this.currentMode = data.mode;
     }
     if (!this.isStreaming) this.turnMode = undefined;
-    if (typeof data.model === 'string' && data.model) {
-      this.currentModel = data.model;
-    }
+    // Not the model of the chat shown before: none known, none shown.
+    this.currentModel = typeof data.model === 'string' ? data.model : '';
     this.reverted = Boolean(data.reverted);
     // Ignore the session/load replay tail until the user drives a real turn.
     // A catch-up loads nothing in the agent: no replay follows it.
@@ -2503,11 +2512,12 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
                 if (value) this.switchProvider(value);
               }}
             >
-              ${this.models.length === 0
-                ? html`<vscode-option value="">Default model</vscode-option>`
-                : this.models.map(
-                    (m) => html`<vscode-option value=${m.id} ?selected=${m.id === this.currentModel}>${m.name}</vscode-option>`
-                  )}
+              ${this.models.some((m) => m.id === this.currentModel)
+                ? nothing
+                : html`<vscode-option value="" selected>${this.currentModel || 'Default model'}</vscode-option>`}
+              ${this.models.map(
+                (m) => html`<vscode-option value=${m.id} ?selected=${m.id === this.currentModel}>${m.name}</vscode-option>`
+              )}
             </vscode-single-select>
             <div class="chat-composer-spacer"></div>
             <button

@@ -5,9 +5,12 @@
  *
  * An edit stays undoable when its save changes the text (a final newline, a
  * format), and VS Code's own undo of it is saved and moves it in the
- * diagram's history. Somebody else's edit still makes undo refuse. All of it
- * in a host of one product and of three: each has a provider that hears VS
- * Code, and there is one record of the file.
+ * diagram's history. Somebody else's edit still makes undo refuse. So does an
+ * edit its producer writes on disk, alone or with other files, after the
+ * saves its undo and redo make change the text; a save somebody else makes
+ * of it makes undo refuse, and say so. All of it in a host of one product and
+ * of three: each has a provider that hears VS Code, and there is one record
+ * of the file.
  */
 import 'reflect-metadata';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,6 +21,7 @@ import * as path from 'node:path';
 import type { Command } from '@eclipse-glsp/server';
 import { CompoundCommandThatMayChangeNothing, WorkflowCommandStack } from '@dialogram/diagram-server/server/command-stack';
 import { ReversibleWorkspaceEditCommand } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
+import { ReversibleMultiWorkspaceEditCommand } from '@dialogram/diagram-server/operations/reversible-multi-workspace-edit-command';
 import { FakeTextEditor } from './fake-text-editor';
 
 vi.mock('@eclipse-glsp/vscode-integration', () => ({
@@ -29,6 +33,8 @@ const { WorkflowEditorProvider } = await import('../src/extension/diagram/diagra
 
 const finalNewline = (text: string): string => (text.endsWith('\n') ? text : `${text}\n`);
 const REFUSED = "Cannot undo 'Add' because the document changed outside the diagram.";
+/** The same, said by an edit of several files. */
+const REFUSED_FILES = "Cannot undo 'Add' because a document changed outside the diagram.";
 
 let dir: string;
 let editor: FakeTextEditor;
@@ -87,19 +93,61 @@ function add(line: string, first?: () => unknown): ReversibleWorkspaceEditComman
     });
 }
 
-/** An edit its producer writes on disk: the file becomes `text`. */
-function produce(text: string, afterApply?: () => Promise<void>): ReversibleWorkspaceEditCommand {
+/** An edit its producer writes on disk: the file becomes `text`. With `readAtOnce`, the document reads it before the edit is over. */
+function produce(text: string, afterApply?: () => Promise<void>, readAtOnce = false): ReversibleWorkspaceEditCommand {
     const command: any = new ReversibleWorkspaceEditCommand({
         label: 'Add',
         uri: editor.uri,
         computeEdits: async () => {
             writeFileSync(editor.file, text);
+            if (readAtOnce) {
+                editor.readAgain();
+            }
             command._sourceAfterText = text;
             return [new vscode.TextEdit(new vscode.Range(0, 0, 0, 0), '')];
         },
         afterApply
     });
     return command;
+}
+
+/** The same, told as an edit of several files, as a product's producer writes one. */
+function produceFiles(text: string, readAtOnce = false): ReversibleMultiWorkspaceEditCommand {
+    let snapshots: Array<{ uri: vscode.Uri; beforeText: string; afterText: string }> = [];
+    return new ReversibleMultiWorkspaceEditCommand({
+        label: 'Add',
+        outOfBandSnapshots: () => snapshots,
+        computeEdits: async () => {
+            const beforeText = editor.onDisk;
+            writeFileSync(editor.file, text);
+            if (readAtOnce) {
+                editor.readAgain();
+            }
+            snapshots = [{ uri: editor.uri, beforeText, afterText: text }];
+            return [{ uri: editor.uri, edits: [new vscode.TextEdit(new vscode.Range(0, 0, 0, 0), '')] }];
+        }
+    });
+}
+
+/** The product's edit as an edit of several files, made in the editor: `line` after the last line. */
+function addFiles(line: string): ReversibleMultiWorkspaceEditCommand {
+    return new ReversibleMultiWorkspaceEditCommand({
+        label: 'Add',
+        computeEdits: async () => {
+            const lines = editor.document.getText().split('\n');
+            const last = lines.length - 1;
+            const end = lines[last].length;
+            return [{ uri: editor.uri, edits: [new vscode.TextEdit(new vscode.Range(last, end, last, end), lines[last] === '' ? `${line}\n` : `\n${line}`)] }];
+        }
+    });
+}
+
+/** Somebody else's edit of the file, applied with the diagram active (another command, an extension): the text becomes `to`. */
+async function othersEdit(to: string): Promise<void> {
+    const edit = new vscode.WorkspaceEdit();
+    const lines = editor.document.getText().split('\n');
+    edit.set(editor.uri, [new vscode.TextEdit(new vscode.Range(0, 0, lines.length - 1, lines[lines.length - 1].length), to)]);
+    await vscode.workspace.applyEdit(edit);
 }
 
 const texts = (): [string, string] => [editor.document.getText(), editor.onDisk];
@@ -521,7 +569,7 @@ describe.each([1, 3])('in a host of %i', count => {
     });
 
     describe('an edit its producer wrote on disk', () => {
-        it('is as it was: undone and saved by the diagram, and VS Code\'s own undo left to the reader', async () => {
+        it('is undone and saved by the diagram, and VS Code\'s own undo left to the reader', async () => {
             open('a\n', finalNewline);
             const stack = history();
             await stack.execute(produce('a\n1'));
@@ -533,11 +581,90 @@ describe.each([1, 3])('in a host of %i', count => {
             editor.menuRedo();
             await stack.undo();
             expect(texts()).toEqual(['a\n', 'a\n']);
-            // The redo is saved with a final newline, which this way does not know of.
+            // The redo is saved with a final newline, which undo knows of.
             await stack.redo();
             expect(editor.onDisk).toBe('a\n1\n');
             await stack.undo();
+            expect(texts()).toEqual(['a\n', 'a\n']);
+            expect(editor.warnings).toEqual([]);
+        });
+
+        it.each([['alone', produce], ['with others', produceFiles]] as const)(
+            'is undone, and redone and undone again, after the saves of its undo and redo add a final newline: %s', async (_how, made) => {
+                open('a', finalNewline);
+                const stack = history();
+                await stack.execute(made('a\n1'));
+                editor.readAgain();
+                await stack.undo();
+                expect(texts()).toEqual(['a\n', 'a\n']);
+                await stack.redo();
+                expect(texts()).toEqual(['a\n1\n', 'a\n1\n']);
+                await stack.undo();
+                expect(texts()).toEqual(['a\n', 'a\n']);
+                expect(editor.warnings).toEqual([]);
+            });
+
+        const format = (text: string): string => text.replace(/^(\d+)$/gm, '    $1');
+        it.each([
+            ['adds a final newline', 'alone', 'a', finalNewline, 'a\n1', 'a\n1\n'],
+            ['adds a final newline', 'with others', 'a', finalNewline, 'a\n1', 'a\n1\n'],
+            ['formats it', 'alone', 'a\n', format, 'a\n1\n', 'a\n    1\n'],
+            ['formats it', 'with others', 'a\n', format, 'a\n1\n', 'a\n    1\n']
+        ] as const)('is not undone after a save somebody else makes, which %s, and says so: %s', async (_what, how, start, onSave, wrote, saved) => {
+            open(start, onSave);
+            const stack = history();
+            await stack.execute(how === 'alone' ? produce(wrote) : produceFiles(wrote));
+            editor.readAgain();
+            await editor.saveAnyway();
+            expect(editor.onDisk).toBe(saved);
+            await stack.undo();
+            expect(texts()).toEqual([saved, saved]);
+            expect(editor.warnings).toEqual([how === 'alone' ? REFUSED : REFUSED_FILES]);
+        });
+
+        it('is not undone over an edit somebody made after its redo\'s save, and says so', async () => {
+            open('a', finalNewline);
+            const stack = history();
+            await stack.execute(produce('a\n1'));
+            editor.readAgain();
+            await stack.undo();
+            await stack.redo();
+            editor.type('a\n1\nmine\n');
+            await stack.undo();
+            expect(texts()).toEqual(['a\n1\nmine\n', 'a\n1\n']);
             expect(editor.warnings).toEqual([REFUSED]);
+        });
+
+        it('is not undone after a save made in a text editor of the file, whose changes are the reader\'s, and says so', async () => {
+            open('a', finalNewline);
+            const stack = history();
+            await stack.execute(produce('a\n1'));
+            editor.readAgain();
+            const window = vscode.window as { activeTextEditor: unknown };
+            window.activeTextEditor = { document: editor.document };
+            await editor.saveAnyway();
+            window.activeTextEditor = undefined;
+            await stack.undo();
+            expect(texts()).toEqual(['a\n1\n', 'a\n1\n']);
+            expect(editor.warnings).toEqual([REFUSED]);
+        });
+
+        // What a save made of a text is kept by file, whoever saved: a save that makes the same of the same text again is the edit's.
+        it('is undone after a save from a text editor that changed its text as a save of that very text was seen to before', async () => {
+            open('a', finalNewline);
+            const stack = history();
+            await stack.execute(add('1'));
+            await stack.undo();
+            expect(texts()).toEqual(['a\n', 'a\n']);
+            await stack.execute(produce('a\n1'));
+            editor.readAgain();
+            const window = vscode.window as { activeTextEditor: unknown };
+            window.activeTextEditor = { document: editor.document };
+            await editor.saveAnyway();
+            window.activeTextEditor = undefined;
+            await stack.undo();
+            expect(texts()).toEqual(['a\n', 'a\n']);
+            expect(editor.warnings).toEqual([]);
         });
 
         it('is not undone with the diagram\'s edit below it, when its product stamps the file and saves', async () => {
@@ -555,6 +682,127 @@ describe.each([1, 3])('in a host of %i', count => {
             expect(texts()).toEqual(['a\n1\n2\nstamp\n', 'a\n1\n2\nstamp\n']);
             expect(editor.warnings).toEqual([REFUSED]);
         });
+
+        it('is undone with what its product stamps on it and saves, when the document read the file before the edit was over', async () => {
+            open('a\n');
+            const stack = history();
+            let stamped = false;
+            await stack.execute(produce('a\n1\n', async () => {
+                if (stamped) {
+                    return;
+                }
+                stamped = true;
+                const stamp = new vscode.WorkspaceEdit();
+                stamp.set(editor.uri, [new vscode.TextEdit(new vscode.Range(2, 0, 2, 0), 'stamp\n')]);
+                await vscode.workspace.applyEdit(stamp);
+                await editor.document.save();
+            }, true));
+            expect(editor.onDisk).toBe('a\n1\nstamp\n');
+            await stack.undo();
+            expect(texts()).toEqual(['a\n', 'a\n']);
+            expect(editor.warnings).toEqual([]);
+        });
+    });
+
+    describe('an edit its producer wrote on disk, then somebody else\'s and a save', () => {
+        it.each([['alone', produce, REFUSED], ['with others', produceFiles, REFUSED_FILES]] as const)(
+            'is not undone over an edit applied after it, and says so: %s', async (_how, made, refusal) => {
+                open('a\n');
+                const stack = history();
+                await stack.execute(made('a\n1\n'));
+                editor.readAgain();
+                await othersEdit('a\n1\nrenamed\n');
+                await editor.document.save();
+                await stack.undo();
+                expect(texts()).toEqual(['a\n1\nrenamed\n', 'a\n1\nrenamed\n']);
+                expect(editor.warnings).toEqual([refusal]);
+            });
+
+        it('is not undone over what another program wrote, saved from a text editor with no change, and says so', async () => {
+            open('a\n');
+            const stack = history();
+            await stack.execute(produce('a\n1\n'));
+            editor.readAgain();
+            writeFileSync(editor.file, 'a\n1\nagent\n');
+            editor.readAgain();
+            const window = vscode.window as { activeTextEditor: unknown };
+            window.activeTextEditor = { document: editor.document };
+            await editor.saveAnyway();
+            window.activeTextEditor = undefined;
+            await stack.undo();
+            expect(texts()).toEqual(['a\n1\nagent\n', 'a\n1\nagent\n']);
+            expect(editor.warnings).toEqual([REFUSED]);
+        });
+
+        it.each([['written on disk', "Cannot redo 'Add' because the document changed outside the diagram."],
+            ['made in the editor, of several files', "Cannot redo 'Add' because a document changed outside the diagram."]] as const)(
+            'is not redone over an edit applied after its undo and a save, and says so: %s', async (how, refusal) => {
+                open('a\n');
+                const stack = history();
+                if (how === 'written on disk') {
+                    await stack.execute(produce('a\n1\n'));
+                    editor.readAgain();
+                } else {
+                    await stack.execute(addFiles('1'));
+                    await editor.document.save();
+                }
+                await stack.undo();
+                expect(texts()).toEqual(['a\n', 'a\n']);
+                await othersEdit('a\nrenamed\n');
+                await editor.document.save();
+                await stack.redo();
+                expect(texts()).toEqual(['a\nrenamed\n', 'a\nrenamed\n']);
+                expect(editor.warnings).toEqual([refusal]);
+            });
+    });
+
+    // VS Code refuses an edit made for a version of the document its editor
+    // has left, as when it read again what the producer wrote before the edit
+    // applied after the write reached it.
+    describe('an edit its producer wrote, whose edit applied after VS Code refuses', () => {
+        it.each([
+            ['alone', 'read the file first', true], ['alone', 'not read it yet', false],
+            ['with others', 'read the file first', true], ['with others', 'not read it yet', false]
+        ] as const)('is undone and redone from the file: %s, the editor having %s', async (how, _when, readAtOnce) => {
+            open('a\n');
+            const stack = history();
+            editor.refuseNext = true;
+            await stack.execute(how === 'alone' ? produce('a\n1\n', undefined, readAtOnce) : produceFiles('a\n1\n', readAtOnce));
+            expect(editor.onDisk).toBe('a\n1\n');
+            await stack.undo();
+            expect(editor.onDisk).toBe('a\n');
+            editor.readAgain();
+            await stack.redo();
+            expect(editor.onDisk).toBe('a\n1\n');
+            expect(editor.warnings).toEqual([]);
+        });
+
+        it.each([['alone', REFUSED], ['with others', REFUSED_FILES]] as const)(
+            'is not undone over what another program wrote since, and says so: %s', async (how, refusal) => {
+                open('a\n');
+                const stack = history();
+                editor.refuseNext = true;
+                await stack.execute(how === 'alone' ? produce('a\n1\n', undefined, true) : produceFiles('a\n1\n', true));
+                writeFileSync(editor.file, 'a\n1\nagent\n');
+                editor.readAgain();
+                await stack.undo();
+                expect(texts()).toEqual(['a\n1\nagent\n', 'a\n1\nagent\n']);
+                expect(editor.warnings).toEqual([refusal]);
+            });
+    });
+
+    describe('an undo VS Code refuses, of an edit its producer wrote', () => {
+        it.each([['alone', produce], ['with others', produceFiles]] as const)('is said, and stays the edit to undo: %s', async (_how, made) => {
+            open('a\n');
+            const stack = history();
+            await stack.execute(made('a\n1\n'));
+            editor.readAgain();
+            editor.refuseNext = true;
+            await stack.undo();
+            expect(texts()).toEqual(['a\n1\n', 'a\n1\n']);
+            expect(editor.warnings).toEqual(["Cannot undo 'Add': VS Code refused the edit."]);
+            expect(undoes(stack)).toEqual([true, false]);
+        });
     });
 
     describe('an edit VS Code refuses', () => {
@@ -568,6 +816,26 @@ describe.each([1, 3])('in a host of %i', count => {
             await stack.undo();
             expect(editor.onDisk).toBe('a\n');
             expect(editor.warnings).toHaveLength(1);
+        });
+
+        it.each([
+            ['refused', "Cannot undo 'Add': VS Code refused the edit when it was made."],
+            ['named with no edit', "Cannot undo 'Add': what it changed is not known."]
+        ] as const)('of several files, kept, says so when undo is asked, and stays the edit to undo: %s', async (how, said) => {
+            open('a\n');
+            const stack = history();
+            await stack.execute(add('1'));
+            const several = addFiles('2');
+            if (how === 'refused') {
+                editor.refuseNext = true;
+            } else {
+                (several as any).options.computeEdits = async () => [{ uri: editor.uri, edits: [] }];
+            }
+            await stack.execute(several);
+            await stack.undo();
+            expect(editor.warnings).toEqual([said]);
+            expect(texts()).toEqual(['a\n1\n', 'a\n1\n']);
+            expect(undoes(stack)).toEqual([true, false]);
         });
     });
 

@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import type { CommandInTheEditor, CommandThatMayChangeNothing, CommandThatMayRefuse, WorkflowCommandStack } from '../server/command-stack';
 import type { CommandThatWritesOutOfBand, OutOfBandWrite } from '../server/out-of-band-writes';
-import { applyInTheEditor, readsAsLeft, whileSaving } from './edits-in-the-editor';
+import { applyInTheEditor, outOfBandText, readsAsLeft, whileSaving } from './edits-in-the-editor';
 import { fileTheCopyLags, forTheEditor, messageOf, sameOnDisk, textOnDisk, writeOnDisk } from './file-on-disk';
 
 /**
@@ -95,13 +95,14 @@ export class ReversibleWorkspaceEditCommand implements CommandThatMayChangeNothi
             this.beforeText = found.getText();
         }
         const applied = await this.apply(found, workspaceEdit);
-        if (!applied) {
+        // What a producer wrote is made whatever VS Code does with the edit
+        // applied after it, which it refuses where the editor read the file
+        // again first: it is undone from the file, the copy catching up.
+        if (!applied && this.inTheEditor) {
             this.beforeText = undefined;
             this.afterText = undefined;
-            if (this.inTheEditor) {
-                this.unchanged = true;
-                void vscode.window.showWarningMessage(`Cannot do '${this.options.label}': VS Code refused the edit.`);
-            }
+            this.unchanged = true;
+            void vscode.window.showWarningMessage(`Cannot do '${this.options.label}': VS Code refused the edit.`);
             return;
         }
 
@@ -128,6 +129,10 @@ export class ReversibleWorkspaceEditCommand implements CommandThatMayChangeNothi
             // is read: the handler's own may be the editor's, which lags
             // what was last written out of band.
             this.unchanged = overrideBefore === overrideAfter;
+            // What a save then makes of the text, undo knows (edits-in-the-editor.ts).
+            if (!this.unchanged) {
+                outOfBandText(found, overrideAfter, this);
+            }
         }
 
         await whileSaving(found, () => this.options.afterApply?.('execute'), this);
@@ -187,9 +192,13 @@ export class ReversibleWorkspaceEditCommand implements CommandThatMayChangeNothi
         } else {
             const workspaceEdit = new vscode.WorkspaceEdit();
             workspaceEdit.set(uri, [new vscode.TextEdit(fullDocumentRange(doc), forTheEditor(to))]);
+            if (!this.inTheEditor) {
+                outOfBandText(doc, to, this);
+            }
             const applied = await this.apply(doc, workspaceEdit);
             if (!applied) {
                 this.refusedLast = true;
+                void vscode.window.showWarningMessage(`Cannot ${phase} '${this.options.label}': VS Code refused the edit.`);
                 return;
             }
             await whileSaving(doc, () => this.persist(doc), this);

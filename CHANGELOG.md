@@ -668,6 +668,30 @@ platform API version.
 
 ### Fixed
 
+- **The chat's model picker names the model the chat is on.** Told none, it
+  showed the first model of the agent's list: a chat on a local model read as
+  a hosted one. It shows now the model the agent names for the chat, in its
+  answer to `session/new`, `session/load` or a change of option, or in a
+  `config_option_update` (`chat.sessionCreated` and `chat.providerChanged`
+  carry it), and "Default model" while it has named none. Choosing a model
+  works as before.
+- **An edit its producer writes on disk stays undoable after the saves of its
+  undo and redo change the text**, with `ReversibleWorkspaceEditCommand` and
+  `ReversibleMultiWorkspaceEditCommand`, as for an edit made in the editor
+  (below): what such a save adds (a final newline, a format) no longer makes
+  the next redo or undo refuse. After a save that changed the text in a way
+  no save of the edit's own text was seen to, a text editor's say, undo
+  still refuses, and says so.
+- **An edit its producer writes on disk keeps its undo when VS Code refuses
+  the edit applied after the write**, as it does when the editor has read the
+  file again first: the edit is undone and redone from the file. Its undo did
+  nothing, in silence; with somebody's text in the file since, it refuses,
+  and says so.
+- **An undo or redo that cannot be made says so.** One VS Code refuses to
+  apply ("Cannot undo '…': VS Code refused the edit."), and the undo of a
+  several-file edit, none written by its producer, that VS Code refused when
+  it was made, or that named files with no edit: each did nothing in silence. Such a several-file edit stays the
+  edit to undo, and the edits below it out of undo's reach, as before.
 - **A profile command with one of GLSP's own ids is refused at once.** GLSP
   registers `<key>.fit`, `.center`, `.layout`, `.selectAll` and
   `.exportAsSVG` for a profile's diagrams, so a profile whose `commands`

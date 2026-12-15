@@ -50,6 +50,11 @@ interface TerminalState {
   >;
 }
 
+/** The `model` option of an ACP `configOptions` array, if it has one. */
+function modelOptionOf(configOptions: any[]): any {
+  return configOptions.find((o) => o?.id === "model" || o?.category === "model");
+}
+
 /** Reject a promise after `ms` with an actionable message (used to guard ACP
  *  calls that can hang forever when an attached MCP server misbehaves). */
 function withTimeout<T>(
@@ -610,7 +615,8 @@ export class ACPClientService extends EventEmitter {
    * (as returned by session/new and session/set_config_option). Also refreshes
    * the cached model catalog, when the reply came from the agent still
    * connected (`from`): one from an agent stopped since would put its models
-   * in front of the next. Tolerant of missing/empty input.
+   * in front of the next. A model of the session that changes is told
+   * (`providerChanged`). Tolerant of missing/empty input.
    */
   private applyConfigOptions(
     from: ClientSideConnection,
@@ -637,12 +643,10 @@ export class ACPClientService extends EventEmitter {
       }
     }
 
-    const modelOption = configOptions.find(
-      (o) => o?.id === "model" || o?.category === "model",
-    );
+    const modelOption = modelOptionOf(configOptions);
     if (modelOption) {
       if (typeof modelOption.currentValue === "string") {
-        session.model = modelOption.currentValue;
+        this.noteModel(session, modelOption.currentValue);
       }
       const options: ModelOption[] = (modelOption.options || [])
         .filter((o: any) => typeof o?.value === "string")
@@ -1188,6 +1192,29 @@ export class ACPClientService extends EventEmitter {
     }
   }
 
+  /**
+   * The model a session is on, as the agent reports it during the session
+   * (`config_option_update`, at a turn or whenever it changes): kept, and
+   * told (`providerChanged`) when it is news. An update that names no model
+   * leaves the session's as it was.
+   */
+  private noteReportedModel(notification: SessionNotification): void {
+    const update: any = (notification as any)?.update;
+    if (update?.sessionUpdate !== "config_option_update" || !Array.isArray(update.configOptions)) return;
+    const session = this.sessions.get((notification as any).sessionId);
+    const model = modelOptionOf(update.configOptions)?.currentValue;
+    if (session && typeof model === "string" && model) this.noteModel(session, model);
+  }
+
+  /** `session` is on `model`, as the agent said: told when it changed, for a session held here (not a probe of the catalog). */
+  private noteModel(session: SessionInfo, model: string): void {
+    if (model === session.model) return;
+    session.model = model;
+    if (model && this.sessions.get(session.id) === session) {
+      this.emit("providerChanged", { sessionId: session.id, provider: model });
+    }
+  }
+
   /** Upsert a tool-call part (by id) into the in-flight turn's part structure. */
   private recordTurnToolPart(sessionId: string, update: any): void {
     const id = String(
@@ -1288,7 +1315,10 @@ export class ACPClientService extends EventEmitter {
   }
 
   /**
-   * Currently selected model id for a session, if known.
+   * Currently selected model id for a session, if known: as the agent said
+   * it (its `model` config option, in its answer to session/new, session/load
+   * or a change of option, or in a `config_option_update`), or as chosen
+   * since. None for an agent that has not said it.
    */
   getSessionModel(sessionId: string): string | undefined {
     return this.sessions.get(sessionId)?.model;
@@ -1314,11 +1344,14 @@ export class ACPClientService extends EventEmitter {
       configId: "model",
       value: providerId,
     });
+    const was = session.model;
     this.applyConfigOptions(connection, session, (response as any)?.configOptions);
+    // Told already where the agent's answer named the model chosen.
+    const told = session.model !== was && session.model === providerId;
 
     session.provider = providerId;
     session.model = providerId;
-    this.emit("providerChanged", { sessionId, provider: providerId });
+    if (!told) this.emit("providerChanged", { sessionId, provider: providerId });
   }
 
   /**
@@ -1396,6 +1429,7 @@ export class ACPClientService extends EventEmitter {
     return {
       sessionUpdate: async (notification: SessionNotification) => {
         this.accumulateTurnText(notification);
+        this.noteReportedModel(notification);
         this.emit("sessionUpdate", notification);
       },
 
