@@ -20,7 +20,7 @@
     top: auto;
     right: auto;
     left: 12px;
-    bottom: calc(var(--workflow-wf-nav-height, 0px) + 44px);
+    bottom: calc(var(--workflow-wf-nav-height, 0px) + 44px + var(--workflow-tables-room, 0px));
     z-index: 1001;
     display: flex;
     align-items: flex-start;

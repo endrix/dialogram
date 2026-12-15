@@ -86,6 +86,12 @@ export function changedArgs(
     return { argUpdates, argRemovals };
 }
 
+/** A section of a surface's in the page. */
+interface DrawnSection {
+    readonly title: string;
+    readonly element: HTMLElement;
+}
+
 /** A surface's rows by what they are of, its field or its label, so a row that comes or goes moves no other. */
 function rowKeys(rows: readonly SurfaceRow[]): (row: SurfaceRow) => string {
     const seen = new Map<string, number>();
@@ -233,14 +239,22 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         }
         if (this.surfaceHost) {
             this.surfaceHost.onSelectionChanged((selection, cause) => this.surfaceSelectionChanged(selection, cause));
-            document.addEventListener(SURFACE_MOUNTED_EVENT, () => this.showViewWhileNothingShown());
+            this.surfaceHost.onOverviewChanged(() => this.overviewChanged());
+            document.addEventListener(SURFACE_MOUNTED_EVENT, () => {
+                // The view may have been drawn before the surface could say anything of it.
+                if (!this.showViewWhileNothingShown()) {
+                    this.overviewChanged();
+                }
+            });
         }
     }
 
     /** Whether the panel shows the surface's selection (`showSurfaceSelection`). */
     private showingSurface = false;
     /** The surface's selection as it was last drawn, and its sections in the page. */
-    private drawnSurface: { selection: SurfaceSelection; sections: Array<{ title: string; element: HTMLElement }> } | undefined;
+    private drawnSurface: { selection: SurfaceSelection; sections: DrawnSection[] } | undefined;
+    /** What the surface says of the whole it draws, in the page while the panel shows the view. */
+    private drawnOverview: DrawnSection[] = [];
     /** The fields of that selection, where the surface has some to edit. */
     private readonly surfaceFields = new SurfaceFields(
         async (ids, field, value) => this.surfaceHost?.commitField(ids, field, value),
@@ -307,11 +321,12 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
     /**
      * Whether the panel shows `root`'s own facts while nothing is selected:
      * the product asks (`clientBehavior.viewFactsWhileNothingSelected`) and
-     * the view states some (`graph.meta.facts`, on the root as `wf:facts`).
+     * the view states some (`graph.meta.facts`, on the root as `wf:facts`),
+     * or its surface says something of the whole (`DiagramSurface.overview`).
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     protected showsViewFacts(root: any): boolean {
-        return clientBehavior().viewFactsWhileNothingSelected === true
+        return this.surfaceHost?.hasOverview() === true || clientBehavior().viewFactsWhileNothingSelected === true
             && this.normalizeFacts(root?.args?.[WorkflowDiagramMetadata.FACTS]).length > 0;
     }
 
@@ -396,10 +411,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
     private drawSurfaceSelection(content: HTMLElement, selection: SurfaceSelection): void {
         this.typedNotCommitted = this.surfaceFields.holdTyped();
         const editable = this.surfaceHost?.commitsFields() === true;
-        const row = (label: string, value: SurfaceValue) => html`<div class="pp-arow">
-            <span class="pp-akey">${label}</span>
-            <span class="pp-aval pp-aval-wrap">${this.surfaceValue(value)}</span>
-        </div>`;
+        const row = (label: string, value: SurfaceValue) => this.surfaceRow(label, value);
         // Where it is written, as a node's Opens row: an `href`, so the panel's
         // own link handling opens the file at the line.
         const source = selection.source;
@@ -431,8 +443,27 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                 collapsed: section.collapsed
             }))
         ];
-        // A section that is there already is drawn into, and stays where it is.
-        const before = [...(this.drawnSurface?.sections ?? [])];
+        this.drawnSurface = { selection, sections: this.drawSections(content, wanted, this.drawnSurface?.sections ?? []) };
+    }
+
+    private surfaceRow(label: string, value: SurfaceValue): TemplateResult {
+        return html`<div class="pp-arow">
+            <span class="pp-akey">${label}</span>
+            <span class="pp-aval pp-aval-wrap">${this.surfaceValue(value)}</span>
+        </div>`;
+    }
+
+    /**
+     * Draw a surface's sections, the last of `content`, where `had` are there
+     * now: one that is there already is drawn into, so it stays where it is
+     * and as open as the reader has it.
+     */
+    private drawSections(
+        content: HTMLElement,
+        wanted: ReadonlyArray<{ title: string; body: TemplateResult; extraClass?: string; collapsed?: boolean }>,
+        had: readonly DrawnSection[]
+    ): DrawnSection[] {
+        const before = [...had];
         const sections = wanted.map(({ title, ...section }) => {
             const at = before.findIndex(each => each.title === title);
             if (at < 0) {
@@ -443,12 +474,32 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             return kept;
         });
         before.forEach(({ element }) => element.remove());
+        const first = content.children.length - (had.length - before.length);
         sections.forEach(({ element }, i) => {
-            if (content.children[i] !== element) {
-                content.insertBefore(element, content.children[i] ?? null);
+            if (content.children[first + i] !== element) {
+                content.insertBefore(element, content.children[first + i] ?? null);
             }
         });
-        this.drawnSurface = { selection, sections };
+        return sections;
+    }
+
+    /** What the surface says of the whole it draws (`DiagramSurface.overview`), after the view's own sections. */
+    private drawOverview(content: HTMLElement): void {
+        this.drawnOverview = this.drawSections(content, (this.surfaceHost?.overview() ?? []).map(section => ({
+            title: section.title,
+            body: html`${repeat(section.rows, rowKeys(section.rows), r => this.surfaceRow(r.label, r.value))}${section.more
+                ? html`<div class="pp-surface-more">and ${section.more} more</div>`
+                : nothing}`,
+            collapsed: section.collapsed
+        })), this.drawnOverview);
+    }
+
+    /** The surface says something else of the whole: drawn where the panel shows the view, and with the next draw of it elsewhere. */
+    private overviewChanged(): void {
+        const content = document.getElementById('property-content');
+        if (content && this.shown && this.shown.id === undefined && !this.showingSurface) {
+            this.drawOverview(content);
+        }
     }
 
     private surfaceValue(value: SurfaceValue): TemplateResult | string {
@@ -768,6 +819,8 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             }
 
             this.updateContentForNetwork(root, content);
+            this.drawnOverview = [];
+            this.drawOverview(content);
         }
     }
 

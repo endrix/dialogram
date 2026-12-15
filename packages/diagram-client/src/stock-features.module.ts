@@ -32,6 +32,7 @@ import {
 } from './status-source-menu';
 import { HierarchyOutlinePanel } from './hierarchy-outline';
 import { NodeListOutlinePanel } from './node-list-outline';
+import { TablesPanel } from './tables-panel';
 import { FocusAfterLoadService, RevealNodeActionHandler } from './focus-after-load';
 import { ReadOnlyViewMarker } from './read-only-view';
 import { NodeActionActionHandler } from './node-actions';
@@ -86,6 +87,9 @@ export const workflowFeaturesModule = new ContainerModule((bind, unbind, isBound
     // the hierarchy (a workflow's viewers), when the product names one.
     bind(NodeListOutlinePanel).toSelf().inSingletonScope();
     bind(TYPES.IGModelRootListener).toService(NodeListOutlinePanel);
+    // The tables along the bottom, where the product binds some (diagram-tables.ts).
+    bind(TablesPanel).toSelf().inSingletonScope();
+    bind(TYPES.IGModelRootListener).toService(TablesPanel);
 
     // Selects a node once the view it is in has loaded ("Go to Error").
     bind(FocusAfterLoadService).toSelf().inSingletonScope();

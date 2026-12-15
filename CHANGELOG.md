@@ -8,6 +8,22 @@ platform API version.
 
 ### Added
 
+- **Tables** (`DiagramTables`): lists of what a diagram is about, in a panel
+  along the bottom of the canvas, with a button in the floating stack under
+  the chat's and the key `T`. The product says what the rows are; the
+  platform has the tabs, the order by a column, the filter, the keys, the
+  export to CSV (`dialogram.table.extracted`, saved by
+  `answerDiagramExport`), and draws only the rows in view. A row picked is
+  told to the product, and the product marks the row of what is selected. A
+  product that binds none has no button and sees no change.
+- **A diagram surface says something of the whole it draws**
+  (`DiagramSurface.overview`, `context.overviewChanged`): sections in the
+  property panel while nothing is selected, with links that come back to
+  `followLink`.
+- **A diagram surface can draw under the palette**
+  (`context.freeArea({ underPalette: true })`), and is told what the palette
+  covers (`context.paletteArea`).
+
 - **A diagram surface can have a view of its own**
   (`DiagramSurface.ownView`), for a drawing the one viewport cannot show: two
   axes that zoom apart, several panes. It is handed the wheel, the drag of
@@ -418,6 +434,8 @@ platform API version.
 
 ### Changed
 
+- The button that switches between the workflows of a file is not shown where
+  the one on screen is all the file has.
 - **Every package has a README**, which its npm page shows: what it is for,
   the install command with its peer dependencies, an example that was built
   from the packed packages, its main exports and what to mind. The one of
