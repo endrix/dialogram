@@ -8,6 +8,31 @@ platform API version.
 
 ### Added
 
+- **Two more flow symbols**, which makes 47 kinds. A product that names
+  neither draws as before, and no drawing of the 45 kinds changes.
+  - `view-queue`, in the storage family: a queue its readers take from by
+    request. The token written comes in on the input edge. Each reader's
+    take request, then the ask of the view, come in on the side and end in
+    a dot. The view leaves on the side through a ring, under an eye at the
+    head of the queue. Each reader's tokens and the acknowledgment of its
+    take leave side by side on the output edge. The readers and the view
+    follow from the counts: `r` readers and a view (`v`, 0 or 1) make
+    `1 + r + v` operands and `2r + v` results, and other counts get no
+    spec. `slots` draws a cell a slot, three cells and the count past four,
+    and a dashed queue for 0, a view of the channel alone.
+  - `state-store`, in the memory family: the state of a unit, a square
+    register with its clock's notch. Each read port is an ask that comes in
+    on the side and ends in a dot, with its answer leaving beside it
+    through a ring. The write channels come in on the input edge and the
+    acknowledgment of each write port leaves on the output edge. `group`
+    is the number of read ports, the first operands, and the store gets no
+    spec without it or when the counts do not fit: as many write channels
+    as write ports or more, and none only when there is no write port.
+    `slots` is the number of fields, drawn in the register when there are
+    several.
+  - `FlowDepiction.slots` is a state store's fields too, and
+    `FlowDepiction.group` the read ports of a state store.
+
 - **Tables** (`DiagramTables`): lists of what a diagram is about, in a panel
   along the bottom of the canvas, with a button in the floating stack under
   the chat's and the key `T`. The product says what the rows are; the
