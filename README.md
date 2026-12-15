@@ -93,7 +93,7 @@ extension. Webview assets are served from Dialogram's own install directory.
 | [`packages/diagram-server`](packages/diagram-server/README.md) | GLSP server: graph building, edit-operation handling, ELK layout, layout persistence, execution-overlay plumbing, load-time performance breadcrumbs |
 | [`packages/diagram-client`](packages/diagram-client/README.md) | GLSP/Sprotty webview client — ships the stock diagram **and** is consumable as a library (`createDiagramContainer`, `DiagramWebviewChannel`). See its [README](packages/diagram-client/README.md) for the full consumer contract |
 | [`packages/extension-core`](packages/extension-core/README.md) | Profile-driven runtime: custom-editor activation, chat backend (ACP/opencode sessions, context injection, in-process MCP tools), run-event streaming. **`src/api.ts` is the public API contract** (future `@dialogram/api` package) |
-| [`packages/sidecar-toolkit`](packages/sidecar-toolkit/README.md) | Everything for *sidecar-backed* consumers: the CLI graph model source, the 16 edit-operation handlers, the run driver, Python navigation, and `createSidecarDiagramProfile` — the one-call profile assembler |
+| [`packages/sidecar-toolkit`](packages/sidecar-toolkit/README.md) | Everything for *sidecar-backed* consumers: the CLI graph model source, the 21 edit-operation handlers, the run driver, Python navigation, and `createSidecarDiagramProfile` — the one-call profile assembler |
 | [`packages/build`](packages/build/README.md) | `@dialogram/build`: what a product builds with. `dialogramBuild` (esbuild options with the decorator check), `singleCopy` (one copy of GLSP, inversify, reflect-metadata, sprotty and elkjs in a bundle) and `copyDialogramAssets` (the run-time files a product ships) |
 | `packages/extension` | The host extension shell: manifest, `activate()`, and the esbuild recipes for the two Node bundles and the webview assets |
 
@@ -268,10 +268,12 @@ decorators.
 ### 2. Build-time library (custom views and model source)
 
 For a consumer with **fully custom views and its own model source**. Instead
-of calling across the extension boundary, the consumer bundles
-`@dialogram/extension-core` into its *own* extension bundle (esbuild alias
-resolution to a Dialogram checkout) and calls `activateProfileRuntime`
-directly. This unlocks the fields that may never cross the extension API:
+of calling across the extension boundary, the consumer installs the
+`@dialogram` packages from npm, bundles `@dialogram/extension-core` into its
+*own* extension bundle and calls `activateProfileRuntime` directly. While it
+changes Dialogram too, its build reads the packages from a checkout instead
+(see [Changing Dialogram and a product together](#changing-dialogram-and-a-product-together)).
+This unlocks the fields that may never cross the extension API:
 
 - `serverDiagramModule` — a custom GLSP `DiagramModule` with the consumer's
   own server-side DI classes,
@@ -359,7 +361,7 @@ that the build of the first bundle marks external.
 | Group | Fields |
 | --- | --- |
 | Identity | `key`, `displayName`, `settingsNamespace`, `customEditorViewType`, `glspClientId`, `glspClientName`, `sourceExtensions` (which files this diagram is a view of) |
-| Commands | `commands` (21 consumer-owned command ids), `operationKinds` (port create/delete kind strings) |
+| Commands | `commands` (22 consumer-owned command ids, three of them deprecated and ignored), `operationKinds` (port create/delete kind strings) |
 | Model & edits | `modelSource` factory, `edits` (`'read-only'` or a strategy with operation modules), `serverModules`, `serverDiagramModule` (library mode only), `storageOptions`, `supportsElementCreation` (`false` empties the creation palette) |
 | Client | `clientBehavior` (neutral capability flags injected into the webview, and the product's words there: `kindLabels` for the kinds of a node, `run` for the Run and Stop icons), `clientAssets` (custom webview bundle — data only), `clientStylesheets` (the product's own stylesheets, served after the platform's — data only), `onWebviewMessage` (inbound message hook; its `ctx.revealRange(uri, range, { beside, preserveFocus })` opens a source over the diagram, or beside it) |
 | Features | `watch` (file globs, and `affects`: which open diagrams a changed file reloads), `onEditorOpened` / `onEditorClosed` (a file's first diagram editor opened, its last closed), `loadPhaseWords` (the product's words, or none, for the platform's loading steps), `navigation` (cross-file drill-down), `canOpenSource` (openability predicate), `sourceMarker` (whether a file's text is the product's, for its buttons), `editBackend` (chat mutation seam), `chat` (chat carry-overs), `runDriver` (factory receiving a `DiagramRunHost`), `statusSource` (node states from a report, shown on demand), `newSourceFile`, `viewOptions` (checkable groups of what a reader may show and hide, drawn in the palette; the reader's choices kept per file), `outline` (the rows of a `lazy` outline group, a page at a time: `page`, `locate`, `activate`) |
@@ -368,9 +370,8 @@ Everything optional degrades gracefully: no `chat` → no chat backend, no
 `runDriver` → no run/stop commands or live glow, no `clientAssets` → the
 stock webview bundle, no `sourceExtensions` → the platform filters by
 extension nowhere and words its "please open a source file" messages without
-naming one.
-stock webview bundle, no `supportsElementCreation` → the full creation
-palette, since a diagram that cannot be authored has to say so.
+naming one, no `supportsElementCreation` → the full creation palette, since a
+diagram that cannot be authored has to say so.
 
 `supportsElementCreation: false` is for a diagram that is a projection of a
 source artifact: the graph is generated by reading a file, so a creation tool
@@ -480,7 +481,8 @@ diagram edit becomes an operation sent to an external **sidecar CLI**
 (e.g. `wfpy-sidecar`, `calpy-sidecar` — libcst-based) that rewrites the file
 while preserving formatting. The wire protocol:
 
-- newline-delimited JSON over stdin/stdout,
+- one process per request: one JSON request on stdin, one JSON answer on
+  stdout,
 - requests `{ file, op: "<prefix>.<name>", args }`,
 - responses carry a `revision` content hash; mutations pass
   `expectedRevision` for optimistic concurrency,
@@ -538,9 +540,9 @@ the file needs.
 
 ## Development
 
-Requires Node 20 (volta-pinned). TypeScript strict, four-space indentation,
-single quotes, all packages ESM (`"type": "module"`; host bundles emitted as
-`.cjs`).
+Requires Node 22 (volta pins Node 22.23.1 and npm 10.9.8). TypeScript strict,
+four-space indentation, single quotes, all packages ESM (`"type": "module"`;
+host bundles emitted as `.cjs`).
 
 ```bash
 npm install
@@ -549,7 +551,7 @@ npm run watch              # incremental rebuild
 npm test                   # vitest suites: diagram-server, diagram-client, extension-core, sidecar-toolkit, build
 npm run test:consumer      # pack every package, bundle and load a product built from the tarballs (needs npm run build)
 node scripts/publish-packages.mjs --dry-run   # what a release would publish to npm
-npm run check:neutrality   # the three product-neutrality gates (CI gate)
+npm run check:neutrality   # the five product-neutrality gates (CI gate)
 npm run package            # vsce package → dialogram-<version>.vsix at repo root
 ```
 
@@ -568,6 +570,11 @@ headlessly.
 2. **Toolkit content** — no `wfpy|calpy|calLang` token in `sidecar-toolkit`
    sources; the toolkit is sidecar-generic, products inject their strings.
 3. **File names** — no product-derived file names in the core packages.
+4. **No VS Code MCP host** — no `vscode.lm` in any package's sources; agents
+   reach the diagram's MCP server over its loopback URL only.
+5. **No product source extension** — the core never decides from a literal
+   file extension whether a path is a product's source; it asks the profile's
+   `sourceExtensions`.
 
 If a change trips a gate, the fix is to move the product value into the
 consumer's profile input — never to extend the allow-list.

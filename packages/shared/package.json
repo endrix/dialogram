@@ -52,7 +52,6 @@
     },
     "dependencies": {},
     "peerDependencies": {
-        "@eclipse-glsp/protocol": "2.7.0",
-        "@eclipse-glsp/server": "2.7.0"
+        "@eclipse-glsp/server": "2.9.0"
     }
 }

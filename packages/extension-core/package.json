@@ -63,8 +63,8 @@
         "vscode-uri": "^3.0.8"
     },
     "peerDependencies": {
-        "@eclipse-glsp/protocol": "2.7.0",
-        "@eclipse-glsp/vscode-integration": "2.7.0",
+        "@eclipse-glsp/protocol": "2.9.0",
+        "@eclipse-glsp/vscode-integration": "2.9.0",
         "inversify": "^6.1.3",
         "reflect-metadata": "^0.2.2"
     },

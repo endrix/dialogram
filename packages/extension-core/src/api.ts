@@ -565,7 +565,7 @@ export interface ElkEngineRates {
 
 /**
  * v2 diagram profile — the complete activation contract at
- * `DIALOGRAM_API_VERSION` 0.3.0. It carries everything the platform needs to
+ * {@link DIALOGRAM_API_VERSION}. It carries everything the platform needs to
  * activate a diagram for one consumer; NO external-tool/product vocabulary appears
  * here. External-tool-backed consumers assemble one with the toolkit's profile
  * builder.

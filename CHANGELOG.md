@@ -477,6 +477,38 @@ platform API version.
 
 ### Changed
 
+- **GLSP 2.9.0** (2.7.0 before). Every `@eclipse-glsp` package the
+  packages ask for is at 2.9.0. sprotty stays at 1.4.0, inversify at
+  `^6.1.3` and reflect-metadata at `^0.2.2`, which is what GLSP 2.9.0 asks
+  for. elkjs stays at 0.10.0, the release the ELK server is built on: GLSP's
+  ELK layout module asks for `^0.11.1` since 2.8.0, and the `overrides` of
+  the root `package.json` keep it on 0.10.0, as they did for its `^0.10.1`.
+  The override of lodash is gone: GLSP no longer depends on lodash, and the
+  development tools that still do ask for a release that has the fixes.
+  `glsp-release.test.ts` holds the packages and the install to the one
+  release. A product raises its own pins of `@eclipse-glsp` packages to
+  2.9.0 with `@dialogram` 0.13.0, each of them, since npm refuses two
+  releases of a peer, and keeps its `elkjs` override at 0.10.0. A product
+  with code of its own on GLSP reads GLSP's changelog: a click without a
+  drag on one element of a selection of several now selects that element
+  alone, an action built by hand without the fields its kind requires no
+  longer passes its guard (`CenterAction.is` wants `elementIds`,
+  `MoveViewportAction.is` `moveX` and `moveY`), marker, command palette and
+  validation texts are shown as text, not HTML, and a context menu item
+  provider is bound to `TYPES.IContextMenuItemProvider`.
+- **Dialogram needs VS Code 1.90 or later** (`engines.vscode`, `^1.67.0`
+  before). Its extension host has to run Node 20: the chat uses `fetch` and
+  `structuredClone`, and GLSP and the diagram's MCP server take random ids
+  from the global `crypto`, which Node 18 has only behind a flag. 1.90 is
+  the first VS Code whose extension host runs Node 20. The READMEs of the
+  packages say so (they said Node 18). The code is still compiled against
+  the types of VS Code 1.67.
+- **`@dialogram/shared` no longer asks for `@eclipse-glsp/protocol`, nor
+  `@dialogram/diagram-client` for `@eclipse-glsp/layout-elk`**: neither
+  imports it, in its sources or in what it ships. A product's install holds
+  both as before, through GLSP's server and `@dialogram/diagram-server`,
+  which use them. `declared-dependencies.test.ts` holds each published
+  package to importing every peer it declares.
 - The button that switches between the workflows of a file is not shown where
   the one on screen is all the file has.
 - **Every package has a README**, which its npm page shows: what it is for,
@@ -636,6 +668,21 @@ platform API version.
 
 ### Fixed
 
+- **A profile command with one of GLSP's own ids is refused at once.** GLSP
+  registers `<key>.fit`, `.center`, `.layout`, `.selectAll` and
+  `.exportAsSVG` for a profile's diagrams, so a profile whose `commands`
+  held one of them failed half way through its activation, with VS Code's
+  "command already exists". The activation now refuses it before it creates
+  or registers anything, with a sentence that names the profile, the member
+  of `commands`, the id, and that the id is GLSP's own. The deprecated
+  members, which nothing registers, are not checked, and a profile with
+  none of these ids activates as before.
+- **The READMEs and doc comments say what the code does**: 22 command ids
+  (three of them deprecated), 21 edit-operation handlers, Node 22 for
+  development, five neutrality gates, one sidecar process per request, a
+  library-mode product that installs the packages from npm, the API
+  version, the `exports` map through which `stock-starter` resolves, and
+  the one element a page needs for the client.
 - **An edit made in the editor stays undoable after its save changes the
   text.** A final newline added on save, or format on save, made every undo
   of that edit refuse ("the document changed outside the diagram"). Undo and
@@ -934,6 +981,16 @@ platform API version.
   `openColumnFor` says "here" for a group that holds the file.
   `besideColumnFor` takes another group that shows the text, then the active
   group only when the text is its active tab, and else the group beside.
+
+### Security
+
+- **Two advisories are gone from a product's install**, with GLSP 2.9.0:
+  lodash 4.17.21, which `@eclipse-glsp/server` 2.7.0 pinned exactly
+  (`_.template`, `_.unset`, `_.omit` and `_.pullAt`; GLSP dropped lodash in
+  2.8.0), and `@hono/node-server` 1.19, through `@eclipse-glsp/server-mcp`
+  2.7.0 (`serveStatic`; no 1.x has the fix, and `server-mcp` 2.9.0 asks for
+  `^2.1.11`). `npm audit` of a product that installs the packages alone
+  finds no vulnerability, where it found 10 (1 moderate, 9 high).
 
 ## [0.9.0] - 2026-11-30
 

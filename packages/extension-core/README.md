@@ -9,12 +9,14 @@ of an extension installs. It brings `shared`, `diagram-server`, `diagram-client`
 
 ```bash
 npm install --save-dev @dialogram/extension-core @dialogram/build esbuild \
-    @eclipse-glsp/protocol@2.7.0 @eclipse-glsp/vscode-integration@2.7.0 inversify@^6.1.3 reflect-metadata@^0.2.2
+    @eclipse-glsp/protocol@2.9.0 @eclipse-glsp/vscode-integration@2.9.0 inversify@^6.1.3 reflect-metadata@^0.2.2
 ```
 
 The second line names the peer dependencies; `@dialogram/build` and esbuild build the extension. The platform goes into the
-extension's own bundle, so all of it is a development dependency. The code is compiled against the types of VS Code 1.67, and its
-chat uses `fetch` and `structuredClone`: the extension host has to run Node 18 or later. Set `skipLibCheck` in your `tsconfig.json`.
+extension's own bundle, so all of it is a development dependency. The code is compiled against the types of VS Code 1.67, and needs
+VS Code 1.90 or later: the extension host has to run Node 20 or later. The chat uses `fetch` and `structuredClone`, and GLSP and
+the diagram's MCP server take random ids from the global `crypto`, which Node 18 has only behind a flag. Set `skipLibCheck` in your
+`tsconfig.json`.
 
 ## Example
 
@@ -90,8 +92,10 @@ Two paths load less than the root: `@dialogram/extension-core/api` (the contract
   `singleCopy` of `@dialogram/build` sees to it.
 - The webview loads files from the folder of the extension. Without `dist/webview/diagram-client.js` and `.css` the diagram stays
   empty. `copyDialogramAssets` of `@dialogram/build` puts them there, and `.vscodeignore` must let them through.
-- GLSP registers `center`, `fit`, `layout`, `selectAll` and `exportAsSVG` under the profile's `key` (`myproduct.center`). A command
-  of the profile with such an id makes the activation fail, hence the `glsp.` in the example.
+- GLSP registers `center`, `fit`, `layout`, `selectAll` and `exportAsSVG` under the profile's `key` (`myproduct.center`). The
+  activation refuses a command of the profile with such an id before it registers anything: "My Product: commands.center is
+  'myproduct.center', which is GLSP's own command for this profile's diagrams; give commands.center another id." Hence the
+  `glsp.` in the example.
 - Titles, menus and keys of the commands are the product's, in its `package.json`. Name every diagram editor there under
   `"dialogram"`, so that the platform of another product knows it.
 - A product that calls the API of the installed extension passes data and functions only. `serverModules`,

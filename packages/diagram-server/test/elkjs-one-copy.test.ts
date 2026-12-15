@@ -2,7 +2,7 @@
  * One elkjs in the platform: the release the shipped ELK server is built on.
  *
  * GLSP's ELK layout module (`@eclipse-glsp/layout-elk`) asks for elkjs by a
- * range of its own, and npm gave it a copy of its own, a later patch release.
+ * range of its own, and npm gave it a copy of its own, a later release.
  * The platform's bundle held both (3.4 MB of `platform.cjs`), and a
  * product with no ELK server was laid out by another release than
  * the one `elk-server-parity.test.ts` holds to the jar (the two laid the
@@ -24,9 +24,8 @@ const root = path.resolve(__dirname, '../../..');
 describe('elkjs in the platform', () => {
     it('is one copy, for the platform and for GLSP', () => {
         const platform = here.resolve('elkjs/package.json');
-        // GLSP's layout module as the package that declares it finds it.
-        const client = createRequire(path.join(root, 'packages/diagram-client/package.json'));
-        const glsp = createRequire(client.resolve('@eclipse-glsp/layout-elk/package.json')).resolve('elkjs/package.json');
+        // GLSP's layout module as the server, which declares it, finds it.
+        const glsp = createRequire(here.resolve('@eclipse-glsp/layout-elk/package.json')).resolve('elkjs/package.json');
         expect(glsp).toBe(platform);
     });
 

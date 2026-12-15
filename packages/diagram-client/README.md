@@ -12,9 +12,8 @@ own `package.json` when you bundle a client of your own. This document is for th
 ## Install
 
 ```bash
-npm install --save-dev @dialogram/diagram-client @eclipse-glsp/client@2.7.0 @eclipse-glsp/layout-elk@2.7.0 \
-    @eclipse-glsp/protocol@2.7.0 @eclipse-glsp/sprotty@2.7.0 @eclipse-glsp/vscode-integration-webview@2.7.0 \
-    inversify@^6.1.3 reflect-metadata@^0.2.2
+npm install --save-dev @dialogram/diagram-client @eclipse-glsp/client@2.9.0 @eclipse-glsp/protocol@2.9.0 \
+    @eclipse-glsp/sprotty@2.9.0 @eclipse-glsp/vscode-integration-webview@2.9.0 inversify@^6.1.3 reflect-metadata@^0.2.2
 npm install --save-dev @dialogram/build esbuild
 ```
 
