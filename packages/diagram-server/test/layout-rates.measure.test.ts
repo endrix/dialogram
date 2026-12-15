@@ -10,8 +10,10 @@
  * and writes one JSON line a graph: its family, its nodes and edges, the
  * preset the platform chose, the cost the estimate reads, and the
  * milliseconds on each engine. The rates are a least-squares fit of those
- * lines, preset by preset (`scripts/fit-layout-rates.mjs`). The lines the
- * rates in the code were fitted to are `fixtures/layout-rates/measured.jsonl`.
+ * lines, preset by preset (`scripts/fit-layout-rates.mjs`).
+ * `fixtures/layout-rates/measured.jsonl` holds these lines for the engines the
+ * platform ships (the rates in the code were fitted to the same graphs on an
+ * earlier ELK, see `LAYOUT_RATES`): measure again when either engine moves.
  * `DIALOGRAM_MEASURE_PRESETS=untangled` measures the graphs of one preset
  * alone.
  *

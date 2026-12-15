@@ -505,9 +505,13 @@ platform API version.
   node and route for route. The jar bundles Guava 33.8.0-jre and Gson 2.15.0
   (33.7.2-jre and 2.10 before) and still needs Java 17. The root `overrides`
   hold GLSP's ELK layout module (`^0.11.1`) to 0.12.2 too, so the install has
-  one elkjs. The layout rates stand: timed on the same graphs, elkjs 0.12.2
-  takes 0.75 to 1.3 times what 0.10.0 took, and the new server 0.6 to 1.6
-  times what the old one took (see `LAYOUT_RATES`). A product that takes
+  one elkjs. The layout rates stand. The graphs they were fitted to were laid
+  out again on ELK 0.12.2: graph by graph, elkjs 0.12.2 takes 0.99 times what
+  0.10.0 took at the median and the new server 0.96 times what the old one
+  took, every time is within a factor of two of its estimate but those of the
+  smallest graph, and the seven RISC-V graphs they are checked on stay within
+  a factor of three. The two fixtures hold the new times (see
+  `LAYOUT_RATES`). A product that takes
   this release names `elk-server-0.4.0-all.jar` in its profile and its build
   (`copyDialogramAssets` refuses the old name), and sets its own `elkjs`
   override to 0.12.2.

@@ -327,7 +327,8 @@ describe('the milliseconds of a pass', () => {
     });
 
     it('holds every graph of the measurement within a factor of two, on both engines', () => {
-        // What `layout-rates.measure.test.ts` wrote when the rates were fitted: a line a graph.
+        // What `layout-rates.measure.test.ts` wrote on the engines the platform ships, a line a
+        // graph (ELK 0.12.2; the rates were fitted to the same graphs on ELK 0.10).
         const measured = readFileSync(path.join(__dirname, 'fixtures/layout-rates/measured.jsonl'), 'utf8')
             .split('\n')
             .filter(Boolean)
@@ -350,8 +351,8 @@ describe('the milliseconds of a pass', () => {
                 }
             }
         }
-        // One small graph took the server twice its usual time, once.
-        expect(off).toEqual(['near 30 on elk-server: 114 ms, estimated 52 ms']);
+        // The smallest graph, laid out first, took both engines over twice its estimate.
+        expect(off).toEqual(['local 30 on elkjs: 354 ms, estimated 98 ms', 'local 30 on elk-server: 73 ms, estimated 32 ms']);
         expect(held).toBeGreaterThan(190);
     });
 

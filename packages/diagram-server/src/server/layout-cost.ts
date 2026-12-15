@@ -541,46 +541,47 @@ export function formatLayoutMs(ms: number): string {
  * Fitted (`scripts/fit-layout-rates.mjs`) to the layout of 84 generated
  * dataflow networks of 30 to 10,000 nodes, from long narrow ones to ones
  * whose edges skip most of their layers, and of the 24 smallest again with
- * the Untangled options. Each was laid out by elkjs 0.10.0 and by the shipped
- * server (ELK 0.10.0, Java 25, warm) with the options the platform gives a
- * diagram (`test/layout-rates.measure.test.ts`,
- * `test/fixtures/layout-rates/measured.jsonl`; Node 22 on a Xeon Gold 6238T
- * at 1.9 GHz, under load). Every time is within a factor of two of its
- * estimate, on both engines, but one of 114 ms on the server that is
- * estimated at 52 ms. Some of what was measured, in seconds on elkjs and on
- * the server:
+ * the Untangled options. Each was laid out by elkjs 0.10.0 and by the server
+ * of then (ELK 0.10.0, Java 25, warm) with the options the platform gives a
+ * diagram (`test/layout-rates.measure.test.ts`; Node 22 on a Xeon Gold 6238T
+ * at 1.9 GHz, under load).
+ *
+ * The same graphs were laid out again on ELK 0.12.2, by elkjs 0.12.2 and the
+ * server 0.4.0, on the same machine (2026-12-16), and
+ * `test/fixtures/layout-rates/measured.jsonl` holds that measurement. Graph by
+ * graph, elkjs 0.12.2 took 0.99 times what 0.10.0 took at the median, half of
+ * the graphs between 0.94 and 1.03 times, and the new server 0.96 times what
+ * the old one took, half between 0.82 and 1.07 times. Every time is within a
+ * factor of two of its estimate, on both engines, but those of the smallest
+ * graph, laid out first: 354 ms on elkjs, estimated at 98 ms, and 73 ms on the
+ * server, estimated at 32 ms. A fit to this measurement keeps the same terms
+ * at nearby values, so the rates stay as they were fitted. Some of what was
+ * measured on ELK 0.12.2, in seconds on elkjs and on the server:
  *
  * | preset    | nodes  | short edges | long edges |
  * | --------- | -----: | ----------: | ---------: |
- * | default   |     60 |  0.31, 0.11 |  2.2, 0.33 |
- * | default   |    150 |  0.71, 0.23 |    21, 2.5 |
- * | untangled |    150 |  0.57, 0.14 |  2.6, 0.41 |
- * | middle    |    450 |  0.77, 0.21 |  2.8, 0.39 |
- * | middle    |  1,000 |   1.9, 0.53 |  7.3, 0.94 |
- * | fast      |  3,500 |   6.7, 1.5  |   11, 2.1  |
- * | fast      | 10,000 |  none, none |   46, 7.6  |
+ * | default   |     60 |  0.55, 0.12 |  2.5, 0.37 |
+ * | default   |    150 |  0.74, 0.17 |    19, 2.1 |
+ * | untangled |    150 |  0.53, 0.14 |  2.8, 0.36 |
+ * | middle    |    450 |  0.78, 0.23 |  2.8, 0.40 |
+ * | middle    |  1,000 |   1.8, 0.52 |  7.6, 0.93 |
+ * | fast      |  3,500 |   6.4, 1.6  |   12, 2.2  |
+ * | fast      | 10,000 |  none, 4.6  |   46, 8.6  |
  *
  * The default preset is the one whose time the span decides: network-simplex
  * placement grows with the square of the dummy nodes. Untangled keeps the
  * order of the model and places by Brandes and Köpf, at about three times the
  * middle preset. The fast preset places simply, and its time follows the
- * nodes. At 10,000 nodes elkjs gave no layout of the four deepest of the six
- * graphs, and the server none of the deepest: the stack of each engine ends
- * first, which no rate tells. (The server's threads had a megabyte then. With
- * the 64 MB they have now, `ELK_SERVER_STACK`, it lays that graph out in five
- * seconds.)
+ * nodes. At 10,000 nodes elkjs gives no layout of the four deepest of the six
+ * graphs: its stack ends first, which no rate tells. The server lays all six
+ * out with the 64 MB its threads have (`ELK_SERVER_STACK`); with the megabyte
+ * they had when the rates were fitted, it gave none of the deepest.
  *
  * The rates were then checked on seven graphs they were not fitted to, the
  * modules of a RISC-V core as written and as synthesised, of 40 to 1,225
- * nodes (`test/fixtures/layout-rates/checked.jsonl`). The estimate is 0.52 to
- * 1.53 times the time elkjs took, and 0.40 to 1.36 times the server's.
- *
- * On ELK 0.12.2 (elkjs 0.12.2 and the server 0.4.0, 2026-12-16) the rates
- * stand: on 27 of the generated graphs, of 60 to 3,500 nodes in three of the
- * families, laid out by both pairs one after the other, elkjs 0.12.2 took 0.75
- * to 1.3 times what 0.10.0 took (21 graphs, up to 1,000 nodes) and the new
- * server 0.6 to 1.6 times what the old one took, the widest on layouts of a
- * few hundred milliseconds, within the factor of two the rates are held to.
+ * nodes (`test/fixtures/layout-rates/checked.jsonl`, timed on ELK 0.12.2).
+ * The estimate is 0.62 to 1.66 times the time elkjs took, and 0.49 to 1.39
+ * times the server's (0.52 to 1.53 and 0.40 to 1.36 on ELK 0.10).
  *
  * A product whose diagrams are laid out with other options measures its own
  * rates and passes them to {@link estimatePassMs}.

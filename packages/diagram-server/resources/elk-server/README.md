@@ -13,7 +13,7 @@ copying this file into its extension and naming it in its profile
   built from, so the two engines lay a graph out alike;
   `test/elk-server-parity.test.ts` holds them to it. Raise elkjs and the
   jar's ELK together.
-- SHA-256: `de39008670015ab691de16227701ddb5f38f147f9abc3761fcc88a58ba71155e`
+- SHA-256: `fa62e9e62b515cebe22cab8e67a7a0c14bc42d117eab1820fce0b1233986d9a2`
 - Needs: Java 17 or later (class file version 61) on the machine, since ELK
   0.12 is built for it. Without it elkjs lays out what it finishes in time,
   and a larger graph is not laid out.
