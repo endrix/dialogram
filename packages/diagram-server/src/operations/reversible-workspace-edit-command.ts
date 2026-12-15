@@ -95,13 +95,14 @@ export class ReversibleWorkspaceEditCommand implements CommandThatMayChangeNothi
             this.beforeText = found.getText();
         }
         const applied = await this.apply(found, workspaceEdit);
-        if (!applied) {
+        // What a producer wrote is made whatever VS Code does with the edit
+        // applied after it, which it refuses where the editor read the file
+        // again first: it is undone from the file, the copy catching up.
+        if (!applied && this.inTheEditor) {
             this.beforeText = undefined;
             this.afterText = undefined;
-            if (this.inTheEditor) {
-                this.unchanged = true;
-                void vscode.window.showWarningMessage(`Cannot do '${this.options.label}': VS Code refused the edit.`);
-            }
+            this.unchanged = true;
+            void vscode.window.showWarningMessage(`Cannot do '${this.options.label}': VS Code refused the edit.`);
             return;
         }
 

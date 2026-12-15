@@ -143,7 +143,11 @@ export class ReversibleMultiWorkspaceEditCommand implements CommandThatMayChange
         }
 
         const applied = await vscode.workspace.applyEdit(workspaceEdit);
-        if (!applied) {
+        const override = this.options.outOfBandSnapshots?.() ?? [];
+        // What its producer wrote is made whatever VS Code does with the
+        // edits applied after it, which it refuses where the editor read a
+        // file again first: it is undone from the files, the copies catching up.
+        if (!applied && override.length === 0) {
             this.snapshots = undefined;
             this.cannot = 'VS Code refused the edit when it was made';
             return;
@@ -155,14 +159,13 @@ export class ReversibleMultiWorkspaceEditCommand implements CommandThatMayChange
             snapshots.push({ uri: s.uri, beforeText: s.beforeText, afterText: afterDoc.getText() });
         }
 
-        const override = this.options.outOfBandSnapshots?.();
-        this.snapshots = override && override.length > 0 ? override : snapshots;
+        this.snapshots = override.length > 0 ? override : snapshots;
         // The files as they were written, read where they were written: the
         // same text before and after in each is an op that wrote nothing,
         // when they are every file it edited. A file edited here that they
         // do not name may have changed, so the command is kept.
-        const named = new Set((override ?? []).map(s => s.uri.toString()));
-        this.unchanged = !!override && override.length > 0
+        const named = new Set(override.map(s => s.uri.toString()));
+        this.unchanged = override.length > 0
             && override.every(s => s.beforeText === s.afterText)
             && entries.every(e => named.has(e.uri.toString()));
         await this.options.afterApply?.('execute');
@@ -281,8 +284,8 @@ export class ReversibleMultiWorkspaceEditCommand implements CommandThatMayChange
      * Whether the last execute changed nothing: no file to edit, or the
      * snapshots its handler took after writing (`outOfBandSnapshots`) have
      * the text before in every file. Files named with no edit, and an edit
-     * VS Code refused to apply, are not counted: what was written out of
-     * band is not known.
+     * VS Code refused to apply with no snapshots, are not counted: what was
+     * written out of band is not known.
      */
     changedNothing(): boolean {
         return this.unchanged;

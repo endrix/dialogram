@@ -70,8 +70,8 @@ The profile of [`@dialogram/extension-core`](https://www.npmjs.com/package/@dial
 `edits: { operationModules: [editing] }` in place of `edits: 'read-only'`. The profile's `commands.undo` then undoes the edit and
 saves the file. What the saves the diagram makes add (a final newline, a format) does not keep an edit from being undone or
 redone, and the next save adds it again: so too for an edit your producer writes on disk itself, with
-`ReversibleWorkspaceEditCommand` or `ReversibleMultiWorkspaceEditCommand`. After a save made in a text editor of the file, undo
-refuses, and says so.
+`ReversibleWorkspaceEditCommand` or `ReversibleMultiWorkspaceEditCommand`. After a save that changed the text in a way no save of
+the edit's own text was seen to, a text editor's say, undo refuses, and says so.
 
 ## What it exports
 

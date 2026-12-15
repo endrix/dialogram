@@ -647,12 +647,18 @@ platform API version.
   undo and redo change the text**, with `ReversibleWorkspaceEditCommand` and
   `ReversibleMultiWorkspaceEditCommand`, as for an edit made in the editor
   (below): what such a save adds (a final newline, a format) no longer makes
-  the next redo or undo refuse. After a save made anywhere else, a text
-  editor's included, undo still refuses, and says so.
+  the next redo or undo refuse. After a save that changed the text in a way
+  no save of the edit's own text was seen to, a text editor's say, undo
+  still refuses, and says so.
+- **An edit its producer writes on disk keeps its undo when VS Code refuses
+  the edit applied after the write**, as it does when the editor has read the
+  file again first: the edit is undone and redone from the file. Its undo did
+  nothing, in silence; with somebody's text in the file since, it refuses,
+  and says so.
 - **An undo or redo that cannot be made says so.** One VS Code refuses to
   apply ("Cannot undo '…': VS Code refused the edit."), and the undo of a
-  several-file edit VS Code refused when it was made, or that named files with
-  no edit: each did nothing in silence. Such a several-file edit stays the
+  several-file edit, none written by its producer, that VS Code refused when
+  it was made, or that named files with no edit: each did nothing in silence. Such a several-file edit stays the
   edit to undo, and the edits below it out of undo's reach, as before.
 - **An edit made in the editor stays undoable after its save changes the
   text.** A final newline added on save, or format on save, made every undo

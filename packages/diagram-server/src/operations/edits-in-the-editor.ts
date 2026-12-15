@@ -9,9 +9,10 @@
  * producer writes on disk is in here once the document reads what it wrote
  * ({@link outOfBandText}), and so is its undo or redo put back in the
  * editor: a save the edit itself makes of either tells undo what it changed,
- * as for an edit made here. What any other save changes is somebody's edit:
- * undo refuses after it, and says so. VS Code's own undo of them is left to
- * the reader, as before.
+ * as for an edit made here. What any other save changes is somebody's edit,
+ * unless a save of the same text was seen to change it so before: undo refuses
+ * after it, and says so. VS Code's own undo of them is left to the reader, as
+ * before.
  */
 import * as vscode from 'vscode';
 import type { CommandInTheEditor } from '../server/command-stack';
