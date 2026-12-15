@@ -22,10 +22,18 @@ const COUNTS: Record<FlowSymbolKind, [number, number]> = {
     tap: [1, 2], 'stand-in': [3, 1], stall: [1, 1],
     'dead-buffer': [1, 0],
     'no-ready': [1, 1], 'valid-merge': [2, 2],
-    speculator: [2, 4], 'spec-save': [2, 1], 'spec-commit': [2, 1], 'spec-save-commit': [3, 1], 'spec-branch': [2, 2], 'spec-tag': [1, 1]
+    speculator: [2, 4], 'spec-save': [2, 1], 'spec-commit': [2, 1], 'spec-save-commit': [3, 1], 'spec-branch': [2, 2], 'spec-tag': [1, 1],
+    // Two readers and a view; three read ports, five write channels and three write ports.
+    'view-queue': [4, 5], 'state-store': [8, 6]
 };
-/** What a kind needs said to be drawn with those counts: a race two flags, a share two operations of two operands. */
-const FIELDS: Partial<Record<FlowSymbolKind, Record<string, unknown>>> = { race: { group: 2 }, share: { group: 2 } };
+/**
+ * What a kind needs said to be drawn with those counts: a race two flags, a
+ * share two operations of two operands, a state store three read ports.
+ */
+const FIELDS: Partial<Record<FlowSymbolKind, Record<string, unknown>>> = {
+    race: { group: 2 }, share: { group: 2 },
+    'view-queue': { slots: 2 }, 'state-store': { group: 3, slots: 12 }
+};
 const DIRECTIONS: FlowDirection[] = ['DOWN', 'RIGHT'];
 /** Kinds whose text widens them across the flow: not drawn the same turned over. */
 const TEXT_ROOM = new Set<FlowSymbolKind>(['constant', 'end', 'instance', 'memory', 'load-store-queue', 'ram', 'width']);
@@ -40,7 +48,9 @@ const SIDE: Partial<Record<FlowSymbolKind, string[]>> = {
     'spec-branch': ['operand 0'], tap: ['result 1'], 'stand-in': ['operand 1', 'operand 2'],
     share: ['operand 4', 'result 2', 'result 3'],
     speculator: ['result 1', 'result 2', 'result 3'],
-    'spec-save': ['operand 1'], 'spec-commit': ['operand 1'], 'spec-save-commit': ['operand 1', 'operand 2']
+    'spec-save': ['operand 1'], 'spec-commit': ['operand 1'], 'spec-save-commit': ['operand 1', 'operand 2'],
+    'view-queue': ['operand 1', 'operand 2', 'operand 3', 'result 4'],
+    'state-store': ['operand 0', 'result 0', 'operand 1', 'result 1', 'operand 2', 'result 2']
 };
 
 const spec = (kind: FlowSymbolKind, direction: FlowDirection, extra: Record<string, unknown> = {}) =>
@@ -64,7 +74,7 @@ function pointsOf(s: FlowShape): Array<[number, number]> {
 
 describe('flow symbols', () => {
     it('list every kind, each in a family', () => {
-        expect(FlowSymbols.KINDS).toHaveLength(45);
+        expect(FlowSymbols.KINDS).toHaveLength(47);
         expect(Object.keys(COUNTS).sort()).toEqual([...FlowSymbols.KINDS].sort());
     });
 
@@ -157,10 +167,12 @@ describe('flow symbols', () => {
             fork: [1, 2], 'lazy-fork': [1, 2], join: [2, 1], blocker: [2, 1], mux: [3, 1], select: [3, 1], merge: [2, 1],
             end: [2, 0], instance: [2, 2], first: [2, 1], race: [2, 1], 'stand-in': [2, 1]
         };
-        // A share is a mux over a branch, and a speculator and a save and
-        // commit have more pins on the side than one frame holds.
+        // A share is a mux over a branch, and a speculator, a save and
+        // commit, a view queue and a state store have more pins on the side
+        // than one frame holds.
         const grown = new Set<FlowSymbolKind>([
-            'memory', 'load-store-queue', 'ram', 'instance', 'end', 'share', 'speculator', 'spec-save-commit'
+            'memory', 'load-store-queue', 'ram', 'instance', 'end', 'share', 'speculator', 'spec-save-commit',
+            'view-queue', 'state-store'
         ]);
         for (const kind of FlowSymbols.KINDS) {
             if (grown.has(kind)) continue;
@@ -200,7 +212,7 @@ describe('flow symbols', () => {
     });
 
     it('spread several pins along the side, in their order, clear of the ends', () => {
-        for (const kind of ['stand-in', 'share', 'speculator', 'spec-save-commit'] as FlowSymbolKind[]) {
+        for (const kind of ['stand-in', 'share', 'speculator', 'spec-save-commit', 'view-queue', 'state-store'] as FlowSymbolKind[]) {
             const s = spec(kind, 'DOWN');
             const along = s.pins.filter(p => p.onSide).map(p => p.y);
             expect(along.length, kind).toBeGreaterThan(1);
@@ -474,6 +486,115 @@ describe('flow symbols', () => {
                 }
             }
         }
+    });
+
+    it('place the pins of a view queue from its readers and its view', () => {
+        type Pin = { of: string; index: number; x: number; y: number; side: string; onSide: boolean };
+        const viewQueue = (ins: number, outs: number, direction: FlowDirection = 'DOWN', slots: unknown = 2) =>
+            FlowSymbols.spec({ symbol: 'view-queue', slots } as never, ins, outs, direction);
+        for (const direction of DIRECTIONS) {
+            // Two readers and a view: the token written, two takes and the
+            // ask come in; two readers' tokens, two acknowledgments and the
+            // view go out.
+            const s = viewQueue(4, 5, direction)!;
+            expect(s.family, direction).toBe('storage');
+            const at = (of: string, index: number): Pin => s.pins.find(p => p.of === of && p.index === index)!;
+            const [input, output, side] = direction === 'DOWN' ? ['NORTH', 'SOUTH', 'EAST'] : ['WEST', 'EAST', 'SOUTH'];
+            const along = (p: Pin): number => (direction === 'DOWN' ? p.y : p.x);
+            const across = (p: Pin): number => (direction === 'DOWN' ? p.x : p.y);
+            expect(at('operand', 0).side, direction).toBe(input);
+            // The requests on the side in their order, then the view after the ask.
+            const requests = [at('operand', 1), at('operand', 2), at('operand', 3), at('result', 4)];
+            expect(requests.map(p => p.side), direction).toEqual([side, side, side, side]);
+            expect(requests.map(along), direction).toEqual([...requests.map(along)].sort((a, b) => a - b));
+            // Each reader's tokens beside the acknowledgment of its take, on the output edge.
+            const out = [at('result', 0), at('result', 2), at('result', 1), at('result', 3)];
+            expect(out.map(p => p.side), direction).toEqual([output, output, output, output]);
+            expect(out.map(across), direction).toEqual([...out.map(across)].sort((a, b) => a - b));
+            // A dot where each request comes in and one in the eye, a ring where the view leaves.
+            const circles = (cls: string) => s.shapes.filter(t => t.shape === 'circle' && t.classes.includes(cls)).length;
+            expect([circles('flow-dot'), circles('flow-ring')], direction).toEqual([4, 1]);
+            expect(s.shapes.filter(t => t.shape === 'polygon'), direction).toHaveLength(1);
+
+            // One reader and no view: no eye and no ring.
+            const plain = viewQueue(2, 2, direction)!;
+            expect(plain.pins.filter(p => p.onSide).map(p => `${p.of} ${p.index}`), direction).toEqual(['operand 1']);
+            expect(plain.shapes.filter(t => t.shape === 'polygon' || t.classes.includes('flow-ring')), direction).toHaveLength(0);
+            // One reader and a view.
+            const one = viewQueue(3, 3, direction)!;
+            expect(one.pins.filter(p => p.onSide).map(p => `${p.of} ${p.index}`), direction).toEqual(['operand 1', 'operand 2', 'result 2']);
+            // The same pins turned over.
+            if (direction === 'RIGHT') {
+                const down = viewQueue(4, 5, 'DOWN')!;
+                for (const p of down.pins) {
+                    const q = at(p.of, p.index);
+                    expect([q.x, q.y, q.onSide], `${p.of} ${p.index}`).toEqual([p.y, p.x, p.onSide]);
+                }
+            }
+        }
+        // A cell a slot, three and the count past four, dashed with none.
+        const dividers = (slots: unknown) => viewQueue(4, 5, 'DOWN', slots)!.shapes.filter(t => t.classes.includes('flow-thin')).length;
+        const texts = (slots: unknown) => viewQueue(4, 5, 'DOWN', slots)!.shapes.filter(t => t.shape === 'text').map(t => (t as { text: string }).text);
+        const dashed = (slots: unknown) => viewQueue(4, 5, 'DOWN', slots)!.shapes.filter(t => t.classes.includes('flow-dashed')).length;
+        expect([dividers(1), dividers(2), dividers(4), dividers(18)]).toEqual([0, 1, 3, 3]);
+        expect([texts(4), texts(18)]).toEqual([[], ['18']]);
+        expect([dashed(0), dashed(1), dividers(0)]).toEqual([1, 0, 0]);
+        // No slots said: one cell.
+        expect(FlowSymbols.spec({ symbol: 'view-queue' }, 4, 5, 'DOWN')!.shapes.filter(t => t.classes.includes('flow-thin'))).toHaveLength(0);
+        // Counts that are not 1 + r + v in and 2r + v out, with r readers and a view or none, draw no symbol.
+        expect(viewQueue(3, 5)).toBeUndefined();
+        expect(viewQueue(5, 5)).toBeUndefined();
+        expect(viewQueue(2, 4)).toBeUndefined();
+        expect(viewQueue(4, 4)).toBeUndefined();
+    });
+
+    it('place the pins of a state store from its read ports', () => {
+        const store = (group: unknown, ins: number, outs: number, direction: FlowDirection = 'DOWN', slots: unknown = 12) =>
+            FlowSymbols.spec({ symbol: 'state-store', group, slots } as never, ins, outs, direction);
+        for (const direction of DIRECTIONS) {
+            // Three read ports, five write channels and three write ports.
+            const s = store(3, 8, 6, direction)!;
+            expect(s.family, direction).toBe('memory');
+            const [input, output, side] = direction === 'DOWN' ? ['NORTH', 'SOUTH', 'EAST'] : ['WEST', 'EAST', 'SOUTH'];
+            // Each ask on the side, with its answer after it.
+            const asked = s.pins.filter(p => p.onSide);
+            expect(asked.map(p => `${p.of} ${p.index} ${p.side}`), direction).toEqual(
+                [0, 1, 2].flatMap(j => [`operand ${j} ${side}`, `result ${j} ${side}`]));
+            // The write channels on the input edge, the acknowledgments on the output edge.
+            expect(s.pins.filter(p => p.of === 'operand' && p.index >= 3).map(p => p.side), direction).toEqual(Array(5).fill(input));
+            expect(s.pins.filter(p => p.of === 'result' && p.index >= 3).map(p => p.side), direction).toEqual(Array(3).fill(output));
+            // A dot where each ask comes in, a ring where each answer leaves; the fields counted.
+            const circles = (cls: string) => s.shapes.filter(t => t.shape === 'circle' && t.classes.includes(cls)).length;
+            expect([circles('flow-dot'), circles('flow-ring')], direction).toEqual([3, 3]);
+            expect(s.shapes.filter(t => t.shape === 'text').map(t => (t as { text: string }).text), direction).toEqual(['12']);
+            // The register is square, with its clock's notch.
+            const body = s.shapes.find(t => t.shape === 'rect' && t.classes.includes('flow-body')) as Extract<FlowShape, { shape: 'rect' }>;
+            expect(body.rx, direction).toBe(1.5 * FlowSymbols.SCALE);
+            expect(s.shapes.filter(t => t.shape === 'polyline'), direction).toHaveLength(1);
+            // The same pins turned over.
+            if (direction === 'RIGHT') {
+                const down = store(3, 8, 6, 'DOWN')!;
+                for (const p of down.pins) {
+                    const q = s.pins.find(r => r.of === p.of && r.index === p.index)!;
+                    expect([q.x, q.y, q.onSide], `${p.of} ${p.index}`).toEqual([p.y, p.x, p.onSide]);
+                }
+            }
+        }
+        // Writes only, no read port: nothing on the side.
+        expect(store(0, 2, 1)!.pins.filter(p => p.onSide)).toHaveLength(0);
+        // Reads only, no write port: nothing on the input edge.
+        expect(store(1, 1, 1)!.pins.filter(p => !p.onSide)).toHaveLength(0);
+        // One field, or none said: no count.
+        expect(store(1, 1, 1, 'DOWN', 1)!.shapes.filter(t => t.shape === 'text')).toHaveLength(0);
+        expect(FlowSymbols.spec({ symbol: 'state-store', group: 1 }, 1, 1, 'DOWN')!.shapes.filter(t => t.shape === 'text')).toHaveLength(0);
+        // No read port count, or counts it does not fit, draw no symbol:
+        // more read ports than results, fewer write channels than write
+        // ports, write channels with no write port.
+        for (const group of [undefined, 1.5, '2', -1, 7]) {
+            expect(store(group, 8, 6), String(group)).toBeUndefined();
+        }
+        expect(store(1, 2, 3)).toBeUndefined();
+        expect(store(1, 3, 1)).toBeUndefined();
     });
 
     it('draw a token that is a guess as a ring and one that is not as a dot, in every unit of a speculation', () => {

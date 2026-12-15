@@ -15,7 +15,8 @@
  * outputs on the `f = F` edge, and a side pin (a mux's select, a branch's
  * condition, a control merge's index) halfway along the `c = C` edge. A symbol
  * with several side pins (the signals that stop a stand-in, the unit a share
- * serves) spreads them along that edge. Down the page `f` is y, so the side
+ * serves, the requests and the view of a view queue, the read ports of a state
+ * store) spreads them along that edge. Down the page `f` is y, so the side
  * pins are on the right. Across to the right `f` is x, and they are at the
  * bottom. Text stays upright either way.
  *
@@ -46,7 +47,8 @@ export type FlowSymbolKind =
     | 'tap' | 'stand-in' | 'stall'
     | 'dead-buffer'
     | 'no-ready' | 'valid-merge'
-    | 'speculator' | 'spec-save' | 'spec-commit' | 'spec-save-commit' | 'spec-branch' | 'spec-tag';
+    | 'speculator' | 'spec-save' | 'spec-commit' | 'spec-save-commit' | 'spec-branch' | 'spec-tag'
+    | 'view-queue' | 'state-store';
 
 /** A family of symbols, drawn in one tint. */
 export type FlowSymbolFamily =
@@ -62,7 +64,10 @@ export interface FlowDepiction {
     mark?: string;
     /** A constant's value, an instance's callee, a memory's shape. */
     text?: string;
-    /** A buffer's or a queue's slots. */
+    /**
+     * A buffer's, a queue's or a view queue's slots (0 for a view queue
+     * that only views its channel). A state store's fields.
+     */
     slots?: number;
     /** Which signals a buffer registers: `dv` (data and valid), `r` (ready), `dvr`, or `none` (transparent). */
     cut?: string;
@@ -75,7 +80,8 @@ export interface FlowDepiction {
     to?: string;
     /**
      * How many pins form a group: the flags of a race (its last operands),
-     * the operands of the unit a share serves.
+     * the operands of the unit a share serves, the read ports of a state
+     * store (its first operands, each with the result that answers it).
      */
     group?: number;
 }
@@ -157,7 +163,8 @@ export namespace FlowSymbols {
         tap: 'branch', 'stand-in': 'branch', stall: 'branch',
         'dead-buffer': 'storage',
         'no-ready': 'bundle', 'valid-merge': 'bundle',
-        speculator: 'spec', 'spec-save': 'spec', 'spec-commit': 'spec', 'spec-save-commit': 'spec', 'spec-branch': 'spec', 'spec-tag': 'spec'
+        speculator: 'spec', 'spec-save': 'spec', 'spec-commit': 'spec', 'spec-save-commit': 'spec', 'spec-branch': 'spec', 'spec-tag': 'spec',
+        'view-queue': 'storage', 'state-store': 'memory'
     };
 
     export const KINDS: readonly FlowSymbolKind[] = Object.keys(FAMILY) as FlowSymbolKind[];
@@ -179,8 +186,40 @@ export namespace FlowSymbols {
         'dead-buffer': [1, 1, 0, 0],
         'no-ready': [1, 1, 1, 1], 'valid-merge': [2, 2, 2, 2],
         speculator: [2, 2, 4, 4], 'spec-save': [2, 2, 1, 1], 'spec-commit': [2, 2, 1, 1], 'spec-save-commit': [3, 3, 1, 1],
-        'spec-branch': [2, 2, 2, 2], 'spec-tag': [1, 1, 1, 1]
+        'spec-branch': [2, 2, 2, 2], 'spec-tag': [1, 1, 1, 1],
+        'view-queue': [2, ANY, 2, ANY], 'state-store': [1, ANY, 1, ANY]
     };
+
+    /**
+     * The readers of a view queue and whether it has a view, from its counts.
+     * It takes the token written into it, then a take request from each
+     * reader, then the ask of its view if it has one. It gives each reader its
+     * tokens, then each reader the acknowledgment of its take, then the view.
+     * Undefined when the counts are not such.
+     */
+    function viewReaders(operands: number, results: number): { r: number; v: number } | undefined {
+        const r = results - operands + 1;
+        const v = operands - 1 - r;
+        return r >= 1 && (v === 0 || v === 1) ? { r, v } : undefined;
+    }
+
+    /**
+     * The ports of a state store: `a` read ports (its `group`), each an ask
+     * answered with the fields it reads, and `p` write ports, each
+     * acknowledged. It takes the asks, then the `w` write channels, and gives
+     * the answers, then the acknowledgments. Every write channel is one
+     * port's and every write port has one at least, so `w` is `p` or more,
+     * and 0 only when `p` is. Undefined when the depiction does not say `a`,
+     * or the counts are not such.
+     */
+    function statePorts(d: FlowDepiction, operands: number, results: number): { a: number; w: number; p: number } | undefined {
+        const a = d.group;
+        if (typeof a !== 'number' || !Number.isInteger(a) || a < 0) {
+            return undefined;
+        }
+        const w = operands - a, p = results - a;
+        return w >= 0 && p >= 0 && w >= p && (p === 0) === (w === 0) && a + p >= 1 ? { a, w, p } : undefined;
+    }
 
     /**
      * The operations a share serves and the operands each gives: `n` of `k`.
@@ -203,8 +242,9 @@ export namespace FlowSymbols {
     }
 
     /**
-     * Whether a kind draws this many operands and results. A share needs more
-     * than that: its counts must also follow from its `group`, which `spec`
+     * Whether a kind draws this many operands and results. A share and a
+     * state store need more than that: their counts must also follow from
+     * their `group`, and those of a view queue from its readers, which `spec`
      * checks.
      */
     export function fits(kind: FlowSymbolKind, operands: number, results: number): boolean {
@@ -224,6 +264,12 @@ export namespace FlowSymbols {
             return undefined;
         }
         if (kind === 'share' && !shared(depiction, operands, results)) {
+            return undefined;
+        }
+        if (kind === 'view-queue' && !viewReaders(operands, results)) {
+            return undefined;
+        }
+        if (kind === 'state-store' && !statePorts(depiction, operands, results)) {
             return undefined;
         }
         const down = direction !== 'RIGHT';
@@ -347,7 +393,137 @@ export namespace FlowSymbols {
                 }
             }
         };
+        // The `slots` of the depiction, a whole count, or `fallback` when it
+        // gives none.
+        const slotsOf = (fallback: number): number =>
+            typeof d.slots === 'number' && Number.isFinite(d.slots) ? Math.max(0, Math.floor(d.slots)) : fallback;
+        // The slots of a view queue, between f0 and f1 across c0 to c1: a
+        // cell a slot, and past four three cells and the count, drawn at
+        // `countC` across. With no slot the queue is a view of the channel
+        // only, drawn dashed.
+        const cells = (g: Pen, f0: number, f1: number, c0: number, c1: number, slots: number, countC: number): void => {
+            g.rect(f0, c0, f1, c1, 'round', 'flow-body', ...(slots === 0 ? ['flow-dashed'] : []));
+            if (slots === 0) {
+                return;
+            }
+            const many = slots > 4, n = many ? 3 : slots, L = (f1 - f0) - (many ? 9 : 0);
+            for (let k = 1; k <= n - (many ? 0 : 1); k++) {
+                const f = f0 + (L * k) / n;
+                g.line(f, c0 + 1.5, f, c1 - 1.5, 'flow-thin');
+            }
+            if (many) {
+                g.value(f0 + L + 4.5, countC, String(slots), 7);
+            }
+        };
+        // An eye, upright whichever way the flow runs: what a view sees.
+        const eye = (g: Pen, f: number, c: number, w: number, h: number): void => {
+            const pt = (dx: number, dy: number): Pt => (down ? [f + dy, c + dx] : [f + dx, c + dy]);
+            const arc: Pt[] = [];
+            for (let k = 0; k <= 8; k++) {
+                const t = -1 + k / 4;
+                arc.push(pt(w * t, -h * (1 - t * t)));
+            }
+            for (let k = 7; k >= 1; k--) {
+                const t = -1 + k / 4;
+                arc.push(pt(w * t, h * (1 - t * t)));
+            }
+            g.poly(arc, 'flow-body');
+            g.dot(f, c, Math.min(h, w) * 0.5);
+        };
+        // A register: a block with the clock's notch on its c0 edge, which
+        // has no pin, and the count of its fields when it has several.
+        const register = (g: Pen, f0: number, f1: number, c0: number, c1: number, fields: number): void => {
+            g.rect(f0, c0, f1, c1, 'square', 'flow-body');
+            const fm = (f0 + f1) / 2;
+            g.path([[fm - 4.5, c0], [fm, c0 + 5.5], [fm + 4.5, c0]]);
+            if (fields > 1) {
+                g.value(fm, (c0 + 5.5 + c1) / 2, String(fields), 8);
+            }
+        };
         switch (kind) {
+            case 'view-queue': {
+                // A queue its readers take from by request. The token written
+                // comes in on the input edge. The requests come in on the
+                // side, each ending in a dot as a select does: each reader's
+                // take, then the ask of the view. The view leaves on the side
+                // too, through a ring, under an eye at the head. The tokens of
+                // each reader and the acknowledgment of its take leave side
+                // by side on the output edge.
+                const { r, v } = viewReaders(ins, outs)!;
+                const slots = slotsOf(1);
+                const nSide = r + 2 * v;
+                const C = across(2 * r, FRAME), F = alongSide(nSide, 3);
+                const c0 = 2, c1 = C - 5;
+                const lane = (k: number): number => at(k, 2 * r, C);
+                const pins: PinAt[] = [operand(0, 0, (c0 + c1) / 2)];
+                for (let i = 0; i < r; i++) {
+                    pins.push(operand(1 + i, sideAt(i, nSide, F), C, true));
+                }
+                if (v) {
+                    pins.push(operand(1 + r, sideAt(r, nSide, F), C, true));
+                }
+                for (let i = 0; i < r; i++) {
+                    pins.push(result(i, F, lane(2 * i)), result(r + i, F, lane(2 * i + 1)));
+                }
+                if (v) {
+                    pins.push(result(2 * r, sideAt(r + 1, nSide, F), C, true));
+                }
+                return {
+                    F, C, pins,
+                    draw: g => {
+                        stubs(g, pins, F);
+                        cells(g, S, F - S, c0, c1, slots, v ? c0 + (c1 - c0) * 0.3 : (c0 + c1) / 2);
+                        for (let j = 0; j < r + v; j++) {
+                            const f = sideAt(j, nSide, F);
+                            g.line(f, c1, f, C);
+                            g.dot(f, c1, 2.4);
+                        }
+                        if (v) {
+                            const fa = sideAt(r, nSide, F), fv = sideAt(r + 1, nSide, F);
+                            eye(g, (fa + fv) / 2, c1 - 8, 5, 3);
+                            g.line(fv, c1, fv, C);
+                            g.ring(fv, c1, 2.4);
+                        }
+                    }
+                };
+            }
+            case 'state-store': {
+                // The state of a unit, in registers that never move: a
+                // register with its clock notch. Each read port is an ask
+                // that comes in on the side, ending in a dot, and its answer,
+                // which leaves beside it through a ring. The write channels
+                // come in on the input edge, and the acknowledgment of each
+                // write port leaves on the output edge.
+                const { a, w, p } = statePorts(d, ins, outs)!;
+                const fields = slotsOf(1);
+                const nSide = 2 * a;
+                const C = across(Math.max(w, p, 1), FRAME), F = alongSide(nSide, 3);
+                const c0 = 2, c1 = C - 5;
+                const pins: PinAt[] = [];
+                for (let j = 0; j < a; j++) {
+                    pins.push(operand(j, sideAt(2 * j, nSide, F), C, true), result(j, sideAt(2 * j + 1, nSide, F), C, true));
+                }
+                for (let k = 0; k < w; k++) {
+                    pins.push(operand(a + k, 0, at(k, w, C)));
+                }
+                for (let k = 0; k < p; k++) {
+                    pins.push(result(a + k, F, at(k, p, C)));
+                }
+                return {
+                    F, C, pins,
+                    draw: g => {
+                        stubs(g, pins, F);
+                        register(g, S, F - S, c0, c1, fields);
+                        for (let j = 0; j < a; j++) {
+                            const fa = sideAt(2 * j, nSide, F), fv = sideAt(2 * j + 1, nSide, F);
+                            g.line(fa, c1, fa, C);
+                            g.dot(fa, c1, 2.4);
+                            g.line(fv, c1, fv, C);
+                            g.ring(fv, c1, 2.4);
+                        }
+                    }
+                };
+            }
             case 'fork':
             case 'lazy-fork': {
                 const C = across(outs, FRAME), F = FRAME, knot = 13;
