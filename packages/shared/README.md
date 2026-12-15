@@ -11,10 +11,10 @@ names (pnpm does).
 ## Install
 
 ```bash
-npm install --save-dev @dialogram/shared @eclipse-glsp/protocol@2.7.0 @eclipse-glsp/server@2.7.0
+npm install --save-dev @dialogram/shared @eclipse-glsp/server@2.9.0
 ```
 
-The two GLSP packages are its peer dependencies. The package needs no VS Code API and no Node API, so the same import works in the
+GLSP's server package is its peer dependency, for the types of an action and a graph. The package needs no VS Code API and no Node API, so the same import works in the
 extension host and in a webview.
 
 ## Example

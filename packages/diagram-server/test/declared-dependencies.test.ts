@@ -4,9 +4,12 @@
  * `devDependencies` too.
  *
  * An undeclared one resolves only because npm hoists it out of the install
- * of another package (GLSP's ELK layout module out of the client's, zod out
- * of the MCP SDK's), and it goes, or changes release, when that package
- * stops needing it.
+ * of another package (zod out of the MCP SDK's), and it goes, or changes
+ * release, when that package stops needing it.
+ *
+ * The other way round, each published package imports every peer it
+ * declares: a product installs a peer beside the package, so one that is
+ * never imported is a package every product installs for nothing.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { builtinModules } from 'node:module';
@@ -83,5 +86,17 @@ describe('the packages the server imports', () => {
 
     it('in its tests are each declared, among its dev dependencies too', () => {
         expect(undeclared('test', forTests)).toEqual([]);
+    });
+});
+
+/** The published packages whose sources are TypeScript. */
+const PUBLISHED = ['shared', 'diagram-server', 'diagram-client', 'sidecar-toolkit', 'extension-core'];
+
+describe('the peers of a published package', () => {
+    it.each(PUBLISHED)('of %s are each imported by its sources', folder => {
+        const at = path.resolve(packageRoot, '..', folder);
+        const own = JSON.parse(readFileSync(path.join(at, 'package.json'), 'utf8'));
+        const imported = new Set(sourcesUnder(path.join(at, 'src')).flatMap(file => packagesImported(readFileSync(file, 'utf8'))));
+        expect(Object.keys(own.peerDependencies ?? {}).filter(name => !imported.has(name))).toEqual([]);
     });
 });

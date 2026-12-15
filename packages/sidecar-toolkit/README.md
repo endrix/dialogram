@@ -11,12 +11,12 @@ manager gives a package only what it names (pnpm does).
 ## Install
 
 ```bash
-npm install --save-dev @dialogram/sidecar-toolkit @eclipse-glsp/protocol@2.7.0 @eclipse-glsp/server@2.7.0 \
-    @eclipse-glsp/server-mcp@2.7.0 inversify@^6.1.3 reflect-metadata@^0.2.2
+npm install --save-dev @dialogram/sidecar-toolkit @eclipse-glsp/protocol@2.9.0 @eclipse-glsp/server@2.9.0 \
+    @eclipse-glsp/server-mcp@2.9.0 inversify@^6.1.3 reflect-metadata@^0.2.2
 ```
 
 All but the first are peer dependencies, and npm installs them by itself when you leave them out. The code runs in VS Code's
-extension host, with Node 18 or later. The sidecar is any program that can be started.
+extension host, with Node 20 or later (VS Code 1.90 or later). The sidecar is any program that can be started.
 
 ## Example
 

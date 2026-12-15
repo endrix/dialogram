@@ -352,6 +352,29 @@ export type ChatTaskHandler = (task: DiagramChatTask, sourceUri: string) => Prom
 
 export type ChatConfirmHandler = (confirm: DiagramChatConfirm, sourceUri: string) => Promise<DiagramChatConfirmAnswer | undefined>;
 
+/** The commands GLSP registers under a profile's `key` for its diagrams (`configureDefaultCommands`). */
+const GLSP_OWN_COMMANDS = ['fit', 'center', 'layout', 'selectAll', 'exportAsSVG'];
+
+/** The members of `commands` that nothing registers: accepted and ignored, so never refused. */
+const IGNORED_COMMAND_MEMBERS = new Set(['createAgentToolPolicyFile', 'chatAddViewerEditor', 'chatAddViewerTask']);
+
+/**
+ * Refuses a profile one of whose command ids is a command GLSP registers under
+ * the profile's `key`. VS Code would refuse the second registration of the id
+ * half way through the activation, with a message that does not say why.
+ */
+function refuseGlspOwnCommandIds(profile: DiagramProfile): void {
+    const glspIds = new Set(GLSP_OWN_COMMANDS.map(name => `${profile.key}.${name}`));
+    for (const [member, id] of Object.entries(profile.commands ?? {})) {
+        if (typeof id === 'string' && glspIds.has(id) && !IGNORED_COMMAND_MEMBERS.has(member)) {
+            throw new Error(
+                `${profile.displayName}: commands.${member} is '${id}', which is GLSP's own command for this `
+                + `profile's diagrams; give commands.${member} another id.`
+            );
+        }
+    }
+}
+
 /**
  * Activate the GLSP integration for Workflow diagrams.
  *
@@ -369,6 +392,8 @@ export async function activateGlspIntegration(
     profile: DiagramProfile,
     assetsUri?: vscode.Uri
 ): Promise<GlspIntegrationHandle> {
+    // Before anything is created or registered.
+    refuseGlspOwnCommandIds(profile);
     console.log('[Workflow GLSP] Starting GLSP activation...');
 
     const state: GlspActivationState = {

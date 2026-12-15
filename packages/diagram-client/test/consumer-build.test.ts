@@ -99,7 +99,7 @@ describe('consumer-path proof — in-process composition + registration', () => 
 /**
  * Reuse-boundary guard (D2): the neutral property-panel toolkit resolves from the
  * package entry and is the expected kind, while the domain-coupled content class
- * (`PropertyPanel`) stays unexported — mirroring `WorkflowDiagramStarter`.
+ * (`PropertyPanel`) stays unexported, as the stock starter (`stock-starter.ts`) does.
  */
 describe('property-panel library surface — package entry exports', () => {
     it('exports the reusable chrome + field toolkit as the expected kinds', async () => {

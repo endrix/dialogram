@@ -21,11 +21,11 @@
  *
  * Not exported from the package barrel: importing this module starts nothing,
  * but it pulls in GLSP's VS Code webview integration, which only a bundle
- * needs. A product imports it by path, `@dialogram/diagram-client/stock-starter`,
- * which resolves through the build's Dialogram alias: the package has no
- * `exports` map, so the bundler must map `@dialogram/<pkg>/<subpath>` to
- * `packages/<pkg>/src/<subpath>.ts` (`dialogramBuild` in
- * scripts/esbuild-dialogram.mjs; README §3).
+ * needs. A product imports it by path, `@dialogram/diagram-client/stock-starter`.
+ * Installed, the package's `exports` map resolves it (`lib/stock-starter.js`).
+ * Built against a checkout, `dialogramBuild` of `@dialogram/build`, given the
+ * checkout's `packagesDir`, maps `@dialogram/<pkg>/<subpath>` to
+ * `packages/<pkg>/src/<subpath>.ts` (README §3).
  */
 
 import 'reflect-metadata';
