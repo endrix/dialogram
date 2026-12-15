@@ -1721,7 +1721,7 @@ export class ChatRuntime {
           await this.applyPending(session.id);
           this.postToWebview(uri, {
             type: "chat.sessionCreated",
-            data: { session, requestId },
+            data: { session, requestId, model: this.acp.getSessionModel(session.id) },
           });
           told = true;
           await this.sendSessions(uri, file);
@@ -1731,7 +1731,10 @@ export class ChatRuntime {
           if (!made) {
             this.postToWebview(uri, { type: "chat.sessionCreateAborted", data: { requestId } });
           } else if (!told) {
-            this.postToWebview(uri, { type: "chat.sessionCreated", data: { session: made, requestId } });
+            this.postToWebview(uri, {
+              type: "chat.sessionCreated",
+              data: { session: made, requestId, model: this.acp.getSessionModel(made.id) },
+            });
           }
           throw error;
         }
@@ -1890,7 +1893,7 @@ export class ChatRuntime {
             await this.applyPending(sessionId);
             this.postToWebview(uri, {
               type: "chat.sessionCreated",
-              data: { session },
+              data: { session, model: this.acp.getSessionModel(sessionId) },
             });
             await this.sendSessions(uri, file);
           }

@@ -68,7 +68,10 @@ export const editing: DiagramOperationModule = {
 
 The profile of [`@dialogram/extension-core`](https://www.npmjs.com/package/@dialogram/extension-core) takes it: write
 `edits: { operationModules: [editing] }` in place of `edits: 'read-only'`. The profile's `commands.undo` then undoes the edit and
-saves the file.
+saves the file. What the saves the diagram makes add (a final newline, a format) does not keep an edit from being undone or
+redone, and the next save adds it again: so too for an edit your producer writes on disk itself, with
+`ReversibleWorkspaceEditCommand` or `ReversibleMultiWorkspaceEditCommand`. After a save made in a text editor of the file, undo
+refuses, and says so.
 
 ## What it exports
 

@@ -2,7 +2,8 @@ import * as vscode from 'vscode';
 import type { CommandThatMayChangeNothing, CommandThatMayRefuse } from '../server/command-stack';
 import type { ApplyPhase } from './reversible-workspace-edit-command';
 import type { CommandThatWritesOutOfBand, OutOfBandWrite } from '../server/out-of-band-writes';
-import { fileTheCopyLags, forTheEditor, messageOf, sameOnDisk, sameText, writeOnDisk } from './file-on-disk';
+import { outOfBandText, readsAsLeft, whileSaving } from './edits-in-the-editor';
+import { fileTheCopyLags, forTheEditor, messageOf, sameOnDisk, writeOnDisk } from './file-on-disk';
 
 /** Put back the files `written`, last written first, each as it `was`: as far as each can be written. */
 async function putBackOnDisk(written: Array<{ uri: vscode.Uri; was: string }>): Promise<void> {
@@ -74,6 +75,8 @@ export class ReversibleMultiWorkspaceEditCommand implements CommandThatMayChange
     private snapshots: Snapshot[] | undefined;
     private unchanged = false;
     private refusedLast = false;
+    /** Why the last execute, kept, has nothing to undo: said when its undo or redo is asked. */
+    private cannot: string | undefined;
     /** The files the last execute had its producer write, as it left them. */
     private writtenOutOfBand: OutOfBandWrite[] = [];
     /** The files the last undo or redo put back in the editor, and saved. */
@@ -83,6 +86,7 @@ export class ReversibleMultiWorkspaceEditCommand implements CommandThatMayChange
 
     async execute(): Promise<void> {
         this.unchanged = false;
+        this.cannot = undefined;
         this.savedInTheEditor = [];
         const plan = await this.options.computeEdits();
         // The files the producer changed, read back where it wrote them: on
@@ -102,6 +106,7 @@ export class ReversibleMultiWorkspaceEditCommand implements CommandThatMayChange
             // itself returns, as well as one that wrote nothing. Which is not
             // known, so it is not counted as nothing.
             this.snapshots = undefined;
+            this.cannot = 'what it changed is not known';
             return;
         }
 
@@ -140,6 +145,7 @@ export class ReversibleMultiWorkspaceEditCommand implements CommandThatMayChange
         const applied = await vscode.workspace.applyEdit(workspaceEdit);
         if (!applied) {
             this.snapshots = undefined;
+            this.cannot = 'VS Code refused the edit when it was made';
             return;
         }
 
@@ -197,6 +203,10 @@ export class ReversibleMultiWorkspaceEditCommand implements CommandThatMayChange
         this.writtenOutOfBand = [];
         this.savedInTheEditor = [];
         if (!this.snapshots || this.snapshots.length === 0) {
+            if (this.cannot) {
+                this.refusedLast = true;
+                void vscode.window.showWarningMessage(`Cannot ${phase} '${this.options.label}': ${this.cannot}.`);
+            }
             return;
         }
 
@@ -205,7 +215,7 @@ export class ReversibleMultiWorkspaceEditCommand implements CommandThatMayChange
             const [from, to] = phase === 'undo' ? [s.afterText, s.beforeText] : [s.beforeText, s.afterText];
             const doc = await vscode.workspace.openTextDocument(s.uri);
             const onDisk = await fileTheCopyLags(s.uri, doc);
-            if (onDisk !== undefined ? !sameOnDisk(onDisk, from) : !sameText(doc.getText(), from)) {
+            if (onDisk !== undefined ? !sameOnDisk(onDisk, from) : !readsAsLeft(doc, from)) {
                 this.refusedLast = true;
                 void vscode.window.showWarningMessage(
                     `Cannot ${phase} '${this.options.label}' because a document changed outside the diagram.`
@@ -242,15 +252,17 @@ export class ReversibleMultiWorkspaceEditCommand implements CommandThatMayChange
             const workspaceEdit = new vscode.WorkspaceEdit();
             for (const file of inTheEditor) {
                 workspaceEdit.set(file.uri, [new vscode.TextEdit(fullDocumentRange(file.doc), forTheEditor(file.to))]);
+                outOfBandText(file.doc, file.to, this);
             }
             if (!await vscode.workspace.applyEdit(workspaceEdit)) {
                 await putBackOnDisk(written);
                 this.refusedLast = true;
+                void vscode.window.showWarningMessage(`Cannot ${phase} '${this.options.label}': VS Code refused the edit.`);
                 return;
             }
             for (const file of inTheEditor) {
                 if (file.doc.isDirty) {
-                    await file.doc.save();
+                    await whileSaving(file.doc, () => file.doc.save(), this);
                 }
             }
         }
@@ -260,8 +272,9 @@ export class ReversibleMultiWorkspaceEditCommand implements CommandThatMayChange
         await this.options.afterApply?.(phase);
     }
 
+    /** Also one kept with nothing to undo: its undo says why, and it stays the edit to undo. */
     canUndo(): boolean {
-        return !!this.snapshots && this.snapshots.length > 0;
+        return (!!this.snapshots && this.snapshots.length > 0) || this.cannot !== undefined;
     }
 
     /**
@@ -275,7 +288,7 @@ export class ReversibleMultiWorkspaceEditCommand implements CommandThatMayChange
         return this.unchanged;
     }
 
-    /** Whether the last undo or redo did nothing: a document had changed outside the diagram (it said so), or the edit or a write was refused. */
+    /** Whether the last undo or redo did nothing: a document had changed outside the diagram, the edit or a write was refused, or it had nothing to undo (it said so each time). */
     refused(): boolean {
         return this.refusedLast;
     }

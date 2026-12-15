@@ -6,7 +6,12 @@
  *
  * The host tells the changes and the saves (diagram-editor-provider.ts); where
  * nobody does, an edit is undone from the text it left alone. An edit its
- * producer writes on disk is not in here.
+ * producer writes on disk is in here once the document reads what it wrote
+ * ({@link outOfBandText}), and so is its undo or redo put back in the
+ * editor: a save the edit itself makes of either tells undo what it changed,
+ * as for an edit made here. What any other save changes is somebody's edit:
+ * undo refuses after it, and says so. VS Code's own undo of them is left to
+ * the reader, as before.
  */
 import * as vscode from 'vscode';
 import type { CommandInTheEditor } from '../server/command-stack';
@@ -24,6 +29,8 @@ interface State {
     version: number;
     /** The diagram's edit that made it. */
     by?: Weak<CommandInTheEditor>;
+    /** The edit whose producer wrote it on disk, or whose undo or redo put it back here ({@link outOfBandText}). */
+    outOfBand?: Weak<object>;
     /** It came while a text editor of the file was the active one: a reader's, and not a save's. */
     typed?: boolean;
     /** How many saves of it are under way. */
@@ -37,6 +44,8 @@ interface Trail {
     at: number;
     /** What a save made of a text an edit left. */
     savedAs: Map<string, string>;
+    /** The texts edits wrote out of band that the document does not read yet, each with its edit. */
+    written: Map<string, Weak<object>>;
 }
 
 /**
@@ -55,14 +64,20 @@ function startAfresh(trail: Trail, doc: vscode.TextDocument): void {
     trail.at = 0;
 }
 
-/** Apply `edit`, the diagram's edit `by`, to `doc`. */
-export async function applyInTheEditor(doc: vscode.TextDocument, edit: vscode.WorkspaceEdit, by: CommandInTheEditor): Promise<boolean> {
-    const trail = trails.get(String(doc.uri)) ?? { version: -1, states: [], at: 0, savedAs: new Map() };
+/** The trail of the file `doc` is a copy of, from the text it has now when it has none or lost track. */
+function trailOf(doc: vscode.TextDocument): Trail {
+    const trail = trails.get(String(doc.uri)) ?? { version: -1, states: [], at: 0, savedAs: new Map(), written: new Map() };
     trails.set(String(doc.uri), trail);
-    const { version } = doc;
-    if (trail.version !== version) {
+    if (trail.version !== doc.version) {
         startAfresh(trail, doc);
     }
+    return trail;
+}
+
+/** Apply `edit`, the diagram's edit `by`, to `doc`. */
+export async function applyInTheEditor(doc: vscode.TextDocument, edit: vscode.WorkspaceEdit, by: CommandInTheEditor): Promise<boolean> {
+    const trail = trailOf(doc);
+    const { version } = doc;
     const applied = await vscode.workspace.applyEdit(edit);
     // VS Code refuses an edit made for another version: the first change since is this one.
     const made = applied && trail.states.find(state => state.version > version);
@@ -72,11 +87,28 @@ export async function applyInTheEditor(doc: vscode.TextDocument, edit: vscode.Wo
     return applied;
 }
 
+/**
+ * `text` is what the edit `by` wrote out of band to the file `doc` is a copy
+ * of, or puts back in `doc` for its undo or redo: the edit's, once the
+ * document reads it. A save `by` makes of it then tells undo what the save
+ * changed ({@link whileSaving}); a save made by anybody else does not.
+ */
+export function outOfBandText(doc: vscode.TextDocument, text: string, by: object): void {
+    const trail = trailOf(doc);
+    const digest = digestOf(text);
+    const state = trail.states[trail.at];
+    if (state.digest === digest) {
+        state.outOfBand = weak(by);
+    } else {
+        trail.written.set(digest, weak(by));
+    }
+}
+
 /** Run `save`: what it changes of the text `doc` has now is nobody's edit. With `by`, only where that edit made the text. */
-export async function whileSaving(doc: vscode.TextDocument, save: () => unknown, by?: CommandInTheEditor): Promise<void> {
+export async function whileSaving(doc: vscode.TextDocument, save: () => unknown, by?: object): Promise<void> {
     const trail = trails.get(String(doc.uri));
     const state = trail?.states[trail.at];
-    if (!trail || !state || (by && state.by?.deref() !== by)) {
+    if (!trail || !state || (by && state.by?.deref() !== by && state.outOfBand?.deref() !== by)) {
         await save();
         return;
     }
@@ -119,7 +151,9 @@ function take({ document, contentChanges, reason }: vscode.TextDocumentChangeEve
     const digest = digestOf(document.getText());
     if (reason === undefined) {
         const typed = vscode.window.activeTextEditor?.document === document;
-        trail.states.splice(trail.at + 1, trail.states.length, { digest, version: document.version, typed });
+        const outOfBand = trail.written.get(digest);
+        trail.written.delete(digest);
+        trail.states.splice(trail.at + 1, trail.states.length, { digest, version: document.version, typed, outOfBand });
         if (trail.states.length > MOST_STATES) {
             trail.states.shift();
         }

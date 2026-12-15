@@ -636,6 +636,24 @@ platform API version.
 
 ### Fixed
 
+- **The chat's model picker names the model the chat is on.** Told none, it
+  showed the first model of the agent's list: a chat on a local model read as
+  a hosted one. It shows now the model the agent names for the chat, in its
+  answer to `session/new`, `session/load` or a change of option, or in a
+  `config_option_update` (`chat.sessionCreated` and `chat.providerChanged`
+  carry it), and "Default model" while it has named none. Choosing a model
+  works as before.
+- **An edit its producer writes on disk stays undoable after the saves of its
+  undo and redo change the text**, with `ReversibleWorkspaceEditCommand` and
+  `ReversibleMultiWorkspaceEditCommand`, as for an edit made in the editor
+  (below): what such a save adds (a final newline, a format) no longer makes
+  the next redo or undo refuse. After a save made anywhere else, a text
+  editor's included, undo still refuses, and says so.
+- **An undo or redo that cannot be made says so.** One VS Code refuses to
+  apply ("Cannot undo '…': VS Code refused the edit."), and the undo of a
+  several-file edit VS Code refused when it was made, or that named files with
+  no edit: each did nothing in silence. Such a several-file edit stays the
+  edit to undo, and the edits below it out of undo's reach, as before.
 - **An edit made in the editor stays undoable after its save changes the
   text.** A final newline added on save, or format on save, made every undo
   of that edit refuse ("the document changed outside the diagram"). Undo and

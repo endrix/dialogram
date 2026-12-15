@@ -7,7 +7,8 @@
  * - A save first prepares the text (`onSave`), then writes it, then is told,
  *   with the document as it is by then and its dirty mark taken off. Each
  *   takes time, as long as `hold` says. A save asked for while one prepares
- *   is none: that one writes what is there. While one writes, it waits.
+ *   is none: that one writes what is there. While one writes, it waits. A
+ *   document with no unsaved change is not saved, but by File > Save.
  * - Every listener is handed the one event.
  */
 import * as vscode from 'vscode';
@@ -125,6 +126,11 @@ export class FakeTextEditor {
         };
     }
 
+    /** File > Save: the document is saved even with no unsaved change, as VS Code's Save command forces it. */
+    async saveAnyway(): Promise<boolean> {
+        return this.save(true);
+    }
+
     /** Every save asked for is over. */
     async idle(): Promise<void> {
         for (let saves: unknown; saves !== this.saving;) {
@@ -173,13 +179,13 @@ export class FakeTextEditor {
         };
     }
 
-    private async save(): Promise<boolean> {
+    private async save(force = false): Promise<boolean> {
         this.savesAsked++;
         if (this.preparing) {
             return false;
         }
         const save = this.saving.then(async () => {
-            if (this.version === this.savedVersion) {
+            if (this.version === this.savedVersion && !force) {
                 return true;
             }
             this.steps.forEach(step => { step.typed = false; });
