@@ -139,13 +139,13 @@ With `DIALOGRAM_ROOT` set to the checkout, the bundles and the vitest suites of
 the product read the sources there. The type check does not. It still reads
 the declarations of the `@dialogram` packages that the product installed from
 npm. A change that adds an API to Dialogram and uses it in a product at the
-same time therefore goes in three steps.
+same time therefore goes in four steps.
 
 1. Develop the change with `DIALOGRAM_ROOT` set to this checkout, built with
    `npm run build`, and run `npm run watch` in the product. Watch runs tsc and
    esbuild side by side. esbuild rebuilds the bundle from the sources of the
    checkout. tsc reports an error at each use of the new API, because the
-   installed packages lack it. These errors are expected until step 3, and so
+   installed packages lack it. These errors are expected until step 2, and so
    is a failing `npm run build` in the product, which stops at the type check.
    The vitest suites do not type-check, so they run against the checkout. A
    change to the webview client needs `npm run watch` in this checkout as well.
@@ -153,13 +153,37 @@ same time therefore goes in three steps.
    product copies that folder only when its own bundle rebuilds, so save a
    file of the product, or restart its watch, after a change to the client
    alone.
-2. Merge the Dialogram change, then release it as above. Raise the version and
-   the `@dialogram` dependencies in the six `package.json` files, run
+2. Merge the Dialogram change. Releases are a few days apart, never several
+   on one day, so the change waits on main for the next one with what else
+   main gathers. Until then the product builds on a local version of the
+   packages, which never goes to npm:
+
+   ```bash
+   npm run build && npm run pack:local          # on main: packs 0.13.0-dev.1
+   npm run use:local -- ../sv-ide 0.13.0-dev.1  # puts it into the product
+   ```
+
+   `pack:local` (`scripts/pack-local.mjs`) packs the checkout as the next
+   minor release with `-dev.<n>` after it, into `local-packs/<version>/`, and
+   writes the commit it was packed from into `SOURCE` there. `use:local`
+   (`scripts/use-local.mjs`) puts that version into the product's
+   `node_modules`, in each place the product loads a `@dialogram` package
+   from, and leaves its `package.json` and its lockfile on the release they
+   name. (`npm install --no-save` of the tarballs does not do: in a product
+   with workspaces, npm keeps the release inside the workspace, where its exact
+   pins send it.) The type check, the tests, the bundles and the VSIX of the
+   product then read the local version as they will read the release, with no
+   `DIALOGRAM_ROOT`. A plain `npm install` in the product puts the release
+   back. The pull request of the product stays a draft, since its CI installs
+   from npm.
+3. Release main as above, on a day of its own. Raise the version and the
+   `@dialogram` dependencies in the six `package.json` files, run
    `npm install`, merge that, and push the tag `packages-<version>` on main.
    `.github/workflows/publish.yml` publishes the packages.
-3. In the product, raise the exact pins of `@dialogram/*`, `@dialogram/build`
+4. In the product, raise the exact pins of `@dialogram/*`, `@dialogram/build`
    included, to that version, and run `npm install`. The product then builds
-   from npm again. `npm run build` passes, and so does the CI of the product.
+   from npm again. `npm run build` passes, and so does the CI of the product,
+   whose pull request is then ready to merge.
 
 ## Consuming Dialogram
 

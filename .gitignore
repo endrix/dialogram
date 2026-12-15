@@ -18,7 +18,9 @@ out
 docs/superpowers/
 .superpowers/
 
-# The published form of each package (scripts/build-lib.mjs), and the
-# tarballs of scripts/pack-packages.mjs.
+# The published form of each package (scripts/build-lib.mjs), the
+# tarballs of scripts/pack-packages.mjs, and the local versions of
+# scripts/pack-local.mjs.
 packages/*/lib
 /packs
+/local-packs

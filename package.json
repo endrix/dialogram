@@ -10,6 +10,8 @@
         "build": "npm run build --workspace packages/extension",
         "build:lib": "node scripts/build-lib.mjs",
         "pack:packages": "node scripts/pack-packages.mjs",
+        "pack:local": "node scripts/pack-local.mjs",
+        "use:local": "node scripts/use-local.mjs",
         "test": "npm run test --workspaces --if-present",
         "test:consumer": "node scripts/consumer-smoke/run.mjs",
         "check:neutrality": "bash scripts/check-neutrality.sh",

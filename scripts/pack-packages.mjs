@@ -16,6 +16,9 @@
  *   no `exports`.
  * - Every package a file of `lib` imports is declared, and every `@dialogram`
  *   dependency is of this release.
+ * - With a version given (`scripts/pack-local.mjs` gives one), the staged
+ *   packages carry it in place of the checkout's, and so do their `@dialogram`
+ *   pins. The checkout's manifests stay as they are.
  *
  *     node scripts/pack-packages.mjs [--no-build]
  */
@@ -72,6 +75,24 @@ export function publishedManifest(manifest) {
     return published;
 }
 
+/**
+ * The manifest of a package packed as `version` in place of its own: its
+ * `version`, and each `@dialogram` dependency or peer pinned to its own
+ * version, which every one is (`stagedProblems`).
+ */
+export function manifestAs(manifest, version) {
+    const pinned = deps => deps && Object.fromEntries(
+        Object.entries(deps).map(([name, range]) => [name, name.startsWith('@dialogram/') && range === manifest.version ? version : range])
+    );
+    const renamed = { ...manifest, version };
+    for (const field of ['dependencies', 'peerDependencies']) {
+        if (manifest[field]) {
+            renamed[field] = pinned(manifest[field]);
+        }
+    }
+    return renamed;
+}
+
 /** The package a bare import names (`@scope/name` or `name`), or none for a relative one, a built-in or `vscode`. */
 export function packageOfImport(spec) {
     if (/^\.{0,2}\//.test(spec) || spec.startsWith('node:') || spec === 'vscode') {
@@ -123,10 +144,12 @@ function stagedProblems(stage, manifest) {
  * Stages and packs every published package. Returns each tarball with its
  * sizes, as `npm pack --json` gives them.
  *
- * @param {{ build?: boolean }} [options] whether to build `lib` first (default true)
+ * @param {{ build?: boolean, version?: string }} [options] whether to build
+ *   `lib` first (default true); the version to pack as, in place of the
+ *   checkout's (default: the checkout's)
  * @returns {Promise<{ name: string, folder: string, file: string, size: number, unpackedSize: number, entryCount: number }[]>}
  */
-export async function packPackages({ build = true } = {}) {
+export async function packPackages({ build = true, version } = {}) {
     const client = path.join(PACKAGES, 'diagram-client/dist/diagram-client.js');
     if (!fs.existsSync(client)) {
         throw new Error('The stock client is not built: run `npm run build` first.');
@@ -162,7 +185,7 @@ export async function packPackages({ build = true } = {}) {
             fs.mkdirSync(path.dirname(path.join(stage, to)), { recursive: true });
             fs.copyFileSync(path.join(ROOT, from), path.join(stage, to));
         }
-        const published = publishedManifest(manifest);
+        const published = version === undefined ? publishedManifest(manifest) : manifestAs(publishedManifest(manifest), version);
         fs.writeFileSync(path.join(stage, 'package.json'), `${JSON.stringify(published, null, 4)}\n`);
         problems.push(...stagedProblems(stage, published));
         stages.push({ folder, stage, name: manifest.name });

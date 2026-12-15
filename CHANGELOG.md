@@ -72,6 +72,17 @@ platform API version.
   action graph. The ways into a hub are stubs as before. Unset, runs are
   folded as they were.
 
+- **Local versions of the packages** (`npm run pack:local`,
+  `npm run use:local`), for the products to build on between two releases,
+  which are a few days apart. `scripts/pack-local.mjs` packs the checkout as
+  the next minor release with `-dev.<n>` after it (`0.13.0-dev.1` while the
+  checkout is at 0.12.0) into `local-packs/<version>/`, with the commit in
+  `SOURCE`. `scripts/use-local.mjs <product> [<version>]` puts it into each
+  place the product loads a package from, workspaces included, and leaves its
+  `package.json` and its lockfile on the release; `npm install` there puts the
+  release back. A local version never goes to npm: it must be a prerelease,
+  and `pack-packages.mjs` stamps it only on the staged copies.
+
 - **The packages are published to npm** under `@dialogram`, by
   `.github/workflows/publish.yml` when a tag `packages-<version>` is pushed.
   npm trusts the workflow (trusted publishing), so no token is stored, and
