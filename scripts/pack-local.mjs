@@ -7,12 +7,13 @@
  * - The version is the next minor release with `-dev.<n>` after it, `n` one
  *   more than the highest already packed: `0.13.0-dev.1`, then
  *   `0.13.0-dev.2`, while the checkout is at 0.12.0. `--version` names
- *   another, which must be a prerelease (it has a `-`), so that no local
+ *   another, which must be a prerelease (`x.y.z-<label>`), so that no local
  *   version can pass for a release.
  * - The tarballs go to `local-packs/<version>/` (`scripts/pack-packages.mjs`
  *   packs them, with the version stamped on each package and on its
  *   `@dialogram` pins), beside `SOURCE`, which names the commit, the branch,
- *   and the files that differed from it when they were packed.
+ *   and the files that differed from it when they were packed. They are
+ *   packed in `packs/` and moved out, so `packs/` holds no tarball after.
  * - A product takes a local version with `scripts/use-local.mjs`, which
  *   leaves its `package.json` and its lockfile on the release they name. A
  *   plain `npm install` in the product puts the release back.
@@ -65,8 +66,8 @@ async function packLocal({ build, version: asked }) {
     const checkout = JSON.parse(fs.readFileSync(path.join(ROOT, 'packages/shared/package.json'), 'utf8')).version;
     const packed = fs.existsSync(LOCAL_PACKS) ? fs.readdirSync(LOCAL_PACKS) : [];
     const version = asked ?? nextLocalVersion(nextMinor(checkout), packed);
-    if (!version.includes('-')) {
-        throw new Error(`${version} is not a prerelease: a local version has a "-" (for example ${nextMinor(checkout)}-dev.1).`);
+    if (!/^\d+\.\d+\.\d+-[0-9A-Za-z.-]+$/.test(version)) {
+        throw new Error(`${version} is not a prerelease: a local version is x.y.z-<label> (for example ${nextMinor(checkout)}-dev.1).`);
     }
     const folder = path.join(LOCAL_PACKS, version);
     if (fs.existsSync(folder)) {

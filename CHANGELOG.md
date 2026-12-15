@@ -82,6 +82,7 @@ platform API version.
   `package.json` and its lockfile on the release; `npm install` there puts the
   release back. A local version never goes to npm: it must be a prerelease,
   and `pack-packages.mjs` stamps it only on the staged copies.
+
 - **The packages are published to npm** under `@dialogram`, by
   `.github/workflows/publish.yml` when a tag `packages-<version>` is pushed.
   npm trusts the workflow (trusted publishing), so no token is stored, and
