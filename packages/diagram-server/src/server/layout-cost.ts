@@ -575,6 +575,13 @@ export function formatLayoutMs(ms: number): string {
  * nodes (`test/fixtures/layout-rates/checked.jsonl`). The estimate is 0.52 to
  * 1.53 times the time elkjs took, and 0.40 to 1.36 times the server's.
  *
+ * On ELK 0.12.2 (elkjs 0.12.2 and the server 0.4.0, 2026-12-16) the rates
+ * stand: on 27 of the generated graphs, of 60 to 3,500 nodes in three of the
+ * families, laid out by both pairs one after the other, elkjs 0.12.2 took 0.75
+ * to 1.3 times what 0.10.0 took (21 graphs, up to 1,000 nodes) and the new
+ * server 0.6 to 1.6 times what the old one took, the widest on layouts of a
+ * few hundred milliseconds, within the factor of two the rates are held to.
+ *
  * A product whose diagrams are laid out with other options measures its own
  * rates and passes them to {@link estimatePassMs}.
  */

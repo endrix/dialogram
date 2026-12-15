@@ -54,7 +54,7 @@
     },
     "dependencies": {
         "@dialogram/shared": "0.13.0",
-        "elkjs": "0.10.0",
+        "elkjs": "0.12.2",
         "mathjs": "^15.1.0",
         "vscode-uri": "^3.0.8",
         "zod": "^4.4.3"

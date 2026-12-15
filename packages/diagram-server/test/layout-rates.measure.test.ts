@@ -48,7 +48,7 @@ import { javaMajor } from './java-version';
 
 const OUT = process.env.DIALOGRAM_MEASURE_LAYOUT;
 const DOCUMENTS = process.env.DIALOGRAM_MEASURE_DOCUMENTS;
-const JAR = path.resolve(__dirname, '../resources/elk-server/elk-server-0.3.0-all.jar');
+const JAR = path.resolve(__dirname, '../resources/elk-server/elk-server-0.4.0-all.jar');
 /** An engine that took this long on a family is not asked for a larger graph of it. */
 /** `DIALOGRAM_MEASURE_PRESETS=untangled,fast`: the presets to measure, when not all of them. */
 const PRESETS = process.env.DIALOGRAM_MEASURE_PRESETS?.split(',').filter(Boolean);

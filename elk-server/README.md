@@ -52,8 +52,8 @@ that its input closed, which is what a host reads when a wrapper around
 ## Building
 
 ```bash
-mvn -q package    # target/elk-server-0.3.0-all.jar
-cp target/elk-server-0.3.0-all.jar ../packages/diagram-server/resources/elk-server/
+mvn -q package    # target/elk-server-0.4.0-all.jar
+cp target/elk-server-0.4.0-all.jar ../packages/diagram-server/resources/elk-server/
 ```
 
 Maven 3.9 and a JDK 17. The shade plugin merges every dependency into the one
@@ -66,15 +66,16 @@ resources README's SHA-256 is updated, and the parity test is run.
 
 ## ELK and elkjs
 
-The server is built on the ELK the platform's elkjs is: ELK 0.10.0 and elkjs
-0.10.0 lay every graph the parity test holds them to out alike, node for node
-and route for route. elkjs 0.9.x matched no ELK release (0.9.1 and 0.10.0 each
-differed on some graphs), which is why elkjs is pinned to an exact version.
+The server is built on the ELK the platform's elkjs is: ELK 0.12.2 and elkjs
+0.12.2 lay every graph the parity test holds them to out alike, node for node
+and route for route, as ELK 0.10.0 and elkjs 0.10.0 did before them. elkjs
+0.9.x matched no ELK release (0.9.1 and 0.10.0 each differed on some graphs),
+which is why elkjs is pinned to an exact version.
 To move to another ELK, raise `elk.version` here and `elkjs` in
 `packages/diagram-server/package.json` to the same release, rebuild, copy the
 jar, and run `test/elk-server-parity.test.ts`.
 
-ELK 0.10 is built for Java 17, so the server needs Java 17 or later.
+ELK 0.12 is built for Java 17, as 0.10 was, so the server needs Java 17 or later.
 
 ## Licence
 

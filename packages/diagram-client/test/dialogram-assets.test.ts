@@ -30,7 +30,7 @@ function tempDir(name: string): string {
 }
 
 /** A checkout with each source file holding its own path, the stock client built unless `unbuilt`. */
-function fakeCheckout({ unbuilt = false, jars = ['elk-server-0.3.0-all.jar'] } = {}): string {
+function fakeCheckout({ unbuilt = false, jars = ['elk-server-0.4.0-all.jar'] } = {}): string {
     const root = tempDir('root');
     const sources = dialogramAssetSources(root);
     const files = [...sources.libavoidWeb, ...sources.libavoidNode, ...sources.license, ...(unbuilt ? [] : sources.stockClient)].map(copy => copy.from);
@@ -109,7 +109,7 @@ describe('copyDialogramAssets', () => {
             'resources/elk/elk-server-LICENSE'
         ]);
         expect(fs.readFileSync(path.join(product, 'resources/elk/elk-server.jar'), 'utf8'))
-            .toBe('packages/diagram-server/resources/elk-server/elk-server-0.3.0-all.jar');
+            .toBe('packages/diagram-server/resources/elk-server/elk-server-0.4.0-all.jar');
         expect(fs.readFileSync(path.join(product, 'resources/elk/elk-server-LICENSE'), 'utf8')).toBe('elk-server/LICENSE');
     });
 
@@ -140,8 +140,8 @@ describe('copyDialogramAssets', () => {
         const product = tempDir('product');
         expect(() => copyDialogramAssets({ to: product, dialogramRoot: fakeCheckout({ jars: [] }), elkServerJar: 'elk.jar' }))
             .toThrow(/one ELK server jar.*and has none\. Update the checkout, or build the jar there/);
-        expect(() => elkServerJarOf(fakeCheckout({ jars: ['elk-server-0.2.0-all.jar', 'elk-server-0.3.0-all.jar'] })))
-            .toThrow(/has elk-server-0\.2\.0-all\.jar, elk-server-0\.3\.0-all\.jar/);
+        expect(() => elkServerJarOf(fakeCheckout({ jars: ['elk-server-0.2.0-all.jar', 'elk-server-0.4.0-all.jar'] })))
+            .toThrow(/has elk-server-0\.2\.0-all\.jar, elk-server-0\.4\.0-all\.jar/);
     });
 
     it('refuses a stock client older than a source it is built from, and writes nothing', () => {
@@ -202,12 +202,12 @@ describe('copyDialogramAssets', () => {
         const root = fakeCheckout();
         const product = tempDir('product');
         expect(() => copyDialogramAssets({ to: product, dialogramRoot: root, elkServerJar: 'resources/elk-server/elk-server-0.2.0-all.jar' }))
-            .toThrow(/another version than the jar .*\(elk-server-0\.3\.0-all\.jar\)/);
+            .toThrow(/another version than the jar .*\(elk-server-0\.4\.0-all\.jar\)/);
         expect(fs.readdirSync(product)).toEqual([]);
         expect(() => copyDialogramAssets({ to: product, dialogramRoot: root, elkServerJar: 'resources/elk-server/elk-server-0.2.0.jar' }))
             .toThrow(/another version than the jar/);
-        expect(copyDialogramAssets({ to: product, dialogramRoot: root, libavoid: false, license: false, elkServerJar: 'resources/elk-server/elk-server-0.3.0-all.jar' }))
-            .toEqual(['resources/elk-server/elk-server-0.3.0-all.jar', 'resources/elk-server/elk-server-LICENSE']);
+        expect(copyDialogramAssets({ to: product, dialogramRoot: root, libavoid: false, license: false, elkServerJar: 'resources/elk-server/elk-server-0.4.0-all.jar' }))
+            .toEqual(['resources/elk-server/elk-server-0.4.0-all.jar', 'resources/elk-server/elk-server-LICENSE']);
         expect(copyDialogramAssets({ to: product, dialogramRoot: root, libavoid: false, license: false, elkServerJar: 'resources/elk-server/elk-server.jar' }))
             .toEqual(['resources/elk-server/elk-server.jar', 'resources/elk-server/elk-server-LICENSE']);
     });

@@ -480,15 +480,17 @@ platform API version.
 - **GLSP 2.9.0** (2.7.0 before). Every `@eclipse-glsp` package the
   packages ask for is at 2.9.0. sprotty stays at 1.4.0, inversify at
   `^6.1.3` and reflect-metadata at `^0.2.2`, which is what GLSP 2.9.0 asks
-  for. elkjs stays at 0.10.0, the release the ELK server is built on: GLSP's
-  ELK layout module asks for `^0.11.1` since 2.8.0, and the `overrides` of
-  the root `package.json` keep it on 0.10.0, as they did for its `^0.10.1`.
+  for. elkjs stayed at 0.10.0 with it, the release the ELK server was built
+  on (both are at 0.12.2 since, see the next entry): GLSP's ELK layout module
+  asks for `^0.11.1` since 2.8.0, and the `overrides` of the root
+  `package.json` hold it to the platform's elkjs, as they did for its
+  `^0.10.1`.
   The override of lodash is gone: GLSP no longer depends on lodash, and the
   development tools that still do ask for a release that has the fixes.
   `glsp-release.test.ts` holds the packages and the install to the one
   release. A product raises its own pins of `@eclipse-glsp` packages to
   2.9.0 with `@dialogram` 0.13.0, each of them, since npm refuses two
-  releases of a peer, and keeps its `elkjs` override at 0.10.0. A product
+  releases of a peer, and holds its `elkjs` override to the platform's. A product
   with code of its own on GLSP reads GLSP's changelog: a click without a
   drag on one element of a selection of several now selects that element
   alone, an action built by hand without the fields its kind requires no
@@ -496,6 +498,19 @@ platform API version.
   `MoveViewportAction.is` `moveX` and `moveY`), marker, command palette and
   validation texts are shown as text, not HTML, and a context menu item
   provider is bound to `TYPES.IContextMenuItemProvider`.
+- **elkjs 0.12.2, and the ELK server 0.4.0 on ELK 0.12.2** (elkjs 0.10.0
+  and `elk-server-0.3.0-all.jar` on ELK 0.10.0 before), their latest
+  releases. The two engines stay on one ELK release:
+  `elk-server-parity.test.ts` has them lay its graphs out alike, node for
+  node and route for route. The jar bundles Guava 33.8.0-jre and Gson 2.15.0
+  (33.7.2-jre and 2.10 before) and still needs Java 17. The root `overrides`
+  hold GLSP's ELK layout module (`^0.11.1`) to 0.12.2 too, so the install has
+  one elkjs. The layout rates stand: timed on the same graphs, elkjs 0.12.2
+  takes 0.75 to 1.3 times what 0.10.0 took, and the new server 0.6 to 1.6
+  times what the old one took (see `LAYOUT_RATES`). A product that takes
+  this release names `elk-server-0.4.0-all.jar` in its profile and its build
+  (`copyDialogramAssets` refuses the old name), and sets its own `elkjs`
+  override to 0.12.2.
 - **Dialogram needs VS Code 1.90 or later** (`engines.vscode`, `^1.67.0`
   before). Its extension host has to run Node 20: the chat uses `fetch` and
   `structuredClone`, and GLSP and the diagram's MCP server take random ids

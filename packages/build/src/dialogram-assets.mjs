@@ -10,7 +10,7 @@
  *
  *     const { copyDialogramAssets } =
  *         await import(pathToFileURL(path.join(dialogramRoot, 'scripts/dialogram-assets.mjs')).href);
- *     copyDialogramAssets({ to: __dirname, dialogramRoot, stockClient: true, elkServerJar: 'resources/elk-server/elk-server-0.3.0-all.jar' });
+ *     copyDialogramAssets({ to: __dirname, dialogramRoot, stockClient: true, elkServerJar: 'resources/elk-server/elk-server-0.4.0-all.jar' });
  *
  * A product that installs the packages calls it with no `dialogramRoot`, from
  * `@dialogram/build`, and the files come from the installed packages:

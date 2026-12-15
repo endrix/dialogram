@@ -1,23 +1,23 @@
 # ELK server
 
-`elk-server-0.3.0-all.jar` is the Java ELK layout server the diagram server
+`elk-server-0.4.0-all.jar` is the Java ELK layout server the diagram server
 uses for large graphs (`src/server/elk-server/`). A product ships it by
 copying this file into its extension and naming it in its profile
-(`elkServer: { jar: 'resources/elk-server/elk-server-0.3.0-all.jar' }`).
+(`elkServer: { jar: 'resources/elk-server/elk-server-0.4.0-all.jar' }`).
 
 - What it is: TypeFox's elk-server (`io.typefox.elkserver`) with the
   gzip-framed socket mode added for ascpp-graph-sprotty (`af9cc65`), built as
   one fat jar from the source in [`elk-server/`](../../../../elk-server) at
   the repository root, recovered from the 0.2.0 jar.
-- ELK: **0.10.0**, the release the platform's elkjs (pinned at 0.10.0) is
+- ELK: **0.12.2**, the release the platform's elkjs (pinned at 0.12.2) is
   built from, so the two engines lay a graph out alike;
   `test/elk-server-parity.test.ts` holds them to it. Raise elkjs and the
   jar's ELK together.
-- SHA-256: `4e572d5d498c89842c81fa8718817b13d23b307963e37cdafaceb3b4985727ba`
+- SHA-256: `de39008670015ab691de16227701ddb5f38f147f9abc3761fcc88a58ba71155e`
 - Needs: Java 17 or later (class file version 61) on the machine, since ELK
-  0.10 is built for it. Without it elkjs lays out what it finishes in time,
+  0.12 is built for it. Without it elkjs lays out what it finishes in time,
   and a larger graph is not laid out.
-- Run: `java -jar elk-server-0.3.0-all.jar --socket`, port from the
+- Run: `java -jar elk-server-0.4.0-all.jar --socket`, port from the
   `ELK_SERVER_PORT` environment variable. With `--end-with-stdin` it ends
   when its standard input closes: the platform holds the other end of a
   pipe there, so the server goes when the platform's process is gone,
@@ -34,10 +34,11 @@ copying this file into its extension and naming it in its profile
   the bundled ELK, EMF and Xtend libraries under the EPL-2.0 too, and Guava,
   Gson and their annotation libraries under the Apache License 2.0 (their
   notices are inside the jar).
-- Libraries: held to the versions the 0.3.0 jar was first built with (Guava
-  33.7.2-jre, which ELK asks for by an open range). The jar was built again
-  under the same version for `--end-with-stdin`, so that the products that
-  name the file need no change: its server class and its `pom.xml` are the
-  only entries that differ from the first build.
-- Before: `elk-server-0.2.0-all.jar`, the same server on ELK 0.8.1, which
-  laid some graphs out differently from elkjs 0.9.3 (node order, routes).
+- Libraries: the newest releases on 2026-12-15, held there (Guava
+  33.8.0-jre, which ELK asks for by an open range, and Gson 2.15.0).
+- Before: `elk-server-0.3.0-all.jar`, the same server on ELK 0.10.0 with
+  Guava 33.7.2-jre and Gson 2.10, for elkjs 0.10.0. A new version, since it
+  carries another ELK: a product names the new file when it takes this
+  release, and `copyDialogramAssets` refuses the old name. Before that,
+  `elk-server-0.2.0-all.jar`, on ELK 0.8.1, which laid some graphs out
+  differently from elkjs 0.9.3 (node order, routes).
