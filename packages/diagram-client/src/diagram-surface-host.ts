@@ -702,12 +702,26 @@ export class DiagramSurfaceHost implements ISelectionListener {
         this.callOwnView('pan', view => view.pan(dx, dy));
     }
 
-    /** Fit, whoever asks for it; nothing while the canvas has no size, as Fit does nothing then. */
+    /** A key, or an action, zooms by this factor. */
+    zoomOwnView(factor: number): void {
+        if (Number.isFinite(factor) && factor > 0) {
+            this.callOwnView('zoom', view => view.zoom?.(factor));
+        }
+    }
+
+    /** Fit, whoever asks for it, and Center; nothing while the canvas has no size, as they do nothing then. */
     fitOwnView(): void {
+        this.frameOwnView('fit');
+    }
+    centerOwnView(): void {
+        this.frameOwnView('center');
+    }
+
+    private frameOwnView(how: 'fit' | 'center'): void {
         const viewport = this.viewport();
         if (viewport) {
             const free = this.freeArea() ?? { x: 0, y: 0, width: viewport.width, height: viewport.height };
-            this.callOwnView('fit', view => view.fit(free));
+            this.callOwnView(how, view => view[how]?.(free));
         }
     }
 

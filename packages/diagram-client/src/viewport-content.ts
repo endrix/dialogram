@@ -205,7 +205,8 @@ export function frameBounds(
  * limits. Content that fits the canvas is never left partly off it: where the
  * free area is narrower than it, it stops a margin inside the canvas's edge.
  * Content larger than the canvas covers all of it, as near the free area's
- * middle as that allows. Over a surface with a view of its own it does nothing.
+ * middle as that allows. Over a surface with a view of its own it is the
+ * surface's (`ownView.center`), and of the whole drawing its Fit.
  */
 @injectable()
 export class SurfaceAwareCenterCommand extends CenterCommand {
@@ -231,6 +232,12 @@ export class SurfaceAwareCenterCommand extends CenterCommand {
 
     override initialize(model: GModelRoot): void {
         if (this.surfaceHost?.ownView()) {
+            // A Center of the whole drawing is the view's Fit. An element that is named is of the graph, which such a view does not show.
+            if (framesWholeDrawing(this.action)) {
+                this.surfaceHost.fitOwnView();
+            } else if (!this.getElementIds()?.length) {
+                this.surfaceHost.centerOwnView();
+            }
             return;
         }
         const bounds = viewportContentBounds(

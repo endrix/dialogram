@@ -357,6 +357,12 @@
         "to": "service:HierarchyOutlinePanel"
     },
     {
+        "id": "MoveViewportHandler",
+        "op": "bind",
+        "scope": "singleton",
+        "to": "SurfaceMoveViewportHandler"
+    },
+    {
         "id": "NodeListOutlinePanel",
         "op": "bind",
         "scope": "singleton",
@@ -585,6 +591,12 @@
         "to": "self"
     },
     {
+        "id": "ZoomHandler",
+        "op": "bind",
+        "scope": "singleton",
+        "to": "SurfaceZoomHandler"
+    },
+    {
         "id": "ZoomMouseListener",
         "op": "bind",
         "scope": "singleton",
@@ -606,6 +618,16 @@
         "id": "SetViewportCommand",
         "op": "bind",
         "to": "SurfaceAwareSetViewportCommand"
+    },
+    {
+        "id": "MoveViewportKeyListener",
+        "op": "bind",
+        "to": "SurfaceMoveViewportKeyListener"
+    },
+    {
+        "id": "ZoomKeyListener",
+        "op": "bind",
+        "to": "SurfaceZoomKeyListener"
     },
     {
         "id": "RepositionCommand",

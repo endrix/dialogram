@@ -4,9 +4,10 @@
  * A surface that takes the pointer (`press`) is asked before the viewer pans,
  * and what it dragged deselects nothing.
  *
- * A surface with a view of its own (`ownView`) gets the wheel and the drag of
- * the canvas, and the platform's viewport stays still. Everything that moves
- * the viewport ends in a command: a fit (`fit-clear-of-overlays.ts`), a centre
+ * A surface with a view of its own (`ownView`) gets the wheel, the drag of the
+ * canvas and the keys that move and zoom the view (the arrows, + and -), and
+ * the platform's viewport stays still. Everything that moves the viewport ends
+ * in a command: a fit (`fit-clear-of-overlays.ts`), a centre
  * (`viewport-content.ts`), a set viewport (the wheel, the pan, the arrow keys,
  * the keyboard's zoom and an action's, a node toggled) and GLSP's reposition
  * (its search, its keyboard navigation). The last two are here. A model moves
@@ -18,15 +19,21 @@
  */
 import {
     GLSPScrollMouseListener,
+    MoveViewportHandler,
+    MoveViewportKeyListener,
     RankedSelectMouseListener,
     RepositionCommand,
     SetViewportCommand,
+    ZoomAction,
+    ZoomFactors,
+    ZoomHandler,
+    ZoomKeyListener,
     ZoomMouseListener,
     type CommandExecutionContext,
     type CommandReturn
 } from '@eclipse-glsp/client';
-import type { GModelElement, GModelRoot, Viewport } from '@eclipse-glsp/sprotty';
-import type { Action } from '@eclipse-glsp/protocol';
+import type { GModelElement, GModelRoot, ICommand, Viewport } from '@eclipse-glsp/sprotty';
+import { CenterAction, MoveViewportAction, type Action } from '@eclipse-glsp/protocol';
 import { inject, injectable } from 'inversify';
 import { DiagramSurfaceHost, asViewportRoot } from './diagram-surface-host';
 
@@ -87,6 +94,95 @@ export class SurfaceSelectMouseListener extends RankedSelectMouseListener {
     override mouseUp(target: GModelElement, event: MouseEvent): (Action | Promise<Action>)[] {
         this.hasDragged ||= this.surfaceHost.pressWasSpent();
         return super.mouseUp(target, event);
+    }
+}
+
+/**
+ * CSS pixels an arrow key moves a view of its own: 40, as a browser scrolls a
+ * page, and 4 with Shift. The key moves by GLSP's grid, and by 1 with Shift
+ * (`SurfaceMoveViewportKeyListener`), so a move of 1 is the fine step
+ * whatever grid a product binds (a grid of 1 has no other).
+ */
+const KEY_STEP = { coarse: 40, fine: 4 };
+const keyStep = (move: number): number => (move === 0 ? 0 : Math.sign(move) * (Math.abs(move) === 1 ? KEY_STEP.fine : KEY_STEP.coarse));
+
+/** The arrow keys: they move the surface's view where it has one of its own. */
+@injectable()
+export class SurfaceMoveViewportHandler extends MoveViewportHandler {
+    @inject(DiagramSurfaceHost)
+    protected readonly surfaceHost!: DiagramSurfaceHost;
+
+    override handle(action: MoveViewportAction): void | Action | ICommand {
+        if (!this.surfaceHost.ownView()) {
+            return super.handle(action);
+        }
+        this.surfaceHost.panOwnView(-keyStep(action.moveX), -keyStep(action.moveY));
+    }
+}
+
+/** Which way each arrow moves the viewport: the content goes the other. */
+const ARROWS: Readonly<Record<string, readonly [number, number]>> = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowRight: [1, 0], ArrowLeft: [-1, 0] };
+
+/**
+ * The arrow keys over a view of its own: they move it whatever GLSP has
+ * selected, since such a view does not show the graph and nothing selected
+ * there is seen to take the keys. With Shift a step is a fine one; GLSP hears
+ * an arrow with no modifier only. GLSP's own everywhere else.
+ */
+@injectable()
+export class SurfaceMoveViewportKeyListener extends MoveViewportKeyListener {
+    @inject(DiagramSurfaceHost)
+    protected readonly surfaceHost!: DiagramSurfaceHost;
+
+    override keyDown(element: GModelElement, event: KeyboardEvent): Action[] {
+        if (!this.surfaceHost.ownView()) {
+            return super.keyDown(element, event);
+        }
+        const arrow = ARROWS[event.code];
+        if (!arrow || event.ctrlKey || event.altKey || event.metaKey) {
+            return [];
+        }
+        const step = event.shiftKey ? { x: 1, y: 1 } : this.grid;
+        return [MoveViewportAction.create({ moveX: arrow[0] * step.x, moveY: arrow[1] * step.y })];
+    }
+}
+
+/**
+ * + and -, and Ctrl+0, over a view of its own: the view's zoom and its Center
+ * whatever GLSP has selected, which such a view does not show. A Center that
+ * names elements is of the graph (`SurfaceAwareCenterCommand`), so the key's
+ * names none. GLSP's own everywhere else.
+ */
+@injectable()
+export class SurfaceZoomKeyListener extends ZoomKeyListener {
+    @inject(DiagramSurfaceHost)
+    protected readonly surfaceHost!: DiagramSurfaceHost;
+
+    override keyDown(element: GModelElement, event: KeyboardEvent): Action[] {
+        if (!this.surfaceHost.ownView()) {
+            return super.keyDown(element, event);
+        }
+        if (this.matchesZoomOutKeystroke(event)) {
+            return [ZoomAction.create({ zoomFactor: ZoomFactors.DEFAULT.out })];
+        }
+        if (this.matchesZoomInKeystroke(event)) {
+            return [ZoomAction.create({ zoomFactor: ZoomFactors.DEFAULT.in })];
+        }
+        return this.matchesMinZoomLevelKeystroke(event) ? [CenterAction.create([])] : [];
+    }
+}
+
+/** + and -: they zoom the surface's view where it has one of its own. */
+@injectable()
+export class SurfaceZoomHandler extends ZoomHandler {
+    @inject(DiagramSurfaceHost)
+    protected readonly surfaceHost!: DiagramSurfaceHost;
+
+    override handle(action: ZoomAction): void | Action {
+        if (!this.surfaceHost.ownView()) {
+            return super.handle(action);
+        }
+        this.surfaceHost.zoomOwnView(action.zoomFactor);
     }
 }
 

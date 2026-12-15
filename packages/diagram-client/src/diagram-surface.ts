@@ -306,7 +306,11 @@ export interface SurfaceOwnView {
      * the browser gives them: with Shift held it may give the turn as `deltaX`.
      */
     wheel(at: SurfacePoint, deltaX: number, deltaY: number): void;
-    /** The canvas is dragged: the pointer moved by this much, in CSS pixels, and the content goes with it. */
+    /**
+     * The canvas is dragged: the pointer moved by this much, in CSS pixels, and
+     * the content goes with it. An arrow key moves the view the same way, 40 px
+     * at a time and 4 with Shift held: the right one shows what is to the right.
+     */
     pan(dx: number, dy: number): void;
     /**
      * Show everything, in this part of the canvas (CSS pixels from its
@@ -318,6 +322,18 @@ export interface SurfaceOwnView {
      * A view the reader goes back to gets none: `modelChanged` tells of it.
      */
     fit(free: { x: number; y: number; width: number; height: number }): void;
+    /**
+     * A key zooms, + and -, or an action does: what is drawn grows by this
+     * factor, below 1 it shrinks. There is no pointer to zoom about: the
+     * middle of the view keeps its place, or what is selected does.
+     */
+    zoom?(factor: number): void;
+    /**
+     * Center, as the command and Ctrl+0 ask for it, in this part of the canvas
+     * (as for `fit`): show what is selected, as near as it is worth looking
+     * at; everything, where nothing is.
+     */
+    center?(free: { x: number; y: number; width: number; height: number }): void;
 }
 
 /**
@@ -338,8 +354,8 @@ export interface DiagramSurface {
     readonly zoomLimits?: SurfaceZoomLimits;
     /**
      * The surface moves its own view. Without it the platform's viewport is
-     * the view, and `render` says where it is. Center does nothing on a
-     * surface that has it: what is selected is the surface's to show.
+     * the view, and `render` says where it is. Center is the surface's too
+     * (`ownView.center`), and does nothing where it has none.
      */
     readonly ownView?: SurfaceOwnView;
     /**
