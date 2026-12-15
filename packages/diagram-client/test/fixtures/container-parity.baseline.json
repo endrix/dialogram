@@ -620,6 +620,16 @@
         "to": "SurfaceAwareSetViewportCommand"
     },
     {
+        "id": "MoveViewportKeyListener",
+        "op": "bind",
+        "to": "SurfaceMoveViewportKeyListener"
+    },
+    {
+        "id": "ZoomKeyListener",
+        "op": "bind",
+        "to": "SurfaceZoomKeyListener"
+    },
+    {
         "id": "RepositionCommand",
         "op": "bind",
         "to": "SurfaceAwareRepositionCommand"

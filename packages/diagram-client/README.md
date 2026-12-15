@@ -427,9 +427,10 @@ startStockDiagram({ features: [new ContainerModule(bind => { bind(DiagramSurface
   it: `render` is called for the canvas's size and pixel ratio alone, a point's
   `x` and `y` are the canvas's, and `setViewport` and `reveal` do nothing.
   `fit` is what the palette's Fit, the command, `context.fit` and the first
-  view call. The keys are the surface's too: an arrow calls `pan`, 40 px at a
-  time (4 with Shift), + and - call `zoom`, and the Center command and Ctrl+0
-  call `center`, which shows what is selected.
+  view call. The keys are the surface's too, whatever the graph has selected:
+  an arrow calls `pan`, 40 px at a time (4 with Shift), + and - call `zoom`,
+  and the Center command and Ctrl+0 call `center`, which shows what is
+  selected. A Center of the whole drawing (`ofWholeDrawing`) calls `fit`.
   Call `context.requestRender()` once your view moved. The modifier keys are
   on `at`; a trackpad's pinch is a wheel with `ctrlKey`.
 - The palette's search box looks in the drawing too: `find(text, limit)`

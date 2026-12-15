@@ -462,7 +462,9 @@ export const MoveViewportHandler = viewportHandlerModule.MoveViewportHandler;
 export const ZoomHandler = viewportHandlerModule.ZoomHandler;
 export const MoveViewportKeyListener = viewportKeyModule.MoveViewportKeyListener;
 export const ZoomKeyListener = viewportKeyModule.ZoomKeyListener;
-export const ZoomAction = requireGlsp('@eclipse-glsp/client/lib/features/viewport/zoom-viewport-action').ZoomAction;
+const zoomActionModule = requireGlsp('@eclipse-glsp/client/lib/features/viewport/zoom-viewport-action');
+export const ZoomAction = zoomActionModule.ZoomAction;
+export const ZoomFactors = zoomActionModule.ZoomFactors;
 
 export const ModifyCSSFeedbackAction = {
     KIND: 'modifyCSSFeedback',

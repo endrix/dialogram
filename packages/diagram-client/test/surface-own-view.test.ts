@@ -9,16 +9,18 @@
 import 'reflect-metadata';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CenterAction, FitToScreenAction, MoveViewportAction, SetViewportAction } from '@eclipse-glsp/protocol';
-import { MoveViewportKeyListener, ZoomAction, ZoomKeyListener } from '@eclipse-glsp/client';
+import { ZoomAction } from '@eclipse-glsp/client';
 import { frame, probeSurface, withHost, type SurfaceProbe } from './surface-probe';
 import { FitClearOfOverlaysCommand } from '../src/fit-clear-of-overlays';
-import { SurfaceAwareCenterCommand } from '../src/viewport-content';
+import { SurfaceAwareCenterCommand, ofWholeDrawing } from '../src/viewport-content';
 import {
     SurfaceAwareRepositionCommand,
     SurfaceAwareSetViewportCommand,
     SurfaceMoveViewportHandler,
+    SurfaceMoveViewportKeyListener,
     SurfaceScrollMouseListener,
     SurfaceZoomHandler,
+    SurfaceZoomKeyListener,
     SurfaceZoomMouseListener
 } from '../src/surface-gestures';
 import { InitialViewportService } from '../src/initial-viewport-service';
@@ -94,16 +96,21 @@ describe('the gestures over a surface with a view of its own', () => {
 });
 
 describe('the keys over a surface with a view of its own', () => {
-    /** A key pressed over the canvas: what GLSP's listeners make of it, handled as the dispatcher does. */
-    const press = (probe: SurfaceProbe, code: string, more: KeyboardEventInit = {}): any[] => {
-        const none = { getSelectedElementIDs: () => [] };
-        const move: any = Object.assign(new MoveViewportKeyListener() as any, { selectionService: none, changeBoundsManager: { usePositionSnap: (event: KeyboardEvent) => !event.shiftKey } });
-        const zoom: any = Object.assign(new ZoomKeyListener() as any, { selectionService: none });
+    /**
+     * A key pressed over the canvas: what the viewer's key listeners (GLSP's
+     * over a surface without a view of its own) make of it, with what GLSP has
+     * selected and the grid a product binds, handled as the dispatcher does.
+     */
+    const press = (probe: SurfaceProbe, code: string, more: KeyboardEventInit = {}, { selected = [] as string[], grid }: { selected?: string[]; grid?: { x: number; y: number } } = {}): any[] => {
+        const selectionService = { getSelectedElementIDs: () => selected };
+        const move: any = Object.assign(withHost(new SurfaceMoveViewportKeyListener() as any, probe), { selectionService, changeBoundsManager: { usePositionSnap: (event: KeyboardEvent) => !event.shiftKey } }, grid ? { grid } : {});
+        const zoom: any = Object.assign(withHost(new SurfaceZoomKeyListener() as any, probe), { selectionService });
         const event = new KeyboardEvent('keydown', { code, key: more.key ?? code, ...more });
         const context = { modelRoot: probe.root, viewport: probe.root };
         const handlers: Record<string, any> = {
             [MoveViewportAction.KIND]: Object.assign(withHost(new SurfaceMoveViewportHandler() as any, probe), { editorContextService: context }),
-            [ZoomAction.KIND]: Object.assign(withHost(new SurfaceZoomHandler() as any, probe), { editorContextService: context })
+            [ZoomAction.KIND]: Object.assign(withHost(new SurfaceZoomHandler() as any, probe), { editorContextService: context }),
+            [CenterAction.KIND]: { handle: (action: any) => run(new SurfaceAwareCenterCommand(action), probe) }
         };
         return [...move.keyDown(probe.root, event), ...zoom.keyDown(probe.root, event)].map(action => handlers[action.kind]?.handle(action) ?? action);
     };
@@ -114,11 +121,32 @@ describe('the keys over a surface with a view of its own', () => {
         for (const key of ['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp']) {
             press(probe, key);
         }
-        expect(probe.told('pan')).toEqual([[-40, -0], [40, -0], [-0, -40], [-0, 40]]);
-        const [coarse] = probe.told('pan')[0];
+        press(probe, 'ArrowRight', { shiftKey: true });
+        press(probe, 'ArrowUp', { shiftKey: true });
+        press(probe, 'ArrowRight', { ctrlKey: true });
+        expect(probe.told('pan')).toEqual([[-40, -0], [40, -0], [-0, -40], [-0, 40], [-4, -0], [-0, 4]]);
         // A view the platform moves goes 10 px, as GLSP has it.
         expect(press(probeSurface(), 'ArrowRight')).toEqual([expect.objectContaining({ newViewport: { scroll: { x: 10, y: 0 }, zoom: 1 } })]);
-        expect(Math.abs(coarse)).toBe(40);
+    });
+
+    it('move it by the same steps whatever grid a product binds', () => {
+        const probe = probeSurface({ ownView: keyed });
+        press(probe, 'ArrowLeft', {}, { grid: { x: 20, y: 25 } });
+        press(probe, 'ArrowDown', {}, { grid: { x: 20, y: 25 } });
+        press(probe, 'ArrowLeft', { shiftKey: true }, { grid: { x: 20, y: 25 } });
+        expect(probe.told('pan')).toEqual([[40, -0], [-0, -40], [4, -0]]);
+    });
+
+    it('answer the keys whatever GLSP has selected, which such a view does not show', () => {
+        const probe = probeSurface({ ownView: keyed });
+        const selected = ['node'];
+        press(probe, 'ArrowRight', {}, { selected });
+        press(probe, 'Minus', { key: '-' }, { selected });
+        press(probe, 'Digit0', { key: '0', ctrlKey: true }, { selected });
+        expect([probe.told('pan'), probe.told('zoom'), probe.told('center')]).toEqual([[[-40, -0]], [[0.8]], [[{ x: 0, y: 0, width: 800, height: 600 }]]]);
+        // Over a surface without one, GLSP's: what is selected takes the arrows, and Center is its.
+        expect(press(probeSurface(), 'ArrowRight', {}, { selected })).toEqual([]);
+        expect(press(probeSurface(), 'Digit0', { key: '0', ctrlKey: true }, { selected })).toEqual([expect.objectContaining({ kind: CenterAction.KIND, elementIds: ['node'] })]);
     });
 
     it('zoom it, by the factor alone', () => {
@@ -148,6 +176,12 @@ describe('the keys over a surface with a view of its own', () => {
         center(['node']);
         expect(probe.told('center')).toEqual([[{ x: 0, y: 0, width: 800, height: 600 }]]);
         expect(() => center([], probeSurface({ ownView }))).not.toThrow();
+    });
+
+    it('and a Center of the whole drawing is its Fit', () => {
+        const probe = probeSurface({ ownView: keyed });
+        run(new SurfaceAwareCenterCommand(ofWholeDrawing(CenterAction.create([], { animate: false })) as never), probe);
+        expect([probe.told('fit'), probe.told('center')]).toEqual([[[{ x: 0, y: 0, width: 800, height: 600 }]], []]);
     });
 });
 

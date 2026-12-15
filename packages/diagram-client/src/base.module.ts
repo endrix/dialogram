@@ -44,10 +44,12 @@ import {
     FeedbackAwareUpdateModelCommand,
     GLSPScrollMouseListener,
     MoveViewportHandler,
+    MoveViewportKeyListener,
     RankedSelectMouseListener,
     RepositionCommand,
     SetViewportCommand,
     ZoomHandler,
+    ZoomKeyListener,
     ZoomMouseListener,
     ComputedBoundsApplicator,
     DefaultPngDiagramExporter,
@@ -83,9 +85,11 @@ import {
     SurfaceAwareRepositionCommand,
     SurfaceAwareSetViewportCommand,
     SurfaceMoveViewportHandler,
+    SurfaceMoveViewportKeyListener,
     SurfaceScrollMouseListener,
     SurfaceSelectMouseListener,
     SurfaceZoomHandler,
+    SurfaceZoomKeyListener,
     SurfaceZoomMouseListener
 } from './surface-gestures';
 import { HiddenRenderRecord, SurfaceAwareCenterCommand } from './viewport-content';
@@ -172,6 +176,8 @@ export const diagramBaseModule = new ContainerModule((bind, unbind, isBound, reb
     replace(RankedSelectMouseListener).to(SurfaceSelectMouseListener).inSingletonScope();
     replace(MoveViewportHandler).to(SurfaceMoveViewportHandler).inSingletonScope();
     replace(ZoomHandler).to(SurfaceZoomHandler).inSingletonScope();
+    replace(MoveViewportKeyListener).to(SurfaceMoveViewportKeyListener);
+    replace(ZoomKeyListener).to(SurfaceZoomKeyListener);
     replace(SetViewportCommand).to(SurfaceAwareSetViewportCommand);
     replace(RepositionCommand).to(SurfaceAwareRepositionCommand);
 
