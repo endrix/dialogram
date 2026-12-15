@@ -3,19 +3,18 @@
  *
  * Assembles a GLSP diagram container from the neutral base (`diagramBaseModule`)
  * plus consumer-supplied feature `ContainerModule`s. The stock entry passes the
- * stock workflow modules as features; a custom-view consumer (mlir) passes its
+ * stock workflow modules as features; a custom-view consumer passes its
  * own — the library binds NO product-specific model/view statically.
  *
  * ## DOM-anchor contract (library boundary)
  *
- * The GLSP starter/webview-widget the container drives assumes the host HTML
- * exposes these anchors, keyed on the SAME `clientId` passed here:
- *  - `#${clientId}_container` — the Sprotty diagram host element,
- *  - `#${clientId}_popup`     — the hover/popup layer,
- *  - `#${clientId}_hidden`    — the offscreen measuring layer,
- *  - a loading element (toggled while the model builds).
- * A consumer serving its own webview HTML (via `DiagramProfile.clientAssets`, SP3
- * Task 3) MUST reproduce these ids or the loader/popup/measuring break.
+ * The diagram is drawn into the element whose id is the `clientId` passed
+ * here. The HTML of the editor provider has it, whichever bundle
+ * `DiagramProfile.clientAssets` names. A page a consumer writes itself MUST
+ * hold it before the bundle runs: `<div id="${clientId}">`, or
+ * `<div id="${clientId}_container">`, in which GLSP's webview widget makes it.
+ * The offscreen measuring layer (`${clientId}_hidden`) and the hover layer
+ * (`sprotty-popup`) are made when the page has none (README §2).
  *
  * ## Build-time composition only (SP2c bundle-boundary lesson)
  *
@@ -46,9 +45,8 @@ import { keepUndoInTextFields } from './typing-target';
 /** Options for {@link createDiagramContainer}. */
 export interface DiagramContainerOptions {
     /**
-     * The diagram client id — must match the host DOM anchors
-     * (`${clientId}_container` / `_popup` / `_hidden`). See the DOM-anchor
-     * contract above.
+     * The diagram client id: the id of the element the diagram is drawn
+     * into. See the DOM-anchor contract above.
      */
     clientId: string;
     /**
