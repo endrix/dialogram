@@ -15,8 +15,9 @@ platform API version.
   place of its value, with the buttons in a column per icon, on a node, a
   state, a transition and the view itself. A press has the producer make
   the edit (`viewEdit`: `edit` and the args that name the view), undone as
-  one step under the button's title; an edit the element's lines do not
-  offer is not sent. A producer that answers `needs_confirmation` has the
+  one step under the button's title. An edit the element's lines do not
+  offer is not sent, nor a second press before the model is read back from
+  what the producer wrote (a double click). A producer that answers `needs_confirmation` has the
   person asked first, in a modal with its message and `details.confirm` as
   the button; once they agree the edit is sent again with `confirmed`, the
   `details` sent back, and asked again if the producer answers so again.

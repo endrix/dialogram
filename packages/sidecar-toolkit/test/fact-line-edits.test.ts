@@ -147,7 +147,10 @@ async function press(answers: Answer[], choices: Array<string | undefined> = [],
             await stack.execute(command);
         }));
     }
-    return { command, sent, said, stack, file, text: () => readFileSync(file, 'utf8'), undo: () => onDisk(file, () => stack.undo()) };
+    const again = () => handler.createCommand(FactLineEditOperation.create({ elementId: 's1', edit, label: 'Try row earlier' }));
+    // The model read back from what the producer wrote: a new one, with the same lines here.
+    const reload = () => { handler.modelState = modelState(sourceUri); };
+    return { command, sent, said, stack, file, again, reload, text: () => readFileSync(file, 'utf8'), undo: () => onDisk(file, () => stack.undo()) };
 }
 
 describe('a button of a fact’s line', () => {
@@ -199,6 +202,19 @@ describe('a button of a fact’s line', () => {
         expect(pressed.sent).toHaveLength(1);
         expect(pressed.text()).toBe(SOURCE);
         expect(pressed.stack.canUndo()).toBe(false);
+    });
+
+    it('is pressed once on a model: a second press before it is read back (a double click) is not sent', async () => {
+        const pressed = await press([{ ok: true }]);
+
+        expect(pressed.again()).toBeUndefined();
+        pressed.reload();
+        expect(pressed.again()).toBeDefined();
+    });
+
+    it('can be pressed again on the same model after a press that wrote nothing', async () => {
+        expect((await press([{ ok: false, code: 'priority_kept_by_other_states', message: 'kept' }])).again()).toBeDefined();
+        expect((await press([confirmFirst(['s0'])], [undefined])).again()).toBeDefined();
     });
 
     it('says a refusal in the producer’s words, and leaves nothing to undo', async () => {

@@ -6,7 +6,11 @@
  *
  * Only an edit the element offers is sent: the operation names the element
  * and the edit, and one that none of its facts' lines carries (a panel
- * drawn from a model since replaced) is dropped.
+ * drawn from a model since replaced) is dropped. So is a second press on
+ * the model a press was made on (a double click): its lines are still those
+ * the first press was checked against, until the model is read back from
+ * what the producer wrote, and the edit would be made twice. A press that
+ * wrote nothing (refused, or declined) leaves the model open to the next.
  *
  * The producer may answer that the edit changes more than its line says
  * (`needs_confirmation`, its message saying what, `details.confirm` the
@@ -34,6 +38,9 @@ export const NEEDS_CONFIRMATION = 'needs_confirmation';
 
 /** How often one press asks the person before it gives up. */
 const MAX_CONFIRMATIONS = 3;
+
+/** The models a press is being made, or was made, on: a model read back after it is a new one. */
+const pressedModels = new WeakSet<object>();
 
 /** Whether one of the lines of `element`'s facts offers `edit`. */
 export function offersFactLineEdit(element: GModelElement | undefined, edit: Record<string, unknown>): boolean {
@@ -63,22 +70,31 @@ export class FactLineEditOperationHandler extends OperationHandler {
         const root = this.modelState.root;
         const target = viewEditTarget(root);
         const element = this.modelState.index.find(operation.elementId) ?? (root?.id === operation.elementId ? root : undefined);
-        if (!target || !offersFactLineEdit(element, operation.edit)) {
+        if (!target || !root || !offersFactLineEdit(element, operation.edit) || pressedModels.has(root)) {
             return undefined;
         }
+        pressedModels.add(root);
         const command: ReversibleWorkspaceEditCommand = new ReversibleWorkspaceEditCommand({
             label: operation.label + this.sidecar.undoLabelSuffix(),
             uri: target.document,
             computeEdits: async () => {
-                const before = await readAuthoritativeSourceText(target.document);
-                if (!(await this.write(target, operation.edit))) {
-                    return undefined;
+                let written = false;
+                try {
+                    const before = await readAuthoritativeSourceText(target.document);
+                    if (!(await this.write(target, operation.edit))) {
+                        return undefined;
+                    }
+                    written = true;
+                    // What the producer wrote, read from the disk it wrote to: the
+                    // document catches up later, and the undo compares with it.
+                    (command as any)._sourceBeforeText = before;
+                    (command as any)._sourceAfterText = await readAuthoritativeSourceText(target.document);
+                    return [new vscode.TextEdit(new vscode.Range(0, 0, 0, 0), '')];
+                } finally {
+                    if (!written) {
+                        pressedModels.delete(root);
+                    }
                 }
-                // What the producer wrote, read from the disk it wrote to: the
-                // document catches up later, and the undo compares with it.
-                (command as any)._sourceBeforeText = before;
-                (command as any)._sourceAfterText = await readAuthoritativeSourceText(target.document);
-                return [new vscode.TextEdit(new vscode.Range(0, 0, 0, 0), '')];
             }
         });
         return command;

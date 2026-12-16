@@ -345,8 +345,9 @@ panel shows the lines, as plain text, in place of the value, with the
 buttons in a column per icon. A platform that does not read `lines` shows
 the value, so a producer writes both. A press has the producer make the
 edit (`viewEdit`, with `edit` beside the args that name the view), only for
-an edit the element's lines offer, undone as one edit of the diagram's
-document. A producer may answer `needs_confirmation`, its message saying
+an edit the element's lines offer and once a model (a second press before
+the model is read back from what the producer wrote, a double click, is
+dropped), undone as one edit of the diagram's document. A producer may answer `needs_confirmation`, its message saying
 what else the edit changes and `details.confirm` the words of the button
 that agrees. The person is then asked first, in a modal, and once they
 agree the edit is sent again with `confirmed`: the `details` sent back, so
