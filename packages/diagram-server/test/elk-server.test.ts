@@ -1011,7 +1011,7 @@ describe('a layout that was refused', () => {
     });
 });
 
-const JAR = path.resolve(__dirname, '../resources/elk-server/elk-server-0.3.0-all.jar');
+const JAR = path.resolve(__dirname, '../resources/elk-server/elk-server-0.4.0-all.jar');
 describe.skipIf(javaMajor() < 17 || !existsSync(JAR))('the shipped ELK server', () => {
     // A socket server hears nothing of the process that started it. One
     // whose host was killed (a window that crashed, an extension host ended

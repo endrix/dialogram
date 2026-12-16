@@ -17,7 +17,7 @@ import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const ELKJS = '0.10.0';
+const ELKJS = '0.12.2';
 const here = createRequire(path.join(__dirname, 'elkjs-one-copy.test.ts'));
 const root = path.resolve(__dirname, '../../..');
 

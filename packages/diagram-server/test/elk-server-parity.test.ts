@@ -4,7 +4,7 @@
  * A layout goes to the server past a size and to elkjs below it, so a product
  * sees whichever engine took the graph; two engines that disagree would move a
  * diagram's nodes as it grows past the threshold. The server is built on the
- * ELK release elkjs is (ELK 0.10.0 and elkjs 0.10.0, see `elk-server/`): elkjs
+ * ELK release elkjs is (ELK 0.12.2 and elkjs 0.12.2, see `elk-server/`): elkjs
  * 0.9.x matched no ELK release, and the server's ELK 0.8.1 placed these two
  * documents' nodes in another order.
  *
@@ -33,7 +33,7 @@ import { WorkflowElkLayoutEngine } from '../src/server/elk-layout-engine';
 import { WorkflowLayoutConfigurator } from '../src/server/layout-configurator';
 import { javaMajor } from './java-version';
 
-const JAR = path.resolve(__dirname, '../resources/elk-server/elk-server-0.3.0-all.jar');
+const JAR = path.resolve(__dirname, '../resources/elk-server/elk-server-0.4.0-all.jar');
 const FIXTURES = path.resolve(__dirname, 'fixtures/elk-parity');
 
 /** The ELK graphs the platform's layout engine asks a layout of, for a graph document. */
