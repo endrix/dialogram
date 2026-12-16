@@ -17,7 +17,7 @@
  * `createSidecarDiagramProfile` and resolves EVERY handler from a container
  * loaded with the profile's OWN `serverModules`, all in a single module realm —
  * exactly the invariant the platform bundle now guarantees at runtime. It then
- * touches `.operationType` on all 21 handlers (the exact production failure
+ * touches `.operationType` on all 22 handlers (the exact production failure
  * site) and asserts none throw and every kind resolves.
  */
 import 'reflect-metadata';
@@ -171,9 +171,9 @@ describe('createSidecarDiagramProfile — production-path DI resolution (no .sid
         const input = profileInput('wfpy', 'wfLang');
         const { container, handlers } = containerAndHandlersFromProfile(input);
 
-        // All 21 sidecar handlers are present on the assembled profile (an
+        // All 22 sidecar handlers are present on the assembled profile (an
         // untangle's Apply is the platform's, registered in core).
-        expect(handlers).toHaveLength(21);
+        expect(handlers).toHaveLength(22);
 
         for (const ctor of handlers) {
             const instance = container.resolve(ctor as any);

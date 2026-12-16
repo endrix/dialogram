@@ -145,5 +145,11 @@
 ".property-panel .pp-surface-more": 1,
 ".pp-field-refusal": 1,
 ".property-panel .param-map-input[aria-invalid=]": 1,
-".property-panel .param-map-input[aria-invalid=]:focus": 1
+".property-panel .param-map-input[aria-invalid=]:focus": 1,
+".property-panel .pp-fact-lines": 1,
+".property-panel .pp-fact-line": 1,
+".property-panel .pp-fact-line:hover": 1,
+".property-panel .pp-fact-line-text": 1,
+".property-panel .pp-fact-line .pp-icon-btn": 1,
+".property-panel .pp-fact-line-slot": 1
 }

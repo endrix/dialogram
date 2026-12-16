@@ -213,7 +213,9 @@ export namespace WorkflowDiagramMetadata {
      * special and none is expected, so a product says whatever it knows (a
      * clock, a cost, a revision) without the platform learning the word. An
      * entry with `markdown: true` has its value rendered as Markdown through
-     * the same sanitizer the chat uses; the rest is shown verbatim.
+     * the same sanitizer the chat uses; the rest is shown verbatim. An
+     * entry may list its value's lines too, each with buttons that have the
+     * producer make an edit (`lines`, fact-lines.ts).
      */
     export const FACTS = 'wf:facts';
     /** On the root: what the producer offers on the canvas (`graph.meta.actions`, node-actions.ts). */

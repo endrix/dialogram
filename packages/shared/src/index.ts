@@ -18,6 +18,7 @@ export * from './hierarchy';
 export * from './outline-pages';
 export * from './chat-seams';
 export * from './create-task-type-operation';
+export * from './fact-lines';
 export * from './client-behavior';
 export * from './view-options';
 export * from './whole-drawing';

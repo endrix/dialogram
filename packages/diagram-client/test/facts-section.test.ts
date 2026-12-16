@@ -18,7 +18,7 @@
  * sanitizing itself, which is DOMPurify's job in the webview.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WorkflowDiagramMetadata } from '@dialogram/shared';
+import { FactLineEditOperation, WorkflowDiagramMetadata } from '@dialogram/shared';
 import { PropertyPanel } from '../src/property-panel';
 
 vi.mock('dompurify', () => ({ default: { sanitize: (html: string) => html } }));
@@ -44,7 +44,9 @@ class FakeElement {
     textContent = '';
     innerHTML = '';
     onclick: ((e: any) => void) | null = null;
+    attributes: Record<string, string> = {};
     constructor(public tagName: string) {}
+    setAttribute(name: string, value: string) { this.attributes[name] = value; }
     get className(): string { return this.classList.toString(); }
     set className(value: string) { this.classList.replaceAll(value); }
     appendChild(child: FakeElement) { this.children.push(child); return child; }
@@ -77,8 +79,13 @@ class TestPanel extends PropertyPanel {
     protected override initialize(): void {
         // no chrome, no global listeners
     }
-    facts(args: Record<string, unknown> | undefined): any {
-        return this.buildFactsSection(args);
+    readonly dispatched: unknown[] = [];
+    constructor() {
+        super();
+        (this as any).actionDispatcher = { dispatch: async (action: unknown) => { this.dispatched.push(action); } };
+    }
+    facts(args: Record<string, unknown> | undefined, elementId?: string): any {
+        return this.buildFactsSection(args, elementId);
     }
     freeText(parameters: unknown): string[] {
         return this.normalizeEditableEntityParameters(parameters).map(parameter => parameter.name);
@@ -154,6 +161,59 @@ describe('the Facts section', () => {
     });
 });
 
+
+describe('a fact that lists its lines, with what can be done to each', () => {
+    const up = (action: string) => ({ icon: 'arrow-up', title: `Try ${action} earlier`, edit: { kind: 'priority', action, direction: 'up' } });
+    const down = (action: string) => ({ icon: 'arrow-down', title: `Try ${action} later`, edit: { kind: 'priority', action, direction: 'down' } });
+    const tries = {
+        label: 'Tries, in order',
+        value: '1. a: stays\n2. b: to s\n3. c: stays',
+        markdown: true,
+        lines: [
+            { text: '1. a: stays', edits: [down('a')] },
+            { text: '2. b: to s', edits: [up('b'), down('b')] },
+            { text: '3. c: stays', edits: [up('c')] }
+        ]
+    };
+
+    it('shows the lines, each with a button per edit, in a column per icon', () => {
+        const panel = new TestPanel();
+        const [row] = rowsOf(panel.facts({ [WorkflowDiagramMetadata.FACTS]: [tries] }, 'state:s'));
+
+        expect(row.classList.contains('pp-fact-block')).toBe(true);
+        expect(row.querySelector('.pp-fact-markdown')).toBeNull();
+        const lines = row.querySelector('.pp-fact-lines').children;
+        expect(lines.map((line: any) => line.children[0].textContent)).toEqual(['1. a: stays', '2. b: to s', '3. c: stays']);
+        // Up first, the icon met first; a line without one keeps its slot.
+        const columns = lines.map((line: any) => line.children.slice(1).map((cell: any) => cell.title || cell.className));
+        expect(columns).toEqual([
+            ['pp-fact-line-slot', 'Try a later'],
+            ['Try b earlier', 'Try b later'],
+            ['Try c earlier', 'pp-fact-line-slot']
+        ]);
+        const button = lines[1].children[1];
+        expect(button.attributes['aria-label']).toBe('Try b earlier');
+        expect(button.innerHTML).toBe('<span class="codicon codicon-arrow-up"></span>');
+    });
+
+    it('has the producer make a line’s edit when its button is pressed, named for the undo by its title', () => {
+        const panel = new TestPanel();
+        const [row] = rowsOf(panel.facts({ [WorkflowDiagramMetadata.FACTS]: [tries] }, 'state:s'));
+
+        row.querySelector('.pp-fact-lines').children[2].children[1].onclick?.({});
+
+        expect(panel.dispatched).toEqual([
+            FactLineEditOperation.create({ elementId: 'state:s', edit: up('c').edit, label: 'Try c earlier' })
+        ]);
+    });
+
+    it('shows the value as before when the element is not known', () => {
+        const [row] = rowsOf(new TestPanel().facts({ [WorkflowDiagramMetadata.FACTS]: [tries] }));
+
+        expect(row.querySelector('.pp-fact-lines')).toBeNull();
+        expect(row.querySelector('.pp-fact-markdown').innerHTML).toContain('a: stays');
+    });
+});
 
 describe('a parameter its producer marked editable', () => {
     it('is a field of the Fields section, and is not listed again as free text among the instance parameters', () => {

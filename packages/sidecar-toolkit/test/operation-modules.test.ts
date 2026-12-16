@@ -57,6 +57,7 @@ const EXPECTED_SIDECAR_HANDLER_NAMES = [
     'CreateTransitionOperationHandler',
     'CreateStateOperationHandler',
     'ViewCreateOperationHandler',
+    'FactLineEditOperationHandler',
     'DeleteElementOperationHandler',
     'CutOperationHandler',
     'ReconnectEdgeOperationHandler',

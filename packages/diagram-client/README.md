@@ -336,6 +336,24 @@ shows the view's properties, as it does without the option; no key clears a
 node's selection. Without the option, and for a view with no facts, the
 panel opens on the hint and keeps what it shows on a deselection.
 
+**Lines of a fact, with buttons.** A fact may list its value's lines too
+(`lines`, `[{ text, edits? }]`, on a node's, a transition's or the view's
+facts). Each edit is a button beside its line: `icon` a codicon's name,
+`title` its tooltip and the name of the step on the undo stack, and `edit`
+an object the platform hands back to the producer as it was written. The
+panel shows the lines, as plain text, in place of the value, with the
+buttons in a column per icon. A platform that does not read `lines` shows
+the value, so a producer writes both. A press has the producer make the
+edit (`viewEdit`, with `edit` beside the args that name the view), only for
+an edit the element's lines offer and once a model (a second press before
+the model is read back from what the producer wrote, a double click, is
+dropped), undone as one edit of the diagram's document. A producer may answer `needs_confirmation`, its message saying
+what else the edit changes and `details.confirm` the words of the button
+that agrees. The person is then asked first, in a modal, and once they
+agree the edit is sent again with `confirmed`: the `details` sent back, so
+the producer can ask again if the edit now reaches further. Any other
+refusal is shown in the producer's words.
+
 **A diagram surface.** To draw the diagram's content yourself (a canvas, a
 WebGL context) while the platform keeps the viewport, Fit and Center, the
 palette, the outline, the property panel and the chat, bind a

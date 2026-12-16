@@ -9,7 +9,7 @@
  */
 
 // The source-URI key, shared with the host and the toolkit (see `uri-keys.ts`).
-import { WorkflowDiagramConstants, charColumns, textColumns, type NodeLine, type ViewRequest } from '@dialogram/shared';
+import { WorkflowDiagramConstants, charColumns, factLinesOf, textColumns, type FactLine, type NodeLine, type ViewRequest } from '@dialogram/shared';
 import { normalizeSourceUriKey } from './uri-keys';
 export { normalizeSourceUriKey };
 
@@ -105,13 +105,16 @@ export interface UnitFact {
     label: string;
     value: string;
     markdown?: boolean;
+    /** The value's lines, with what can be done to each (shared `factLinesOf`). */
+    lines?: FactLine[];
 }
 
 /**
- * `meta.facts` as the producer wrote it: `[{ label, value, markdown? }]`, else
- * nothing. An entry without a string label and a string value is dropped
+ * `meta.facts` as the producer wrote it: `[{ label, value, markdown?, lines? }]`,
+ * else nothing. An entry without a string label and a string value is dropped
  * rather than failing the list, so one bad row costs the producer that row
- * and not the section; the order of the rest is the producer's.
+ * and not the section; the order of the rest is the producer's. Its `lines`
+ * are kept as `factLinesOf` reads them.
  */
 export function parseFactsMeta(raw: unknown): UnitFact[] | undefined {
     if (!Array.isArray(raw)) {
@@ -122,11 +125,12 @@ export function parseFactsMeta(raw: unknown): UnitFact[] | undefined {
         if (!item || typeof item !== 'object') {
             continue;
         }
-        const { label, value, markdown } = item as Record<string, unknown>;
+        const { label, value, markdown, lines } = item as Record<string, unknown>;
         if (typeof label !== 'string' || typeof value !== 'string') {
             continue;
         }
-        out.push(markdown === true ? { label, value, markdown: true } : { label, value });
+        const read = factLinesOf(lines);
+        out.push({ label, value, ...(markdown === true ? { markdown: true } : {}), ...(read ? { lines: read } : {}) });
     }
     return out.length > 0 ? out : undefined;
 }

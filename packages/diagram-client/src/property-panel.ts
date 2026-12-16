@@ -7,7 +7,7 @@ import { createRef, ref } from 'lit/directives/ref.js';
 import { repeat } from 'lit/directives/repeat.js';
 import type { GModelRoot } from '@eclipse-glsp/sprotty';
 import { CenterAction, DeleteElementOperation, SelectAction } from '@eclipse-glsp/protocol';
-import { WorkflowDiagramMetadata, WorkflowDiagramTypes, portTypesUsed } from '@dialogram/shared';
+import { FactLineEditOperation, WorkflowDiagramMetadata, WorkflowDiagramTypes, factLinesOf, portTypesUsed, type FactLine } from '@dialogram/shared';
 import {
     WorkflowCreateBoundaryPortOperation,
     WorkflowPromptLabelEditAction,
@@ -955,7 +955,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             content.appendChild(this.buildProducerFieldsSection(node.id, fields));
         }
 
-        const factsSection = this.buildFactsSection(args);
+        const factsSection = this.buildFactsSection(args, node.id);
         if (factsSection) {
             content.appendChild(factsSection);
         }
@@ -2137,7 +2137,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         }
         content.appendChild(basicSection);
 
-        const rootFactsSection = this.buildFactsSection(rootArgs);
+        const rootFactsSection = this.buildFactsSection(rootArgs, typeof root?.id === 'string' ? root.id : undefined);
         if (rootFactsSection) {
             content.appendChild(rootFactsSection);
         }
@@ -2181,10 +2181,17 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
      * worth marking up is usually several lines. Nothing when there are no
      * facts: a header announcing zero of something is not a fact either.
      *
+     * A fact that lists its lines with what can be done to each (`lines`,
+     * shared fact-lines.ts) shows those lines under its label instead, each
+     * with its buttons, when the element they are about is known
+     * (`elementId`): a press has the producer make the line's edit
+     * (`FactLineEditOperation`). The buttons stand in columns, one per icon
+     * the fact uses, so a line without one keeps the others in line.
+     *
      * Built imperatively rather than as a Lit template so it stays testable
      * against the minimal fake `document` the panel's other section tests use.
      */
-    protected buildFactsSection(args: Record<string, unknown> | undefined): HTMLElement | undefined {
+    protected buildFactsSection(args: Record<string, unknown> | undefined, elementId?: string): HTMLElement | undefined {
         const facts = this.normalizeFacts(args?.[WorkflowDiagramMetadata.FACTS]);
         if (facts.length === 0) {
             return undefined;
@@ -2201,7 +2208,10 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             key.className = 'pp-akey';
             key.textContent = fact.label;
             row.appendChild(key);
-            if (fact.markdown) {
+            if (fact.lines && elementId !== undefined) {
+                row.className = 'pp-arow pp-fact pp-fact-block';
+                row.appendChild(this.buildFactLines(fact.lines, elementId));
+            } else if (fact.markdown) {
                 const block = document.createElement('div');
                 block.className = 'pp-aval pp-fact-markdown';
                 // Sanitized before this assignment. A fact's text is a
@@ -2220,23 +2230,77 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
     }
 
     /**
+     * A fact's lines, each with a button per edit, under the icon's column
+     * (see `buildFactsSection`). The columns keep the order each line gives
+     * its edits: an icon a line meets first goes before the next of that
+     * line's icons already placed, so the first line lacking up does not
+     * put down left of it.
+     */
+    private buildFactLines(lines: FactLine[], elementId: string): HTMLElement {
+        const icons: string[] = [];
+        for (const line of lines) {
+            const own = (line.edits ?? []).map(edit => edit.icon);
+            own.forEach((icon, index) => {
+                if (icons.includes(icon)) {
+                    return;
+                }
+                const next = own.slice(index + 1).find(later => icons.includes(later));
+                icons.splice(next === undefined ? icons.length : icons.indexOf(next), 0, icon);
+            });
+        }
+        const list = document.createElement('div');
+        list.className = 'pp-aval pp-fact-lines';
+        for (const line of lines) {
+            const item = document.createElement('div');
+            item.className = 'pp-fact-line';
+            const text = document.createElement('span');
+            text.className = 'pp-fact-line-text';
+            text.textContent = line.text;
+            item.appendChild(text);
+            for (const icon of icons) {
+                const edit = line.edits?.find(each => each.icon === icon);
+                if (!edit) {
+                    const slot = document.createElement('span');
+                    slot.className = 'pp-fact-line-slot';
+                    item.appendChild(slot);
+                    continue;
+                }
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'pp-icon-btn pp-fact-line-edit';
+                button.title = edit.title;
+                button.setAttribute('aria-label', edit.title);
+                // The icon's name is checked (`factLinesOf`): letters, digits and hyphens.
+                button.innerHTML = `<span class="codicon codicon-${edit.icon}"></span>`;
+                button.onclick = () => {
+                    void this.actionDispatcher.dispatch(FactLineEditOperation.create({ elementId, edit: edit.edit, label: edit.title }));
+                };
+                item.appendChild(button);
+            }
+            list.appendChild(item);
+        }
+        return list;
+    }
+
+    /**
      * The server already dropped malformed entries; this repeats the check so
      * a root or a node whose args came from anywhere else is as safe to show.
      */
-    private normalizeFacts(raw: unknown): Array<{ label: string; value: string; markdown: boolean }> {
+    private normalizeFacts(raw: unknown): Array<{ label: string; value: string; markdown: boolean; lines?: FactLine[] }> {
         if (!Array.isArray(raw)) {
             return [];
         }
-        const out: Array<{ label: string; value: string; markdown: boolean }> = [];
+        const out: Array<{ label: string; value: string; markdown: boolean; lines?: FactLine[] }> = [];
         for (const item of raw) {
             if (!item || typeof item !== 'object') {
                 continue;
             }
-            const { label, value, markdown } = item as Record<string, unknown>;
+            const { label, value, markdown, lines } = item as Record<string, unknown>;
             if (typeof label !== 'string' || typeof value !== 'string') {
                 continue;
             }
-            out.push({ label, value, markdown: markdown === true });
+            const read = factLinesOf(lines);
+            out.push({ label, value, markdown: markdown === true, ...(read ? { lines: read } : {}) });
         }
         return out;
     }
@@ -2545,7 +2609,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             rows.push(ppReadonlyRow('Initial', 'the automaton starts here'));
         }
         content.appendChild(this.litSection('State', { body: html`${rows}` }));
-        const facts = this.buildFactsSection(args as Record<string, unknown> | undefined);
+        const facts = this.buildFactsSection(args as Record<string, unknown> | undefined, state.id);
         if (facts) {
             content.appendChild(facts);
         }
@@ -2574,7 +2638,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             rows.push(ppReadonlyRow('Condition', condition));
         }
         content.appendChild(this.litSection('Transition', { body: html`${rows}` }));
-        const facts = this.buildFactsSection(args as Record<string, unknown> | undefined);
+        const facts = this.buildFactsSection(args as Record<string, unknown> | undefined, edge.id);
         if (facts) {
             content.appendChild(facts);
         }

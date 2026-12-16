@@ -710,6 +710,36 @@
     color: var(--vscode-textLink-foreground, #3794ff);
 }
 
+/* A fact's lines, each with its buttons (shared fact-lines.ts): the text
+   takes the width, the buttons stand in columns at the right, and a line
+   without one of them keeps an empty slot so the others line up. */
+.property-panel .pp-fact-lines {
+    display: grid;
+    gap: 1px;
+}
+.property-panel .pp-fact-line {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    border-radius: 3px;
+}
+.property-panel .pp-fact-line:hover {
+    background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+}
+.property-panel .pp-fact-line-text {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+.property-panel .pp-fact-line .pp-icon-btn,
+.property-panel .pp-fact-line-slot {
+    flex: none;
+    width: 20px;
+    height: 20px;
+}
+
 /* extra-small inline button (e.g. "Change") */
 .property-panel .pp-btn-xs {
     height: 22px;
