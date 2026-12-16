@@ -8,6 +8,21 @@ platform API version.
 
 ### Added
 
+- **Buttons on the lines of a fact.** A producer's fact may list its
+  value's lines (`lines`, `[{ text, edits? }]`), each edit a button beside
+  its line: a codicon `icon`, a `title`, and an `edit` handed back to the
+  producer as written. The property panel shows such a fact's lines in
+  place of its value, with the buttons in a column per icon, on a node, a
+  state, a transition and the view itself. A press has the producer make
+  the edit (`viewEdit`: `edit` and the args that name the view), undone as
+  one step under the button's title; an edit the element's lines do not
+  offer is not sent. A producer that answers `needs_confirmation` has the
+  person asked first, in a modal with its message and `details.confirm` as
+  the button; once they agree the edit is sent again with `confirmed`, the
+  `details` sent back, and asked again if the producer answers so again.
+  A platform or producer that does not know `lines` shows the value as
+  before. The StreamBlocks actor view uses it for up and down on each line
+  of a state's "Tries, in order".
 - **Two more flow symbols**, which makes 47 kinds. A product that names
   neither draws as before, and no drawing of the 45 kinds changes.
   - `view-queue`, in the storage family: a queue its readers take from by

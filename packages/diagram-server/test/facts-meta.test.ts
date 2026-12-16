@@ -102,3 +102,46 @@ describe('the facts of the unit shown', () => {
         expect(graph.args?.[WorkflowDiagramMetadata.FACTS]).toBeUndefined();
     });
 });
+
+describe('the lines of a fact', () => {
+    const up = { icon: 'arrow-up', title: 'Try b earlier', edit: { kind: 'priority', action: 'b', direction: 'up' } };
+
+    it('reach the node’s args with their edits, as the producer wrote them', () => {
+        const lines = [{ text: '1. a: stays' }, { text: '2. b: to s', edits: [up] }];
+
+        expect(nodeFacts({ facts: [{ label: 'Tries, in order', value: '1. a: stays\n2. b: to s', markdown: true, lines }] }))
+            .toEqual([{ label: 'Tries, in order', value: '1. a: stays\n2. b: to s', markdown: true, lines }]);
+    });
+
+    it('drop an edit without an icon’s name, a title, or an object to hand back, and keep its line', () => {
+        const facts = nodeFacts({
+            facts: [{
+                label: 'Tries',
+                value: 'b',
+                lines: [{
+                    text: 'b',
+                    edits: [
+                        up,
+                        { ...up, icon: 'arrow up' },
+                        { ...up, icon: '<img>' },
+                        { ...up, title: ' ' },
+                        { ...up, edit: 'up' },
+                        { ...up, edit: ['up'] },
+                        null
+                    ]
+                }, { text: 'c', edits: [{ ...up, title: undefined }] }]
+            }]
+        });
+
+        expect(facts).toEqual([{ label: 'Tries', value: 'b', lines: [{ text: 'b', edits: [up] }, { text: 'c' }] }]);
+    });
+
+    it('are all dropped when one has no text, so the value is shown whole', () => {
+        expect(nodeFacts({ facts: [{ label: 'Tries', value: 'a\nb', lines: [{ text: 'a' }, { edits: [up] }] }] }))
+            .toEqual([{ label: 'Tries', value: 'a\nb' }]);
+        expect(nodeFacts({ facts: [{ label: 'Tries', value: 'a', lines: [] }] }))
+            .toEqual([{ label: 'Tries', value: 'a' }]);
+        expect(nodeFacts({ facts: [{ label: 'Tries', value: 'a', lines: 'a' }] }))
+            .toEqual([{ label: 'Tries', value: 'a' }]);
+    });
+});

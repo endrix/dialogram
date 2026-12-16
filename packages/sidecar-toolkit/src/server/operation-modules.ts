@@ -22,6 +22,7 @@ import { CreateNodeOperationHandler } from './operations/create-node-handler.js'
 import { CreateEdgeOperationHandler } from './operations/create-edge-handler.js';
 import { CreateTransitionOperationHandler } from './operations/transition-edits.js';
 import { CreateStateOperationHandler, ViewCreateOperationHandler } from './operations/view-edits.js';
+import { FactLineEditOperationHandler } from './operations/fact-line-edits.js';
 import { DeleteElementOperationHandler } from './operations/delete-handler.js';
 import { CutOperationHandler } from './operations/cut-handler.js';
 import { ReconnectEdgeOperationHandler } from './operations/reconnect-handler.js';
@@ -55,6 +56,7 @@ function sidecarOperationHandlers(cfg: SidecarRuntimeConfig): OperationHandlerCo
         CreateTransitionOperationHandler,
         CreateStateOperationHandler,
         ViewCreateOperationHandler,
+        FactLineEditOperationHandler,
         DeleteElementOperationHandler,
         CutOperationHandler,
         ReconnectEdgeOperationHandler,
