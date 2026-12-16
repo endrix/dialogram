@@ -243,6 +243,11 @@ export class AgentDispatchModifyNodesMcpToolHandler extends ModifyNodesMcpToolHa
     @optional()
     protected editOutcomes?: AgentEditOutcomeSink;
 
+    // A rename is answered in text, from what the producer said. With the stock output schema
+    // still declared, the MCP SDK refuses that answer ("has an output schema but no structured
+    // content was provided") after the source was renamed, and the agent reads a failed rename.
+    override readonly outputSchema = undefined;
+
     override readonly description =
         'Modify one or more existing nodes: their position, size, and/or name. Name each node by its ' +
         'id, or by its name (`splitter`). `text` renames the node: its uses in the source follow, ' +

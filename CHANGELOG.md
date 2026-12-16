@@ -696,6 +696,12 @@ platform API version.
 
 ### Fixed
 
+- **The MCP tool `modify-nodes` no longer answers a rename with an error.**
+  It renamed the node in the source, then the MCP SDK refused its text
+  answer ("Output validation error: Tool modify-nodes has an output schema
+  but no structured content was provided"), and an agent read a failed
+  rename. Like `create-nodes`, `create-edges` and `delete-elements`, it now
+  declares no output schema, and a test holds the four to it.
 - **The chat's model picker names the model the chat is on.** Told none, it
   showed the first model of the agent's list: a chat on a local model read as
   a hosted one. It shows now the model the agent names for the chat, in its

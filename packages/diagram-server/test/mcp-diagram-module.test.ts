@@ -36,6 +36,14 @@ import type { PlatformMcpTool } from '../src/server/mcp-platform-tool-adapter';
 import { GGraph, GLabel, GNode, GPort } from '@eclipse-glsp/server';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 
+/**
+ * Whether the MCP SDK takes a tool's result: a success from a tool that declares an output schema
+ * needs structured content (`McpServer.validateToolOutput`, `@modelcontextprotocol/sdk` 1.32).
+ */
+function passesSdkOutputCheck(handler: { toRegistrationConfig(): { outputSchema?: unknown } }, result: { isError?: boolean; structuredContent?: unknown }): boolean {
+    return !handler.toRegistrationConfig().outputSchema || result.isError === true || result.structuredContent !== undefined;
+}
+
 function tool(name: string, mutates?: boolean): PlatformMcpTool {
     return {
         name,
@@ -632,8 +640,23 @@ describe('agent edits say what the producer answered', () => {
             const result = await (handler as any).createResult({ sessionId: 's', nodes: [{ elementId: 'n1', text: 'counter' }] });
             expect(result.isError).toBeFalsy();
             expect(result.content[0].text).toBe("Renamed 'n1' to 'counter'; its uses in the source follow.");
+            expect(passesSdkOutputCheck(handler, result)).toBe(true);
         } finally {
             restore();
+        }
+    });
+
+    it('declares no output schema in any tool that answers in text', () => {
+        // Each override answers from what the producer said, in text, not with the stock
+        // structured content: a stock output schema left on one turns its every success into
+        // an error at the SDK.
+        for (const Handler of [
+            AgentDispatchCreateNodesMcpToolHandler,
+            AgentDispatchCreateEdgesMcpToolHandler,
+            AgentDispatchDeleteElementsMcpToolHandler,
+            AgentDispatchModifyNodesMcpToolHandler
+        ]) {
+            expect(new Handler().toRegistrationConfig().outputSchema, Handler.name).toBeUndefined();
         }
     });
 
