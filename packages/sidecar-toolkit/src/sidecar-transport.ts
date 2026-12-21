@@ -8,6 +8,7 @@
  * wherever it was asked from.
  */
 import * as path from 'node:path';
+import { editWarningsOf, type EditWarning } from '@dialogram/shared';
 import { describeChildFailure, runChildProcess } from './run-child-process.js';
 import { findPackageRootForFile, withPythonPackageRoot } from './server/source-files.js';
 
@@ -31,6 +32,8 @@ export interface SidecarOpResult {
     stderr?: string;
     /** The request hit its deadline. */
     timedOut?: boolean;
+    /** What the sidecar said of an edit it wrote (`diagnostic.warnings`); absent when it said nothing. */
+    warnings?: EditWarning[];
 }
 
 export interface SidecarRequest {
@@ -105,7 +108,8 @@ export async function invokeSidecar(request: SidecarRequest): Promise<SidecarOpR
             return { ok: false, failure: 'invalid-json', message: `Sidecar returned invalid JSON while handling ${op}.`, stderr };
         }
         if (response?.status === 'ok') {
-            return { ok: true, response };
+            const warnings = editWarningsOf(response);
+            return warnings.length > 0 ? { ok: true, response, warnings } : { ok: true, response };
         }
         return {
             ok: false,

@@ -14,14 +14,54 @@
  */
 import { promises as fs } from 'node:fs';
 import * as vscode from 'vscode';
+import { editWarningsText, type EditOutcome } from '@dialogram/shared';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
 import type { SidecarInvoker } from './sidecar-invoker';
 
 type Payload = { op: string; args: Record<string, unknown> };
 type Sender = Pick<SidecarInvoker, 'sendSidecarOpDetailed'>;
 
-/** Ask for one edit; a refusal is said, and answered false. */
-export async function sendSidecarEdit(sidecar: Sender, sourceUri: string, payload: Payload, failed: string): Promise<boolean> {
+/**
+ * Where the outcome of an edit goes when the one who asked for it says it
+ * itself (a panel that hears it): the refusal and the warnings are then not
+ * said here, and the one who asked says them, or has them said by
+ * `sayEditOutcome` when no one can see them.
+ */
+export type EditOutcomeReport = (outcome: EditOutcome) => void;
+
+/**
+ * An outcome in the notification it is without a report: a refusal, or no
+ * answer, in the producer's reason; the warnings of an edit written in one
+ * line. An edit written without warnings says nothing.
+ */
+export function sayEditOutcome(outcome: EditOutcome): void {
+    if (!outcome.ok) {
+        void vscode.window.showWarningMessage(outcome.message ?? 'The edit was not made.');
+    } else if (outcome.warnings.length > 0) {
+        void vscode.window.showWarningMessage(editWarningsText(outcome.warnings));
+    }
+}
+
+/**
+ * Ask for one edit; a refusal is said, and answered false. Given `report`,
+ * the outcome goes there instead, warnings and refusal alike, and nothing
+ * is said here.
+ */
+export async function sendSidecarEdit(sidecar: Sender, sourceUri: string, payload: Payload, failed: string, report?: EditOutcomeReport): Promise<boolean> {
+    if (report) {
+        const result = await sidecar.sendSidecarOpDetailed(sourceUri, payload, { warningsSaidByCaller: true });
+        report(result.ok
+            ? { ok: true, warnings: result.warnings ?? [] }
+            : {
+                ok: false,
+                ...(result.code ? { code: result.code } : {}),
+                message: result.message ?? failed,
+                // The process, not the producer: no answer was given.
+                ...(result.failure !== undefined && result.failure !== 'rejected' ? { unanswered: true } : {}),
+                warnings: []
+            });
+        return result.ok;
+    }
     const result = await sidecar.sendSidecarOpDetailed(sourceUri, payload);
     if (!result.ok) {
         void vscode.window.showWarningMessage(result.message ?? failed);

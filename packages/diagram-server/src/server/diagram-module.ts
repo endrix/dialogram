@@ -47,6 +47,7 @@ import { WorkflowCommandStack, WorkflowCompoundOperationHandler } from './comman
 import { WorkflowToolPaletteItemProvider } from './tool-palette-provider';
 import { WorkflowContextMenuItemProvider } from './context-menu-item-provider';
 import { WorkflowLabelEditValidator } from './label-edit-validator';
+import { EditOutcomeReceiptActionHandler } from './edit-outcome-receipts';
 import { WorkflowRequestCheckEdgeActionHandler } from './request-check-edge-action-handler';
 import { WorkflowRequestClipboardDataActionHandler } from './request-clipboard-data-action-handler';
 import { WorkflowChangeBoundsOperationHandler } from '../operations/change-bounds-handler';
@@ -247,6 +248,9 @@ export class WorkflowDiagramModule extends GModelDiagramModule {
 
         // Clipboard handler: provide Workflow-specific clipboard payload
         binding.add(WorkflowRequestClipboardDataActionHandler);
+
+        // A panel's answer to the outcome of an edit it asked for (edit-outcome-receipts.ts).
+        binding.add(EditOutcomeReceiptActionHandler);
     }
 
     /**

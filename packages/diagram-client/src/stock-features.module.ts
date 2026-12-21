@@ -36,7 +36,8 @@ import { TablesPanel } from './tables-panel';
 import { FocusAfterLoadService, RevealNodeActionHandler } from './focus-after-load';
 import { ReadOnlyViewMarker } from './read-only-view';
 import { NodeActionActionHandler } from './node-actions';
-import { NodeActionAction, RevealNodeAction } from '@dialogram/shared';
+import { EditOutcomeAction, NodeActionAction, RevealNodeAction } from '@dialogram/shared';
+import { EditOutcomeActionHandler } from './edit-outcome-action-handler';
 import { preloadLibavoid } from './libavoid-loader';
 import { LoadingIndicatorModelListener, installLoadingIndicator } from './loading-indicator';
 import {
@@ -75,6 +76,8 @@ export const workflowFeaturesModule = new ContainerModule((bind, unbind, isBound
     bind(PropertyPanel).toSelf().inSingletonScope();
     bind(TYPES.ISelectionListener).toService(PropertyPanel);
     bind(TYPES.IGModelRootListener).toService(PropertyPanel);
+    // The outcome of an edit a card asked for (`AnnotationEditor.readsEditOutcome`).
+    configureActionHandler(context, EditOutcomeAction.KIND, EditOutcomeActionHandler);
     // No annotation editors, node sections or wizard templates of its own: a
     // product binds those in its own bundle's feature module.
 

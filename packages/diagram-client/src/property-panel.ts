@@ -7,7 +7,7 @@ import { createRef, ref } from 'lit/directives/ref.js';
 import { repeat } from 'lit/directives/repeat.js';
 import type { GModelRoot } from '@eclipse-glsp/sprotty';
 import { CenterAction, DeleteElementOperation, SelectAction } from '@eclipse-glsp/protocol';
-import { FactLineEditOperation, WorkflowDiagramMetadata, WorkflowDiagramTypes, factLinesOf, portTypesUsed, type FactLine } from '@dialogram/shared';
+import { FactLineEditOperation, WorkflowDiagramMetadata, WorkflowDiagramTypes, factLinesOf, portTypesUsed, type EditOutcome, type FactLine } from '@dialogram/shared';
 import {
     WorkflowCreateBoundaryPortOperation,
     WorkflowPromptLabelEditAction,
@@ -1095,6 +1095,52 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         }
     }
 
+    /** The Saves of annotation cards whose outcome is awaited: the card's key, by the id the operation carries. */
+    private readonly awaitedOutcomes = new Map<string, string>();
+    /** The outcome of each card's last Save (`AnnotationEditorContext.editOutcome`), by the card's key. */
+    private readonly cardOutcomes = new Map<string, EditOutcome>();
+    /** Each card as last drawn, with its listeners (`AnnotationEditorContext.onEditOutcome`), by the card's key. */
+    private readonly outcomeListeners = new Map<string, { body: HTMLElement; listeners: Array<(outcome: EditOutcome) => void> }>();
+    /**
+     * The arguments each card was drawn from when its Save was sent, by the
+     * card's key, and whether a drawing since showed them changed (the edit
+     * in the file). A drawing from those same arguments after that is the
+     * edit undone: what was said of it is no longer kept.
+     */
+    private readonly savedFrom = new Map<string, { args: string; written: boolean }>();
+    private outcomeCount = 0;
+
+    /** A card's key: its element and its annotation. */
+    private static cardKey(elementId: string, annotationName: string): string {
+        return `${elementId}\u0000${annotationName}`;
+    }
+
+    /**
+     * The outcome of a card's Save, from the server (`EditOutcomeAction`):
+     * kept for the card's next drawing and handed to the card as drawn now.
+     * Answers whether a card the person can see took it: the card is in the
+     * page, listens, is not in a collapsed panel or section, and the page is
+     * not hidden. When it is not, the server says the outcome in a
+     * notification. One the panel did not ask for is
+     * dropped, and answered as not shown.
+     */
+    editOutcomeArrived(outcomeId: string, outcome: EditOutcome): boolean {
+        const key = this.awaitedOutcomes.get(outcomeId);
+        if (key === undefined) {
+            return false;
+        }
+        this.awaitedOutcomes.delete(outcomeId);
+        this.cardOutcomes.set(key, outcome);
+        const card = this.outcomeListeners.get(key);
+        if (!card || !card.body.isConnected || card.listeners.length === 0) {
+            return false;
+        }
+        for (const listener of card.listeners) {
+            listener(outcome);
+        }
+        return document.visibilityState !== 'hidden' && card.body.closest('.collapsed') === null;
+    }
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     protected buildDefinitionAnnotationsSection(
         elementId: string,
@@ -1103,6 +1149,15 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         requestAgentDiscovery = true
     ): HTMLElement {
         const defAnnotations = (args?.[WorkflowDiagramMetadata.ENTITY_DEFINITION_ANNOTATIONS] as any[]) || [];
+        // What the cards of another element heard is not this one's to show.
+        const ownKeys = PropertyPanel.cardKey(elementId, '');
+        for (const store of [this.cardOutcomes, this.outcomeListeners, this.savedFrom]) {
+            for (const key of [...store.keys()]) {
+                if (!key.startsWith(ownKeys)) {
+                    store.delete(key);
+                }
+            }
+        }
 
         const annSection = createPropertySection(
             Array.isArray(defAnnotations) ? `Annotations (${defAnnotations.length})` : 'Annotations',
@@ -1197,6 +1252,19 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                     }
 
                     const editor = this.annotationEditorFor(name);
+                    const cardKey = PropertyPanel.cardKey(elementId, name);
+                    const drawnFrom = JSON.stringify(argsArr);
+                    // An editor that says the outcome of its Save asks for it (`readsEditOutcome`).
+                    const outcomeIdOfSave = (): { outcomeId?: string } => {
+                        if (!editor?.readsEditOutcome) {
+                            return {};
+                        }
+                        const outcomeId = `${cardKey}\u0000${++this.outcomeCount}`;
+                        this.awaitedOutcomes.set(outcomeId, cardKey);
+                        this.cardOutcomes.delete(cardKey);
+                        this.savedFrom.set(cardKey, { args: drawnFrom, written: false });
+                        return { outcomeId };
+                    };
 
                     const item = document.createElement('div');
                     item.className = 'annotation-item';
@@ -1275,7 +1343,8 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                                     argUpdates,
                                     // Only when there is one: a producer older than removals
                                     // still takes every other Save.
-                                    ...(argRemovals.length > 0 ? { argRemovals } : {})
+                                    ...(argRemovals.length > 0 ? { argRemovals } : {}),
+                                    ...outcomeIdOfSave()
                                 })
                             );
                         } else {
@@ -1285,7 +1354,8 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                                     elementId,
                                     action: 'upsert',
                                     annotationName: name,
-                                    annotationText: text
+                                    annotationText: text,
+                                    ...outcomeIdOfSave()
                                 })
                             );
                         }
@@ -1299,6 +1369,18 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                     const body = document.createElement('div');
                     body.className = 'annotation-body';
 
+                    // This card's listeners, the card drawn before it heard no more.
+                    const listeners: Array<(outcome: EditOutcome) => void> = [];
+                    this.outcomeListeners.set(cardKey, { body, listeners });
+                    const saved = this.savedFrom.get(cardKey);
+                    if (saved && drawnFrom !== saved.args) {
+                        saved.written = true;
+                    } else if (saved?.written && this.cardOutcomes.get(cardKey)?.ok) {
+                        // Drawn from what the card was saved from, after the edit was seen: undone.
+                        this.cardOutcomes.delete(cardKey);
+                        this.savedFrom.delete(cardKey);
+                    }
+                    const lastOutcome = this.cardOutcomes.get(cardKey);
                     editor?.render({
                         elementId,
                         args: argsMap,
@@ -1306,7 +1388,9 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                         dispatcher: this.actionDispatcher,
                         root: this.lastRoot,
                         requestDiscovery: requestAgentDiscovery,
-                        save: () => saveBtn.click()
+                        save: () => saveBtn.click(),
+                        ...(lastOutcome ? { editOutcome: lastOutcome } : {}),
+                        onEditOutcome: listener => { listeners.push(listener); }
                     });
                     // The card as drawn, the editor's own defaults in it. What it sets later is
                     // the user's doing (a pick, an edit), and is sent.

@@ -70,6 +70,27 @@ describe('invokeSidecar', () => {
         expect(await invokeSidecar(REQUEST)).toMatchObject({ failure: 'start', message: 'x-sidecar: failed to start: ENOENT (while handling x.createNode)' });
     });
 
+    it('carries the warnings of an edit written, and nothing more for an answer that gives none', async () => {
+        // An ok answer of wfpy's sidecar for an edit it could not check (recorded, the path shortened).
+        const recorded = {
+            status: 'ok', file: '/demo/src/agents/painter.py', message: 'ok', changedFiles: null,
+            diagnostic: { warnings: [{ code: 'unchecked_agent', entity: 'Painter', message: '@agent on Painter: model is written as MODEL, which is not read without running the file; the decorator checks the class when the file is imported' }] }
+        };
+        answers(JSON.stringify(recorded));
+        expect(await invokeSidecar(REQUEST)).toEqual({
+            ok: true,
+            response: recorded,
+            warnings: [{ code: 'unchecked_agent', message: recorded.diagnostic.warnings[0]!.message }]
+        });
+        for (const diagnostic of [{}, { warnings: [] }, { warnings: 'none' }, { warnings: [{ code: 'x' }, { message: '  ' }] }]) {
+            answers(JSON.stringify({ status: 'ok', diagnostic }));
+            expect(await invokeSidecar(REQUEST)).toEqual({ ok: true, response: { status: 'ok', diagnostic } });
+        }
+        // A refusal's diagnostic is its code, not warnings.
+        answers('{"status":"error","message":"no","diagnostic":{"code":"invalid_agent","warnings":[{"message":"w"}]}}');
+        expect(await invokeSidecar(REQUEST)).not.toHaveProperty('warnings');
+    });
+
     it('passes the deadline through, and never throws', async () => {
         answers('{"status":"ok"}');
         await invokeSidecar({ ...REQUEST, timeoutMs: 20_000 });

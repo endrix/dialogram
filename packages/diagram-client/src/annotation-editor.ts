@@ -17,6 +17,7 @@
  * which the names were first bound.
  */
 import type { IActionDispatcher } from '@eclipse-glsp/client';
+import type { EditOutcome } from '@dialogram/shared';
 import type { PropertyElement } from './property-model';
 
 export const AnnotationEditor = Symbol.for('dialogram.AnnotationEditor');
@@ -61,6 +62,17 @@ export interface AnnotationEditor {
      */
     readonly mergeArgUpdates?: boolean;
 
+    /**
+     * The editor says the outcome of its card's Save itself: a refusal (its
+     * code and the producer's reason) and the warnings of an edit written.
+     * Save then asks for the outcome, the card hears it
+     * (`AnnotationEditorContext.onEditOutcome`, and `editOutcome` when the
+     * card is drawn again), and the person is not told of it in a
+     * notification when the card was drawn to hear it. Without it, both are
+     * notifications, as before.
+     */
+    readonly readsEditOutcome?: boolean;
+
     /** A button in the Annotations header that adds this annotation from a template. */
     readonly quickAdd?: {
         readonly label: string;
@@ -97,4 +109,25 @@ export interface AnnotationEditorContext {
     readonly requestDiscovery: boolean;
     /** Click the card's Save. */
     save(): void;
+    /**
+     * The outcome of this card's last Save, when the card is drawn again
+     * after it arrived (an edit written redraws the panel from the source
+     * written; a refusal, when the panel is drawn again for another reason):
+     * for an editor that `readsEditOutcome`. Kept until the card's next Save,
+     * until the panel shows another element, or, for an edit written, until
+     * the card is drawn from the arguments it was saved from after the edit
+     * was seen (the edit undone).
+     */
+    readonly editOutcome?: EditOutcome;
+    /**
+     * Hear the outcome of this card's Save while the card is drawn: a refusal
+     * arrives here with nothing redrawn, so the fields still hold what was
+     * typed. For an editor that `readsEditOutcome`; a listener of a card
+     * drawn again is not called. A card that listens, is in the page and is
+     * not collapsed shows the outcome for the panel: the person is then not
+     * told of it in a notification. Otherwise (another element shown, the
+     * panel collapsed or hidden, the tab closed) the outcome is a
+     * notification, as for an editor that does not read it.
+     */
+    onEditOutcome(listener: (outcome: EditOutcome) => void): void;
 }

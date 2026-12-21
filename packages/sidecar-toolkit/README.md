@@ -76,7 +76,11 @@ The sidecar is started once for each request. It reads one JSON object from its 
 ```
 
 An edit is a request too. Delete on a node asks for `myproduct.deleteNode` with its name in `args`; the sidecar rewrites the file and
-answers `{ "status": "ok" }`, or `{ "status": "error", "message": "..." }`, which the user is shown.
+answers `{ "status": "ok" }`, or `{ "status": "error", "message": "..." }`, which the user is shown. An edit written may carry warnings,
+`{ "status": "ok", "diagnostic": { "warnings": [{ "code": "...", "message": "..." }] } }`: the edit stands, and the user is shown them
+once, in one notification, or by the panel that asked for the edit when a card the user can see takes the outcome (in a few cases
+by both)
+([the sidecar contract](https://github.com/endrix/dialogram/blob/main/README.md#the-sidecar-contract)).
 
 ## What it exports
 

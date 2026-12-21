@@ -405,6 +405,11 @@
         "op": "actionHandler"
     },
     {
+        "handler": "EditOutcomeActionHandler",
+        "kind": "dialogram.editOutcome",
+        "op": "actionHandler"
+    },
+    {
         "id": "FocusAfterLoadService",
         "op": "bind",
         "scope": "singleton",
