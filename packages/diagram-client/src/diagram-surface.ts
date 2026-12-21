@@ -269,10 +269,11 @@ export interface DiagramSurfaceContext {
     /** What the palette's Fit does: `ownView.fit` where the surface has it. Animated unless `animate: false`. */
     fit(options?: { animate?: boolean }): void;
     /**
-     * The largest part of the canvas the platform's overlays leave free (the
-     * palette, the buttons, the breadcrumb, the chat card, the outline, a
-     * floating property panel), in CSS pixels from the canvas's top-left;
-     * `undefined` until the canvas has a size. Fit and Center place the
+     * The largest part of the canvas the platform's overlays (the palette,
+     * the buttons, the breadcrumb, the chat card, the outline, a floating
+     * property panel) and the elements marked `data-canvas-overlay` leave
+     * free, in CSS pixels from the canvas's top-left; `undefined` until the
+     * canvas has a size. Fit and Center place the
      * content there. With `underPalette` the palette may lie over the area:
      * the reader puts it away with a click, and content that keeps its size
      * while it opens and closes is easier to read (`paletteArea` says what
@@ -365,10 +366,10 @@ export interface DiagramSurface {
      * comes with the first render that has one. Called once.
      *
      * The element is for drawing alone. It takes no pointer events (`click`,
-     * `press` and `hover` say what happens over it) and is hidden from
-     * assistive technology (`aria-hidden`), so a button in it can be neither
-     * clicked nor announced. Put a button or a card over the canvas instead,
-     * in an element marked `data-canvas-overlay`
+     * `press` and `hover` tell of the pointer where no diagram element is)
+     * and is hidden from assistive technology (`aria-hidden`), so a button in
+     * it can be neither clicked nor announced. Put a button or a card over
+     * the canvas instead, in an element marked `data-canvas-overlay`
      * (`CANVAS_OVERLAY_ATTRIBUTE`): Fit and `freeArea` keep clear of it.
      */
     mount(context: DiagramSurfaceContext): HTMLElement;
