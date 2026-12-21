@@ -462,7 +462,8 @@ startStockDiagram({ features: [new ContainerModule(bind => { bind(DiagramSurface
   area's middle as that allows. `{ fit: true }` fits it as Fit does, into
   the whole canvas when no free area has room for the margin; a zoom the
   limits stop keeps it in the middle, and on the canvas by the same rule.
-  `context.freeArea()` is that area, the canvas less the platform's overlays.
+  `context.freeArea()` is that area, the canvas less the platform's overlays
+  and the cards of your own marked `data-canvas-overlay`.
   `context.freeArea({ underPalette: true })` lets the palette lie over it: the
   reader puts the palette away with a click, and a drawing that fills its
   area then keeps its size while the palette opens and closes. Bring what you
