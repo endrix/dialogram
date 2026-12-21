@@ -363,6 +363,13 @@ export interface DiagramSurface {
      * SVG, sized to the canvas, at the first render of a real model, and
      * calls `render` right after when the canvas has a size; else `render`
      * comes with the first render that has one. Called once.
+     *
+     * The element is for drawing alone. It takes no pointer events (`click`,
+     * `press` and `hover` say what happens over it) and is hidden from
+     * assistive technology (`aria-hidden`), so a button in it can be neither
+     * clicked nor announced. Put a button or a card over the canvas instead,
+     * in an element marked `data-canvas-overlay`
+     * (`CANVAS_OVERLAY_ATTRIBUTE`): Fit and `freeArea` keep clear of it.
      */
     mount(context: DiagramSurfaceContext): HTMLElement;
     /**
