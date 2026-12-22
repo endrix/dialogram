@@ -8,6 +8,34 @@ platform API version.
 
 ### Added
 
+- **The warnings of an edit written.** A producer may answer an edit it
+  wrote with warnings (`diagnostic.warnings`, each a `message` and a
+  `code`): the edit stands, and the person is told them once, in one
+  notification in the producer's words (`Written, with a warning: …`),
+  whichever handler asked for the edit. A producer that gives no warnings
+  is asked, and answered, exactly as before. The transport's result carries
+  them (`SidecarOpResult.warnings`).
+- **The outcome of an edit reaches the panel that asked for it.** An
+  annotation editor that sets `readsEditOutcome` gets the outcome of its
+  card's Save: written with its warnings, or refused with the producer's
+  code and message, or not answered by a producer that timed out or ended
+  (`EditOutcome`, `unanswered`). It hears it while the card is drawn
+  (`onEditOutcome`), so a refusal finds the fields as they were typed, and
+  again when the card is drawn after it arrived (`editOutcome`), until the
+  card's next Save, another element shown, or the edit written undone. The
+  Save carries an `outcomeId`; the server answers it with an
+  `EditOutcomeAction` (`dialogram.editOutcome`), and the panel answers
+  whether a card the person can see took it (`EditOutcomeReceiptAction`).
+  The server shows the notification it would have shown without the id
+  unless that answer says the card showed it, within five seconds
+  (`EditOutcomeReceipts`). An outcome is never lost to another element
+  shown, a collapsed panel or a closed tab: the card says it, or the
+  notification does when no card the person can see takes it. In three
+  cases both do: the element shown again after the notification (the card
+  says the outcome it kept), the panel collapsed or the page hidden when the
+  answer comes (the card says it on reopening), and an answer from the
+  panel later than five seconds. An editor that does not set it sends, and
+  is told, what it was before.
 - **Buttons on the lines of a fact.** A producer's fact may list its
   value's lines (`lines`, `[{ text, edits? }]`), each edit a button beside
   its line: a codicon `icon`, a `title`, and an `edit` handed back to the

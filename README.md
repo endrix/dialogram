@@ -487,7 +487,30 @@ while preserving formatting. The wire protocol:
 - responses carry a `revision` content hash; mutations pass
   `expectedRevision` for optimistic concurrency,
 - capabilities discovered through `getCapabilities`,
-- the source file is the single source of truth — no state-file overlays.
+- the source file is the single source of truth — no state-file overlays,
+- an edit refused is `{ "status": "error", "message", "diagnostic": { "code" } }`:
+  nothing is written, and the person is told the message,
+- an edit written may carry warnings, `{ "status": "ok", "diagnostic":
+  { "warnings": [{ "code", "message" }] } }`: the edit stands, and the
+  warnings are said once, in one notification, in the producer's words
+  (`Written, with a warning: …`). An entry without a `message` is skipped.
+  A producer that gives none is answered exactly as before,
+- a property panel's annotation editor that sets `readsEditOutcome` hears
+  the outcome of its own Save (written with its warnings, refused with its
+  code and message, or not answered) and shows it at its fields. The panel
+  answers the server whether a card the person can see took it; the server
+  shows the notification unless that answer says so within five seconds
+  (another element shown, the panel collapsed, the tab closed). An outcome
+  is never lost: the card says it, or the notification does when no card
+  the person can see takes it. In three cases both do: the element shown
+  again after the notification (the card says the outcome it kept), the
+  panel collapsed or the page hidden when the answer comes (the card says
+  it on reopening), and an answer from the panel later than five seconds,
+- a gesture the producer writes in several steps (a cut, a paste) says the
+  warnings of each step in a notification of its own,
+- the files a producer writes are read back, and put back on undo, as UTF-8
+  text. A producer should refuse an edit of a file whose bytes are not
+  UTF-8: an undo of it would not put back its bytes.
 
 The toolkit's characterization suites run against fake sidecar/CLI fixtures
 in `packages/sidecar-toolkit/test/fixtures/`, so the full protocol is

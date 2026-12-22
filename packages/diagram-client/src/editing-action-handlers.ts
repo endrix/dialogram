@@ -183,6 +183,12 @@ export namespace WorkflowUpdateDefinitionAnnotationOperation {
          * only to a producer that declares `features.mergeArgRemovals`.
          */
         argRemovals?: string[];
+        /**
+         * Set when the card's editor hears the outcome of its Save
+         * (`AnnotationEditor.readsEditOutcome`): the server answers this id
+         * with an `EditOutcomeAction`, and says nothing of it itself.
+         */
+        outcomeId?: string;
     }
 
     export function create(options: Omit<Operation, 'kind'>): Operation {

@@ -1,10 +1,12 @@
 import * as vscode from 'vscode';
-import { Action, Command, ModelState, OperationHandler } from '@eclipse-glsp/server';
+import { Action, ActionDispatcher, Command, ModelState, OperationHandler } from '@eclipse-glsp/server';
 import { normalizeWorkflowReferenceName } from '../source-analysis';
-import { inject, injectable } from 'inversify';
-import { WorkflowDiagramMetadata } from '@dialogram/shared';
+import { inject, injectable, optional } from 'inversify';
+import { EditOutcomeAction, WorkflowDiagramMetadata, type EditOutcome } from '@dialogram/shared';
 import { entityFileOf } from './entity-port-write';
 import { producerWriteCommand } from './producer-write';
+import { sayEditOutcome } from './sidecar-edit';
+import { EditOutcomeReceipts } from '@dialogram/diagram-server/server/edit-outcome-receipts';
 import { SidecarInvoker } from './sidecar-invoker';
 
 export namespace UpdateDefinitionAnnotationOperation {
@@ -25,6 +27,13 @@ export namespace UpdateDefinitionAnnotationOperation {
          * only to a producer that declares `features.mergeArgRemovals`.
          */
         argRemovals?: string[];
+        /**
+         * Set by a panel that hears the outcome of its edit: the server
+         * answers this id with an `EditOutcomeAction` (written, with the
+         * producer's warnings, or refused, with its code and reason), and
+         * says neither in a notification.
+         */
+        outcomeId?: string;
     }
 
     export function is(action: unknown): action is Operation {
@@ -48,6 +57,14 @@ export class UpdateDefinitionAnnotationOperationHandler extends OperationHandler
 
     @inject(SidecarInvoker)
     protected readonly sidecar!: SidecarInvoker;
+
+    /** Where the outcome of an edit goes back to the panel that asked (`outcomeId`). */
+    @inject(ActionDispatcher) @optional()
+    protected readonly actionDispatcher?: ActionDispatcher;
+
+    /** The panel's answer: the outcome is said in a notification unless a card showed it. */
+    @inject(EditOutcomeReceipts) @optional()
+    protected readonly receipts?: EditOutcomeReceipts;
 
     createCommand(operation: Action): Command | undefined {
         if (!UpdateDefinitionAnnotationOperation.is(operation)) {
@@ -77,12 +94,27 @@ export class UpdateDefinitionAnnotationOperationHandler extends OperationHandler
         const removing = operation.action === 'remove';
         // Removals not sent, said once the rest is written.
         let kept: string[] | undefined;
+        // A panel that hears the outcome says it at its fields: answered under
+        // its id, and said in a notification unless the panel answers that a
+        // card showed it (edit-outcome-receipts.ts). Without the means to hear
+        // that answer, the outcome is a notification, as without an id.
+        const outcomeId = operation.outcomeId;
+        const dispatcher = this.actionDispatcher;
+        const receipts = this.receipts;
+        const outcome = outcomeId && dispatcher && receipts
+            ? (answer: EditOutcome) => {
+                receipts.await(outcomeId, () => sayEditOutcome(answer));
+                dispatcher.dispatch(EditOutcomeAction.create(outcomeId, answer))
+                    .catch(() => receipts.settle(outcomeId, false));
+            }
+            : undefined;
         return producerWriteCommand({
             label: (removing ? 'Remove Annotation' : 'Update Annotation') + this.sidecar.undoLabelSuffix(),
             sidecar: this.sidecar,
             failed: removing
                 ? `@${operation.annotationName} was not removed from '${defName}'.`
                 : `@${operation.annotationName} of '${defName}' was not changed.`,
+            ...(outcome ? { outcome } : {}),
             request: async () => {
                 let sidecarOp: string;
                 let sidecarArgs: Record<string, unknown>;

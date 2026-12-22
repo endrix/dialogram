@@ -35,6 +35,7 @@ import { LayoutPersistenceService } from '../services/layout-persistence-service
 import { AgentStructuralEditSignal } from './agent-structural-edit-signal';
 import { AgentCreateNodeOutcomeSink } from './agent-create-node-outcome';
 import { AgentEditOutcomeSink } from './agent-edit-outcome';
+import { EditOutcomeReceipts } from './edit-outcome-receipts';
 import { WorkflowRerouteEdgesAvoidOverlapsOperationHandler } from '../operations/reroute-edges-avoid-overlaps-handler';
 import { WorkflowLayoutBoundaryFlowOperationHandler } from '../operations/layout-boundary-flow-handler';
 import { DIAGRAM_MODEL_SOURCE } from './model-source-token';
@@ -279,6 +280,10 @@ export function createWorkflowServerModules(
         // The same channel for every other edit an agent's tool call makes (see AgentEditOutcomeSink).
         if (!isBound(AgentEditOutcomeSink)) {
             bind(AgentEditOutcomeSink).toSelf().inSingletonScope();
+        }
+        // The outcome of a panel's edit, said unless the panel answers that a card showed it.
+        if (!isBound(EditOutcomeReceipts)) {
+            bind(EditOutcomeReceipts).toSelf().inSingletonScope();
         }
     });
     additionalModules.push(agentCreateNodeOutcomeModule);

@@ -19,7 +19,7 @@ import { ReversibleMultiWorkspaceEditCommand } from '@dialogram/diagram-server/o
 import type { ApplyPhase } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
 import type { SidecarInvoker } from './sidecar-invoker';
-import { sendSidecarEdit } from './sidecar-edit';
+import { sendSidecarEdit, type EditOutcomeReport } from './sidecar-edit';
 
 /** What the producer is asked to write, and where. */
 export interface ProducerWrite {
@@ -38,6 +38,12 @@ export interface ProducerWriteOptions {
     /** Said when the producer refuses with no reason of its own. */
     failed: string;
     afterApply?: (phase: ApplyPhase) => void | Promise<void>;
+    /**
+     * Where the producer's answer goes, when the one who asked says it
+     * itself: then neither its refusal nor its warnings are said in a
+     * notification (see sidecar-edit.ts).
+     */
+    outcome?: EditOutcomeReport;
 }
 
 type Snapshot = { uri: vscode.Uri; beforeText: string; afterText: string };
@@ -79,10 +85,15 @@ export function producerWriteCommand(options: ProducerWriteOptions): ReversibleM
             // A file that cannot be read could not be put back: nothing is asked.
             const unreadable = uris.find((_uri, at) => before[at] === undefined);
             if (unreadable) {
-                void vscode.window.showWarningMessage(`${unreadable.fsPath || unreadable.toString()} cannot be read: nothing was changed.`);
+                const said = `${unreadable.fsPath || unreadable.toString()} cannot be read: nothing was changed.`;
+                if (options.outcome) {
+                    options.outcome({ ok: false, message: said, warnings: [] });
+                } else {
+                    void vscode.window.showWarningMessage(said);
+                }
                 return undefined;
             }
-            if (!await sendSidecarEdit(options.sidecar, asked.fileUri, asked.payload, options.failed)) {
+            if (!await sendSidecarEdit(options.sidecar, asked.fileUri, asked.payload, options.failed, options.outcome)) {
                 return undefined;
             }
             const all: Snapshot[] = [];

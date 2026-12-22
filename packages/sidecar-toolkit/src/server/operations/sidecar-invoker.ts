@@ -1,6 +1,7 @@
 import { inject, injectable, optional } from 'inversify';
 import { AgentEditOutcomeSink } from '@dialogram/diagram-server/server/agent-edit-outcome';
 import * as vscode from 'vscode';
+import { editWarningsText } from '@dialogram/shared';
 import { URI } from 'vscode-uri';
 import { SidecarRuntimeService, type CreateNodeStrings, type CreateNodeBehavior, CreateNodeVariant } from '../sidecar-runtime-config';
 import { canonicalSidecarOp, parseCapabilitiesDiagnostic, type SidecarCapabilities, type SidecarEdgeRole } from '../../sidecar-capabilities';
@@ -81,9 +82,22 @@ export class SidecarInvoker {
         return this.runtimeProfile.operationKinds.deleteEntityPort;
     }
 
-    async sendSidecarOpDetailed(sourceUri: string, payload: { op: string; args: Record<string, unknown> }): Promise<SidecarInvocationResult> {
+    /**
+     * Ask for an edit. What the sidecar says of an edit it wrote
+     * (`result.warnings`) is said to the person here, once, in one
+     * notification, unless the caller says it itself
+     * (`warningsSaidByCaller`: a panel that hears the outcome).
+     */
+    async sendSidecarOpDetailed(
+        sourceUri: string,
+        payload: { op: string; args: Record<string, unknown> },
+        options?: { warningsSaidByCaller?: boolean }
+    ): Promise<SidecarInvocationResult> {
         const result = await this.invokeSidecar(sourceUri, payload);
         this.editOutcomes?.record({ op: payload.op, ok: result.ok, ...(result.ok ? {} : { message: result.message }) });
+        if (result.warnings && result.warnings.length > 0 && options?.warningsSaidByCaller !== true) {
+            void vscode.window.showWarningMessage(editWarningsText(result.warnings));
+        }
         return result;
     }
 

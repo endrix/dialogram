@@ -240,7 +240,21 @@ Without `formatAnnotation`, Save writes `@name(key=value, ...)`. With
 `mergeArgUpdates`, Save also sends the arguments, so the server keeps the
 ones the card does not show. `guiOnlyArgs` are keys your editor keeps in
 `args` for its own state; Save writes them nowhere. `quickAdd` puts an "add
-from template" button in the Annotations header. There is one editor per
+from template" button in the Annotations header. With `readsEditOutcome`,
+the editor hears what became of its Save: `context.onEditOutcome(listener)`
+is called with `{ ok, code?, message?, unanswered?, warnings }` while the
+card is drawn (a refusal redraws nothing, so the fields still hold what was
+typed), and `context.editOutcome` carries the last one when the card is
+drawn again after it arrived: after an edit written, or after a refusal
+when the panel is drawn again. It is kept until the card's next Save, until
+another element is shown, and, for an edit written, until the card is drawn
+from the arguments it was saved from after the edit was seen (the edit
+undone). A card in the page, not collapsed, that listens shows the outcome
+for the person, and the panel tells the server so; otherwise the server
+says it in a notification, as for an editor that does not read it. The
+card is also given an outcome a notification said, when the element is
+shown again, the panel reopened or the page shown, so in those cases the
+person is told by both. There is one editor per
 name: a later binding replaces an earlier one, so a module loaded later can
 replace an editor an earlier one bound.
 
