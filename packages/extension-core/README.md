@@ -83,8 +83,143 @@ The extension's `package.json` says, beside its name and `engines` (the example 
 | Call the installed Dialogram extension instead | `DialogramApi`, `DIALOGRAM_EXTENSION_ID`, `DIALOGRAM_API_VERSION`, `isApiVersionCompatible` |
 | Find the file that a command of yours is about | `resolveDiagramOpenTarget` |
 
-Two paths load less than the root: `@dialogram/extension-core/api` (the contract: types and the version check) and
-`@dialogram/extension-core/lazy` (`activateLazyPlatform`, with which the platform loads when a diagram is first opened).
+Three paths load less than the root: `@dialogram/extension-core/api` (the contract: types and the version check),
+`@dialogram/extension-core/lazy` (`activateLazyPlatform`, with which the platform loads when a diagram is first opened) and
+`@dialogram/extension-core/catalog` (`registerDefinitionCatalog`, the tree of the workspace's definitions below).
+
+## A tree of definitions
+
+A view of the product's own can list the definitions the workspace holds (the blocks, tasks or modules a diagram makes nodes
+of), grouped by kind, or by project and then kind, with a group of the files that could not be read. The product reads its
+files; the platform draws the tree, watches the files and the folders, indexes a burst of changes once, runs one index of a
+project at a time and indexes the changes that came meanwhile after it, filters, opens a definition's source, and calls
+nothing of the product in a workspace that is not trusted unless the product says it reads the files as text only. Nothing of
+GLSP is loaded: register it beside `activateLazyPlatform`.
+
+```ts
+import * as vscode from 'vscode';
+import { DEFINITION_CATALOG_CONTRACT, registerDefinitionCatalog, type DefinitionIndex } from '@dialogram/extension-core/catalog';
+
+/** The folders the product never reads: the platform leaves out `node_modules` and `.git` for changes, and `out` as asked. */
+const SKIPPED = '**/{node_modules,.git,out}/**';
+
+export function activate(context: vscode.ExtensionContext): void {
+    registerDefinitionCatalog(context, {
+        viewId: 'myproduct.definitions',
+        provider: {
+            contract: DEFINITION_CATALOG_CONTRACT,
+            kinds: [{ id: 'block', label: 'Blocks', codicon: 'symbol-class' }],
+            watch: { globs: ['**/*.flow'], ignoreFolders: ['out'] },
+            indexesFiles: true,
+            readsUntrusted: true,
+            async index(project, request, signal): Promise<DefinitionIndex> {
+                const index: DefinitionIndex = { items: [], faults: [] };
+                const files = request.files?.map(uri => vscode.Uri.parse(uri))
+                    ?? await vscode.workspace.findFiles(new vscode.RelativePattern(vscode.Uri.parse(project.root), '**/*.flow'), SKIPPED);
+                for (const file of files) {
+                    if (signal.aborted) break;
+                    const text = await vscode.workspace.fs.readFile(file).then(bytes => new TextDecoder().decode(bytes), () => undefined);
+                    if (text === undefined) continue; // Deleted: the answer has nothing of it.
+                    const seen = new Map<string, number>();
+                    for (const [line, row] of text.split('\n').entries()) {
+                        const name = /^block\s+(\w+)/.exec(row)?.[1];
+                        if (name === undefined) continue;
+                        const first = seen.get(name);
+                        if (first !== undefined) {
+                            // An id names one definition: a second block of one name is a fault, not a second row.
+                            index.faults.push({ uri: file.toString(), line, message: `${name} is defined at line ${first + 1} already` });
+                            continue;
+                        }
+                        seen.set(name, line);
+                        index.items.push({ id: `${file}#${name}`, kind: 'block', name, location: { uri: file.toString(), line } });
+                    }
+                }
+                return index;
+            }
+        }
+    });
+}
+```
+
+The view and its container are in the manifest, as every view is; the welcome content of an empty view reads
+`myproduct.definitions.state`, and the menus name the commands the platform registers under the view's id (`refresh`,
+`filter`, `clearFilter`, `groupBy` and `reveal`). The palette shows a command with its category, and a command that needs a
+row or a filter is kept out of it:
+
+```json
+{
+    "activationEvents": ["onView:myproduct.definitions"],
+    "capabilities": {
+        "untrustedWorkspaces": { "supported": "limited", "description": "Blocks are listed from the text of the files; nothing is run." }
+    },
+    "contributes": {
+        "viewsContainers": { "activitybar": [{ "id": "myproduct", "title": "My Product", "icon": "resources/icon.svg" }] },
+        "views": { "myproduct": [{ "id": "myproduct.definitions", "name": "Definitions" }] },
+        "viewsWelcome": [
+            { "view": "myproduct.definitions", "when": "myproduct.definitions.state == empty",
+              "contents": "No block was found in the workspace's folders.\n[Look Again](command:myproduct.definitions.refresh)" },
+            { "view": "myproduct.definitions", "when": "myproduct.definitions.state == untrusted",
+              "contents": "The workspace is not trusted, so its blocks are not read.\n[Manage Workspace Trust](command:workbench.trust.manage)" }
+        ],
+        "commands": [
+            { "command": "myproduct.definitions.refresh", "title": "Refresh Definitions", "category": "My Product", "icon": "$(refresh)" },
+            { "command": "myproduct.definitions.filter", "title": "Filter Definitions", "category": "My Product", "icon": "$(filter)" },
+            { "command": "myproduct.definitions.clearFilter", "title": "Clear the Filter of Definitions", "category": "My Product", "icon": "$(clear-all)" },
+            { "command": "myproduct.definitions.groupBy", "title": "Group Definitions by Project or Kind", "category": "My Product", "icon": "$(list-tree)" },
+            { "command": "myproduct.definitions.reveal", "title": "Open Definition", "category": "My Product" }
+        ],
+        "menus": {
+            "view/title": [
+                { "command": "myproduct.definitions.filter", "when": "view == myproduct.definitions", "group": "navigation@1" },
+                { "command": "myproduct.definitions.clearFilter", "when": "view == myproduct.definitions && myproduct.definitions.filtered", "group": "navigation@2" },
+                { "command": "myproduct.definitions.groupBy", "when": "view == myproduct.definitions", "group": "navigation@3" },
+                { "command": "myproduct.definitions.refresh", "when": "view == myproduct.definitions", "group": "navigation@4" }
+            ],
+            "commandPalette": [
+                { "command": "myproduct.definitions.clearFilter", "when": "myproduct.definitions.filtered" },
+                { "command": "myproduct.definitions.reveal", "when": "false" }
+            ]
+        }
+    }
+}
+```
+
+The state is `untrusted`, `indexing`, `empty`, `ready` or `unsupported`, and a later version may add values: a `when` clause
+tests for the value it means (`myproduct.definitions.state == empty`), never for the absence of another
+(`myproduct.definitions.state != ready`). Without welcome content for the `untrusted` state, the view's message says why the
+view is empty (VS Code hides the welcome content of a view that has a message). A provider written for another contract does
+not compile against this one; one that says another number at run time is not called, and the view says why. The first index
+runs when the view is first shown.
+
+A project is each workspace folder unless the provider finds its own (`findProjects`). A provider that does should name the
+files that mark a project (`watch.projectGlobs`, such as `**/project.toml`): a change of one makes the catalog look for the
+projects again, wherever it is, and a change of another file under no project does nothing. Without them, a changed file
+under no project makes the catalog look for the projects again, and a marker created inside a project is read as a file of
+that project. After a search only the projects that are new, that moved, or that nest in or hold one that did, are indexed
+again.
+
+What the catalog does not do, as this version stands:
+
+- The untrusted path runs only for an extension whose manifest declares `capabilities.untrustedWorkspaces`, as above:
+  without it VS Code does not activate the extension in Restricted Mode at all. A provider that says `readsUntrusted` runs
+  nothing of the workspace, and that counts the workspace's own settings: a program whose path a workspace setting can name
+  is a program of the workspace.
+- The catalog reads the disk: what an editor holds unsaved is not in it, and a folder that `files.watcherExclude` leaves out
+  sends no change.
+- A file belongs to the deepest project root that holds it. A file in two projects, or one outside its project's root, is
+  not expressed.
+- With `indexesFiles`, an answer's items about other files than those asked for are dropped: a provider whose definitions in
+  one file depend on other files leaves `indexesFiles` out.
+- The filter applies when its text is entered, not at each key, and the Problems group is not filtered.
+- An index or a search that takes longer than `timeoutMs` (a minute unless the provider says another; `Infinity` for none)
+  is abandoned and said under Problems; a provider should honour the abort signal, since the catalog stops waiting for its
+  answer when the signal is aborted. After an index of the whole project failed, every change of the project asks for the
+  whole project until one such index succeeds.
+- A group of more than 200 definitions starts collapsed.
+
+The catalog is a part of the platform that a product bundles: the installed Dialogram extension's API does not offer it.
+[The proposal](https://github.com/endrix/dialogram/blob/main/docs/proposals/definition-catalog.md) says what comes next: adding a
+definition to the open diagram.
 
 ## What to mind
 

@@ -8,6 +8,34 @@ platform API version.
 
 ### Added
 
+- **A tree of the workspace's definitions.** A product can show, in a view
+  of its own, the definitions its workspace holds (what a diagram makes
+  nodes of), grouped by kind in the order the product gives, or by project
+  and then kind, with a Problems group for the files it could not read
+  (`registerDefinitionCatalog`, from the new light entry
+  `@dialogram/extension-core/catalog`, which loads nothing of GLSP). The
+  product supplies a provider (`DefinitionCatalogProvider`, contract 1, in
+  `@dialogram/shared/definition-catalog`): its kinds, how to find its
+  projects, the files that mark one, how to index one, whole or only the
+  files that changed, and the globs to watch. The platform draws the tree,
+  watches the globs, the markers and the folders (a folder deleted, moved or
+  created is the files under it) in every workspace folder, indexes a burst
+  of changes as one request a quarter of a second after it starts, runs one
+  index of a project at a time and indexes the changes that came meanwhile
+  after it, stops waiting for a provider at an abort or after a minute,
+  keeps a project's last index when the provider fails and lists the failure
+  (after a failed index of the whole project, the next is whole), lists a
+  second definition of one id as a problem, filters, opens a definition at
+  its line, gives each row a label for screen readers, draws again only the
+  groups whose rows changed, starts a group of more than 200 definitions
+  collapsed, and sets context keys for the view's welcome content and menus
+  (`<view>.state`, `<view>.hasDefinitions`, `<view>.groupBy`,
+  `<view>.filtered`). In a workspace that is not trusted it calls nothing of
+  the provider, unless the provider says it reads the files as text only
+  (`readsUntrusted`), and the view says why it is empty. A provider written
+  for another contract does not compile, and at run time the view says it
+  cannot show it. Adding a definition to the open diagram is the next step
+  (`docs/proposals/definition-catalog.md`).
 - **The warnings of an edit written.** A producer may answer an edit it
   wrote with warnings (`diagnostic.warnings`, each a `message` and a
   `code`): the edit stands, and the person is told them once, in one
