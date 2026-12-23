@@ -19,7 +19,7 @@ import { RequestModelAction, SaveModelAction } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { URI } from 'vscode-uri';
 import { instanceLayoutFor, type LayoutTarget, viewKey } from './layout-target';
-import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, trailInstancePath, type LoadProgress } from '@dialogram/shared';
+import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, reloadOfRequestId, trailInstancePath, type LoadProgress } from '@dialogram/shared';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
 import {
@@ -498,6 +498,10 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             if (before) {
                 throw before;
             }
+            // A refresh asked with `reload`: this request's own value, or one
+            // owed by a reload this request replaced (`load-cancellation.ts`).
+            const own = reloadOfRequestId(action.requestId);
+            const reload = this.loadCancellation ? this.loadCancellation.reloadFor(action, own, !background) : own;
             if (watched) {
                 reporter?.sayPhase(
                     'reading',
@@ -526,7 +530,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                                     }
                                 }
                               : {}),
-                          ...(signal ? { signal } : {})
+                          ...(signal ? { signal } : {}),
+                          ...(reload !== undefined ? { reload } : {})
                       })
                     : this.buildNoModelSourceDocument(workflowFilePath);
             } catch (error) {
@@ -539,6 +544,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 // a request that arrives from here on replaces nothing of
                 // this load, and what is drawn of its answer is drawn.
                 if (signal) {
+                    // A reload answered is no longer owed; one abandoned is
+                    // owed still, to the request that replaced it.
+                    if (reload !== undefined) {
+                        this.loadCancellation?.settle(reload, !signal.aborted);
+                    }
                     this.loadCancellation?.end(signal);
                 }
             }

@@ -24,6 +24,14 @@
  * A diagram's first load is not replaced: until the diagram shows a graph,
  * the reader is waiting for a picture, any picture, and gets this one first
  * and the newer one after it. Only its editor closing aborts it.
+ *
+ * A refresh asked with `reload` (`ModelSourceOptions.reload`) is not lost to
+ * a request that replaces it. Its value is owed from the moment it arrives
+ * until a load given it has answered or failed, and is given to the load
+ * the reader waits on of a request that arrived with it or after it: the
+ * reload's own request or one that replaced it. A request the reader waits
+ * on that arrived before it does not start at all, one made from inside a
+ * load did not arrive, and a load nobody waits on is given nothing.
  */
 
 import { injectable } from 'inversify';
@@ -64,6 +72,8 @@ export class LoadCancellation {
     private arrivals = 0;
     private readonly arrivalOf = new WeakMap<object, number>();
     private closed = false;
+    /** The value of the latest refresh asked with `reload` that no load has answered yet, and that refresh's arrival. */
+    private owed: { value: string; arrival: number } | undefined;
 
     /**
      * A load starts: the signal to hand its producer.
@@ -122,6 +132,41 @@ export class LoadCancellation {
                 this.loads.delete(controller);
                 controller.abort(abortReason(NEWER_REQUEST));
             }
+        }
+    }
+
+    /**
+     * A refresh asked with `reload` has arrived (`request`, after
+     * {@link supersede} was told of it), with `value`: owed until a load
+     * given it answers. A newer one takes its place; both ask the same.
+     */
+    owe(request: object, value: string): void {
+        this.owed = { value, arrival: this.arrivalOf.get(request) ?? this.arrivals };
+    }
+
+    /**
+     * The reload a load that has begun unaborted is for: its request's own
+     * value (`own`), else, for a load the reader waits on whose request
+     * arrived with or after the reload's, the value owed. Not for a load
+     * nobody waits on (a run's overlay, the callers' refresh), nor for a
+     * request made from inside a load, which did not arrive.
+     */
+    reloadFor(request: object | undefined, own: string | undefined, waitedOn: boolean): string | undefined {
+        if (own !== undefined) {
+            return own;
+        }
+        const arrival = request === undefined ? undefined : this.arrivalOf.get(request);
+        return waitedOn && this.owed && arrival !== undefined && arrival >= this.owed.arrival ? this.owed.value : undefined;
+    }
+
+    /**
+     * The producer given `value` has answered (`answered`), or its load was
+     * abandoned while it worked: the value is no longer owed once it has
+     * answered, and is still owed to the request that replaced it if not.
+     */
+    settle(value: string, answered: boolean): void {
+        if (answered && this.owed?.value === value) {
+            this.owed = undefined;
         }
     }
 

@@ -185,6 +185,20 @@ What a load is given and told:
   `getGraph` has answered, the signal is never aborted, and the answer is
   drawn. A request replaced while it still waited behind another never
   calls `getGraph`.
+- `getGraph` gets `options.reload` when a caller ran
+  `commands.refreshDiagramModel` with `{ sourceUri, reload: true }`: the file
+  is to be read again, not only drawn again, once per value. A value is new
+  for each such refresh and is on each of its requests, one per editor of
+  the file. It passes to a newer request the reader waits on that replaces
+  one carrying it before that one's load has answered (a save, say, or a
+  navigation in place to another file in that moment, whose file is then
+  read again once, which does no harm). No other request has it, the
+  platform's own refreshes among them, and `requestOptions` are as without
+  it. A load given it that answers, or fails by throwing, uses it up; one
+  abandoned while it worked passes it on, so the same value can come twice:
+  count it read once a load given it has read the file. The palette runs the
+  command with no argument, so a reload that reads is a command of the
+  product's own that passes `reload: true`.
 - The Problems panel names a graph diagnostic's source by the profile's
   `displayName` (it said `workflow` for every product).
 
@@ -270,7 +284,9 @@ is not checked: one the file does not have is entered and asked for at every
 save, so it is yours to give rightly. Only the file's own editor is asked,
 not one showing the file in place inside another file's. Without `open: true` the
 name is a refresh's hint: the view is drawn, nothing is recorded, and those
-show the default view again.
+show the default view again. The command also takes `reload: true`, which
+tells the model source to read the file again (`options.reload`, above);
+entering a view does not need it.
 `DiagramProfileHandle.revealOutlineRow(uri, { id, group, index, show })` shows
 the product's own selection in the outline: the group opens, the page comes,
 the row is selected and scrolled to. `outline.locate` answers where a row is

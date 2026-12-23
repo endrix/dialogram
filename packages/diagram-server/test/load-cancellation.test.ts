@@ -2,7 +2,14 @@ import 'reflect-metadata';
 import { describe, expect, it, vi } from 'vitest';
 import { RequestModelAction, SelectAction, StatusAction } from '@eclipse-glsp/protocol';
 import { NodeActionDispatchScope } from '@eclipse-glsp/server/node';
-import type { DiagramModelSource, GraphDocument, LoadingUpdate, ModelSourceOptions } from '@dialogram/shared';
+import {
+    RELOAD_REQUEST_ID_PREFIX,
+    reloadOfRequestId,
+    type DiagramModelSource,
+    type GraphDocument,
+    type LoadingUpdate,
+    type ModelSourceOptions
+} from '@dialogram/shared';
 import { EDITOR_CLOSED, LoadAbandoned, LoadCancellation, NEWER_REQUEST } from '../src/server/load-cancellation';
 import { LoadCancellingActionDispatcher } from '../src/server/load-cancelling-dispatcher';
 import { LoadProgressReporter } from '../src/server/load-progress';
@@ -261,10 +268,13 @@ function queuedSession(getGraph: DiagramModelSource['getGraph']) {
     storage.modelState = modelState;
     storage.publishGraphDiagnostics = async () => undefined;
     const built: string[] = [];
+    /** The options each load was drawn with: what a refresh the server makes of it copies. */
+    const drawnWith: Array<Record<string, unknown>> = [];
     let drawing: Promise<void> = Promise.resolve();
-    storage.finishLoadFromDoc = async (doc: GraphDocument) => {
+    storage.finishLoadFromDoc = async (doc: GraphDocument, _uri: string, _file: string, opts: Record<string, unknown>) => {
         await drawing;
         built.push(doc.graph.id);
+        drawnWith.push(opts);
         modelState.root = { id: doc.graph.id };
     };
 
@@ -280,6 +290,11 @@ function queuedSession(getGraph: DiagramModelSource['getGraph']) {
         submitInitialModel: async () => {
             shown.push(modelState.root!.id);
             return [];
+        },
+        // The submit of a load that only re-applies what lies over the graph.
+        submitQuietly: async () => {
+            shown.push(modelState.root!.id);
+            return [];
         }
     };
 
@@ -292,13 +307,18 @@ function queuedSession(getGraph: DiagramModelSource['getGraph']) {
     dispatcher.initialize();
 
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    /** An action, as one arrives; settles once the queue has handled it. */
+    const send = (action: RequestModelAction): Promise<void> =>
+        (dispatcher.dispatch(action) as Promise<void>)
+            .catch(error => { failed.push(`${action.requestId}: ${(error as Error).message}`); });
     /** A request for the model, as one arrives; settles once the queue has handled it. */
-    const request = (requestId: string): Promise<void> =>
-        (dispatcher.dispatch(RequestModelAction.create({ options: { sourceUri: SOURCE }, requestId })) as Promise<void>)
-            .catch(error => { failed.push(`${requestId}: ${(error as Error).message}`); });
+    const request = (requestId: string): Promise<void> => send(RequestModelAction.create({ options: { sourceUri: SOURCE }, requestId }));
     return {
         request,
+        send,
+        storage,
         built,
+        drawnWith,
         shown,
         failed,
         modelState,
@@ -313,13 +333,13 @@ function queuedSession(getGraph: DiagramModelSource['getGraph']) {
     };
 }
 
-/** A product whose every load waits to be let go; each load's signal and request are kept. */
+/** A product whose every load waits to be let go; each load's signal and options are kept. */
 function heldSource() {
-    const calls: Array<{ signal?: AbortSignal; answer(doc: GraphDocument | undefined): void; fail(error: Error): void }> = [];
+    const calls: Array<{ signal?: AbortSignal; options: ModelSourceOptions; answer(doc: GraphDocument | undefined): void; fail(error: Error): void }> = [];
     let started: (() => void) | undefined;
     const getGraph: DiagramModelSource['getGraph'] = (_uri, options) =>
         new Promise<GraphDocument | undefined>((resolve, reject) => {
-            calls.push({ signal: options.signal, answer: resolve, fail: reject });
+            calls.push({ signal: options.signal, options, answer: resolve, fail: reject });
             started?.();
         });
     const nextCall = (): Promise<void> => new Promise<void>(resolve => { started = resolve; });
@@ -461,5 +481,260 @@ describe('requests in the session\'s queue', () => {
         } finally {
             s.done();
         }
+    });
+});
+
+/**
+ * A refresh asked with `reload` (`ModelSourceOptions.reload`): its value
+ * travels in the request's id, reaches `getGraph` on that request alone, and
+ * is not lost to a request that replaces it before it loads.
+ */
+describe('a refresh asked with `reload`', () => {
+    const reload = (value: string): string => `${RELOAD_REQUEST_ID_PREFIX}${value}`;
+
+    it('is known by its request id, which says its value; an id with nothing after the prefix says none', () => {
+        expect(reloadOfRequestId(reload('v1'))).toBe('v1');
+        expect(reloadOfRequestId(RELOAD_REQUEST_ID_PREFIX)).toBeUndefined();
+        expect(reloadOfRequestId('refresh-queue-visibility-1763460000000')).toBeUndefined();
+        expect(reloadOfRequestId(undefined)).toBeUndefined();
+        expect(reloadOfRequestId(42)).toBeUndefined();
+    });
+
+    it('hands the product its value, where a refresh without it hands none, with the same request options', async () => {
+        const source = heldSource();
+        const s = queuedSession(source.getGraph);
+        try {
+            s.modelState.root = { id: 'before' };
+            let asked = source.nextCall();
+            const r1 = s.request('refresh-queue-visibility-1763460000000');
+            await asked;
+            source.calls[0].answer(named('R1'));
+            await r1;
+            asked = source.nextCall();
+            const r2 = s.request(reload('v1'));
+            await asked;
+            source.calls[1].answer(named('R2'));
+            await r2;
+
+            expect(source.calls[0].options).not.toHaveProperty('reload');
+            expect(source.calls[1].options.reload).toBe('v1');
+            // Beside the value, the product is handed what it was handed before.
+            expect(source.calls[1].options.requestOptions).toStrictEqual(source.calls[0].options.requestOptions);
+            expect(source.calls[1].options.requestOptions).not.toHaveProperty('reload');
+            expect(Object.keys(source.calls[1].options).filter(key => key !== 'reload')).toEqual(Object.keys(source.calls[0].options));
+            expect(s.shown).toEqual(['R1', 'R2']);
+            expect(s.failed).toEqual([]);
+        } finally {
+            s.done();
+        }
+    });
+
+    it('is not carried by the refresh the server makes once it has found the graph\'s callers', async () => {
+        const source = heldSource();
+        const s = queuedSession(source.getGraph);
+        try {
+            s.modelState.root = { id: 'before' };
+            let asked = source.nextCall();
+            const r1 = s.request(reload('v1'));
+            await asked;
+            source.calls[0].answer(named('R1'));
+            await r1;
+
+            // The callers' refresh copies the options the load was drawn with
+            // (`dispatchCallerReferenceRefresh`), and is sent to the session.
+            let refreshed: Promise<void> | undefined;
+            s.storage.actionDispatcher = { dispatch: (action: RequestModelAction) => (refreshed = s.send(action)) };
+            asked = source.nextCall();
+            s.storage.dispatchCallerReferenceRefresh(SOURCE, s.drawnWith[0]);
+            await asked;
+            source.calls[1].answer(named('R1'));
+            await refreshed;
+
+            expect(source.calls[0].options.reload).toBe('v1');
+            expect(s.drawnWith[0]).not.toHaveProperty('reload');
+            expect(source.calls[1].options.requestOptions).toMatchObject({ agentContextOnly: true });
+            expect(source.calls[1].options).not.toHaveProperty('reload');
+            expect(source.calls[1].options.requestOptions).not.toHaveProperty('reload');
+            expect(s.failed).toEqual([]);
+        } finally {
+            s.done();
+        }
+    });
+
+    it('replaced while it waits in the queue, hands its value to the request that replaced it, and to none once that one has answered', async () => {
+        const source = heldSource();
+        const s = queuedSession(source.getGraph);
+        try {
+            s.modelState.root = { id: 'before' };
+            let asked = source.nextCall();
+            const l1 = s.request('open-1');
+            await asked;
+
+            // The reload arrives while L1 loads, and a save while the reload still waits.
+            const r2 = s.request(reload('v2'));
+            const r3 = s.request('refresh-3');
+
+            asked = source.nextCall();
+            source.calls[0].answer(named('L1'));
+            await l1;
+            await r2;
+            await asked;
+
+            // The reload never asked the product; the save that replaced it is given its value.
+            expect(source.calls).toHaveLength(2);
+            expect(source.calls[1].options.reload).toBe('v2');
+            source.calls[1].answer(named('R3'));
+            await r3;
+
+            // Answered: the next request is the platform's own again.
+            asked = source.nextCall();
+            const r4 = s.request('refresh-4');
+            await asked;
+            expect(source.calls[2].options).not.toHaveProperty('reload');
+            source.calls[2].answer(named('R4'));
+            await r4;
+
+            expect(source.calls[0].options).not.toHaveProperty('reload');
+            expect(s.shown).toEqual(['R3', 'R4']);
+            expect(s.failed).toEqual([]);
+        } finally {
+            s.done();
+        }
+    });
+
+    it('abandoned while the product worked on it, is owed still to the request that replaced it', async () => {
+        const source = heldSource();
+        const s = queuedSession(source.getGraph);
+        try {
+            s.modelState.root = { id: 'before' };
+            let asked = source.nextCall();
+            const r1 = s.request(reload('v1'));
+            await asked;
+            expect(source.calls[0].options.reload).toBe('v1');
+
+            // A save while the reload loads: it aborts the reload's load.
+            const r2 = s.request('refresh-2');
+            expect(source.calls[0].signal?.aborted).toBe(true);
+            asked = source.nextCall();
+            source.calls[0].answer(named('R1'));
+            await r1;
+            await asked;
+
+            expect(source.calls[1].options.reload).toBe('v1');
+            source.calls[1].answer(named('R2'));
+            await r2;
+
+            asked = source.nextCall();
+            const r3 = s.request('refresh-3');
+            await asked;
+            expect(source.calls[2].options).not.toHaveProperty('reload');
+            source.calls[2].answer(named('R3'));
+            await r3;
+
+            expect(s.shown).toEqual(['R2', 'R3']);
+            expect(s.failed).toEqual([]);
+        } finally {
+            s.done();
+        }
+    });
+
+    it('failed by the product while still waited on, is used up: the request after it is given nothing', async () => {
+        const source = heldSource();
+        const s = queuedSession(source.getGraph);
+        try {
+            s.modelState.root = { id: 'before' };
+            let asked = source.nextCall();
+            const r1 = s.request(reload('v1'));
+            await asked;
+            expect(source.calls[0].options.reload).toBe('v1');
+
+            // The product throws with its signal unaborted: the reload was
+            // answered, with a failure, and a save after it is the platform's own.
+            source.calls[0].fail(new Error('the compiler stopped'));
+            await r1;
+            asked = source.nextCall();
+            const r2 = s.request('refresh-2');
+            await asked;
+            source.calls[1].answer(named('R2'));
+            await r2;
+
+            expect(source.calls[0].signal?.aborted).toBe(false);
+            expect(source.calls[1].options).not.toHaveProperty('reload');
+            expect(s.failed).toEqual([`${reload('v1')}: the compiler stopped`]);
+            expect(s.shown).toEqual(['R2']);
+        } finally {
+            s.done();
+        }
+    });
+
+    it('is given to no load nobody waits on while it is owed, and to the request the reader waits on after it', async () => {
+        const source = heldSource();
+        const s = queuedSession(source.getGraph);
+        try {
+            s.modelState.root = { id: 'before' };
+            let asked = source.nextCall();
+            const r1 = s.request(reload('v1'));
+            await asked;
+
+            // A run's overlay asks behind the reload, then a save aborts the reload.
+            const b2 = s.request('refresh-live-overlay-2');
+            const r3 = s.request('refresh-3');
+            expect(source.calls[0].signal?.aborted).toBe(true);
+
+            asked = source.nextCall();
+            source.calls[0].answer(named('R1'));
+            await r1;
+            await asked;
+            // The overlay's load, which nobody waits on: given nothing, the value owed still.
+            expect(source.calls[1].options).not.toHaveProperty('reload');
+            asked = source.nextCall();
+            source.calls[1].answer(named('B2'));
+            await b2;
+            await asked;
+
+            expect(source.calls[2].options.reload).toBe('v1');
+            source.calls[2].answer(named('R3'));
+            await r3;
+
+            expect(s.shown).toEqual(['B2', 'R3']);
+            expect(s.failed).toEqual([]);
+        } finally {
+            s.done();
+        }
+    });
+
+    it('is owed to a load the reader waits on whose request arrived with it or after it, until a load given it has answered', () => {
+        const cancellation = new LoadCancellation();
+        const earlier = {};
+        const first = {};
+        const later = {};
+        // A request made from inside a load: it never arrived.
+        const inner = {};
+        cancellation.supersede(earlier);
+        cancellation.supersede(first);
+        cancellation.owe(first, 'v1');
+        cancellation.supersede(later);
+
+        expect(cancellation.reloadFor(first, 'v1', true)).toBe('v1');
+        expect(cancellation.reloadFor(later, undefined, true)).toBe('v1');
+        expect(cancellation.reloadFor(later, undefined, false)).toBeUndefined();
+        expect(cancellation.reloadFor(earlier, undefined, true)).toBeUndefined();
+        expect(cancellation.reloadFor(inner, undefined, true)).toBeUndefined();
+        expect(cancellation.reloadFor(undefined, undefined, true)).toBeUndefined();
+
+        // Abandoned, or another value answered: owed still.
+        cancellation.settle('v1', false);
+        cancellation.settle('v0', true);
+        expect(cancellation.reloadFor(later, undefined, true)).toBe('v1');
+
+        // A newer reload is owed in its place, and only its own answer settles it.
+        const second = {};
+        cancellation.supersede(second);
+        cancellation.owe(second, 'v2');
+        expect(cancellation.reloadFor(second, undefined, true)).toBe('v2');
+        cancellation.settle('v1', true);
+        expect(cancellation.reloadFor(second, undefined, true)).toBe('v2');
+        cancellation.settle('v2', true);
+        expect(cancellation.reloadFor(second, undefined, true)).toBeUndefined();
     });
 });

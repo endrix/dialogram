@@ -11,11 +11,12 @@ import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
     LOADING_MESSAGE_TYPE,
     OUTLINE_ACTIVATE_MESSAGE,
     OUTLINE_REQUEST_MESSAGE,
+    RELOAD_REQUEST_ID_PREFIX,
     RevealNodeAction,
     VIEW_OPTIONS_CHANGED_MESSAGE,
     WORKFLOW_DIAGRAM_TYPE,
@@ -1208,6 +1209,13 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
             agentContextOnly?: boolean;
             /** The label of a node to select and centre when the model that has it arrives. */
             reveal?: string;
+            /**
+             * The file is to be read again, not only drawn again: each
+             * request carries one value, made for this call, in its id
+             * (`RELOAD_REQUEST_ID_PREFIX`), and the model source is handed
+             * it (`ModelSourceOptions.reload`). Its options are as without.
+             */
+            reload?: boolean;
             queueTraceVisible?: boolean;
         } = {}
     ): number {
@@ -1218,6 +1226,9 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
         const own = this.canonicalizeUriString(uri);
         const current = opening ? this.currentEditorOf(own) : undefined;
         const editors = opening ? (current ? [current] : []) : this.editorsShowing(uri);
+        // One value for every editor asked, so that the file is read once
+        // for this reload and not once per editor; new for each reload.
+        const reload = options.reload === true ? randomUUID() : undefined;
         let asked = 0;
         for (const { documentKey: editorUri, clientId } of editors) {
             const target = this.hostRefreshTarget(
@@ -1226,7 +1237,7 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
                 clientId
             );
             const action = RequestModelAction.create({
-                requestId: 'refresh-queue-visibility-' + Date.now(),
+                requestId: reload !== undefined ? RELOAD_REQUEST_ID_PREFIX + reload : 'refresh-queue-visibility-' + Date.now(),
                 options: {
                     sourceUri: target.sourceUri,
                     diagramType: this.diagramType,

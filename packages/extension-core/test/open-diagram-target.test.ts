@@ -299,6 +299,16 @@ describe('readRefreshCommandArgs', () => {
         const file = 'file:///w/top.src';
         expect(readRefreshCommandArgs({ sourceUri: file, workflowName: 42 as never, open: true })).toEqual({ sourceUri: file, workflowName: undefined, open: true });
     });
+
+    it('keeps `reload: true`, and takes anything else as no reload', () => {
+        const file = 'file:///w/top.src';
+        expect(readRefreshCommandArgs({ sourceUri: file, reload: true })).toStrictEqual({ sourceUri: file, workflowName: undefined, reload: true });
+        for (const reload of ['true', 1, {}, false, null]) {
+            expect(readRefreshCommandArgs({ sourceUri: file, reload: reload as never }), String(reload)).not.toHaveProperty('reload');
+        }
+        // Without it, what is read is what was read before.
+        expect(readRefreshCommandArgs({ sourceUri: file, workflowName: 'part' })).toStrictEqual({ sourceUri: file, workflowName: 'part' });
+    });
 });
 
 describe('the refresh command, as the activation registers it', () => {
@@ -345,6 +355,15 @@ describe('the refresh command, as the activation registers it', () => {
         const { made, asked } = host();
         await refreshCommand(made)({ sourceUri: FILE, workflowName: 'part', open: 'yes' as never, reveal: '  ' });
         expect(asked[0].options).toMatchObject({ open: undefined, reveal: undefined });
+    });
+
+    it('passes `reload: true` on to the editors, and no reload for anything else', async () => {
+        const { made, asked } = host();
+        await refreshCommand(made)({ sourceUri: FILE, reload: true });
+        await refreshCommand(made)({ sourceUri: FILE, reload: 'yes' as never });
+        await refreshCommand(made)({ sourceUri: FILE });
+        expect(asked.map(entry => entry.options.reload)).toEqual([true, undefined, undefined]);
+        expect(asked.map(entry => entry.uri)).toEqual([FILE, FILE, FILE]);
     });
 
     it('passes on the node to reveal and an overlay-only refresh, as the activation did before', () => {

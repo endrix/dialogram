@@ -9,7 +9,7 @@
 // right thing with two.
 import { describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
-import { LOADING_MESSAGE_TYPE } from '@dialogram/shared';
+import { LOADING_MESSAGE_TYPE, RELOAD_REQUEST_ID_PREFIX, reloadOfRequestId } from '@dialogram/shared';
 import type { DiagramProfile } from '../src/api';
 
 vi.mock('@eclipse-glsp/vscode-integration', () => ({
@@ -190,6 +190,44 @@ describe('two editors on one file', () => {
         // And the open is on record as what THAT editor shows, not the other.
         expect(provider.getRefreshContextForClient('client-1')?.networkName).toBe('beta');
         expect(provider.getRefreshContextForClient('client-0')).toBeUndefined();
+    });
+
+    it('a reload asks both with one value under its own prefix, new for each reload, and a refresh without it is as it was', () => {
+        const { provider, open, dispatched } = makeProvider();
+        open(FILE, 'client-0');
+        open(FILE, 'client-1');
+        dispatched.length = 0;
+        const sent = (): Array<{ clientId: string; requestId: string; options: unknown }> =>
+            dispatched.splice(0).map(d => ({ clientId: d.clientId, requestId: d.action.requestId, options: d.action.options }));
+        const now = vi.spyOn(Date, 'now').mockReturnValue(1763460000000);
+        try {
+            expect(provider.refreshFromHost(FILE, { queueTraceVisible: true })).toBe(2);
+            const refresh = sent();
+            // The request a refresh has always sent, to the letter.
+            const options = { sourceUri: FILE.toString(), diagramType: provider.diagramType, queueTraceVisible: true };
+            expect(refresh).toStrictEqual([
+                { clientId: 'client-0', requestId: 'refresh-queue-visibility-1763460000000', options },
+                { clientId: 'client-1', requestId: 'refresh-queue-visibility-1763460000000', options }
+            ]);
+
+            expect(provider.refreshFromHost(FILE, { queueTraceVisible: true, reload: true })).toBe(2);
+            expect(provider.refreshFromHost(FILE, { queueTraceVisible: true, reload: true })).toBe(2);
+            const reloads = sent();
+            expect(reloads.map(d => d.clientId)).toEqual(['client-0', 'client-1', 'client-0', 'client-1']);
+            expect(reloads.every(d => d.requestId.startsWith(RELOAD_REQUEST_ID_PREFIX))).toBe(true);
+            const values = reloads.map(d => reloadOfRequestId(d.requestId));
+            expect(values[0]).toEqual(expect.any(String));
+            expect(values[1]).toBe(values[0]);
+            expect(values[2]).toEqual(expect.any(String));
+            expect(values[3]).toBe(values[2]);
+            expect(values[2]).not.toBe(values[0]);
+            // The value is in the id alone: the options are the refresh's own.
+            for (const d of reloads) {
+                expect(d.options).toStrictEqual(options);
+            }
+        } finally {
+            now.mockRestore();
+        }
     });
 
     it('a load\'s words go to the editor whose load it is', () => {

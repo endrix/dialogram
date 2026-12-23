@@ -413,6 +413,45 @@ export interface ModelSourceOptions {
      * when nothing was chosen.
      */
     viewOptions?: ViewOptionsState;
+    /**
+     * Set when a caller of the refresh command asked for the file to be read
+     * again, not only drawn again (`commands.refreshDiagramModel` with
+     * `reload: true`): read the file again once per value. A value is new
+     * for each such refresh and is on each of its requests, one per editor
+     * of the file. It passes to a newer request the reader waits on that
+     * replaces a request carrying it before that request's load has
+     * answered: a save, say, or a navigation in place to another file in
+     * that same moment, whose file is then read again once, which does no
+     * harm. No other request has it, the platform's own refreshes among them
+     * (a save, a change on disk, a view option marked `reload`, a run's
+     * overlay). A load given it that answers, or fails by throwing, uses it
+     * up: it is not handed again. One abandoned while it worked (`signal`)
+     * passes it on, so the same value can come twice: count a value as read
+     * once a load given it has read the file. It is not in `requestOptions`,
+     * which are as the request had them.
+     */
+    reload?: string;
+}
+
+/**
+ * The request id of a refresh asked with `reload`: this prefix, then the
+ * refresh's value ({@link ModelSourceOptions.reload}). The value travels in
+ * the id and not in the request's options, which a product is handed as
+ * they are and which the platform copies onto requests of its own.
+ */
+export const RELOAD_REQUEST_ID_PREFIX = 'refresh-reload-';
+
+/**
+ * The value of a refresh asked with `reload`, read from a request's id:
+ * `undefined` for any other request, and for an id with nothing after
+ * {@link RELOAD_REQUEST_ID_PREFIX}, which carries no value.
+ */
+export function reloadOfRequestId(requestId: unknown): string | undefined {
+    if (typeof requestId !== 'string' || !requestId.startsWith(RELOAD_REQUEST_ID_PREFIX)) {
+        return undefined;
+    }
+    const value = requestId.slice(RELOAD_REQUEST_ID_PREFIX.length);
+    return value === '' ? undefined : value;
 }
 
 /** v2 seam: how a diagram gets its graph. Core ships NO implementation. */

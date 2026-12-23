@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import { StatusAction } from '@eclipse-glsp/protocol';
+import { RELOAD_REQUEST_ID_PREFIX } from '@dialogram/shared';
 import { WorkflowRequestModelActionHandler } from '../src/server/diagram-action-handlers';
 
 /**
@@ -69,6 +70,15 @@ describe('WorkflowRequestModelActionHandler model-loading notification disposal'
 
         await handler.execute({ kind: 'requestModel', requestId: 'refresh-during-run-42' } as any);
         await handler.execute({ kind: 'requestModel', requestId: 'refresh-live-overlay-43' } as any);
+
+        expect(dispatched).toHaveLength(0);
+    });
+
+    it('never starts a status for the refresh command\'s requests, asked with `reload` or without', async () => {
+        const { handler, dispatched } = makeHandler(async () => {});
+
+        await handler.execute({ kind: 'requestModel', requestId: 'refresh-queue-visibility-44' } as any);
+        await handler.execute({ kind: 'requestModel', requestId: `${RELOAD_REQUEST_ID_PREFIX}v1` } as any);
 
         expect(dispatched).toHaveLength(0);
     });
