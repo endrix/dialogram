@@ -66,11 +66,15 @@ export interface DefinitionKind {
  * `light` file in a light one, unless a codicon is given too, which is then
  * shown instead, in the theme's own colours.
  *
- * An icon is a file of the product, shipped in its extension, never a value
- * read from the workspace. Each URI is a URI string under the extension's
- * own folder, as `Uri.joinPath(context.extensionUri, 'media', 'agent.svg')
- * .toString()` gives it; a Windows file path or a relative path is not one.
- * The tree draws no file from anywhere else: VS Code loads an icon's file as
+ * An icon is a file the product ships in its extension, or a file of a
+ * folder the product names to the catalog (`iconFolders`: the folder of
+ * another installed extension that contributes a kind, for instance); never
+ * a value read from the workspace. A product names no folder of the
+ * workspace, and no folder it took from a file of the workspace. Each URI is
+ * a URI string under one of those folders, as `Uri.joinPath(context
+ * .extensionUri, 'media', 'agent.svg').toString()` gives it; a Windows file
+ * path or a relative path is not one. The tree draws no file from anywhere
+ * else: VS Code loads an icon's file as
  * soon as the row is drawn, so a URI the workspace chose could have it fetch
  * from a server of the workspace's choosing. Files of which either URI is
  * elsewhere are read as no files, and the codicon, if any, is shown instead;

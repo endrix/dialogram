@@ -69,6 +69,17 @@ export interface DefinitionCatalogOptions {
     contextKey?: string;
     /** The debounce of file changes, in milliseconds. Default a quarter of a second. */
     debounceMs?: number;
+    /**
+     * More folders an icon's files may be under, beside the extension's own:
+     * the folder of another installed extension that contributes a kind to
+     * the product, whose drawing the product passes on. Each is held to the
+     * rule of the extension's own folder (see {@link DefinitionIconFiles}).
+     * Never a folder of the workspace, nor one the product took from a file
+     * of the workspace: a folder named here is one the product vouches for.
+     * Read once, at registration, as the provider's kinds are: a product
+     * whose contributors change reloads, or registers again.
+     */
+    iconFolders?: readonly vscode.Uri[];
 }
 
 export interface DefinitionCatalogHandle {
@@ -175,8 +186,8 @@ function resolvedPath(path: string): string | undefined {
 
 /**
  * The file of an icon, as VS Code is to load it, when the URI names a file
- * under the extension's own folder: the same scheme and authority as the
- * folder's, and a path under the folder's once both are resolved (and the
+ * under the folder given (the extension's own, or one the product names in
+ * `iconFolders`): the same scheme and authority as the folder's, and a path under the folder's once both are resolved (and the
  * path decoded, as `Uri.path` gives it, so that an encoded `..` is one too).
  * The URI drawn is the folder's own with that path, so nothing of the string
  * but its path reaches VS Code. A path that still holds a percent sign below
@@ -189,7 +200,9 @@ function resolvedPath(path: string): string | undefined {
  * Code for the Web): it compares to the folder, not to a list of schemes.
  */
 function shippedFile(uri: string, extensionUri: vscode.Uri | undefined): vscode.Uri | undefined {
-    if (!extensionUri) {
+    // A folder that is not a `Uri` (a string, a plain object) holds nothing.
+    if (!extensionUri || typeof extensionUri.scheme !== 'string' || typeof extensionUri.authority !== 'string'
+        || typeof extensionUri.path !== 'string' || typeof extensionUri.with !== 'function') {
         return undefined;
     }
     let parsed: vscode.Uri;
@@ -221,22 +234,37 @@ function shippedFile(uri: string, extensionUri: vscode.Uri | undefined): vscode.
     return extensionUri.with({ path });
 }
 
+/** The file of an icon under the first of `folders` that holds it, by {@link shippedFile}'s rule for each. */
+function fileUnder(uri: unknown, folders: vscode.Uri | readonly vscode.Uri[] | undefined): vscode.Uri | undefined {
+    if (typeof uri !== 'string') {
+        return undefined;
+    }
+    for (const folder of Array.isArray(folders) ? folders : [folders]) {
+        const file = shippedFile(uri, folder as vscode.Uri | undefined);
+        if (file) {
+            return file;
+        }
+    }
+    return undefined;
+}
+
 /**
  * The icon a kind or an item gives a row: its files, light and dark; its
  * codicon, in the plain colour of icons, where it has no files, and in a
  * high-contrast theme, whose colours a codicon takes and a file does not;
- * nothing when it gives neither. Files are taken only when both are under
- * the extension's own folder (see `shippedFile`); others are read as no
- * files, and a row without the folder (`extensionUri` absent) has none.
+ * nothing when it gives neither. Files are taken only when each is under
+ * one of `folders`, the extension's own and those the product names (see
+ * `shippedFile`); others are read as no files, and a row without a folder
+ * has none.
  */
 export function iconOf(
     source: { icon?: DefinitionIconFiles; codicon?: string } | undefined,
     highContrast: boolean,
-    extensionUri?: vscode.Uri
+    folders?: vscode.Uri | readonly vscode.Uri[]
 ): vscode.ThemeIcon | { light: vscode.Uri; dark: vscode.Uri } | undefined {
     const files = source?.icon;
-    const light = files && typeof files.light === 'string' ? shippedFile(files.light, extensionUri) : undefined;
-    const dark = files && typeof files.dark === 'string' ? shippedFile(files.dark, extensionUri) : undefined;
+    const light = files ? fileUnder(files.light, folders) : undefined;
+    const dark = files ? fileUnder(files.dark, folders) : undefined;
     const codicon = typeof source?.codicon === 'string' && source.codicon ? source.codicon : undefined;
     if (light && dark && !(highContrast && codicon)) {
         return { light, dark };
@@ -347,8 +375,13 @@ export function registerDefinitionCatalog(
     options: DefinitionCatalogOptions
 ): DefinitionCatalogHandle {
     const { viewId, provider } = options;
-    // The folder an icon's files must be under; without it, no row draws a file.
+    // The folders an icon's files must be under: the extension's own, and those
+    // the product vouches for, fixed here. Without any, no row draws a file.
     const extensionUri = context.extensionUri ?? context.extension?.extensionUri;
+    const iconFolders: readonly vscode.Uri[] = [
+        ...(extensionUri ? [extensionUri] : []),
+        ...(Array.isArray(options.iconFolders) ? options.iconFolders : [])
+    ];
     const commands: DefinitionCatalogCommands = {
         refresh: `${viewId}.refresh`,
         filter: `${viewId}.filter`,
@@ -505,7 +538,7 @@ export function registerDefinitionCatalog(
                 const item = new vscode.TreeItem(node.kind.label, openUnlessLarge(node.count));
                 item.id = node.id;
                 item.description = String(node.count);
-                item.iconPath = iconOf(node.kind, inHighContrast(), extensionUri) ?? plainCodicon('symbol-misc');
+                item.iconPath = iconOf(node.kind, inHighContrast(), iconFolders) ?? plainCodicon('symbol-misc');
                 item.contextValue = 'definitionKind';
                 item.accessibilityInformation = {
                     label: `${node.kind.label}${node.project ? ` of ${node.project.label}` : ''}, ${node.count} ${node.count === 1 ? 'definition' : 'definitions'}`
@@ -526,7 +559,7 @@ export function registerDefinitionCatalog(
                     .join('\n\n');
                 // A definition's own icon, for a variant of its kind; else its kind's.
                 const highContrast = inHighContrast();
-                item.iconPath = iconOf(definition, highContrast, extensionUri) ?? iconOf(kind, highContrast, extensionUri) ?? plainCodicon('symbol-misc');
+                item.iconPath = iconOf(definition, highContrast, iconFolders) ?? iconOf(kind, highContrast, iconFolders) ?? plainCodicon('symbol-misc');
                 item.accessibilityInformation = {
                     label: [
                         `${kind?.label ?? definition.kind} ${definition.name}`,
