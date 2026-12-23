@@ -73,7 +73,9 @@ export interface DefinitionKind {
  * The tree draws no file from anywhere else: VS Code loads an icon's file as
  * soon as the row is drawn, so a URI the workspace chose could have it fetch
  * from a server of the workspace's choosing. Files of which either URI is
- * elsewhere are read as no files, and the codicon, if any, is shown instead.
+ * elsewhere are read as no files, and the codicon, if any, is shown instead;
+ * so are files whose path below the folder holds a percent sign once decoded
+ * (a file named `100%.svg`, or a `..` encoded twice).
  */
 export interface DefinitionIconFiles {
     /** The file for light themes. */

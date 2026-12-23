@@ -212,7 +212,8 @@ An icon's file is a URI string under the extension's own folder, as `Uri.joinPat
 gives it, read from the context given to `registerDefinitionCatalog`; a Windows file path or a relative path is not one, and
 a file anywhere else (an `https:` URL, a `data:` URI, a file outside the folder, by `..` or not) is not drawn, its codicon
 shown instead: VS Code loads an icon as soon as its row is drawn, so an icon is the product's own, never a value read from
-the workspace.
+the workspace. A file whose path below the folder holds a percent sign once decoded (a file named `100%.svg`, or a `..`
+encoded twice) is not drawn either.
 
 A project is each workspace folder unless the provider finds its own (`findProjects`). A provider that does should name the
 files that mark a project (`watch.projectGlobs`, such as `**/project.toml`): a change of one makes the catalog look for the

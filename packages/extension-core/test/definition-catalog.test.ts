@@ -2243,6 +2243,10 @@ describe('the icons of the rows', () => {
             ['a path that leaves the folder by ..', 'file:///ext/media/../../etc/agent.svg'],
             ['a path that leaves it by an encoded ..', 'file:///ext/media/%2e%2e/%2E%2E/etc/agent.svg'],
             ['a path with a backslash, a separator on Windows', 'file:///ext/media/..%5C..%5Cagent.svg'],
+            // Decoded once, these still read `%2e%2e`, which the window would decode again into `..`.
+            ['a path that leaves it by a .. encoded twice', 'file:///ext/media/%252e%252e/%252e%252e/etc/agent.svg'],
+            ['a path that leaves it by a .. half encoded twice', 'file:///ext/media/.%252e/.%252E/etc/agent.svg'],
+            ['a file under the folder with a percent sign in its name', 'file:///ext/media/100%25.svg'],
             ['the same path on another host', 'file://elsewhere/ext/media/agent.svg'],
             ['a Windows file path', 'C:\\ext\\media\\agent.svg'],
             ['a relative path', 'media/agent.svg']
@@ -2259,6 +2263,11 @@ describe('the icons of the rows', () => {
         // No folder known: no files. Refused files and no codicon: nothing, so the row takes its kind's.
         expect(iconOf({ icon: { light: inside, dark: inside }, codicon: 'hubot' }, false, undefined)).toMatchObject({ id: 'hubot' });
         expect(iconOf({ icon: { light: 'https://example.com/a.svg', dark: inside } }, false, folder)).toBeUndefined();
+
+        // A folder whose own name holds a percent sign is the product's still: only the part below it is held to the rule.
+        const percent = vscode.Uri.parse('file:///my%20ext%25s');
+        expect(drawn('file:///my%20ext%25s/media/agent.svg', 'file:///my%20ext%25s/media/agent.svg', percent)).toMatch(/^files /);
+        expect(drawn('file:///my%20ext%25s/media/%252e%252e/agent.svg', 'file:///my%20ext%25s/media/agent.svg', percent)).toBe('codicon hubot');
 
         // A Windows folder: its drive letter in either case, as `Uri.toString()` writes it in lower case; another drive is elsewhere.
         const windows = vscode.Uri.parse('file:///C:/Users/someone/.vscode/extensions/product');

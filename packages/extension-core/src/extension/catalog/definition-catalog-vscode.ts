@@ -179,7 +179,9 @@ function resolvedPath(path: string): string | undefined {
  * folder's, and a path under the folder's once both are resolved (and the
  * path decoded, as `Uri.path` gives it, so that an encoded `..` is one too).
  * The URI drawn is the folder's own with that path, so nothing of the string
- * but its path reaches VS Code. `undefined` for any other: VS Code loads an
+ * but its path reaches VS Code. A path that still holds a percent sign below
+ * the folder once decoded (`%252e%252e` in the string) is refused too, since
+ * the window would decode it once more. `undefined` for any other: VS Code loads an
  * icon's file as soon as the row is drawn, and its workbench takes images
  * from any `https:` origin, so a URI from anywhere else would have VS Code
  * contact a server, or read a file, that the product did not ship. The rule
@@ -206,7 +208,17 @@ function shippedFile(uri: string, extensionUri: vscode.Uri | undefined): vscode.
         return undefined;
     }
     const under = folder === '/' ? '/' : `${folder}/`;
-    return path.startsWith(under) && path.length > under.length ? extensionUri.with({ path }) : undefined;
+    if (!path.startsWith(under) || path.length <= under.length) {
+        return undefined;
+    }
+    // A percent sign left below the folder once the path is decoded: VS Code
+    // writes an icon's path into a URL as it is, and the window then reads a
+    // `%2e%2e` there as `..`, which would leave the folder after this check.
+    // The folder's own name may hold one; a file's below it may not.
+    if (path.slice(under.length).includes('%')) {
+        return undefined;
+    }
+    return extensionUri.with({ path });
 }
 
 /**
