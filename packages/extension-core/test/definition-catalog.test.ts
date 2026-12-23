@@ -2361,4 +2361,75 @@ describe('the icons of the rows', () => {
         expect(fired).toEqual([[tools], [tools]]);
         expect(iconOfRow(tree.getTreeItem(script()))).toBe('files /ext/icons/tool-light.svg /ext/icons/tool-dark.svg');
     });
+
+    describe('in the folders a product names (iconFolders)', () => {
+        const own = vscode.Uri.file('/ext');
+        const other = vscode.Uri.file('/exts/contributor-1.0.0');
+        const inOther = 'file:///exts/contributor-1.0.0/resources/wave.svg';
+        const drawn = (light: string, dark: string, folders: unknown) => {
+            const icon = iconOf({ icon: { light, dark }, codicon: 'hubot' }, false, folders as vscode.Uri[]);
+            return icon instanceof vscode.ThemeIcon ? `codicon ${icon.id}` : `files ${icon!.light.toString()} ${icon!.dark.toString()}`;
+        };
+
+        it('draws a file under a folder named, by the rule of the extension\'s own, and the own folder still works beside it', () => {
+            const folders = [own, other];
+            expect(drawn(inOther, inOther, folders)).toBe(`files ${inOther} ${inOther}`);
+            // One file under each folder vouched for.
+            expect(drawn('file:///ext/media/agent.svg', inOther, folders)).toBe(`files file:///ext/media/agent.svg ${inOther}`);
+            expect(drawn('file:///ext/media/agent.svg', 'file:///ext/media/agent-dark.svg', folders))
+                .toBe('files file:///ext/media/agent.svg file:///ext/media/agent-dark.svg');
+            const refused: Array<[string, string]> = [
+                ['a file of another extension\'s folder', 'file:///exts/another-2.0.0/resources/wave.svg'],
+                ['a folder whose name begins as the named one\'s', 'file:///exts/contributor-1.0.0-evil/wave.svg'],
+                ['the named folder itself', 'file:///exts/contributor-1.0.0'],
+                ['the folder that holds it', 'file:///exts/wave.svg'],
+                ['a path that leaves it by ..', 'file:///exts/contributor-1.0.0/resources/../../another-2.0.0/wave.svg'],
+                ['a path that leaves it by an encoded ..', 'file:///exts/contributor-1.0.0/%2e%2e/another-2.0.0/wave.svg'],
+                ['a path that leaves it by a .. encoded twice', 'file:///exts/contributor-1.0.0/%252e%252e/another-2.0.0/wave.svg'],
+                ['the same path on another host', 'file://elsewhere/exts/contributor-1.0.0/resources/wave.svg'],
+                ['an https URL', 'https://example.com/exts/contributor-1.0.0/resources/wave.svg']
+            ];
+            for (const [what, uri] of refused) {
+                expect(`${what}: ${drawn(uri, uri, folders)}`).toBe(`${what}: codicon hubot`);
+                expect(`${what}, beside one inside: ${drawn(inOther, uri, folders)}`).toBe(`${what}, beside one inside: codicon hubot`);
+            }
+        });
+
+        it('holds nothing in an empty list, and nothing in an entry that is not a Uri', () => {
+            expect(drawn(inOther, inOther, [])).toBe('codicon hubot');
+            expect(drawn(inOther, inOther, [own])).toBe('codicon hubot');
+            expect(drawn(inOther, inOther, ['file:///exts/contributor-1.0.0', { scheme: 'file', path: '/exts/contributor-1.0.0' }, undefined]))
+                .toBe('codicon hubot');
+        });
+
+        it('draws a kind\'s files under a folder the registration names, from a list fixed at registration, and none without it', async () => {
+            const wave = { light: 'file:///exts/contributor-1.0.0/resources/wave-light.svg', dark: 'file:///exts/contributor-1.0.0/resources/wave-dark.svg' };
+            const late = { light: 'file:///exts/late-1.0.0/l.svg', dark: 'file:///exts/late-1.0.0/d.svg' };
+            // The product's own folder stays one of them when the registration names others.
+            const mine = { light: 'file:///ext/media/own-light.svg', dark: 'file:///ext/media/own-dark.svg' };
+            const contributed = () => fakeProvider({
+                'file:///ws/a/one.def': [{ id: 'w', kind: 'wave', name: 'Adder' }, { id: 'l', kind: 'late', name: 'Later' }, { id: 'o', kind: 'own', name: 'Mine' }]
+            }, {
+                kinds: [{ id: 'wave', label: 'Waves', icon: wave, codicon: 'pulse' }, { id: 'late', label: 'Late', icon: late }, { id: 'own', label: 'Own', icon: mine }]
+            });
+            const named: vscode.Uri[] = [other];
+            const { handle } = register(contributed(), { iconFolders: named } as any);
+            // A folder added to the product's array after registration is not one the catalog takes.
+            named.push(vscode.Uri.file('/exts/late-1.0.0'));
+            await handle.refresh();
+            expect((await treeItems()).map(item => `${item.label}: ${iconOfRow(item)}`)).toEqual([
+                'Waves: files /exts/contributor-1.0.0/resources/wave-light.svg /exts/contributor-1.0.0/resources/wave-dark.svg',
+                'Adder: files /exts/contributor-1.0.0/resources/wave-light.svg /exts/contributor-1.0.0/resources/wave-dark.svg',
+                'Late: codicon symbol-misc',
+                'Later: codicon symbol-misc',
+                'Own: files /ext/media/own-light.svg /ext/media/own-dark.svg',
+                'Mine: files /ext/media/own-light.svg /ext/media/own-dark.svg'
+            ]);
+            handle.dispose();
+
+            const without = register(contributed());
+            await without.handle.refresh();
+            expect(iconOfRow((await treeItems())[0])).toBe('codicon pulse');
+        });
+    });
 });

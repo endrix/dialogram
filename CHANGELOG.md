@@ -74,6 +74,14 @@ platform API version.
   passes `reload: true`. Without `reload` the command sends what it sent
   before, under the same request id, and no existing call's behaviour
   changes.
+- **Icons of the folders a product names, in the tree of definitions.**
+  `registerDefinitionCatalog` takes `iconFolders`, more folders an icon's
+  files may be under beside the extension's own: the folder of another
+  installed extension that contributes a kind, whose drawing the product
+  passes on. Each is held to the rule of the extension's own folder, and
+  the list is read once, at registration. A product names no folder of the
+  workspace, nor one it took from a file of the workspace. Without the
+  option nothing changes.
 - **The warnings of an edit written.** A producer may answer an edit it
   wrote with warnings (`diagnostic.warnings`, each a `message` and a
   `code`): the edit stands, and the person is told them once, in one

@@ -241,7 +241,11 @@ host and a webview.
   of the workspace would let an untrusted workspace have VS Code contact a
   server of its choice, which `readsUntrusted` says cannot happen. The rule
   compares to the folder, not to a list of schemes, so it holds the same
-  in a remote window and in VS Code for the Web.
+  in a remote window and in VS Code for the Web. A product may name more
+  folders (`iconFolders`), each held to the same rule: the folder of
+  another installed extension that contributes a kind, whose drawing the
+  product passes on; never a folder of the workspace. The list is fixed at
+  registration, as the kinds are.
 - An item may carry an icon of its own (`DefinitionItem.icon`, `codicon`),
   which replaces its kind's on its row only; the group's row keeps the
   kind's. An editor whose nodes of one kind are told apart by their drawing
