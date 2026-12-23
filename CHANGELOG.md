@@ -51,6 +51,29 @@ platform API version.
   elsewhere is read as no files, and the codicon is shown, so that no
   value read from the workspace can have VS Code fetch an image. The
   contract stays 1: the members are optional.
+- **A refresh that asks for the file to be read again.** The refresh
+  command takes `reload: true` (`{ sourceUri, reload: true }`), and the
+  model source is told so (`ModelSourceOptions.reload`): one value on the
+  requests of that refresh, one per editor it asks, and a new value for
+  each such refresh. The value travels in the request's id
+  (`RELOAD_REQUEST_ID_PREFIX`, `reloadOfRequestId`), so `requestOptions`
+  are as they were. A newer request the reader waits on that replaces one
+  carrying the value before that one's load has answered is handed it in
+  its place, so a reload is not lost to a save or a navigation that came in
+  the same moment; a navigation in place to another file then has that
+  file read again once, which does no harm. No other request is handed it,
+  the platform's own refreshes among them (a save, a change on disk, a live
+  preview, a view option marked `reload`, a run's overlay, an open, the
+  diagram's own requests, the refresh the server makes once it has found a
+  graph's callers). A load given it that answers, or fails by throwing,
+  uses it up; one abandoned while it worked passes it on, so a product can
+  be handed the same value twice and counts it read once a load given it
+  has read the file. A product that keeps what it read between refreshes can
+  then read again on a reload alone; since a command is not told who ran
+  it, the product's reader-facing reload is a command of its own that
+  passes `reload: true`. Without `reload` the command sends what it sent
+  before, under the same request id, and no existing call's behaviour
+  changes.
 - **The warnings of an edit written.** A producer may answer an edit it
   wrote with warnings (`diagnostic.warnings`, each a `message` and a
   `code`): the edit stands, and the person is told them once, in one

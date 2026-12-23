@@ -12,6 +12,7 @@
 
 import { RequestModelAction, type Action } from '@eclipse-glsp/protocol';
 import { DefaultActionDispatcher } from '@eclipse-glsp/server';
+import { reloadOfRequestId } from '@dialogram/shared';
 import { inject, injectable, optional } from 'inversify';
 import { LoadCancellation } from './load-cancellation';
 import { isBackgroundLoad } from './load-progress';
@@ -35,6 +36,12 @@ export class LoadCancellingActionDispatcher extends DefaultActionDispatcher {
             !isBackgroundLoad(action.requestId, action.options)
         ) {
             this.loadCancellation.supersede(action);
+            // A refresh asked with `reload`: owed from now, so that a request
+            // that replaces it before it loads is given its value.
+            const reload = reloadOfRequestId(action.requestId);
+            if (reload !== undefined) {
+                this.loadCancellation.owe(action, reload);
+            }
         }
         return super.dispatch(action);
     }

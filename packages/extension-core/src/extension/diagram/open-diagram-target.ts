@@ -37,7 +37,7 @@ export function readRequestedNetworkName(arg: DiagramOpenTargetArg | undefined):
 }
 
 /** The refresh command's argument (`commands.refreshDiagramModel`; shared `command-ids.ts`). */
-export type RefreshCommandArgs = { sourceUri?: string; workflowName?: string; reveal?: string; open?: boolean };
+export type RefreshCommandArgs = { sourceUri?: string; workflowName?: string; reveal?: string; open?: boolean; reload?: boolean };
 
 /** A refresh the host asks of a file's editors (`WorkflowEditorProvider.refreshFromHost`). */
 export type RefreshRequest = {
@@ -46,6 +46,8 @@ export type RefreshRequest = {
     open?: boolean;
     agentContextOnly?: boolean;
     reveal?: string;
+    /** The file is to be read again, not only drawn again (`ModelSourceOptions.reload`). */
+    reload?: boolean;
 };
 
 /**
@@ -54,8 +56,10 @@ export type RefreshRequest = {
  * and records it, as the open command does in an editor that is open
  * already, without opening a text document or moving the focus. Without
  * it a name is the hint a refresh has always taken
- * (`WorkflowEditorProvider.refreshFromHost`). Only these are read: anything
- * else on the argument (a `trail`, say) is left out.
+ * (`WorkflowEditorProvider.refreshFromHost`). `reload: true` tells the
+ * model source that the file is to be read again; anything but `true` is
+ * no reload. Only these are read: anything else on the argument (a
+ * `trail`, say) is left out.
  */
 export function readRefreshCommandArgs(args: RefreshCommandArgs | undefined): RefreshRequest {
     const reveal = typeof args?.reveal === 'string' && args.reveal.trim() !== '' ? args.reveal : undefined;
@@ -64,7 +68,8 @@ export function readRefreshCommandArgs(args: RefreshCommandArgs | undefined): Re
         // A name that is not text (a row's data passed through) names no view.
         workflowName: typeof args?.workflowName === 'string' ? args.workflowName : undefined,
         ...(reveal ? { reveal } : {}),
-        ...(args?.open === true ? { open: true as const } : {})
+        ...(args?.open === true ? { open: true as const } : {}),
+        ...(args?.reload === true ? { reload: true as const } : {})
     };
 }
 
@@ -110,6 +115,7 @@ export function refreshDiagramModels(request: RefreshRequest | undefined, host: 
         open: request?.open,
         agentContextOnly: request?.agentContextOnly,
         reveal: request?.reveal,
+        reload: request?.reload,
         queueTraceVisible: host.queueTraceVisible()
     }) ?? 0;
     if (asked === 0) {

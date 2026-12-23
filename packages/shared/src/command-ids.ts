@@ -23,7 +23,7 @@ export interface DiagramCommandIds {
     layoutDiagram: string;
     /**
      * Ask a file's diagrams for their models again
-     * (`{ sourceUri?, workflowName?, reveal?, open? }`), each for the view it
+     * (`{ sourceUri?, workflowName?, reveal?, open?, reload? }`), each for the view it
      * shows. A `workflowName` alone is a hint, taken only by a single
      * editor with no view name on record, and what it draws is not recorded:
      * the next refresh that names none (a save, a view option marked
@@ -47,6 +47,15 @@ export interface DiagramCommandIds {
      * Nothing is asked where the file has no editor of its own: with none
      * open, or where it is shown in place inside another file's editor,
      * which a refresh without `open` does reach.
+     *
+     * With `reload: true` the model source is told that the file is to be
+     * read again: one value on the requests of this refresh, new for each
+     * such refresh (`ModelSourceOptions.reload` says which other requests
+     * can be handed it). Anything but `true` is no `reload`, and without it
+     * the command asks what it asked before, under the same request. A
+     * command is not told who ran it, and one run from the palette passes
+     * no argument, so a reload the reader asks for that should read the
+     * file is a command of the product's own that passes `reload: true`.
      */
     refreshDiagramModel: string;
     renameEntityByName: string;

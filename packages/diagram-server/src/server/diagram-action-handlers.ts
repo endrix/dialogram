@@ -49,6 +49,7 @@ import {
     WorkflowDiagramConstants,
     WorkflowDiagramTypes,
     WORKFLOW_LAYOUT_PERSISTENCE_KEY,
+    RELOAD_REQUEST_ID_PREFIX,
     portSide
 } from '@dialogram/shared';
 import { LayoutPersistenceService } from '../services/layout-persistence-service';
@@ -895,6 +896,8 @@ export class WorkflowRequestModelActionHandler extends RequestModelActionHandler
         const isPolling = requestId.startsWith('refresh-during-run-') ||
             requestId.startsWith('refresh-live-overlay-') ||
             requestId.startsWith('refresh-queue-visibility-') ||
+            // The refresh command asked with `reload`: as quiet as without.
+            requestId.startsWith(RELOAD_REQUEST_ID_PREFIX) ||
             requestId.startsWith('refresh-agent-ctx-') ||
             requestId.startsWith('refresh-caller-refs-');
         // One reading of the flag with `isBackgroundLoad`, which is what

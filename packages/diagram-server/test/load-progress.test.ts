@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
     LOADING_LINE_MAX,
     LOADING_MESSAGE_TYPE,
+    RELOAD_REQUEST_ID_PREFIX,
     isLoadingMessage,
     normalizeLoadProgress,
     type DiagramModelSource,
@@ -127,6 +128,8 @@ describe('which loads a reader is waiting on', () => {
         expect(isBackgroundLoad('open-1', {})).toBe(false);
         expect(isBackgroundLoad('refresh-1763460000000', {})).toBe(false);
         expect(isBackgroundLoad('refresh-queue-visibility-1763460000000', {})).toBe(false);
+        // The refresh command asked with `reload`: waited on as without it.
+        expect(isBackgroundLoad(`${RELOAD_REQUEST_ID_PREFIX}v1`, {})).toBe(false);
     });
 
     it('are not the ones made behind their back', () => {
@@ -359,6 +362,24 @@ describe('a load', () => {
         expect(told).toEqual([]);
         expect(built()).toBe(1);
         expect(handed?.progress).toBeUndefined();
+    });
+
+    it('says what it reads for a refresh asked with `reload`, and hands the product the value, read from the id where nothing cancels loads', async () => {
+        const handed: ModelSourceOptions[] = [];
+        const { load, told } = storageWith(async (_uri, options) => {
+            handed.push(options);
+            return graph(9, 16);
+        });
+
+        await load('refresh-queue-visibility-1763460000000');
+        told.length = 0;
+        await load(`${RELOAD_REQUEST_ID_PREFIX}v1`);
+
+        expect(told[0]).toEqual({ state: 'progress', message: 'Reading Top.fir' });
+        expect(handed[1].progress).toBeInstanceOf(Function);
+        expect(handed[1].reload).toBe('v1');
+        expect(handed[0]).not.toHaveProperty('reload');
+        expect(handed[1].requestOptions).toStrictEqual(handed[0].requestOptions);
     });
 
     it('loads all the same on a host that shows no progress', async () => {
