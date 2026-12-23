@@ -2,7 +2,8 @@ import { codiconCSSClasses } from '@eclipse-glsp/sprotty';
 import { VscodeUi } from './vscode-ui';
 import { exportDiagram } from './svg-export-command';
 import { SURFACE_MOUNTED_EVENT, mountedSurfaceHost } from './diagram-surface-host';
-import { commandId, feedbackEdgesVisibleStorageKey, queueTraceVisibleStorageKey, runHeaderControls, runHeaderWords } from './profile';
+import { orderHeaderTools } from './palette-buttons';
+import { commandId, feedbackEdgesVisibleStorageKey, offersRun, queueTraceVisibleStorageKey, runHeaderControls, runHeaderWords, showsPaletteButton } from './profile';
 
 type DiagramContext = {
     sourceUri?: string;
@@ -76,92 +77,6 @@ function createHeaderIcon(codiconId: string): HTMLElement {
     return icon;
 }
 
-function hasCodicon(icon: HTMLElement, id: string): boolean {
-    return icon.classList.contains(`codicon-${id}`);
-}
-
-type HeaderToolGroup = 'run' | 'queue' | 'layout' | 'misc';
-
-function classifyHeaderTool(icon: HTMLElement, index: number): { order: number; group: HeaderToolGroup } {
-    if (icon.classList.contains('cal-run-workflow') || hasCodicon(icon, 'play')) {
-        return { order: 10, group: 'run' };
-    }
-    if (icon.classList.contains('cal-stop-workflow') || hasCodicon(icon, 'debug-stop')) {
-        return { order: 11, group: 'run' };
-    }
-    if (icon.classList.contains('cal-toggle-queues') || hasCodicon(icon, 'eye') || hasCodicon(icon, 'eye-closed')) {
-        return { order: 20, group: 'queue' };
-    }
-    if (icon.classList.contains('cal-toggle-feedback-edges')) {
-        return { order: 21, group: 'queue' };
-    }
-
-    // Layout/viewport cluster.
-    if (hasCodicon(icon, 'screen-normal')) {
-        return { order: 30, group: 'layout' };
-    }
-    if (icon.classList.contains('cal-export-svg')) {
-        return { order: 31, group: 'layout' };
-    }
-    if (hasCodicon(icon, 'symbol-property')) {
-        return { order: 31, group: 'layout' };
-    }
-    if (hasCodicon(icon, 'target')) {
-        return { order: 32, group: 'layout' };
-    }
-    if (hasCodicon(icon, 'split-horizontal')) {
-        return { order: 33, group: 'layout' };
-    }
-    if (hasCodicon(icon, 'grid')) {
-        return { order: 34, group: 'layout' };
-    }
-
-    if (hasCodicon(icon, 'search')) {
-        return { order: 40, group: 'misc' };
-    }
-
-    return { order: 900 + index, group: 'misc' };
-}
-
-function createHeaderSeparator(): HTMLElement {
-    const separator = document.createElement('span');
-    separator.classList.add('workflow-header-separator');
-    separator.setAttribute('aria-hidden', 'true');
-    return separator;
-}
-
-function reorderAndGroupHeaderTools(headerTools: HTMLElement): void {
-    const allChildren = Array.from(headerTools.children) as HTMLElement[];
-    const icons = allChildren.filter(child => child.tagName.toLowerCase() === 'i');
-    const others = allChildren.filter(child => child.tagName.toLowerCase() !== 'i' && !child.classList.contains('workflow-header-separator'));
-    if (icons.length === 0) {
-        return;
-    }
-
-    const sortedIcons = icons
-        .map((icon, index) => ({ icon, ...classifyHeaderTool(icon, index) }))
-        .sort((a, b) => a.order - b.order);
-
-    for (const child of allChildren) {
-        if (child.classList.contains('workflow-header-separator')) {
-            child.remove();
-        }
-    }
-
-    let previousGroup: HeaderToolGroup | undefined;
-    for (const item of sortedIcons) {
-        if (previousGroup && previousGroup !== item.group) {
-            headerTools.appendChild(createHeaderSeparator());
-        }
-        headerTools.appendChild(item.icon);
-        previousGroup = item.group;
-    }
-
-    for (const node of others) {
-        headerTools.appendChild(node);
-    }
-}
-
 async function exec(command: string, args: unknown[] = []): Promise<void> {
     const res: any = await VscodeUi.instance.executeCommand(command, args);
     if (res && typeof res === 'object' && typeof res.error === 'string') {
@@ -173,14 +88,14 @@ function patchHeaderTools(headerTools: HTMLElement): void {
     const offered = runHeaderControls();
     const words = runHeaderWords();
     // 1) Replace reset-viewport behavior: screen-normal -> fit + center
-    const resetIcon = headerTools.querySelector('i.codicon.codicon-screen-normal') as HTMLElement | null;
+    const resetIcon = headerTools.querySelector(':scope > i.codicon.codicon-screen-normal') as HTMLElement | null;
     if (resetIcon) {
         resetIcon.title = 'Fit diagram into view (and center)';
         resetIcon.setAttribute('aria-label', resetIcon.title);
         resetIcon.onclick = () => {
             void (async () => {
                 await exec(commandId('fitToScreen'));
-                resetIcon.focus();
+                resetIcon.focus({ preventScroll: true });
             })();
         };
     }
@@ -205,7 +120,7 @@ function patchHeaderTools(headerTools: HTMLElement): void {
                     // Fallback: host command uses active diagram tab.
                     await exec(commandId('runWorkflow'));
                 }
-                runIcon.focus();
+                runIcon.focus({ preventScroll: true });
             })();
         };
 
@@ -221,7 +136,7 @@ function patchHeaderTools(headerTools: HTMLElement): void {
         stopIcon.onclick = () => {
             void (async () => {
                 await exec(commandId('stopWorkflow'));
-                stopIcon.focus();
+                stopIcon.focus({ preventScroll: true });
             })();
         };
 
@@ -264,12 +179,12 @@ function patchHeaderTools(headerTools: HTMLElement): void {
                     workflowName: ctx?.workflowName
                 }]);
 
-                queueIcon.focus();
+                queueIcon.focus({ preventScroll: true });
             })();
         };
 
         headerTools.insertBefore(queueIcon, headerTools.firstChild);
-    } else if (offered.run && !offered.edgeToggle) {
+    } else if (offersRun() && !offered.edgeToggle) {
         // A product that leaves the eye out: what it would hide is shown. A
         // reader who hid it while there was an eye has no other way back.
         setQueueTraceVisible(true);
@@ -278,7 +193,10 @@ function patchHeaderTools(headerTools: HTMLElement): void {
     }
 
     // 5) Add the feedback-loop highlight toggle.
-    if (!headerTools.querySelector('i.cal-toggle-feedback-edges')) {
+    if (!showsPaletteButton('feedback')) {
+        // As for the eye: a reader who turned the highlight off has no other way back.
+        setFeedbackEdgesVisible(true);
+    } else if (!headerTools.querySelector('i.cal-toggle-feedback-edges')) {
         const loopIcon = createHeaderIcon('debug-step-back');
         loopIcon.classList.add('cal-toggle-feedback-edges');
 
@@ -299,7 +217,7 @@ function patchHeaderTools(headerTools: HTMLElement): void {
             const visible = !isFeedbackEdgesVisible();
             setFeedbackEdgesVisible(visible);
             applyIconState(visible);
-            loopIcon.focus();
+            loopIcon.focus({ preventScroll: true });
         };
 
         headerTools.insertBefore(loopIcon, headerTools.firstChild);
@@ -307,13 +225,22 @@ function patchHeaderTools(headerTools: HTMLElement): void {
 
     // 5b) Export the rendered diagram as an SVG file (svg-export.ts), or a
     // mounted surface's image as a PNG (svg-export-command.ts).
+    if (showsPaletteButton('export')) {
+        addExportButton(headerTools);
+    }
+
+    // 6) Normalize icon order + visual grouping separators.
+    orderHeaderTools(headerTools);
+}
+
+function addExportButton(headerTools: HTMLElement): void {
     let exportIcon = headerTools.querySelector('i.codicon.codicon-export.cal-export-svg') as HTMLElement | null;
     if (!exportIcon) {
         const icon = createHeaderIcon('export');
         icon.classList.add('cal-export-svg');
         icon.onclick = () => {
             void exportDiagram(undefined, icon);
-            icon.focus();
+            icon.focus({ preventScroll: true });
         };
         headerTools.appendChild(icon);
         exportIcon = icon;
@@ -326,9 +253,6 @@ function patchHeaderTools(headerTools: HTMLElement): void {
     sayWhat();
     icon.onmouseenter = sayWhat;
     icon.onfocus = sayWhat;
-
-    // 6) Normalize icon order + visual grouping separators.
-    reorderAndGroupHeaderTools(headerTools);
 }
 
 /** The export button's tooltip: a mounted surface's image is a PNG, the diagram an SVG. */

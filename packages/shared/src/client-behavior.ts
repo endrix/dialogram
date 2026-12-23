@@ -48,6 +48,31 @@ export interface DiagramClientBehavior {
      * nothing by itself: without a run driver there is no Run, Stop or eye.
      */
     run?: { start?: string; stop?: string; edgeToggle?: boolean };
+    /**
+     * Buttons of the palette's header a product does without, each `false` to
+     * leave it out: `run` and `stop`, `feedback` (the highlight of the
+     * connections that run back on a loop), `fit`, `export`, `find` (the
+     * loupe), `select`, `eraser`, `marquee` (the box that selects),
+     * `validate`, `grid`, and `debug` where GLSP's debug mode is loaded. One
+     * left out is not made: no tooltip and no stop of the Tab key stays
+     * behind. What `feedback` hid is then always shown. The eye is not here:
+     * `run.edgeToggle` leaves it out. All shown by default; a name the
+     * header has no button of is warned about.
+     */
+    paletteButtons?: {
+        run?: boolean;
+        stop?: boolean;
+        feedback?: boolean;
+        fit?: boolean;
+        export?: boolean;
+        find?: boolean;
+        select?: boolean;
+        eraser?: boolean;
+        marquee?: boolean;
+        validate?: boolean;
+        grid?: boolean;
+        debug?: boolean;
+    };
     /** Cross-file navigation UI uses the network entity vocabulary. */
     networkNavigationLabels?: boolean;
     /** Sentinel option value/default for the agent CLI-tools "none" selection. */

@@ -278,8 +278,12 @@ export {
 // palette extends it (and keeps the view options and the per-view items): an
 // `@injectable()` class rebound to `ToolPalette` in one of the product's
 // feature modules, which come after the base module that binds this one. It
-// draws what it has of its own in `drawOwnContent`.
+// draws what it has of its own in `drawOwnContent`, names its buttons in the
+// header (`headerButtons`), and says how the palette opens (README §4). The
+// styles of its buttons, and of the one that opens the palette, are
+// `palette-buttons.css` (diagram-client.css @imports it).
 export { ViewToolPalette, EMPTY_PALETTE_BODY_CLASS } from './view-tool-palette';
+export type { PaletteButton, PaletteCluster } from './palette-buttons';
 // Find in the diagram, which the palette's loupe opens (diagram-find.ts): a
 // producer feeds it with `SEARCH_TEXT`, `SEARCH_DETAIL` and `SEARCH_FIELDS`.
 // Its styles are `diagram-find.css` (diagram-client.css @imports it).

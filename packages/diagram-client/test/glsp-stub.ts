@@ -169,12 +169,13 @@ export class SetModelCommand {}
 export const Dimension = { isValid: (d: any): boolean => !!d && d.width >= 0 && d.height >= 0 };
 export const UpdateModelAction = { KIND: 'updateModel', is: (action: any): boolean => action?.kind === 'updateModel' };
 export const SetModelAction = { KIND: 'setModel', is: (action: any): boolean => action?.kind === 'setModel' };
+export const messages = { tool_palette: { label: 'Tool Palette', minimize: 'Minimize palette', maximize: 'Maximize palette' } };
 /**
  * GLSP's palette: asks for its items once, again on a model only when one
  * of them is dynamic (`dynamicItems`, for a test). It counts its asks. Its
- * body is built as GLSP builds it (`createBody`: a `palette-body` of tool
- * groups, or GLSP's "No results found." when it has no items), where there
- * is a DOM.
+ * header and its body are built as GLSP builds them (`createHeader`: the
+ * icons of its tools; `createBody`: a `palette-body` of tool groups, or
+ * GLSP's "No results found." when it has no items), where there is a DOM.
  */
 export class ToolPalette {
     protected paletteItems: unknown[] = [];
@@ -183,6 +184,43 @@ export class ToolPalette {
     protected searchField?: HTMLInputElement;
     protected containerElement?: HTMLElement;
     protected toggleButton?: HTMLElement;
+    protected headerDiv?: HTMLElement;
+    protected defaultToolsButton?: HTMLElement;
+    /** As GLSP's: made at the first show, and anew when its words change. */
+    protected createHeader(): void {
+        const header = document.createElement('div');
+        header.classList.add('palette-header');
+        header.appendChild(this.createHeaderTools());
+        if (this.headerDiv) {
+            this.headerDiv.replaceWith(header);
+        } else {
+            this.containerElement?.appendChild(header);
+        }
+        this.headerDiv = header;
+    }
+    protected createHeaderTools(): HTMLElement {
+        const tools = document.createElement('div');
+        tools.classList.add('header-tools');
+        const icon = (codicon: string, title: string): HTMLElement => {
+            const element = document.createElement('i');
+            element.classList.add('codicon', `codicon-${codicon}`);
+            element.title = title;
+            element.tabIndex = 1;
+            return element;
+        };
+        this.defaultToolsButton = icon('inspect', 'Enable selection tool');
+        tools.append(
+            this.defaultToolsButton,
+            icon('eraser', 'Enable deletion tool'),
+            icon('screen-full', 'Enable marquee tool'),
+            icon('pass', 'Validate model'),
+            icon('screen-normal', 'Reset Viewport'),
+            icon('symbol-numeric', 'Toggle Grid'),
+            icon('debug', 'Debug Mode'),
+            this.createSearchButton()
+        );
+        return tools;
+    }
     /** As GLSP's: the palette opened at every show. */
     protected onBeforeShow(_containerElement: HTMLElement, _root: unknown): void {
         this.containerElement!.style.maxHeight = '500px';
@@ -207,7 +245,7 @@ export class ToolPalette {
         this.toggleButton = button;
     }
     protected updateMinimizePaletteButtonTooltip(button: HTMLDivElement): void {
-        button.title = this.isPaletteMaximized() ? 'Minimize palette' : 'Maximize palette';
+        button.title = this.isPaletteMaximized() ? messages.tool_palette.minimize : messages.tool_palette.maximize;
     }
     protected isPaletteMaximized(): boolean {
         return !!this.containerElement && this.containerElement.style.maxHeight !== '0px';

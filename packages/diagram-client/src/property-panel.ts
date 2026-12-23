@@ -29,6 +29,7 @@ import { AnnotationEditor } from './annotation-editor';
 import { lastPerKey } from './contributions';
 import { NodeSectionContribution, type NodeInfoRow, type NodeSectionContext } from './node-section';
 import { createPropertySection, shortenPath } from './property-section';
+import { bringIntoSight, focusInSight } from './in-sight';
 import { readPanelFolds, restorePanelFolds } from './panel-folds';
 import { isReadOnlyView } from './read-only-view';
 import { elementPanelSignature, networkPanelSignature } from './panel-signature';
@@ -1090,8 +1091,8 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
 
         if (match) {
             match.classList.add('selected');
-            // Keep the selected port visible without jumping the panel.
-            match.scrollIntoView({ block: 'nearest' });
+            // Keep the selected port visible without jumping the panel, nor the page.
+            bringIntoSight(match);
         }
     }
 
@@ -1442,7 +1443,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                         row.appendChild(valInp);
                         row.appendChild(rm);
                         customArgsContainer.appendChild(row);
-                        if (focusKey) keyInp.focus();
+                        if (focusKey) focusInSight(keyInp);
                     };
 
                     for (const [k, v] of argsMap.entries()) {
@@ -1763,7 +1764,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             addFormRef.value?.toggleAttribute('hidden', !show);
             addBtnRef.value?.toggleAttribute('hidden', show);
             if (show) {
-                addNameRef.value?.focus();
+                focusInSight(addNameRef.value);
             }
         };
         const addCommit = (): void => {

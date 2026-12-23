@@ -233,8 +233,13 @@ export class ViewOptionsCollapse {
         this.flipped = this.read();
     }
 
+    /** How the reader last left the group; `undefined` while they never folded or opened it. */
+    chosen(group: ViewOptionGroup): boolean | undefined {
+        return this.flipped[group.id];
+    }
+
     isCollapsed(group: ViewOptionGroup): boolean {
-        return this.flipped[group.id] ?? group.collapsed === true;
+        return this.chosen(group) ?? group.collapsed === true;
     }
 
     set(group: ViewOptionGroup, collapsed: boolean): void {

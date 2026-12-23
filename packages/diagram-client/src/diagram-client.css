@@ -25,6 +25,7 @@
 @import './diagram-find.css';
 @import './status-line.css';
 @import './view-options.css';
+@import './palette-buttons.css';
 
 :root {
      --sprotty-background: var(--vscode-editor-background, #1e1e1e);

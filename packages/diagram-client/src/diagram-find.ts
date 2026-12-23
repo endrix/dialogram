@@ -25,6 +25,7 @@
  */
 import { WorkflowDiagramMetadata, searchFieldsOf, type SearchField } from '@dialogram/shared';
 import type { SurfaceFound, SurfaceFoundHit } from './diagram-surface';
+import { focusInSight } from './in-sight';
 
 /** What the search reads of an element of the model. */
 export interface FindElement {
@@ -445,7 +446,7 @@ export class DiagramFindPanel {
         this.element.hidden = false;
         this.told = this.input.value;
         this.options.onQuery?.(this.told);
-        this.input.focus();
+        focusInSight(this.input);
         this.input.select();
         this.search(true);
     }

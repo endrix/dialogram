@@ -316,7 +316,7 @@ export class TablesPanel {
             return tab;
         }));
         if (had) {
-            this.tabs.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+            this.tabs.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
         }
         if (this.tab !== undefined) {
             this.body.setAttribute('aria-labelledby', `${TABLES_PANEL_ID}-tab-${this.tab}`);
@@ -479,7 +479,7 @@ export class TablesPanel {
         this.body.scrollTop = 0;
         this.draw();
         // The heads are drawn anew: the focus stays on the one pressed.
-        this.heads.querySelector<HTMLElement>(`[data-column="${cssString(column.id)}"]`)?.focus();
+        this.heads.querySelector<HTMLElement>(`[data-column="${cssString(column.id)}"]`)?.focus({ preventScroll: true });
     }
 
     private typed(): void {
@@ -558,7 +558,7 @@ export class TablesPanel {
         } else {
             document.body.style.removeProperty('--workflow-tables-room');
             if (focused) {
-                this.toggle.focus();
+                this.toggle.focus({ preventScroll: true });
             }
             announceFloatingPanelsMoved();
         }
@@ -662,7 +662,7 @@ export class TablesPanel {
             } else if (event.key === 'ArrowDown') {
                 event.preventDefault();
                 this.settleFilter();
-                this.body.focus();
+                this.body.focus({ preventScroll: true });
             }
         });
         this.export = button('export', 'Export the rows as CSV', () => this.save());
