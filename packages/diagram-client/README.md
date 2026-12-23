@@ -387,6 +387,9 @@ export const myFeaturesModule = new ContainerModule((bind, unbind, isBound, rebi
   The reader's choice, which the next diagram opens with, stays as it was;
   with `{ keep: true }` the call is their choice, for a key of yours that
   they pressed.
+  Not on every update of the model: `openPalette(true)` would open again what
+  the reader just minimized. When it is the model that says how the palette
+  opens, that is `openingChanged()`, which asks with their choice in hand.
 - `foldsViewOptions(group, chosen)` says the same of a group of the view
   options, which is otherwise folded as it is declared (`collapsed`). Call
   `drawViewOptions()` when the answer changes.

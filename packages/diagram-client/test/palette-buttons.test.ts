@@ -127,6 +127,27 @@ describe('a product\'s buttons in the header', () => {
         expect(row()).not.toContain('search');
     });
 
+    it('keep an icon that a platform\'s button left out has', () => {
+        header([button('home', { icon: 'screen-normal' }), button('send', { icon: 'export' }), button('pick', { icon: 'inspect' })], { fit: false, export: false, select: false });
+        for (const id of ['home', 'send', 'pick']) {
+            const icon = own(id).querySelector<HTMLElement>('i')!;
+            expect([own(id).title, icon.title, icon.onclick]).toEqual([`Do ${id}`, '', null]);
+            icon.click();
+        }
+        expect(pressed).toEqual(['home', 'send', 'pick']);
+        expect(document.querySelector('.header-tools > i.codicon-screen-normal, .header-tools > i.codicon-export, .header-tools > i.codicon-inspect')).toBeNull();
+    });
+
+    it('take no class but their icon\'s from its name, and say one that is no name', () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+        const palette = header([button('sly', { icon: 'x cal-toggle-feedback-edges cal-export-svg codicon-export' })]);
+        expect(own('sly').querySelector('i')!.className.trim()).toBe('codicon');
+        // The platform's own are there, beside it.
+        expect(row().filter(name => !name.startsWith('['))).toEqual(expect.arrayContaining(STOCK.filter(name => name !== '|')));
+        palette.headerButtonsChanged();
+        expect(warn.mock.calls.filter(([words]) => String(words).includes('"sly"'))).toHaveLength(1);
+    });
+
     it('are one per id, a later one in the earlier one\'s place', () => {
         header([button('a'), button('b'), button('a', { title: 'Again' })]);
         expect(row().filter(name => name.startsWith('['))).toEqual(['[a]', '[b]']);

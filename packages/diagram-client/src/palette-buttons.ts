@@ -43,6 +43,8 @@ export interface PaletteButton {
 /** The class of a product's own button. */
 export const PALETTE_BUTTON_CLASS = 'palette-header-button';
 const SEPARATOR_CLASS = 'workflow-header-separator';
+/** As the icons of `clientBehavior.paletteIcons` are named, and the codicons. */
+const ICON_NAME = /^[a-z][a-z0-9-]*$/;
 /** The cluster of a button that names none. */
 const OWN_CLUSTER = 'own';
 /** Where a cluster stands; a product's own have the place between `edges` and `view`. */
@@ -141,7 +143,21 @@ function say(element: HTMLElement, button: PaletteButton): void {
     } else {
         element.setAttribute('aria-pressed', String(button.pressed));
     }
-    element.firstElementChild!.className = `codicon codicon-${button.icon}${button.pressed ? ' clicked' : ''}`;
+    element.firstElementChild!.className = `codicon ${iconClass(button)}${button.pressed ? ' clicked' : ''}`;
+}
+
+const warnedIcons = new Set<string>();
+
+/** One class of the icon's own, or none: a space in its name would add others, of the platform's buttons among them. */
+function iconClass({ id, icon }: PaletteButton): string {
+    if (ICON_NAME.test(icon)) {
+        return `codicon-${icon}`;
+    }
+    if (!warnedIcons.has(id)) {
+        warnedIcons.add(id);
+        console.warn(`[dialogram] the palette's button ${JSON.stringify(id)} is drawn without an icon: ${JSON.stringify(icon)} is no codicon's name`);
+    }
+    return '';
 }
 
 function hasCodicon(icon: HTMLElement, id: string): boolean {
