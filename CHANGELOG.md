@@ -36,6 +36,17 @@ platform API version.
   for another contract does not compile, and at run time the view says it
   cannot show it. Adding a definition to the open diagram is the next step
   (`docs/proposals/definition-catalog.md`).
+- **A product's own icons in the tree of definitions.** A kind of the
+  catalog may give the product's own drawing, as two image files, one for
+  light themes and one for dark ones (`DefinitionKind.icon`, `{ light,
+  dark }` by URI), beside or instead of a codicon; with both, the files are
+  shown, and the codicon in a high-contrast theme. A definition may give an
+  icon of its own the same way (`DefinitionItem.icon`, `codicon`), for a
+  variant of its kind: it replaces the kind's on its row, and the group
+  keeps the kind's. A codicon of a kind or a definition is drawn in the
+  plain colour of icons, as a product's palette draws it, not in the tint
+  VS Code gives a `symbol-*` codicon. The contract stays 1: the members
+  are optional.
 - **The warnings of an edit written.** A producer may answer an edit it
   wrote with warnings (`diagnostic.warnings`, each a `message` and a
   `code`): the edit stands, and the person is told them once, in one

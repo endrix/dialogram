@@ -41,7 +41,8 @@ const vscodeApi = vi.hoisted(() => {
         inputs: [] as Array<string | undefined>,
         progress: 0,
         trustGranted: emitter(),
-        foldersChanged: emitter()
+        foldersChanged: emitter(),
+        themeChanged: emitter()
     };
     const registerCommand = (id: string, handler: (...args: any[]) => unknown) => {
         if (state.commands.has(id)) {
@@ -93,7 +94,10 @@ const vscodeApi = vi.hoisted(() => {
             showInputBox: async () => state.inputs.shift(),
             registerCustomEditorProvider: () => ({ dispose: () => undefined }),
             showErrorMessage: async () => undefined,
-            showTextDocument: async (uri: any, options: any) => void state.opened.push({ uri: uri.toString(), options })
+            showTextDocument: async (uri: any, options: any) => void state.opened.push({ uri: uri.toString(), options }),
+            /** A dark theme; 3 and 4 are the high-contrast ones. */
+            activeColorTheme: { kind: 2 },
+            onDidChangeActiveColorTheme: state.themeChanged.event
         },
         workspace: {
             workspaceFolders: [] as Array<{ uri: any; name: string; index: number }> | undefined,
@@ -153,8 +157,11 @@ vi.mock('vscode', async () => {
         accessibilityInformation?: { label: string; role?: string };
         constructor(public label: string, public collapsibleState: number) {}
     }
-    class ThemeIcon {
+    class ThemeColor {
         constructor(public readonly id: string) {}
+    }
+    class ThemeIcon {
+        constructor(public readonly id: string, public readonly color?: ThemeColor) {}
     }
     // VS Code's own URI, so that every URI the catalog is given is spelled as VS Code spells it.
     const { URI } = await vi.importActual<typeof import('vscode-uri')>('vscode-uri');
@@ -164,6 +171,7 @@ vi.mock('vscode', async () => {
         ...vscodeApi.api,
         TreeItem,
         ThemeIcon,
+        ThemeColor,
         TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 }
     };
 });
@@ -180,6 +188,7 @@ import {
     type DefinitionProject
 } from '../src/catalog';
 import { activateLazyPlatform } from '../src/lazy';
+import { iconOf } from '../src/extension/catalog/definition-catalog-vscode';
 
 const VIEW = 'product.definitions';
 const { api, state } = vscodeApi;
@@ -2127,5 +2136,92 @@ describe('what the confirmation found', () => {
         } finally {
             api.workspace.fs.stat = stat;
         }
+    });
+});
+
+describe('the icons of the rows', () => {
+    const files = (name: string) => ({ light: `file:///ext/icons/${name}-light.svg`, dark: `file:///ext/icons/${name}-dark.svg` });
+    const iconOfRow = (item: any) => item.iconPath instanceof vscode.ThemeIcon
+        ? `codicon ${item.iconPath.id}${item.iconPath.color ? '' : ' (tinted)'}`
+        : `files ${vscode.Uri.from(item.iconPath.light).path} ${vscode.Uri.from(item.iconPath.dark).path}`;
+    const kinds = [
+        { id: 'agent', label: 'Agents', icon: files('agent') },
+        { id: 'task', label: 'Tasks', codicon: 'symbol-class' },
+        { id: 'tool', label: 'Tools', icon: files('tool'), codicon: 'tools' },
+        { id: 'flow', label: 'Flows' }
+    ];
+    const provider = () => fakeProvider({
+        'file:///ws/a/one.def': [
+            { id: 'w', kind: 'agent', name: 'Writer' },
+            { id: 't', kind: 'task', name: 'merge' },
+            { id: 'f', kind: 'tool', name: 'fetch' },
+            { id: 's', kind: 'tool', name: 'script', icon: files('script') },
+            { id: 'c', kind: 'tool', name: 'shell', codicon: 'terminal' },
+            { id: 'p', kind: 'flow', name: 'Pipeline' }
+        ]
+    }, { kinds });
+
+    afterEach(() => {
+        api.window.activeColorTheme = { kind: 2 };
+    });
+
+    it('draws a kind\'s files, its codicon, its files over its codicon, or a neutral symbol, on the group and on its rows; an item\'s own icon on its row only', async () => {
+        const { handle } = register(provider());
+        await handle.refresh();
+        const items = await treeItems();
+        expect(items.map(item => `${item.label}: ${iconOfRow(item)}`)).toEqual([
+            'Agents: files /ext/icons/agent-light.svg /ext/icons/agent-dark.svg',
+            'Writer: files /ext/icons/agent-light.svg /ext/icons/agent-dark.svg',
+            'Tasks: codicon symbol-class',
+            'merge: codicon symbol-class',
+            'Tools: files /ext/icons/tool-light.svg /ext/icons/tool-dark.svg',
+            'fetch: files /ext/icons/tool-light.svg /ext/icons/tool-dark.svg',
+            'script: files /ext/icons/script-light.svg /ext/icons/script-dark.svg',
+            'shell: codicon terminal',
+            'Flows: codicon symbol-misc',
+            'Pipeline: codicon symbol-misc'
+        ]);
+    });
+
+    it('shows a kind\'s codicon instead of its files in a high-contrast theme, and draws the rows again when the theme changes', async () => {
+        const { handle, view } = register(provider());
+        await handle.refresh();
+        const redraws = countRedraws(view);
+        api.window.activeColorTheme = { kind: 3 };
+        state.themeChanged.fire({ kind: 3 });
+        expect(redraws.count).toBe(1);
+        const items = await treeItems();
+        expect(items.filter(item => ['Agents', 'Tools', 'fetch', 'script'].includes(item.label)).map(item => `${item.label}: ${iconOfRow(item)}`)).toEqual([
+            // Files alone: the dark one in a dark high-contrast theme, as VS Code chooses.
+            'Agents: files /ext/icons/agent-light.svg /ext/icons/agent-dark.svg',
+            'Tools: codicon tools',
+            'fetch: codicon tools',
+            'script: files /ext/icons/script-light.svg /ext/icons/script-dark.svg'
+        ]);
+        api.window.activeColorTheme = { kind: 4 };
+        expect(iconOfRow((await treeItems()).find(item => item.label === 'Tools'))).toBe('codicon tools');
+    });
+
+    it('draws every codicon of a kind or an item in the plain colour of icons, not the tint VS Code gives a symbol', async () => {
+        const { handle } = register(provider());
+        await handle.refresh();
+        const codicons = (await treeItems()).filter(item => item.iconPath instanceof vscode.ThemeIcon);
+        expect(codicons.map(item => `${item.label}: ${item.iconPath.id} ${item.iconPath.color?.id}`)).toEqual([
+            'Tasks: symbol-class icon.foreground',
+            'merge: symbol-class icon.foreground',
+            'shell: terminal icon.foreground',
+            'Flows: symbol-misc icon.foreground',
+            'Pipeline: symbol-misc icon.foreground'
+        ]);
+        api.window.activeColorTheme = { kind: 4 };
+        expect(iconOf({ icon: files('tool'), codicon: 'tools' }, true)).toMatchObject({ id: 'tools', color: { id: 'icon.foreground' } });
+    });
+
+    it('takes no icon from files that are not two strings', async () => {
+        const broken = provider();
+        broken.kinds = [{ id: 'agent', label: 'Agents', icon: { light: 'file:///x.svg' } as any, codicon: 'hubot' }, ...kinds.slice(1)];
+        const { handle } = register(broken);
+        await handle.refresh();
+        expect(iconOfRow((await treeItems())[0])).toBe('codicon hubot');
     });
 });

@@ -13,7 +13,7 @@
  * once and load nothing.
  */
 import * as vscode from 'vscode';
-import type { DefinitionCatalogProvider } from '@dialogram/shared/definition-catalog';
+import type { DefinitionCatalogProvider, DefinitionIconFiles } from '@dialogram/shared/definition-catalog';
 import {
     CATALOG_DEBOUNCE_MS,
     CATALOG_LARGE_GROUP,
@@ -122,6 +122,43 @@ const fileName = (uri: string): string => {
 /** The place of a file, as a screen reader is to say it: its name and its line. */
 const placeOf = (uri: string | undefined, line: number | undefined): string =>
     uri ? `${fileName(uri)}${line !== undefined ? ` line ${line + 1}` : ''}` : '';
+
+/** Whether the theme is one of high contrast, dark (3) or light (4): `vscode.ColorThemeKind`, by number, for a VS Code that has no light one. */
+function inHighContrast(): boolean {
+    const kind: number | undefined = vscode.window.activeColorTheme?.kind;
+    return kind === 3 || kind === 4;
+}
+
+/**
+ * A codicon in the plain colour of icons. VS Code tints the `symbol-*`
+ * codicons in its workbench (a class orange, a method purple), as its
+ * outline does; a product's palette, in a webview, draws the same glyph
+ * plain. A row of the catalog is a kind of the product, not a symbol of a
+ * language, so it is drawn as the product draws it, in the colour of the
+ * rows beside it.
+ */
+export const PLAIN_ICON_COLOR = 'icon.foreground';
+
+const plainCodicon = (id: string): vscode.ThemeIcon => new vscode.ThemeIcon(id, new vscode.ThemeColor(PLAIN_ICON_COLOR));
+
+/**
+ * The icon a kind or an item gives a row: its files, light and dark; its
+ * codicon, in the plain colour of icons, where it has no files, and in a
+ * high-contrast theme, whose colours a codicon takes and a file does not;
+ * nothing when it gives neither.
+ */
+export function iconOf(
+    source: { icon?: DefinitionIconFiles; codicon?: string } | undefined,
+    highContrast: boolean
+): vscode.ThemeIcon | { light: vscode.Uri; dark: vscode.Uri } | undefined {
+    const files = source?.icon;
+    const hasFiles = !!files && typeof files.light === 'string' && typeof files.dark === 'string';
+    const codicon = typeof source?.codicon === 'string' && source.codicon ? source.codicon : undefined;
+    if (hasFiles && !(highContrast && codicon)) {
+        return { light: vscode.Uri.parse(files.light), dark: vscode.Uri.parse(files.dark) };
+    }
+    return codicon ? plainCodicon(codicon) : undefined;
+}
 
 /** What a group's own row shows: its label, its count, and its project's label. */
 function groupRow(node: CatalogNode): string {
@@ -355,6 +392,11 @@ export function registerDefinitionCatalog(
         showCollapseAll: true
     });
     disposables.push(treeView);
+    // A row with files and a codicon shows the codicon in a high-contrast theme: a change of theme draws the rows again.
+    const themed = vscode.window.onDidChangeActiveColorTheme?.(() => treeChanged.fire(undefined));
+    if (themed) {
+        disposables.push(themed);
+    }
 
     const treeItemOf = (node: CatalogNode): vscode.TreeItem => {
         const expanded = vscode.TreeItemCollapsibleState.Expanded;
@@ -377,7 +419,7 @@ export function registerDefinitionCatalog(
                 const item = new vscode.TreeItem(node.kind.label, openUnlessLarge(node.count));
                 item.id = node.id;
                 item.description = String(node.count);
-                item.iconPath = new vscode.ThemeIcon(node.kind.codicon ?? 'symbol-misc');
+                item.iconPath = iconOf(node.kind, inHighContrast()) ?? plainCodicon('symbol-misc');
                 item.contextValue = 'definitionKind';
                 item.accessibilityInformation = {
                     label: `${node.kind.label}${node.project ? ` of ${node.project.label}` : ''}, ${node.count} ${node.count === 1 ? 'definition' : 'definitions'}`
@@ -396,7 +438,9 @@ export function registerDefinitionCatalog(
                 item.tooltip = [`${kind?.label ?? definition.kind} ${definition.name}`, definition.detail, definition.summary]
                     .filter(Boolean)
                     .join('\n\n');
-                item.iconPath = new vscode.ThemeIcon(kind?.codicon ?? 'symbol-misc');
+                // A definition's own icon, for a variant of its kind; else its kind's.
+                const highContrast = inHighContrast();
+                item.iconPath = iconOf(definition, highContrast) ?? iconOf(kind, highContrast) ?? plainCodicon('symbol-misc');
                 item.accessibilityInformation = {
                     label: [
                         `${kind?.label ?? definition.kind} ${definition.name}`,

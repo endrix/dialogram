@@ -47,9 +47,31 @@ export interface DefinitionKind {
     label: string;
     /**
      * The name of a codicon (`symbol-class`, `tools`): the icon of the group and
-     * of its rows. Absent, a neutral symbol.
+     * of its rows when the kind has no {@link icon}, and in a high-contrast
+     * theme when it has both. Absent with no `icon`, a neutral symbol.
      */
     codicon?: string;
+    /**
+     * The product's own drawing of the kind, as image files: the icon of the
+     * group and of its rows. See {@link DefinitionIconFiles}.
+     */
+    icon?: DefinitionIconFiles;
+}
+
+/**
+ * A drawing of the product's own, one image file for light themes and one for
+ * dark ones, by URI (an SVG or a PNG in the product's extension folder, for
+ * instance). VS Code draws a file as it is, in the 16 pixels a codicon takes,
+ * and does not tint it with the theme: hence the two. A high-contrast theme
+ * shows the `dark` file in a dark one and the `light` file in a light one,
+ * unless a codicon is given too, which is then shown instead, in the theme's
+ * own colours.
+ */
+export interface DefinitionIconFiles {
+    /** The file for light themes. */
+    light: string;
+    /** The file for dark themes. */
+    dark: string;
 }
 
 /** A workspace folder, as a provider is given it. */
@@ -107,6 +129,15 @@ export interface DefinitionItem {
     location?: DefinitionLocation;
     /** Words the filter also matches, besides the name and the detail. */
     tags?: string[];
+    /**
+     * The row's own icon, for a definition of a variant of its kind that the
+     * product draws otherwise (a tool that runs a script, beside one that runs
+     * a program): it replaces the kind's icon on this row only, and the group
+     * keeps the kind's. Read as {@link DefinitionKind.icon}.
+     */
+    icon?: DefinitionIconFiles;
+    /** The row's own codicon, read as {@link DefinitionKind.codicon}. */
+    codicon?: string;
 }
 
 /** A file, or a part of one, that could not be read: a row of the problems group. */

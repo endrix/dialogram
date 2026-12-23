@@ -222,11 +222,25 @@ host and a webview.
   is thrown out of the product's activation. A later platform reads a
   provider that says 1 by this contract's meaning for as long as it
   supports 1, and says so in the view once it does not.
-- `DefinitionKind { id, label, codicon? }`: a group of the tree; the
-  provider's array order is the tree's order.
+- `DefinitionKind { id, label, codicon?, icon? }`: a group of the tree; the
+  provider's array order is the tree's order. `icon` is the product's own
+  drawing, `{ light, dark }`, two image files by URI: VS Code draws a file
+  as it is, untinted, in a codicon's 16 pixels, hence one for each kind of
+  theme. In a high-contrast theme VS Code shows the `dark` file in a dark
+  one and the `light` file in a light one; a kind that gives a codicon as
+  well shows the codicon there instead, in the theme's own colours. A
+  codicon is drawn in the plain colour of icons (`icon.foreground`), not
+  the tint VS Code gives the `symbol-*` codicons in its workbench: a row
+  stands for the kind a product's palette draws plain.
+- An item may carry an icon of its own (`DefinitionItem.icon`, `codicon`),
+  which replaces its kind's on its row only; the group's row keeps the
+  kind's. An editor whose nodes of one kind are told apart by their drawing
+  (a tool that runs a script beside one that runs a program) shows the same
+  difference in the tree, and the group stays one kind.
 - `DefinitionProject { id, label, root }`: what is indexed as a whole. A
   changed file belongs to the deepest project root that holds it.
-- `DefinitionItem { id, kind, name, detail?, summary?, location?, tags? }`.
+- `DefinitionItem { id, kind, name, detail?, summary?, location?, tags?,
+  icon?, codicon? }`.
   An item with a `location` belongs to that file; one without is replaced
   only by an index of its whole project.
 - `DefinitionFault { uri, line?, message }`: a file that could not be read.

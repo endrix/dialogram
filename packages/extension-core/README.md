@@ -94,7 +94,8 @@ of), grouped by kind, or by project and then kind, with a group of the files tha
 files; the platform draws the tree, watches the files and the folders, indexes a burst of changes once, runs one index of a
 project at a time and indexes the changes that came meanwhile after it, filters, opens a definition's source, and calls
 nothing of the product in a workspace that is not trusted unless the product says it reads the files as text only. Nothing of
-GLSP is loaded: register it beside `activateLazyPlatform`.
+GLSP is loaded: register it beside `activateLazyPlatform`. Its two modules add about 52 kB to the product's light entry as built
+by esbuild, and about 26 kB minified, measured in the first product's bundle.
 
 ```ts
 import * as vscode from 'vscode';
@@ -103,12 +104,19 @@ import { DEFINITION_CATALOG_CONTRACT, registerDefinitionCatalog, type Definition
 /** The folders the product never reads: the platform leaves out `node_modules` and `.git` for changes, and `out` as asked. */
 const SKIPPED = '**/{node_modules,.git,out}/**';
 
+/** The product's drawing of a kind, the same one its diagram draws: a file for light themes and one for dark ones. */
+function drawing(context: vscode.ExtensionContext, name: string): { light: string; dark: string } {
+    const file = (theme: string) => vscode.Uri.joinPath(context.extensionUri, 'media', `${name}-${theme}.svg`).toString();
+    return { light: file('light'), dark: file('dark') };
+}
+
 export function activate(context: vscode.ExtensionContext): void {
     registerDefinitionCatalog(context, {
         viewId: 'myproduct.definitions',
         provider: {
             contract: DEFINITION_CATALOG_CONTRACT,
-            kinds: [{ id: 'block', label: 'Blocks', codicon: 'symbol-class' }],
+            // The drawing, and the codicon a high-contrast theme shows instead.
+            kinds: [{ id: 'block', label: 'Blocks', icon: drawing(context, 'block'), codicon: 'symbol-class' }],
             watch: { globs: ['**/*.flow'], ignoreFolders: ['out'] },
             indexesFiles: true,
             readsUntrusted: true,
@@ -190,6 +198,15 @@ tests for the value it means (`myproduct.definitions.state == empty`), never for
 view is empty (VS Code hides the welcome content of a view that has a message). A provider written for another contract does
 not compile against this one; one that says another number at run time is not called, and the view says why. The first index
 runs when the view is first shown.
+
+A kind's icon is a codicon (`codicon`) or the product's own drawing (`icon: { light, dark }`, two image files by URI, one for
+light themes and one for dark ones, since VS Code draws a file untinted in the 16 pixels a codicon takes). A kind that gives
+both shows its files, and its codicon in a high-contrast theme, where a file keeps its own colours; with files alone a
+high-contrast theme shows the `dark` file in a dark one and the `light` file in a light one. An item may give an icon of its
+own the same way, for a variant of its kind drawn otherwise: it replaces the kind's on that row, and the group keeps the
+kind's. A codicon is drawn in the plain colour of icons (`icon.foreground`): VS Code tints the `symbol-*` codicons in
+its workbench (a class orange), while a product's palette, in its webview, draws the same glyph plain, and a row of the
+tree stands for the palette's kind, not for a symbol of a language.
 
 A project is each workspace folder unless the provider finds its own (`findProjects`). A provider that does should name the
 files that mark a project (`watch.projectGlobs`, such as `**/project.toml`): a change of one makes the catalog look for the
