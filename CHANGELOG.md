@@ -593,7 +593,9 @@ platform API version.
     by Enter, Space or a press anywhere on it, and it keeps the focus. While
     the palette is minimized the Tab key no longer goes through what is in it.
     The rules are in `palette-buttons.css`, which `diagram-client.css`
-    imports.
+    imports; a product with a stylesheet of its own in its place imports it
+    too, or its button has GLSP's grey and Tab goes through a minimized
+    palette. The press is the button's to hear, no longer the icon's in it.
   - Moves for every product: **the client scrolls its own lists alone.** The
     property panel brought the port picked into sight with `scrollIntoView`,
     which goes on to the frames around the webview: VS Code's holder of it
