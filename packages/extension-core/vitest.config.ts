@@ -8,6 +8,9 @@ export default defineConfig({
     resolve: {
         alias: {
             vscode: path.resolve(__dirname, 'test/vscode-mock.ts'),
+            // Before the bare package: the catalog imports its contract by this subpath, which
+            // holds no GLSP (the index of the package does).
+            '@dialogram/shared/definition-catalog': path.resolve(__dirname, '../shared/src/definition-catalog.ts'),
             '@dialogram/shared': path.resolve(__dirname, '../shared/src/index.ts'),
             // Map to the src DIRECTORY so deep subpath imports (e.g. the toolkit's
             // '@dialogram/diagram-server/server/graph-load-request-options') resolve while the bare
