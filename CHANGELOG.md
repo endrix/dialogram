@@ -45,8 +45,12 @@ platform API version.
   variant of its kind: it replaces the kind's on its row, and the group
   keeps the kind's. A codicon of a kind or a definition is drawn in the
   plain colour of icons, as a product's palette draws it, not in the tint
-  VS Code gives a `symbol-*` codicon. The contract stays 1: the members
-  are optional.
+  VS Code gives a `symbol-*` codicon. An icon's files are drawn only when
+  both are under the extension's own folder (`context.extensionUri`, with
+  `.` and `..` resolved): an `https:` URL, a `data:` URI or a file
+  elsewhere is read as no files, and the codicon is shown, so that no
+  value read from the workspace can have VS Code fetch an image. The
+  contract stays 1: the members are optional.
 - **The warnings of an edit written.** A producer may answer an edit it
   wrote with warnings (`diagnostic.warnings`, each a `message` and a
   `code`): the edit stands, and the person is told them once, in one

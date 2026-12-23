@@ -208,6 +208,12 @@ kind's. A codicon is drawn in the plain colour of icons (`icon.foreground`): VS 
 its workbench (a class orange), while a product's palette, in its webview, draws the same glyph plain, and a row of the
 tree stands for the palette's kind, not for a symbol of a language.
 
+An icon's file is a URI string under the extension's own folder, as `Uri.joinPath(context.extensionUri, ...).toString()`
+gives it, read from the context given to `registerDefinitionCatalog`; a Windows file path or a relative path is not one, and
+a file anywhere else (an `https:` URL, a `data:` URI, a file outside the folder, by `..` or not) is not drawn, its codicon
+shown instead: VS Code loads an icon as soon as its row is drawn, so an icon is the product's own, never a value read from
+the workspace.
+
 A project is each workspace folder unless the provider finds its own (`findProjects`). A provider that does should name the
 files that mark a project (`watch.projectGlobs`, such as `**/project.toml`): a change of one makes the catalog look for the
 projects again, wherever it is, and a change of another file under no project does nothing. Without them, a changed file

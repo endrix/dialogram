@@ -60,12 +60,20 @@ export interface DefinitionKind {
 
 /**
  * A drawing of the product's own, one image file for light themes and one for
- * dark ones, by URI (an SVG or a PNG in the product's extension folder, for
- * instance). VS Code draws a file as it is, in the 16 pixels a codicon takes,
- * and does not tint it with the theme: hence the two. A high-contrast theme
- * shows the `dark` file in a dark one and the `light` file in a light one,
- * unless a codicon is given too, which is then shown instead, in the theme's
- * own colours.
+ * dark ones, by URI (an SVG or a PNG). VS Code draws a file as it is, in the
+ * 16 pixels a codicon takes, and does not tint it with the theme: hence the
+ * two. A high-contrast theme shows the `dark` file in a dark one and the
+ * `light` file in a light one, unless a codicon is given too, which is then
+ * shown instead, in the theme's own colours.
+ *
+ * An icon is a file of the product, shipped in its extension, never a value
+ * read from the workspace. Each URI is a URI string under the extension's
+ * own folder, as `Uri.joinPath(context.extensionUri, 'media', 'agent.svg')
+ * .toString()` gives it; a Windows file path or a relative path is not one.
+ * The tree draws no file from anywhere else: VS Code loads an icon's file as
+ * soon as the row is drawn, so a URI the workspace chose could have it fetch
+ * from a server of the workspace's choosing. Files of which either URI is
+ * elsewhere are read as no files, and the codicon, if any, is shown instead.
  */
 export interface DefinitionIconFiles {
     /** The file for light themes. */

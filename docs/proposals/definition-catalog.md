@@ -231,7 +231,17 @@ host and a webview.
   well shows the codicon there instead, in the theme's own colours. A
   codicon is drawn in the plain colour of icons (`icon.foreground`), not
   the tint VS Code gives the `symbol-*` codicons in its workbench: a row
-  stands for the kind a product's palette draws plain.
+  stands for the kind a product's palette draws plain. An icon is a file
+  the product ships, never a value read from the workspace: both URIs must
+  name files under the extension's own folder (`context.extensionUri`: the
+  same scheme and authority, and a path under its path once `.` and `..`
+  are resolved), or the files are read as none and the codicon is shown.
+  VS Code loads an icon's file as soon as the row is drawn, and its
+  workbench takes images from any `https:` origin, so a URI from a file
+  of the workspace would let an untrusted workspace have VS Code contact a
+  server of its choice, which `readsUntrusted` says cannot happen. The rule
+  compares to the folder, not to a list of schemes, so it holds the same
+  in a remote window and in VS Code for the Web.
 - An item may carry an icon of its own (`DefinitionItem.icon`, `codicon`),
   which replaces its kind's on its row only; the group's row keeps the
   kind's. An editor whose nodes of one kind are told apart by their drawing

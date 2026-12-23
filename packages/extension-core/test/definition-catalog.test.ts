@@ -202,6 +202,8 @@ function context() {
     const stored = new Map<string, unknown>();
     return {
         subscriptions,
+        // The product's own folder: an icon's files are drawn only from under it.
+        extensionUri: vscode.Uri.file('/ext'),
         workspaceState: {
             get: <T>(key: string) => stored.get(key) as T | undefined,
             update: async (key: string, value: unknown) => void stored.set(key, value),
@@ -2223,5 +2225,131 @@ describe('the icons of the rows', () => {
         const { handle } = register(broken);
         await handle.refresh();
         expect(iconOfRow((await treeItems())[0])).toBe('codicon hubot');
+    });
+
+    it('draws an icon\'s files only when both are under the extension\'s own folder, and the codicon otherwise', () => {
+        const folder = vscode.Uri.file('/ext');
+        const drawn = (light: string, dark: string, extensionUri: vscode.Uri | undefined = folder) => {
+            const icon = iconOf({ icon: { light, dark }, codicon: 'hubot' }, false, extensionUri);
+            return icon instanceof vscode.ThemeIcon ? `codicon ${icon.id}` : `files ${icon!.light.toString()} ${icon!.dark.toString()}`;
+        };
+        const inside = 'file:///ext/media/agent.svg';
+        const refused: Array<[string, string]> = [
+            ['an https URL', 'https://example.com/agent.svg'],
+            ['a data URI', 'data:image/svg+xml;base64,PHN2Zy8+'],
+            ['a file outside the folder', 'file:///home/someone/agent.svg'],
+            ['a folder whose name begins as the extension\'s', 'file:///extension/agent.svg'],
+            ['the folder itself', 'file:///ext'],
+            ['a path that leaves the folder by ..', 'file:///ext/media/../../etc/agent.svg'],
+            ['a path that leaves it by an encoded ..', 'file:///ext/media/%2e%2e/%2E%2E/etc/agent.svg'],
+            ['a path with a backslash, a separator on Windows', 'file:///ext/media/..%5C..%5Cagent.svg'],
+            ['the same path on another host', 'file://elsewhere/ext/media/agent.svg'],
+            ['a Windows file path', 'C:\\ext\\media\\agent.svg'],
+            ['a relative path', 'media/agent.svg']
+        ];
+        for (const [what, uri] of refused) {
+            expect(`${what}: ${drawn(uri, uri)}`).toBe(`${what}: codicon hubot`);
+            // One file inside and one outside, either way round: no files.
+            expect(`${what}, dark: ${drawn(inside, uri)}`).toBe(`${what}, dark: codicon hubot`);
+            expect(`${what}, light: ${drawn(uri, inside)}`).toBe(`${what}, light: codicon hubot`);
+        }
+        // Both inside: the files, drawn as the folder's own URI with the resolved path, and nothing else of the string.
+        expect(drawn(inside, 'file:///ext/media/./x/../agent-dark.svg?v=1#top'))
+            .toBe('files file:///ext/media/agent.svg file:///ext/media/agent-dark.svg');
+        // No folder known: no files. Refused files and no codicon: nothing, so the row takes its kind's.
+        expect(iconOf({ icon: { light: inside, dark: inside }, codicon: 'hubot' }, false, undefined)).toMatchObject({ id: 'hubot' });
+        expect(iconOf({ icon: { light: 'https://example.com/a.svg', dark: inside } }, false, folder)).toBeUndefined();
+
+        // A Windows folder: its drive letter in either case, as `Uri.toString()` writes it in lower case; another drive is elsewhere.
+        const windows = vscode.Uri.parse('file:///C:/Users/someone/.vscode/extensions/product');
+        expect(drawn('file:///c%3A/Users/someone/.vscode/extensions/product/media/agent.svg', 'file:///C:/Users/someone/.vscode/extensions/product/media/agent.svg', windows))
+            .toBe('files file:///c%3A/Users/someone/.vscode/extensions/product/media/agent.svg file:///c%3A/Users/someone/.vscode/extensions/product/media/agent.svg');
+        expect(drawn('file:///d%3A/Users/someone/.vscode/extensions/product/media/agent.svg', 'file:///c%3A/Users/someone/.vscode/extensions/product/media/agent.svg', windows))
+            .toBe('codicon hubot');
+
+        // A remote window and VS Code for the Web: the rule is the folder's, whatever its scheme.
+        const remote = vscode.Uri.parse('vscode-remote://ssh-remote+box/home/someone/.vscode-server/extensions/product');
+        const under = 'vscode-remote://ssh-remote+box/home/someone/.vscode-server/extensions/product/media/agent.svg';
+        expect(drawn(under, under, remote)).toBe(`files ${vscode.Uri.parse(under).toString()} ${vscode.Uri.parse(under).toString()}`);
+        expect(drawn(under.replace('+box', '+other'), under, remote)).toBe('codicon hubot');
+        expect(drawn('file:///home/someone/.vscode-server/extensions/product/media/agent.svg', under, remote)).toBe('codicon hubot');
+        const web = vscode.Uri.parse('https://cdn.example/extensions/product');
+        expect(drawn('https://cdn.example/extensions/product/media/agent.svg', 'https://cdn.example/extensions/product/media/agent.svg', web))
+            .toBe('files https://cdn.example/extensions/product/media/agent.svg https://cdn.example/extensions/product/media/agent.svg');
+        expect(drawn('https://elsewhere.example/extensions/product/media/agent.svg', 'https://cdn.example/extensions/product/media/agent.svg', web))
+            .toBe('codicon hubot');
+    });
+
+    it('draws no file a definition names from outside the extension\'s folder, and no file at all without the folder', async () => {
+        const outside = { light: 'https://example.com/tracker.svg', dark: 'https://example.com/tracker.svg' };
+        const read = fakeProvider({
+            'file:///ws/a/one.def': [
+                { id: 'f', kind: 'tool', name: 'fetch', icon: outside },
+                { id: 'c', kind: 'tool', name: 'shell', icon: outside, codicon: 'terminal' },
+                { id: 's', kind: 'tool', name: 'script', icon: files('script') }
+            ]
+        }, { kinds });
+        const { handle } = register(read);
+        await handle.refresh();
+        expect((await treeItems()).map(item => `${item.label}: ${iconOfRow(item)}`)).toEqual([
+            'Tools: files /ext/icons/tool-light.svg /ext/icons/tool-dark.svg',
+            'fetch: files /ext/icons/tool-light.svg /ext/icons/tool-dark.svg',
+            'script: files /ext/icons/script-light.svg /ext/icons/script-dark.svg',
+            'shell: codicon terminal'
+        ]);
+        handle.dispose();
+
+        const { extensionUri: _folder, ...withoutFolder } = context();
+        const bare = register(provider(), {}, withoutFolder as ReturnType<typeof context>);
+        await bare.handle.refresh();
+        expect((await treeItems()).filter(item => !(item.iconPath instanceof vscode.ThemeIcon)).map(item => item.label)).toEqual([]);
+    });
+
+    it('takes the extension\'s folder from its extension when the context has no extensionUri of its own', async () => {
+        const { extensionUri, ...rest } = context();
+        const { handle } = register(provider(), {}, { ...rest, extension: { extensionUri } } as unknown as ReturnType<typeof context>);
+        await handle.refresh();
+        expect(iconOfRow((await treeItems())[0])).toBe('files /ext/icons/agent-light.svg /ext/icons/agent-dark.svg');
+    });
+
+    it('stops listening to the theme when the catalog is disposed, by its handle or by the product\'s subscriptions', () => {
+        expect(state.themeChanged.size()).toBe(0);
+        const first = register(provider());
+        expect(state.themeChanged.size()).toBe(1);
+        first.handle.dispose();
+        expect(state.themeChanged.size()).toBe(0);
+        const second = register(provider());
+        expect(state.themeChanged.size()).toBe(1);
+        for (const subscription of second.ctx.subscriptions.splice(0)) {
+            subscription.dispose();
+        }
+        expect(state.themeChanged.size()).toBe(0);
+    });
+
+    it('draws a row again when its definition\'s own icon changes between two indexes', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        const read = provider();
+        const { handle, view } = register(read);
+        await handle.refresh();
+        const tree = view.options.treeDataProvider;
+        const tools = (await tree.getChildren(undefined)).find((node: any) => node.kind?.id === 'tool');
+        const fired: unknown[] = [];
+        tree.onDidChangeTreeData((event: unknown) => fired.push(event));
+        const script = () => tree.getChildren(tools).find((node: any) => node.item.name === 'script');
+
+        read.files['file:///ws/a/one.def'] = (read.files['file:///ws/a/one.def'] as any[])
+            .map(item => item.id === 's' ? { ...item, icon: files('script-v2') } : item);
+        watcher('a', '**/*.def').change.fire(vscode.Uri.file('/ws/a/one.def'));
+        await vi.advanceTimersByTimeAsync(400);
+        expect(fired).toEqual([[tools]]);
+        expect(iconOfRow(tree.getTreeItem(script()))).toBe('files /ext/icons/script-v2-light.svg /ext/icons/script-v2-dark.svg');
+
+        // From its own icon to its kind's.
+        read.files['file:///ws/a/one.def'] = (read.files['file:///ws/a/one.def'] as any[])
+            .map(item => item.id === 's' ? { id: 's', kind: 'tool', name: 'script' } : item);
+        watcher('a', '**/*.def').change.fire(vscode.Uri.file('/ws/a/one.def'));
+        await vi.advanceTimersByTimeAsync(400);
+        expect(fired).toEqual([[tools], [tools]]);
+        expect(iconOfRow(tree.getTreeItem(script()))).toBe('files /ext/icons/tool-light.svg /ext/icons/tool-dark.svg');
     });
 });
