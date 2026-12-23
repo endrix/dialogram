@@ -673,7 +673,11 @@ platform API version.
   `LAYOUT_RATES`). A product that takes
   this release names `elk-server-0.4.0-all.jar` in its profile and its build
   (`copyDialogramAssets` refuses the old name), and sets its own `elkjs`
-  override to 0.12.2.
+  override to 0.12.2. ELK 0.12.2 does not lay every graph out as 0.10.0 did:
+  laid out once by each elkjs, the two graphs of the parity fixtures
+  (`test/fixtures/elk-parity`) had 18 of 58 and 14 of 126 placements moved
+  (the height of one drawing, the routes of edges in both), so a layout made
+  anew can differ from the one a product had before.
 - **Dialogram needs VS Code 1.90 or later** (`engines.vscode`, `^1.67.0`
   before). Its extension host has to run Node 20: the chat uses `fetch` and
   `structuredClone`, and GLSP and the diagram's MCP server take random ids
@@ -696,6 +700,28 @@ platform API version.
   date: the build is `dialogramBuild` and `singleCopy` of `@dialogram/build`,
   the package has an `exports` map, the page needs one element with the
   client id, and its examples pass a strict type check.
+- **The packages are at 0.14.0** on npm. Since 0.13.0 they have a tree of the
+  workspace's definitions in a view of the product's, with its own icons and
+  those of the folders it names; the palette's header and its opening as the
+  product's to say; a refresh that asks for the file to be read again; the
+  warnings of an edit written and its outcome in the panel that asked; buttons
+  on the lines of a fact; and elkjs 0.12.2 with the ELK server 0.4.0. What
+  moves for a product that asks for none of it: it names
+  `elk-server-0.4.0-all.jar` in its profile and its build and sets its own
+  `elkjs` override to 0.12.2 (see elkjs 0.12.2 above); ELK 0.12.2 lays some
+  graphs out otherwise than 0.10.0 did (positions, a drawing's size, the
+  routes of edges), so a layout made anew, an SVG exported of it or a layout
+  a product's tests hold may change; a producer that answers an edit it wrote
+  with `diagnostic.warnings` has them said to the person, in one
+  notification; the palette's button has the colour of the theme's icons, is
+  reached by the keyboard and hears the press itself, no longer the icon in
+  it, and the Tab key no longer goes through a minimized palette (a product
+  with a stylesheet of its own in place of `diagram-client.css` imports
+  `palette-buttons.css` for both); the client scrolls its own lists alone, so
+  the page no longer stands a few pixels higher after a port is picked; and
+  the MCP tool `modify-nodes` no longer answers a rename with an error. Every
+  other addition is asked for: a call a product makes today does what it did.
+  The platform API stays at 0.9.0.
 - **The packages are at 0.13.0** on npm. Since 0.12.0 they have tables
   along the bottom of the canvas and what a surface says of the whole drawing,
   the keys that move a surface's own view, local versions of the packages

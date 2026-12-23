@@ -101,7 +101,7 @@ In the checkout, only `packages/extension` has a real build. The inner
 packages resolve to their sources (`exports` points at `src`), and esbuild
 resolves `@dialogram/*` imports straight to TypeScript sources.
 
-The packages are also built to be published, all at one version (0.13.0).
+The packages are also built to be published, all at one version (0.14.0).
 `npm run build:lib` compiles each to `lib/` (ESM, one file per source, by
 esbuild with the tsconfig of the package, so the legacy decorators stay;
 declarations by `tsc`). `npm run pack:packages` packs each into
@@ -159,8 +159,8 @@ same time therefore goes in four steps.
    packages, which never goes to npm:
 
    ```bash
-   npm run build && npm run pack:local          # on main: packs 0.14.0-dev.1
-   npm run use:local -- ../sv-ide 0.14.0-dev.1  # puts it into the product
+   npm run build && npm run pack:local          # on main: packs 0.15.0-dev.1
+   npm run use:local -- ../sv-ide 0.15.0-dev.1  # puts it into the product
    ```
 
    `pack:local` (`scripts/pack-local.mjs`) packs the checkout as the next
