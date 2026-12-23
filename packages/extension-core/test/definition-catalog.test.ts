@@ -2405,8 +2405,12 @@ describe('the icons of the rows', () => {
         it('draws a kind\'s files under a folder the registration names, from a list fixed at registration, and none without it', async () => {
             const wave = { light: 'file:///exts/contributor-1.0.0/resources/wave-light.svg', dark: 'file:///exts/contributor-1.0.0/resources/wave-dark.svg' };
             const late = { light: 'file:///exts/late-1.0.0/l.svg', dark: 'file:///exts/late-1.0.0/d.svg' };
-            const contributed = () => fakeProvider({ 'file:///ws/a/one.def': [{ id: 'w', kind: 'wave', name: 'Adder' }, { id: 'l', kind: 'late', name: 'Later' }] }, {
-                kinds: [{ id: 'wave', label: 'Waves', icon: wave, codicon: 'pulse' }, { id: 'late', label: 'Late', icon: late }]
+            // The product's own folder stays one of them when the registration names others.
+            const mine = { light: 'file:///ext/media/own-light.svg', dark: 'file:///ext/media/own-dark.svg' };
+            const contributed = () => fakeProvider({
+                'file:///ws/a/one.def': [{ id: 'w', kind: 'wave', name: 'Adder' }, { id: 'l', kind: 'late', name: 'Later' }, { id: 'o', kind: 'own', name: 'Mine' }]
+            }, {
+                kinds: [{ id: 'wave', label: 'Waves', icon: wave, codicon: 'pulse' }, { id: 'late', label: 'Late', icon: late }, { id: 'own', label: 'Own', icon: mine }]
             });
             const named: vscode.Uri[] = [other];
             const { handle } = register(contributed(), { iconFolders: named } as any);
@@ -2417,7 +2421,9 @@ describe('the icons of the rows', () => {
                 'Waves: files /exts/contributor-1.0.0/resources/wave-light.svg /exts/contributor-1.0.0/resources/wave-dark.svg',
                 'Adder: files /exts/contributor-1.0.0/resources/wave-light.svg /exts/contributor-1.0.0/resources/wave-dark.svg',
                 'Late: codicon symbol-misc',
-                'Later: codicon symbol-misc'
+                'Later: codicon symbol-misc',
+                'Own: files /ext/media/own-light.svg /ext/media/own-dark.svg',
+                'Mine: files /ext/media/own-light.svg /ext/media/own-dark.svg'
             ]);
             handle.dispose();
 

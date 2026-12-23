@@ -218,7 +218,8 @@ encoded twice) is not drawn either.
 A product that passes on the drawing of a kind another installed extension contributes names that extension's folder in
 `iconFolders` (its `extension.extensionUri`), and gives the files as URIs under it; each folder named is held to the same
 rule as the product's own. A product names only folders it vouches for: never a folder of the workspace, and never one it
-took from a file of the workspace. The list is read once, at registration, as the provider's kinds are.
+took from a file of the workspace. The list is read once, at registration, while the provider's kinds are read at each
+draw: a kind whose folder would be named later shows its codicon until the catalog is registered again.
 
 A project is each workspace folder unless the provider finds its own (`findProjects`). A provider that does should name the
 files that mark a project (`watch.projectGlobs`, such as `**/project.toml`): a change of one makes the catalog look for the

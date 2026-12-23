@@ -76,8 +76,10 @@ export interface DefinitionCatalogOptions {
      * rule of the extension's own folder (see {@link DefinitionIconFiles}).
      * Never a folder of the workspace, nor one the product took from a file
      * of the workspace: a folder named here is one the product vouches for.
-     * Read once, at registration, as the provider's kinds are: a product
-     * whose contributors change reloads, or registers again.
+     * Read once, at registration, while the provider's kinds are read at
+     * each draw: a kind whose folder is named later shows its codicon until
+     * the catalog is registered again, so a product whose contributors
+     * change reloads, or registers again.
      */
     iconFolders?: readonly vscode.Uri[];
 }
