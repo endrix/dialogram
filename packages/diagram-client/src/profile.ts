@@ -110,10 +110,43 @@ export function offersRun(): boolean {
     return clientBehavior().runDriver !== false;
 }
 
-/** The run controls the palette header adds, by {@link offersRun}; the eye, unless the product leaves it out. */
+/** A button of the palette's header the product may leave out (`clientBehavior.paletteButtons`). */
+export type StockPaletteButton = keyof NonNullable<DiagramClientBehavior['paletteButtons']>;
+
+const STOCK_PALETTE_BUTTONS = Object.keys({
+    run: true, stop: true, feedback: true, fit: true, export: true, find: true,
+    select: true, eraser: true, marquee: true, validate: true, grid: true, debug: true
+} satisfies Record<StockPaletteButton, true>);
+
+const warnedPaletteButtons = new Set<string>();
+
+/**
+ * Whether the palette's header has one of the platform's buttons: yes, unless
+ * the product leaves it out. A name in the product's choice that is none of
+ * them is ignored, with a warning the first time.
+ */
+export function showsPaletteButton(name: StockPaletteButton, warn: (message: string) => void = message => console.warn(message)): boolean {
+    const said: unknown = clientBehavior().paletteButtons;
+    if (!said || typeof said !== 'object') {
+        return true;
+    }
+    for (const other of Object.keys(said)) {
+        if (!STOCK_PALETTE_BUTTONS.includes(other) && !warnedPaletteButtons.has(other)) {
+            warnedPaletteButtons.add(other);
+            warn(`[dialogram] clientBehavior.paletteButtons ${JSON.stringify(other)} ignored: the palette's header has no such button, but ${STOCK_PALETTE_BUTTONS.join(', ')}`);
+        }
+    }
+    return (said as Record<string, unknown>)[name] !== false;
+}
+
+/** The run controls the palette header adds, by {@link offersRun}, less those the product leaves out. */
 export function runHeaderControls(): { run: boolean; stop: boolean; edgeToggle: boolean } {
     const runs = offersRun();
-    return { run: runs, stop: runs, edgeToggle: runs && clientBehavior().run?.edgeToggle !== false };
+    return {
+        run: runs && showsPaletteButton('run'),
+        stop: runs && showsPaletteButton('stop'),
+        edgeToggle: runs && clientBehavior().run?.edgeToggle !== false
+    };
 }
 
 /** What the Run and Stop icons say: the product's words (`clientBehavior.run`), else the platform's. */

@@ -376,9 +376,9 @@ describe('the palette', () => {
         document.body.appendChild(container);
     });
 
-    function palette(service: ViewOptionsService | undefined, tools: unknown[]): any {
+    function palette(service: ViewOptionsService | undefined, tools: unknown[], Palette: new () => ViewToolPalette = ViewToolPalette): any {
         container.replaceChildren();
-        const made: any = new ViewToolPalette();
+        const made: any = new Palette();
         made.viewOptions = service;
         made.paletteItems = tools;
         made.containerElement = container;
@@ -397,6 +397,33 @@ describe('the palette', () => {
         expect(children[0].textContent).toBe('Add a node');
         expect(children[1].classList.contains('view-options')).toBe(true);
         expect(children[1].querySelectorAll('.view-options-group')).toHaveLength(2);
+    });
+
+    it('folds a group as the product says until the reader folds or opens it, and as it is declared for one that says nothing', () => {
+        class Folding extends ViewToolPalette {
+            folds = true;
+            protected override foldsViewOptions(group: ViewOptionGroup, chosen: boolean | undefined): boolean {
+                return chosen ?? (this.folds && group.id === 'kinds');
+            }
+        }
+        localStorage.clear();
+        const service = new TestService();
+        service.modelRootChanged(rootOf([kinds, { ...detail, collapsed: true }]));
+        const open = (): Array<string | null> => Array.from(body().querySelectorAll('.view-options-header')).map(header => header.getAttribute('aria-expanded'));
+        palette(service, tools);
+        expect(open()).toEqual(['true', 'false']);
+        const made = palette(service, tools, Folding);
+        expect(open()).toEqual(['false', 'true']);
+        made.folds = false;
+        made.drawViewOptions();
+        expect(open()).toEqual(['true', 'true']);
+        // The reader's own word holds, whatever the product says after it.
+        body().querySelector<HTMLElement>('[data-group="kinds"] .view-options-header')!.click();
+        body().querySelector<HTMLElement>('[data-group="kinds"] .view-options-header')!.click();
+        made.folds = true;
+        made.drawViewOptions();
+        expect(open()).toEqual(['true', 'true']);
+        localStorage.clear();
     });
 
     it('redraws them as they change, from a click or the host', () => {

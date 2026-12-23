@@ -7,6 +7,7 @@ import {
 } from '@eclipse-glsp/client';
 import { EditorContextService } from '@eclipse-glsp/client';
 import { inject, injectable } from 'inversify';
+import { focusInSight } from './in-sight';
 import { offeredMenuItems } from './node-actions';
 import { PostEditSelectionService } from './post-edit-selection-service';
 
@@ -153,7 +154,7 @@ export class WorkflowContextMenuService implements IContextMenuService {
         listen(window, 'blur', onBlur, {});
 
         // Focus so Escape works reliably.
-        div.focus();
+        div.focus({ preventScroll: true });
     }
 
     /** One menu: the items of a level, a separator before each group. */
@@ -266,7 +267,7 @@ export class WorkflowContextMenuService implements IContextMenuService {
             owner.classList.add('open');
         }
         if (focus) {
-            this.menus[depth]?.querySelector<HTMLButtonElement>('button')?.focus();
+            this.menus[depth]?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
         }
     }
 
@@ -279,12 +280,12 @@ export class WorkflowContextMenuService implements IContextMenuService {
             const step = event.key === 'ArrowDown' ? 1 : -1;
             // Nothing of this menu focused yet: down is the first item, up the last.
             const next = at < 0 ? (step > 0 ? 0 : buttons.length - 1) : (at + step + buttons.length) % buttons.length;
-            buttons[next]?.focus();
+            focusInSight(buttons[next]);
         } else if (event.key === 'ArrowLeft' && depth > 0) {
             event.preventDefault();
             const owner = this.owners[depth];
             this.closeFrom(depth);
-            owner?.focus();
+            owner?.focus({ preventScroll: true });
         }
     }
 
@@ -321,7 +322,7 @@ export class WorkflowContextMenuService implements IContextMenuService {
         this.menus.length = Math.min(this.menus.length, depth);
         this.owners.length = Math.min(this.owners.length, depth);
         if (refocus?.isConnected) {
-            refocus.focus();
+            refocus.focus({ preventScroll: true });
         }
     }
 

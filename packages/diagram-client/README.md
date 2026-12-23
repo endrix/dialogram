@@ -324,6 +324,79 @@ Openers are asked in the order their ids were first bound, and the first
 that answers wins; a later binding for an id replaces the earlier one. The
 stock bundle binds none.
 
+**The palette.** Its body holds the tools and the view options, its header a
+row of buttons. To add to either, extend `ViewToolPalette` and rebind
+`ToolPalette` to it:
+
+```ts
+import { ToolPalette } from '@eclipse-glsp/client';
+import { ContainerModule, injectable } from 'inversify';
+import { ViewToolPalette, type PaletteButton } from '@dialogram/diagram-client';
+import { editor } from './my-editor'; // your own code
+
+@injectable()
+class MyPalette extends ViewToolPalette {
+    protected override headerButtons(): readonly PaletteButton[] {
+        return [
+            { id: 'undo', icon: 'discard', title: 'Undo (Ctrl+Z)', cluster: 'history', enabled: editor.canUndo, press: () => editor.undo() },
+            { id: 'rotate', icon: 'refresh', title: 'Rotate', cluster: 'edit', enabled: editor.picked > 0, press: () => editor.rotate() },
+            { id: 'snap', icon: 'magnet', title: 'Snap to the grid', cluster: 'edit', pressed: editor.snaps, press: () => editor.turnSnap() }
+        ];
+    }
+    protected override opensPalette(chosen: boolean | undefined): boolean {
+        return chosen ?? editor.canEdit;
+    }
+}
+
+export const myFeaturesModule = new ContainerModule((bind, unbind, isBound, rebind) => {
+    rebind(ToolPalette).to(MyPalette).inSingletonScope();
+});
+```
+
+- `headerButtons()` names your buttons: a codicon, the words of the tooltip,
+  which a screen reader says too, whether it can act now (`enabled`) and is
+  pressed (`pressed`), and what it does. They look as the platform's do, and
+  the Tab key goes through the row in its order. One that is not `enabled` is
+  drawn dim, is said to be disabled, does nothing, and keeps the keyboard.
+- `cluster` says where a button stands. The platform's clusters are `run`
+  (Run and Stop), `edges` (the eye, the feedback highlight), `view` (Fit, the
+  export) and `tools` (find, Select and GLSP's others), in that order, a line
+  between two; yours comes after what is there. Any other word is a cluster
+  of your own, between `edges` and `view`, in the order you name them.
+- Call `headerButtonsChanged()` when what a button can do has changed, or
+  which there are. They are asked for again and changed where they stand: the
+  header is not made anew, and a button that is still there keeps the focus.
+- The header is one row, and the palette as wide as it. Where the pane, or a
+  width your stylesheet gives the palette, has not the room, the row goes on
+  in a second one: no button is cut off or put in a menu.
+- `clientBehavior.paletteButtons` leaves out what your product does without,
+  each by its name: `{ select: false, eraser: false, marquee: false,
+  validate: false, grid: false, feedback: false, find: false }`, and `run`,
+  `stop`, `fit`, `export` and `debug` (the eye is `run.edgeToggle`). What is
+  left out is not made, so nothing of it is left to the Tab key. No key of
+  the platform's opens find: without its loupe there is no way to it but one
+  of yours that calls `this.find().toggle()`.
+- `opensPalette(chosen)` says whether the palette opens with the diagram.
+  `chosen` is how the reader last left it, `undefined` while they never
+  opened or minimized it; without the override the palette is minimized until
+  they do. It is asked before the palette is first seen. When you learn only
+  from the model whether the diagram can be edited, call `openingChanged()`
+  then, and it is asked again.
+- `openPalette(open)` opens or minimizes it, `isPaletteOpen()` says which it
+  is, and `paletteTurned(open)` hears the reader's own turn of its button.
+  The reader's choice, which the next diagram opens with, stays as it was;
+  with `{ keep: true }` the call is their choice, for a key of yours that
+  they pressed.
+- `foldsViewOptions(group, chosen)` says the same of a group of the view
+  options, which is otherwise folded as it is declared (`collapsed`). Call
+  `drawViewOptions()` when the answer changes.
+- `drawOwnContent(body)` draws what you have of your own in the body, between
+  the tools and the view options.
+
+With a stylesheet of your own in place of `diagram-client.css`, import
+`palette-buttons.css` beside `view-options.css`: it draws your buttons and
+the one that opens the palette.
+
 **A view's own facts.** The facts a producer states for the view itself
 (`graph.meta.facts`, `[{ label, value, markdown? }]`, on the root as
 `wf:facts`) are drawn in the panel with the view's name: after a double
@@ -654,7 +727,7 @@ What a reader may show and hide is declared by the profile or the model
 source (`DiagramProfile.viewOptions`, `GraphDocument.viewOptions`) and drawn
 by the platform under the palette's tools. The palette opens minimized until
 the reader opens it, and then as the reader last left it, in any diagram of
-the product. A renderer of your own follows it
+the product, unless the product's palette says otherwise (§4). A renderer of your own follows it
 in the webview, with no round trip, by handling the action the platform
 dispatches each time what is checked changes (the first model that has the
 groups, a reader's click, a change the host made):

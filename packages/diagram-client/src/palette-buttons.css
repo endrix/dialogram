@@ -1,0 +1,71 @@
+/**
+ * The button that opens and minimizes the palette, and a product's own
+ * buttons in the palette's header (palette-buttons.ts). Its own stylesheet,
+ * as the view options and find have, so a product with a stylesheet of its
+ * own can import it alone:
+ * `import '@dialogram/diagram-client/palette-buttons.css'`.
+ * @imported by diagram-client.css, so the stock webview bundle has it.
+ */
+
+/* GLSP draws it in one dark grey, which a dark theme hides. */
+.minimize-palette-button {
+    border-radius: 3px;
+    color: var(--vscode-icon-foreground, var(--vscode-foreground, #cccccc));
+    cursor: pointer;
+}
+
+.minimize-palette-button:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder, #007fd4);
+    outline-offset: 2px;
+}
+
+/* Over a surface's drawing it has the ground the palette's header has there. */
+body.dialogram-has-surface .minimize-palette-button {
+    background-color: color-mix(in srgb, var(--vscode-editorWidget-background, #252526) 92%, transparent);
+}
+
+/* Minimized, the palette is no height and all still there: hidden too, so
+   that the Tab key does not go through buttons nobody sees. It is hidden once
+   it has slid shut, as GLSP slides it. */
+.tool-palette:where([style*='max-height: 0px']) {
+    visibility: hidden;
+    transition: max-height 0.2s ease-out, visibility 0s 0.2s;
+}
+
+/* A button of a product's: its icon is drawn by the rules of the header's own,
+   and the button is as large as it, with the room GLSP leaves after an icon
+   (0.15em of its 16px) outside. */
+.tool-palette .palette-header-button {
+    display: inline-flex;
+    margin: 0 2.4px 0 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+}
+
+.tool-palette .palette-header-button > i {
+    margin-right: 0;
+}
+
+.tool-palette .palette-header-button:focus-visible {
+    outline: none;
+}
+
+.tool-palette .palette-header-button:focus-visible > i {
+    outline: 1px solid var(--vscode-focusBorder, #007fd4);
+    outline-offset: -1px;
+}
+
+/* It can do nothing now: dim, and no answer to the pointer but its tooltip. */
+.tool-palette .palette-header-button[aria-disabled='true'] > i {
+    opacity: 0.4;
+    pointer-events: none;
+}
+
+/* One row; where the palette has not the width for it, the rest of the row
+   goes on under it, and no button is cut off. */
+.tool-palette .header-tools:has(> .palette-header-button) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+}

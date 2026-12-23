@@ -561,6 +561,45 @@ platform API version.
   it fails. The
   diagram server looks for libavoid in the assets' `dist/libavoid` first
   (`useLibavoidFrom`), then beside its bundle as before.
+- **The palette's header and its opening are the product's to say.** For a
+  product whose palette extends `ViewToolPalette` (README of the client, "The
+  palette"). One that asks for none of it has the header, the first state and
+  the folds it had; what moves for every product is under the last two points.
+  - Buttons of the product's own in the header (`headerButtons`, each a
+    `PaletteButton`: a codicon, its words, whether it can act and is pressed,
+    its cluster, what it does), in the platform's order and with its lines.
+    `headerButtonsChanged` has them changed where they stand, with the focus
+    kept. A disabled one is dim, said to be disabled, and does nothing. A row
+    with buttons of a product's goes on in a second one where the palette has
+    not the width.
+  - Buttons of the header a product does without
+    (`clientBehavior.paletteButtons`, each `false`: `select`, `eraser`,
+    `marquee`, `validate`, `grid`, `debug`, `find`, `feedback`, `fit`,
+    `export`, `run`, `stop`). They are not made. A name the header does not
+    have is warned about. The highlight that `feedback` hid is then shown.
+  - The palette opened, minimized and asked about by the product
+    (`openPalette`, `isPaletteOpen`, `paletteTurned`), without the reader's
+    own choice changed unless `keep` says it is theirs; and how it opens while
+    the reader has not chosen (`opensPalette`), also said late
+    (`openingChanged`). The groups of the view options the same
+    (`foldsViewOptions`).
+  - A palette that overrides `createHeader`, or calls `drawToggle` by its
+    name after it set the palette's height, works as it did.
+  - Moves for every product: **the palette's button can be seen on a dark
+    theme and used from the keyboard.** It has the colour of the theme's icons
+    (`icon.foreground`), where GLSP draws one dark grey, and the ground of the
+    header over a surface. It is a button to a screen reader, named and with
+    `aria-expanded`, reached by the Tab key before the header's own and turned
+    by Enter, Space or a press anywhere on it, and it keeps the focus. While
+    the palette is minimized the Tab key no longer goes through what is in it.
+    The rules are in `palette-buttons.css`, which `diagram-client.css`
+    imports.
+  - Moves for every product: **the client scrolls its own lists alone.** The
+    property panel brought the port picked into sight with `scrollIntoView`,
+    which goes on to the frames around the webview: VS Code's holder of it
+    moved by a few pixels, and the whole page stood higher until the next
+    press. The panel, the context menu and find now scroll their own list, and
+    no `focus()` of the client scrolls the page.
 
 ### Changed
 

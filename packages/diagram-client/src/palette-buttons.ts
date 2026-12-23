@@ -1,0 +1,234 @@
+/**
+ * The buttons of the palette's header: a product's own beside the platform's,
+ * and the order all of them stand in.
+ *
+ * The header is one row of clusters with a line between two: `run` (Run and
+ * Stop), `edges` (the eye and the feedback highlight), `view` (Fit and the
+ * export) and `tools` (find, then GLSP's own: Select, the eraser, the box,
+ * the check, the grid). A product's palette names buttons of its own
+ * (`ViewToolPalette.headerButtons`). Each stands in one of those clusters,
+ * after the platform's, or in a cluster of the product's, which stands before
+ * `view`. They look as the platform's do, and stay one row; a header with
+ * buttons of a product's goes on in a second row where the palette has not
+ * the width, so that none is cut off.
+ *
+ * What the platform makes and a product does without is left out here too
+ * (`clientBehavior.paletteButtons`). The header's own controls are added in
+ * `tool-palette-header-controls.ts`.
+ */
+import { lastPerKey } from './contributions';
+import { showsPaletteButton, type StockPaletteButton } from './profile';
+
+/** A cluster of the platform's, in the order they stand in the header. */
+export type PaletteCluster = 'run' | 'edges' | 'view' | 'tools';
+
+/** A button of a product's own in the palette's header. */
+export interface PaletteButton {
+    /** Its own name: how it is known again when the buttons are asked for once more. */
+    readonly id: string;
+    /** A codicon, without the `codicon-` prefix, or an icon of `clientBehavior.paletteIcons`. */
+    readonly icon: string;
+    /** Its tooltip and its accessible name, as plain text. */
+    readonly title: string;
+    /** `false` while it can do nothing: drawn dim, said as disabled, and a press does nothing. It keeps its place and the keyboard. */
+    readonly enabled?: boolean;
+    /** Whether it is pressed, for one that is on or off; left out for one that is neither. */
+    readonly pressed?: boolean;
+    /** The cluster it stands in: one of the platform's ({@link PaletteCluster}), or any other word for one of the product's own; those that name none are one. */
+    readonly cluster?: PaletteCluster | (string & {});
+    /** Pressed, by the pointer or the keyboard. */
+    press(): void;
+}
+
+/** The class of a product's own button. */
+export const PALETTE_BUTTON_CLASS = 'palette-header-button';
+const SEPARATOR_CLASS = 'workflow-header-separator';
+/** The cluster of a button that names none. */
+const OWN_CLUSTER = 'own';
+/** Where a cluster stands; a product's own have the place between `edges` and `view`. */
+const OWN_PLACE = 2;
+const CLUSTER_PLACES: ReadonlyMap<string, number> = new Map<PaletteCluster, number>([['run', 0], ['edges', 1], ['view', 3], ['tools', 4]]);
+
+/** GLSP's buttons by the icon each is made with (its `ToolPalette.createHeaderTools`). */
+export const GLSP_HEADER_ICONS: ReadonlyArray<readonly [StockPaletteButton, string]> = [
+    ['select', 'inspect'],
+    ['eraser', 'eraser'],
+    ['marquee', 'screen-full'],
+    ['validate', 'pass'],
+    ['fit', 'screen-normal'],
+    ['grid', 'symbol-numeric'],
+    ['debug', 'debug'],
+    ['find', 'search']
+];
+
+/** What each product's button was last said to be: its press is the last one's. */
+const said = new WeakMap<Element, PaletteButton>();
+/** The product's buttons a header was last put in order with, and their clusters. */
+const ordered = new WeakMap<Element, string>();
+
+/** GLSP's buttons the product does without, taken out of a header just made. */
+export function leaveOutGlspButtons(headerTools: HTMLElement): void {
+    for (const [name, codicon] of GLSP_HEADER_ICONS) {
+        if (!showsPaletteButton(name)) {
+            headerTools.querySelector(`:scope > i.codicon-${codicon}`)?.remove();
+        }
+    }
+}
+
+/**
+ * The product's buttons as they are now, in a header there is: one known by
+ * its id is changed where it stands, so that it keeps the focus. The row is
+ * put in order again only when a button came, went or moved, and the focus
+ * is given back.
+ */
+export function showPaletteButtons(headerTools: HTMLElement, buttons: readonly PaletteButton[]): void {
+    const shown = ownButtons(headerTools);
+    const wanted = lastPerKey(buttons, button => button.id).map(button => {
+        const element = shown.find(one => one.dataset.button === button.id) ?? createButton(button.id);
+        say(element, button);
+        return element;
+    });
+    const order = JSON.stringify(wanted.map(element => [element.dataset.button, element.dataset.cluster]));
+    if (order === (ordered.get(headerTools) ?? '[]')) {
+        return;
+    }
+    ordered.set(headerTools, order);
+    const focused = document.activeElement as HTMLElement | null;
+    for (const element of shown.filter(one => !wanted.includes(one))) {
+        element.remove();
+    }
+    headerTools.append(...wanted);
+    orderHeaderTools(headerTools);
+    if (focused && focused !== document.activeElement && headerTools.contains(focused)) {
+        focused.focus({ preventScroll: true });
+    }
+}
+
+function ownButtons(headerTools: HTMLElement): HTMLElement[] {
+    return Array.from(headerTools.querySelectorAll<HTMLElement>(`:scope > .${PALETTE_BUTTON_CLASS}`));
+}
+
+/** The icon inside is what the header's rules draw, as they draw the platform's own. */
+function createButton(id: string): HTMLElement {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.classList.add(PALETTE_BUTTON_CLASS);
+    button.dataset.button = id;
+    // As the platform's icons beside it: Tab goes through the row in its order.
+    button.tabIndex = 1;
+    const icon = document.createElement('i');
+    icon.setAttribute('aria-hidden', 'true');
+    button.appendChild(icon);
+    button.addEventListener('click', () => {
+        const now = said.get(button);
+        if (now && now.enabled !== false) {
+            now.press();
+        }
+    });
+    return button;
+}
+
+function say(element: HTMLElement, button: PaletteButton): void {
+    said.set(element, button);
+    element.dataset.cluster = button.cluster || OWN_CLUSTER;
+    element.title = button.title;
+    element.setAttribute('aria-label', button.title);
+    // Not the `disabled` attribute: a button that has it loses the focus,
+    // and the last undo would take the keyboard out of the row.
+    element.setAttribute('aria-disabled', String(button.enabled === false));
+    if (button.pressed === undefined) {
+        element.removeAttribute('aria-pressed');
+    } else {
+        element.setAttribute('aria-pressed', String(button.pressed));
+    }
+    element.firstElementChild!.className = `codicon codicon-${button.icon}${button.pressed ? ' clicked' : ''}`;
+}
+
+function hasCodicon(icon: HTMLElement, id: string): boolean {
+    return icon.classList.contains(`codicon-${id}`);
+}
+
+/** The cluster of one of the platform's buttons, and its place there. */
+function classifyHeaderTool(icon: HTMLElement, index: number): { order: number; cluster: PaletteCluster } {
+    if (icon.classList.contains('cal-run-workflow') || hasCodicon(icon, 'play')) {
+        return { order: 10, cluster: 'run' };
+    }
+    if (icon.classList.contains('cal-stop-workflow') || hasCodicon(icon, 'debug-stop')) {
+        return { order: 11, cluster: 'run' };
+    }
+    if (icon.classList.contains('cal-toggle-queues') || hasCodicon(icon, 'eye') || hasCodicon(icon, 'eye-closed')) {
+        return { order: 20, cluster: 'edges' };
+    }
+    if (icon.classList.contains('cal-toggle-feedback-edges')) {
+        return { order: 21, cluster: 'edges' };
+    }
+
+    // Layout/viewport cluster.
+    if (hasCodicon(icon, 'screen-normal')) {
+        return { order: 30, cluster: 'view' };
+    }
+    if (icon.classList.contains('cal-export-svg')) {
+        return { order: 31, cluster: 'view' };
+    }
+    if (hasCodicon(icon, 'symbol-property')) {
+        return { order: 31, cluster: 'view' };
+    }
+    if (hasCodicon(icon, 'target')) {
+        return { order: 32, cluster: 'view' };
+    }
+    if (hasCodicon(icon, 'split-horizontal')) {
+        return { order: 33, cluster: 'view' };
+    }
+    if (hasCodicon(icon, 'grid')) {
+        return { order: 34, cluster: 'view' };
+    }
+
+    if (hasCodicon(icon, 'search')) {
+        return { order: 40, cluster: 'tools' };
+    }
+
+    return { order: 900 + index, cluster: 'tools' };
+}
+
+function createHeaderSeparator(): HTMLElement {
+    const separator = document.createElement('span');
+    separator.classList.add(SEPARATOR_CLASS);
+    separator.setAttribute('aria-hidden', 'true');
+    return separator;
+}
+
+/** The header's buttons in their order, a line between two clusters; what is no button of either comes last, as it stood. */
+export function orderHeaderTools(headerTools: HTMLElement): void {
+    const children = (Array.from(headerTools.children) as HTMLElement[]).filter(child => !child.classList.contains(SEPARATOR_CLASS));
+    const icons = children.filter(child => child.tagName.toLowerCase() === 'i');
+    const own = ownButtons(headerTools);
+    const others = children.filter(child => !icons.includes(child) && !own.includes(child));
+    if (icons.length === 0 && own.length === 0) {
+        return;
+    }
+
+    // The product's own clusters, in the order it first names them.
+    const ownClusters = [...new Set(own.map(button => button.dataset.cluster!))].filter(cluster => !CLUSTER_PLACES.has(cluster));
+    const tools = [
+        ...icons.map((element, index) => ({ element, ...classifyHeaderTool(element, index) as { order: number; cluster: string } })),
+        // After the platform's in a cluster of the platform's.
+        ...own.map((element, index) => ({ element, order: 10000 + index, cluster: element.dataset.cluster! }))
+    ].map(tool => ({
+        ...tool,
+        place: CLUSTER_PLACES.get(tool.cluster) ?? OWN_PLACE,
+        among: ownClusters.indexOf(tool.cluster)
+    })).sort((a, b) => a.place - b.place || a.among - b.among || a.order - b.order);
+
+    for (const separator of Array.from(headerTools.querySelectorAll(`:scope > .${SEPARATOR_CLASS}`))) {
+        separator.remove();
+    }
+    let previous: string | undefined;
+    for (const { element, cluster } of tools) {
+        if (previous !== undefined && previous !== cluster) {
+            headerTools.appendChild(createHeaderSeparator());
+        }
+        headerTools.appendChild(element);
+        previous = cluster;
+    }
+    headerTools.append(...others);
+}
