@@ -14,6 +14,7 @@ import { canOpen, openNodes, openScopeId, startsOpen } from './open-nodes';
 import { compressAutomaton, type OpenRuns } from './automaton-compress';
 import { listColumns, listRowOf, type ListColumns, type ListMember } from './list-rows';
 import { picturePlanOf, pictureRoomOf, typedForPicture, type PictureOptions } from './node-pictures';
+import { takesPictureRoom } from '@dialogram/shared';
 
 /** What an openable node's header toggle takes from its start: its ring and a gap. */
 const OPEN_TOGGLE_ROOM_PX = 20;
@@ -720,7 +721,17 @@ export class GraphGModelSource {
                 && !(maxPorts === 0 && listColumnsOf.has(node.scope))
                 ? picturePlanOf(node, pictures)
                 : undefined;
-            const picture = picturePlan && (picturePlan.path !== undefined || typedForPicture(node, picturePlan.portTypes, id => feedingTypes.get(id) ?? []))
+            // A file it names: a room only for a picture or a video. Its
+            // inputs: a room when their types say a picture, or once one has
+            // reached them in this session; until then, a candidate the
+            // storage looks at after the run's overlay.
+            const roomed = picturePlan === undefined ? false
+                : picturePlan.path !== undefined ? takesPictureRoom(picturePlan.path, pictures!.facts?.get(picturePlan.path))
+                    : typedForPicture(node, picturePlan.portTypes, id => feedingTypes.get(id) ?? []) || (picturePlan.grows === true && pictures!.grown?.has(node.id) === true);
+            if (picturePlan && !roomed && picturePlan.grows && picturePlan.inputs && picturePlan.inputs.length > 0) {
+                pictures!.candidates?.set(stableNodeId, { key: node.id, inputs: picturePlan.inputs });
+            }
+            const picture = picturePlan && roomed
                 ? pictureRoomOf(
                     picturePlan,
                     portless || maxPorts === 0 ? headerH + areaPad : requiredHeight,

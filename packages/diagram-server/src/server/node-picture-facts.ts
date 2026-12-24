@@ -88,7 +88,7 @@ export async function pictureFactsOf(
     }
     const at = { path: file, mtimeMs: stat.mtimeMs, bytes: stat.size };
     if (!stat.isFile()) {
-        return { state: 'unsupported', ...at };
+        return { state: 'unsupported', ...at, notAFile: true };
     }
     if (stat.size > NodePictureRule.MAX_BYTES) {
         return { state: 'too-large', ...at };
@@ -128,13 +128,25 @@ export async function pictureSizesOf(
     io: PictureFileSystem = nodeFileSystem
 ): Promise<Map<string, { width: number; height: number }>> {
     const sizes = new Map<string, { width: number; height: number }>();
-    await Promise.all(files.map(async file => {
-        const facts = await pictureFactsOf(file, io, base);
+    for (const [file, facts] of await pictureFactsOfAll(files, base, io)) {
         if (facts.width && facts.height) {
             sizes.set(file, { width: facts.width, height: facts.height });
         }
-    }));
+    }
     return sizes;
+}
+
+/** What is at each of `files`, by path: for the room of each node that names one, and its size. */
+export async function pictureFactsOfAll(
+    files: readonly string[],
+    base: string | undefined,
+    io: PictureFileSystem = nodeFileSystem
+): Promise<Map<string, NodePictureFacts>> {
+    const all = new Map<string, NodePictureFacts>();
+    await Promise.all(files.map(async file => {
+        all.set(file, await pictureFactsOf(file, io, base));
+    }));
+    return all;
 }
 
 type Element = {
@@ -164,20 +176,13 @@ function tokenPath(token: unknown, base: string | undefined): string | undefined
     return base ? path.resolve(base, trimmed) : undefined;
 }
 
-/**
- * Say, on every node of `root` that keeps a room for a picture, what its
- * picture is now (`wf:picture`): the file it names, or the token the run left
- * on an edge into its ports (`cal:viewerLastToken`, which the run's overlay
- * put there at the step shown; `applyViewerOverlayToEdges`). Nothing else of
- * the model changes: not a size, not a place. Returns the files found to be
- * pictures a node draws.
- */
-export async function applyNodePictures(root: Element, base: string | undefined, io: PictureFileSystem = nodeFileSystem): Promise<string[]> {
-    const nodes: Element[] = [];
+/** The nodes of `root` by id, and the token the run left on the edge into each port (`cal:viewerLastToken`). */
+function walk(root: Element): { byId: Map<string, Element>; tokenInto: Map<string, unknown> } {
+    const byId = new Map<string, Element>();
     const tokenInto = new Map<string, unknown>();
     const visit = (element: Element): void => {
-        if (element.args?.[WorkflowDiagramMetadata.PICTURE_ROOM]) {
-            nodes.push(element);
+        if (typeof element.id === 'string') {
+            byId.set(element.id, element);
         }
         if (typeof element.targetId === 'string' && element.args && WorkflowDiagramMetadata.VIEWER_LAST_TOKEN in element.args) {
             if (!tokenInto.has(element.targetId)) {
@@ -189,21 +194,71 @@ export async function applyNodePictures(root: Element, base: string | undefined,
         }
     };
     visit(root);
+    return { byId, tokenInto };
+}
+
+/** The file named by the token on the first of `inputs` (port names, in order) that holds one. */
+function tokenFileInto(node: Element, inputs: readonly string[], tokenInto: Map<string, unknown>, base: string | undefined): string | undefined {
+    const ports = (node.children ?? []).filter(child => typeof child.args?.[WorkflowDiagramMetadata.PORT_NAME] === 'string');
+    for (const name of inputs) {
+        const port = ports.find(candidate => candidate.args![WorkflowDiagramMetadata.PORT_NAME] === name
+            && candidate.args![WorkflowDiagramMetadata.PORT_DIRECTION] !== 'output');
+        const found = port?.id !== undefined ? tokenPath(tokenInto.get(port.id), base) : undefined;
+        if (found) {
+            return found;
+        }
+    }
+    return undefined;
+}
+
+/**
+ * Of the nodes that take a room only once a picture reaches them
+ * (`candidates`: model node id to the key the storage keeps it under and its
+ * input ports), the keys of those whose inputs hold a token that names a
+ * picture or a video now, by the file's bytes.
+ */
+export async function picturesArrived(
+    root: Element,
+    candidates: ReadonlyMap<string, { key: string; inputs: readonly string[] }>,
+    base: string | undefined,
+    io: PictureFileSystem = nodeFileSystem
+): Promise<string[]> {
+    if (candidates.size === 0) {
+        return [];
+    }
+    const { byId, tokenInto } = walk(root);
+    const arrived: string[] = [];
+    await Promise.all([...candidates].map(async ([id, candidate]) => {
+        const node = byId.get(id);
+        const file = node ? tokenFileInto(node, candidate.inputs, tokenInto, base) : undefined;
+        if (!file) {
+            return;
+        }
+        const facts = await pictureFactsOf(file, io, base);
+        if (facts.state === 'image' || facts.state === 'animated' || facts.state === 'video' || (facts.state === 'too-large' && facts.width)) {
+            arrived.push(candidate.key);
+        }
+    }));
+    return arrived;
+}
+
+/**
+ * Say, on every node of `root` that keeps a room for a picture, what its
+ * picture is now (`wf:picture`): the file it names, or the token the run left
+ * on an edge into its ports (`cal:viewerLastToken`, which the run's overlay
+ * put there at the step shown; `applyViewerOverlayToEdges`). Nothing else of
+ * the model changes: not a size, not a place. Returns the files found to be
+ * pictures a node draws.
+ */
+export async function applyNodePictures(root: Element, base: string | undefined, io: PictureFileSystem = nodeFileSystem): Promise<string[]> {
+    const { byId, tokenInto } = walk(root);
+    const nodes = [...byId.values()].filter(element => element.args?.[WorkflowDiagramMetadata.PICTURE_ROOM]);
     const shown = new Set<string>();
     await Promise.all(nodes.map(async node => {
         const room = node.args![WorkflowDiagramMetadata.PICTURE_ROOM] as NodePictureRoom;
         let file = room.path;
         if (!file && Array.isArray(room.inputs)) {
-            const ports = (node.children ?? []).filter(child => typeof child.args?.[WorkflowDiagramMetadata.PORT_NAME] === 'string');
-            for (const name of room.inputs) {
-                const port = ports.find(candidate => candidate.args![WorkflowDiagramMetadata.PORT_NAME] === name
-                    && candidate.args![WorkflowDiagramMetadata.PORT_DIRECTION] !== 'output');
-                const found = port?.id !== undefined ? tokenPath(tokenInto.get(port.id), base) : undefined;
-                if (found) {
-                    file = found;
-                    break;
-                }
-            }
+            file = tokenFileInto(node, room.inputs, tokenInto, base);
         }
         const facts: NodePictureFacts = file ? await pictureFactsOf(file, io, base) : { state: 'none' };
         node.args![WorkflowDiagramMetadata.PICTURE] = facts as any;

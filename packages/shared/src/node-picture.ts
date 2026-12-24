@@ -36,17 +36,30 @@ export interface NodePictureSpec {
     from: 'argument' | 'inputs';
     /**
      * With `argument`: the definition annotation argument whose value is the
-     * file's path, as a string literal or bare. A relative path is relative
-     * to the folder of the file the diagram shows.
+     * file's path, as a string literal or bare. A relative path is read from
+     * the folder {@link NodePictureBase} gives, by default the folder of the
+     * file the diagram shows. The node takes a room only when that path is a
+     * picture or a video: by its bytes when the file is there, by its
+     * extension ({@link PICTURE_EXTENSIONS}, {@link VIDEO_EXTENSIONS}) when
+     * it is not yet. A folder, a URL, a file of other bytes, or a missing
+     * file of another extension leave the node as it is without pictures.
      */
     argument?: { annotation: string; name: string };
     /**
-     * With `inputs`: the node shows a picture only when the type of one of
-     * its input ports, or of the output port wired to it, contains one of
-     * these strings, as its producer wrote it (`.png`). Absent: every node of
-     * the family does.
+     * With `inputs`: the node keeps a room from the first drawing when the
+     * type of one of its input ports, or of the output port wired to it,
+     * contains one of these strings, as its producer wrote it (`.png`).
+     * Absent or matching none: see {@link growOnFirstPicture}.
      */
     portTypes?: string[];
+    /**
+     * With `inputs`, for a node none of whose port types says a picture: it
+     * is drawn as a normal node until a token on its inputs names a picture
+     * (by the file's bytes) at the run or step shown, and then takes its
+     * room, which it keeps for as long as the editor is open. `false`: such a
+     * node never shows a picture. Default `true`.
+     */
+    growOnFirstPicture?: boolean;
     /**
      * How large the node may grow, in normal node widths, on each side:
      * {@link NodePictureRule.MIN_SCALE} to {@link NodePictureRule.MAX_SCALE},
@@ -117,6 +130,61 @@ export interface NodePictureFacts {
     width?: number;
     height?: number;
     format?: PictureFormat;
+    /** With `unsupported`: the path is there but is not a file (a folder, a device). */
+    notAFile?: true;
+}
+
+/**
+ * The folder a relative picture path is read from, for the file a diagram
+ * shows (`file`, absolute): a path its graph names (`runFolder` absent), or
+ * a token a run left (`runFolder`, the folder the run wrote its record in).
+ * `undefined`, a relative path, or a folder on another machine than `file`
+ * is on: the folder of `file`.
+ */
+export type NodePictureBase = (of: { file: string; runFolder?: string }) => string | undefined | Promise<string | undefined>;
+
+/** The extensions a path that names a picture has, before the file is there to be read. */
+export const PICTURE_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '.webp', '.gif'];
+
+/** The extensions a path that names a video has, before the file is there to be read. */
+export const VIDEO_EXTENSIONS: readonly string[] = ['.mp4', '.m4v', '.mov', '.webm'];
+
+/** Whether a path's extension, compared without case, is one of `extensions`. */
+export function hasExtension(path: string, extensions: readonly string[]): boolean {
+    const lower = path.toLowerCase().replace(/[?#].*$/, '');
+    return extensions.some(extension => lower.endsWith(extension));
+}
+
+/**
+ * Whether a node that names the file at `path` takes a room for it, by what
+ * is known of the file (`facts`, absent before it is looked at): a picture
+ * or a video by its bytes, too large to draw, or missing or not read (a
+ * path to another machine) with a picture's or a video's extension; or there
+ * with a picture's extension and other bytes, to say it is not a picture. A
+ * folder, a URL, a file of other bytes or a missing file of another
+ * extension take none.
+ */
+export function takesPictureRoom(path: string, facts: NodePictureFacts | undefined): boolean {
+    if (isRemotePicturePath(path)) {
+        return false;
+    }
+    const named = hasExtension(path, PICTURE_EXTENSIONS) || hasExtension(path, VIDEO_EXTENSIONS);
+    if (!facts) {
+        return named;
+    }
+    switch (facts.state) {
+        case 'image':
+        case 'animated':
+        case 'video':
+        case 'too-large':
+            return true;
+        case 'missing':
+            return named;
+        case 'unsupported':
+            return !facts.notAFile && (facts.bytes === undefined ? named : hasExtension(path, PICTURE_EXTENSIONS));
+        default:
+            return false;
+    }
 }
 
 /** The four kinds of picture a node draws. SVG is not one: it is a document, opened in an editor. */

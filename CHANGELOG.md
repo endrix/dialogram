@@ -12,14 +12,25 @@ platform API version.
   a picture in their body (`storageOptions.nodePictures`, shared
   `NodePictureSpec`): a file the node's definition names (`from:
   'argument'`), or the file named by the token the last run left on an edge
-  into the node, at the step the stepper shows (`from: 'inputs'`, for the
-  nodes whose input is typed as a picture when `portTypes` is given). A
+  into the node, at the step the stepper shows (`from: 'inputs'`). A
   producer can also ask for one node's picture, or refuse it, in
-  `meta.picture`. Such a node grows to hold the picture, never past `k`
+  `meta.picture`. The families are the client's where the profile gives
+  them, as the node list reads them. A path a definition names takes a room
+  only when it is a picture or a video, by its bytes, or by its extension
+  while the file is missing; a folder, a URL or a file of other bytes leaves
+  the node as it was. A relative path is read from the folder the product
+  gives (`storageOptions.nodePictureBase`, shared `NodePictureBase`, a
+  function of the file shown and, for a run's token, of the run's folder),
+  or from the folder of the file shown; the toolkit's profile gives the run
+  root of the file, and for a token the folder the run ran in as its record
+  says it. A node of an `inputs` family whose port types say no picture is
+  drawn as a normal node until a picture reaches its inputs at the run or
+  step shown, then grows once and keeps its room for as long as the editor
+  is open (`growOnFirstPicture: false` turns that off). Such a node grows to hold the picture, never past `k`
   normal node widths (140 pixels) on either side, `k` 2 by default and 1.5
   to 3 as the product sets it (`scale`, clamped); the picture keeps its
-  aspect and is never scaled up. A node whose picture comes from its inputs
-  keeps a square room of that size from the first drawing, so that it does
+  aspect and is never scaled up. A node whose picture comes from an input
+  typed as a picture keeps a square room of that size from the first drawing, so that it does
   not move during a run. A node whose definition names a file is sized by
   that file at each drawing; while the file is missing it has the square
   room, and it keeps that room for as long as the editor is open, so that a

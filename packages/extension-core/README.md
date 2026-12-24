@@ -267,18 +267,33 @@ const profile: DiagramProfile = {
             { family: 'holder', from: 'argument', argument: { annotation: 'display', name: 'file' } },
             // The file a run hands the node, for a node whose input is typed as a picture; up to 3 normal widths.
             { family: 'display', from: 'inputs', portTypes: ['.png', '.jpg', '.webp', '.gif', '.mp4'], scale: 3 }
-        ]
+        ],
+        // Optional: the folder a relative path is read from (see below).
+        nodePictureBase: ({ file, runFolder }) => runFolder ? folderTheRunRanIn(runFolder) : projectRootOf(file)
     }
 };
 ```
+
+The families are read as the node list reads them: the client's (`clientBehavior.nodeFamilies`) where the profile gives
+them, the storage options' otherwise.
 
 A producer can ask for one node's picture, or refuse it, in the node's `meta.picture` (shared `NodePictureMeta`), which is read
 before the profile's families.
 
 - A node grows to hold its picture, never past `scale` normal node widths (140 pixels) on either side: 2 by default, and a value
   outside 1.5 to 3 is clamped. The picture keeps its aspect and is never scaled up.
-- A node whose picture comes from its inputs keeps a square room of that size from the first drawing: it does not move during a
-  run. A node whose definition names a file is sized by that file at each drawing. While the file is missing it has the square
+- A node whose picture comes from its inputs, and one of whose input ports is typed as a picture (`portTypes`, matched against
+  the port's type or the type of the port that feeds it), keeps a square room of that size from the first drawing: nothing
+  moves during a run.
+- A node of an `inputs` family whose port types say no picture (a port typed `File` alone, or a spec with no `portTypes`) is
+  drawn as a normal node, exactly as without the feature, until a token on its inputs names a picture (by the file's bytes) at
+  the run or step the diagram shows. The diagram is then drawn once more, and the node takes its square room, which it keeps for
+  as long as the editor is open, at a later step with no picture too; the next editor of the diagram draws it as a normal node
+  again until a picture reaches it. When it grows, a node whose place is kept (a saved layout, or the layout computed for the
+  diagram's first drawing and saved then) keeps its place and grows over its neighbours until Layout Diagram is run; a diagram
+  whose layout is not kept (`keepLayoutRecord: false`) is laid out again at that drawing, and the nodes around it move. A spec
+  with `growOnFirstPicture: false` never gives such a node a picture.
+- A node whose definition names a file is sized by that file at each drawing. While the file is missing it has the square
   room, and keeps it for as long as the editor is open, so that a run that writes the file moves nothing; the next editor of the
   diagram sizes it by the file. A file that is there and changes its aspect resizes the node at the next drawing, and with a
   saved layout the node then grows over its neighbours.
@@ -296,13 +311,23 @@ before the profile's families.
   of no more than two, and keeps at most 200 copies taking at most 64 MiB.
 - The platform adds a view option, Pictures on nodes, after the profile's own groups. Turned off, the nodes go back to their
   normal size.
-- A path in a definition, or a run's token, that is relative is read from the folder of the file the diagram shows.
+- A path a definition names takes a room only when it is a picture or a video: by the file's bytes when it is there, by its
+  extension when it is missing (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.mp4`, `.m4v`, `.mov`, `.webm`). A folder, a URL, a
+  file of other bytes, or a missing file of another extension leaves the node exactly as without the feature: its size, its
+  family's mark, no frame, nothing published. "Not a picture" is said only for a file whose extension names a picture and whose
+  bytes are none.
+- A relative path is read from the folder `nodePictureBase` gives (shared `NodePictureBase`): called with `{ file }`, the file
+  the diagram shows, for a path the graph names, and with `{ file, runFolder }`, the folder of the run shown, for a run's token.
+  A profile that gives none, or a function that gives nothing, a relative path or a folder on a network share other than the
+  diagram's own, reads it from the folder of the file the diagram shows. The toolkit's profile gives one by default (its README).
 - A node drawn as a symbol, a frame, a state, a row of a list, with ports down its side, or with a summary or a body of its own
   keeps no room for a picture.
 - Limits: a JPEG whose start-of-frame comes after its first megabyte is not drawn. A path that is missing is looked at again at
   each drawing, since a run writes it. A node with two picture inputs shows the picture of the first port, in the order of its
   ports, that holds a token. A token must be a path (or a list whose last item is one): a token that is a JSON object naming a
-  path gives no picture. Hiding the run's queue overlay hides the pictures that come from the run.
+  path gives no picture. Hiding the run's queue overlay hides the pictures that come from the run. A file that does not parse or
+  import gives a partial graph whose nodes carry no families, so its nodes show no pictures. A picture smaller than the room
+  (64 by 64 pixels, say) is shown at its own size in the middle of the room, since a picture is never scaled up.
 
 ## What to mind
 

@@ -109,7 +109,10 @@ run's overlay, the storage reads what is at each picture's path (`wf:picture`: i
 never its whole) and tells the host which files the model shows, through the sink `createWorkflowServerModules({ nodePictures })`
 is given: the host hands the webview those files and no other. The facts of a file are kept while its modification time and
 size stay the same. Without `nodePictures`, and with the reader's view option off, the transform is given nothing, and the model
-is the same as without the feature.
+is the same as without the feature. A relative path is read from the folder `nodePictureBase` gives (for a run's token, with the
+run's folder), else from the folder of the file shown. A node of an `inputs` family whose port types say no picture is drawn as
+a normal node, and is noted by the transform; when a token on its inputs names a picture, the storage keeps its id for the
+session and asks for the model once more (`refresh-live-overlay-pictures-`), and that drawing gives it its room.
 
 ## The six packages
 

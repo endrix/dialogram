@@ -11,12 +11,13 @@
  * needs no `@dialogram/extension-core` dependency; the shell annotates the
  * result as `DiagramProfile` at the assignment site.
  */
-import type { DiagramClientAssets, DiagramCommandIds, EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, NodePictureSpec, ProductClientBehavior } from '@dialogram/shared';
+import type { DiagramClientAssets, DiagramCommandIds, EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, NodePictureBase, NodePictureSpec, ProductClientBehavior } from '@dialogram/shared';
 import * as vscode from 'vscode';
 import { DEFAULT_EXPORT_OP, invokeSidecarOp } from './sidecar-graph-export.js';
 import { createSourceReferenceContext } from './chat-source-reference.js';
 import { createRegistryChatTools, type RegistryChatTool } from './registry-tools.js';
 import { RESUME_TOOL, RUN_TOOL } from './run-failure.js';
+import { runPictureBase } from './picture-base.js';
 import { getCliInvocation,
     getCliVariables,
     getGraphLoadTimeoutMs,
@@ -339,6 +340,13 @@ export interface SidecarProfileInput {
      * `storageOptions.nodePictures`.
      */
     nodePictures?: NodePictureSpec[];
+    /**
+     * The folder a relative picture path is read from (shared
+     * `NodePictureBase`). Absent, with `nodePictures`: where the CLI works
+     * (`runPictureBase`: the run root of the file for a path the graph
+     * names, the folder the run ran in for a token it left).
+     */
+    nodePictureBase?: NodePictureBase;
     /**
      * The layout the diagrams open with and Layout > Default Layout runs:
      * `untangled` or `free-ports`, two of the Layout submenu's others.
@@ -1027,6 +1035,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             nodeFamilies: input.nodeFamilies,
             nodeList: input.nodeList,
             nodePictures: input.nodePictures,
+            nodePictureBase: input.nodePictureBase ?? ((input.nodePictures?.length ?? 0) > 0 ? runPictureBase : undefined),
             nestedNavigation: input.clientBehavior?.nestedNavigation,
             defaultLayout: input.defaultLayout,
             toggleLayout: input.toggleLayout,

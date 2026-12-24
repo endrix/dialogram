@@ -21,7 +21,9 @@ import {
     pictureNodeSize,
     pictureScale,
     resolveNodeFamily,
+    takesPictureRoom,
     type NodeAnnotationList,
+    type NodePictureFacts,
     type NodeFamilySpec,
     type NodePictureRoom,
     type NodePictureSpec
@@ -33,10 +35,29 @@ export interface PictureOptions {
     specs: readonly NodePictureSpec[];
     /** The product's families, which a spec names. */
     families: readonly NodeFamilySpec[];
-    /** The folder a relative path is relative to: the folder of the file the diagram shows. */
+    /** The folder a relative path is relative to: `NodePictureBase`'s, by default the folder of the file the diagram shows. */
     base?: string;
     /** The sizes of the files the graph names, read before the transform ({@link picturePathsOf}). */
     sizes?: ReadonlyMap<string, { width: number; height: number }>;
+    /**
+     * What is at the files the graph names, read before the transform: a
+     * node takes a room for one only when it is a picture or a video
+     * (`takesPictureRoom`). Absent for a file: by its extension.
+     */
+    facts?: ReadonlyMap<string, NodePictureFacts>;
+    /**
+     * The graph's node ids whose inputs a picture has reached in this
+     * session: an `inputs` node whose port types say no picture takes its
+     * room once it is one of them (`NodePictureSpec.growOnFirstPicture`).
+     */
+    grown?: ReadonlySet<string>;
+    /**
+     * Filled by the transform: the model's nodes that would take a room once
+     * a picture reaches their inputs, by model id, with their graph node id
+     * and their input ports. The storage looks at their tokens after the
+     * run's overlay ({@link PictureOptions.grown}).
+     */
+    candidates?: Map<string, { key: string; inputs: string[] }>;
 }
 
 /** What a node's picture is, before its room is sized. */
@@ -45,8 +66,10 @@ export interface PicturePlan {
     path?: string;
     /** The picture is the run's token on an edge into these ports (names, the preferred first). */
     inputs?: string[];
-    /** Which input port types make an `inputs` node show one; absent, any. */
+    /** Which input port types make an `inputs` node keep a room from the first drawing; absent (a producer's `meta.picture`), any. */
     portTypes?: readonly string[];
+    /** An `inputs` node of the profile's spec whose types say no picture takes its room once one reaches it. */
+    grows?: boolean;
     scale: number;
     aspect?: number;
     alt?: string;
@@ -148,22 +171,24 @@ export function picturePlanOf(node: PlanNode, options: PictureOptions | undefine
         return { path: typeof value === 'string' ? resolvePicturePath(value, options.base) : undefined, scale };
     }
     if (spec.from === 'inputs') {
-        return { inputs: inputNames, portTypes: spec.portTypes, scale };
+        return { inputs: inputNames, portTypes: spec.portTypes ?? [], grows: spec.growOnFirstPicture !== false, scale };
     }
     return undefined;
 }
 
 /**
- * Whether an `inputs` node shows a picture: with `portTypes`, when the type
- * of one of its input ports, or of an output port wired to one, contains one
- * of them. `feeding(portId)` gives the types of the ports wired to an input.
+ * Whether an `inputs` node keeps a room from the first drawing: with
+ * `portTypes`, when the type of one of its input ports, or of an output
+ * port wired to one, contains one of them; an empty list matches nothing;
+ * absent (a producer's `meta.picture`), always. `feeding(portId)` gives the
+ * types of the ports wired to an input.
  */
 export function typedForPicture(
     node: PlanNode,
     portTypes: readonly string[] | undefined,
     feeding: (portId: string) => readonly (string | undefined)[]
 ): boolean {
-    if (!portTypes || portTypes.length === 0) {
+    if (!portTypes) {
         return true;
     }
     const matches = (type: string | undefined): boolean =>

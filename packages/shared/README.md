@@ -67,7 +67,7 @@ Everything is exported from the package root.
 | Read or write an element's type and arguments | `WorkflowDiagramTypes`, `WorkflowDiagramMetadata`, `WorkflowDiagramCss` |
 | Colour the kinds of node of your product | `NodeFamilySpec` |
 | Offer groups that the reader shows and hides | `ViewOptionGroup`, `ViewOptionsChangedAction` |
-| Show a picture in the body of a node, and size the node for it | `NodePictureSpec`, `NodePictureMeta`, `NodePictureRule`, `pictureScale`, `fitPicture`, `pictureNodeSize`, `sniffPicture` |
+| Show a picture in the body of a node, and size the node for it | `NodePictureSpec`, `NodePictureMeta`, `NodePictureBase`, `NodePictureRule`, `pictureScale`, `fitPicture`, `pictureNodeSize`, `sniffPicture`, `takesPictureRoom` |
 | Fill the outline of a hierarchy, and find a way in it | `HierarchyOutlineEntry`, `hierarchyRootAt`, `hierarchyTrailTo` |
 | Adjust the webview client | `ProductClientBehavior` |
 | Name a view of your own server, so that a refresh keeps its viewport | `VIEWPORT_KEY_ARG` |

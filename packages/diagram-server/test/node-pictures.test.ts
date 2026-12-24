@@ -31,7 +31,7 @@ import {
 } from '@dialogram/shared';
 import { GraphGModelSource, type PyGraphDocument } from '../src/model/graph-gmodel-source';
 import { picturePathsOf, picturePlanOf, resolvePicturePath, type PictureOptions } from '../src/model/node-pictures';
-import { __forgetPictureFacts, applyNodePictures, pictureFactsOf, type PictureFileSystem } from '../src/server/node-picture-facts';
+import { __forgetPictureFacts, applyNodePictures, pictureFactsOf, picturesArrived, type PictureFileSystem } from '../src/server/node-picture-facts';
 import { WorkflowSourceModelStorage } from '../src/server/source-model-storage';
 
 const tempDirs: string[] = [];
@@ -605,5 +605,281 @@ describe('a node whose definition names a file that is not there yet', () => {
         // Another editor of the file sizes it by the picture.
         // 1600 by 400 in a room 268 wide: 268 by 67, under the header and the port's row.
         expect(await sizeIn(storageWith(dir, '', SPECS))).toEqual({ width: 280, height: 50 + 67 + 6 + 14 });
+    });
+});
+
+// ── A path that is no picture takes no room ─────────────────────────────────
+
+/** A graph of one node per path, each naming its file in its `display` annotation. */
+function namingDocument(files: string[]): PyGraphDocument {
+    return {
+        version: '1',
+        graph: {
+            id: 'g',
+            nodes: files.map((file, i) => ({
+                id: `n:${i}`, kind: 'task', label: `source${i}`, type: 'Source', scope: 'root',
+                ports: [{ id: `p:${i}:out`, name: 'out', direction: 'out', type: 'File' }],
+                meta: { definitionAnnotations: [{ name: 'holder' }, { name: 'display', arguments: [{ name: 'file', value: JSON.stringify(file) }] }] }
+            })),
+            edges: [],
+            subgraphs: [{ id: 'root', kind: 'workflow' }]
+        }
+    } as unknown as PyGraphDocument;
+}
+
+describe('a node whose definition names a path', () => {
+    it('that is a text, a folder, a URL, or a missing file of another extension: exactly as without pictures, nothing published', async () => {
+        const dir = await tempDir();
+        await fs.writeFile(path.join(dir, 'notes.txt'), 'some text');
+        await fs.writeFile(path.join(dir, 'data'), 'no extension, no picture');
+        await fs.mkdir(path.join(dir, 'inputs'));
+        await fs.mkdir(path.join(dir, 'album.png'));
+        const doc = namingDocument(['notes.txt', 'data', 'inputs', 'album.png', 'https://example.org/a.png', 'later.txt', 'later']);
+        const storage = storageWith(dir, '', SPECS);
+        const pictures = await storage.pictureOptionsOf(doc, path.join(dir, 'flow.src'));
+        const source = new GraphGModelSource({ settingsNamespace: 'x', operationPrefix: 'x', nodeFamilies: FAMILIES });
+        const withPictures = source.transform(doc, { pictures });
+        expect(JSON.stringify(withPictures)).toBe(JSON.stringify(source.transform(doc)));
+        expect(await applyNodePictures(withPictures.graph as any, dir)).toEqual([]);
+    });
+
+    it('that is a picture or a video by its bytes, or a missing file a picture\'s or a video\'s extension names: a room', async () => {
+        const dir = await tempDir();
+        await fs.writeFile(path.join(dir, 'photo'), pngHeader(64, 64));
+        await fs.writeFile(path.join(dir, 'clip.mp4'), MP4);
+        await fs.writeFile(path.join(dir, 'fake.png'), 'text named as a picture');
+        const doc = namingDocument(['photo', 'clip.mp4', 'fake.png', 'later.png', 'later.webm']);
+        const storage = storageWith(dir, '', SPECS);
+        const pictures = await storage.pictureOptionsOf(doc, path.join(dir, 'flow.src'));
+        const model = new GraphGModelSource({ settingsNamespace: 'x', operationPrefix: 'x', nodeFamilies: FAMILIES }).transform(doc, { pictures });
+        const nodes = nodesOf(model.graph);
+        for (let i = 0; i < 5; i++) {
+            expect(nodes.get(`source${i}`).args[WorkflowDiagramMetadata.PICTURE_ROOM], `source${i}`).toBeDefined();
+        }
+        await applyNodePictures(model.graph as any, dir);
+        const states = [0, 1, 2, 3, 4].map(i => (nodes.get(`source${i}`).args[WorkflowDiagramMetadata.PICTURE] as NodePictureFacts).state);
+        // "not a picture" is left only for a path whose extension says a picture and whose bytes do not.
+        expect(states).toEqual(['image', 'video', 'unsupported', 'missing', 'missing']);
+    });
+});
+
+// ── The folder a relative path is read from ─────────────────────────────────
+
+describe('the base of a relative path (NodePictureBase)', () => {
+    async function project(): Promise<{ root: string; flow: string }> {
+        const root = await tempDir();
+        await fs.mkdir(path.join(root, 'src'));
+        await fs.mkdir(path.join(root, 'inputs'));
+        await fs.writeFile(path.join(root, 'inputs', 'photo.png'), pngHeader(800, 600));
+        return { root, flow: path.join(root, 'src', 'flow.src') };
+    }
+
+    it('is the product\'s for a path the graph names: a file under src/ names a picture from the project\'s root', async () => {
+        const { root, flow } = await project();
+        const doc = namingDocument(['inputs/photo.png']);
+        const storage = storageWith(root, '', SPECS);
+        let asked: unknown;
+        storage.storageOptions.nodePictureBase = (of: unknown) => { asked = of; return root; };
+        const pictures = await storage.pictureOptionsOf(doc, flow);
+        expect(asked).toEqual({ file: flow });
+        expect(pictures.base).toBe(root);
+        const model = new GraphGModelSource({ settingsNamespace: 'x', operationPrefix: 'x', nodeFamilies: FAMILIES }).transform(doc, { pictures });
+        expect(await applyNodePictures(model.graph as any, root)).toEqual([path.join(root, 'inputs', 'photo.png')]);
+    });
+
+    it('is the folder of the file shown for a product that names none, or names one that will not do', async () => {
+        const { root, flow } = await project();
+        const doc = namingDocument(['inputs/photo.png']);
+        const storage = storageWith(root, '', SPECS);
+        expect((await storage.pictureOptionsOf(doc, flow)).base).toBe(path.join(root, 'src'));
+        for (const given of [undefined, 'relative/folder', '//evil/share/project', () => { throw new Error('no'); }]) {
+            storage.storageOptions.nodePictureBase = typeof given === 'function' ? given : async () => given;
+            expect((await storage.pictureOptionsOf(doc, flow)).base, String(given)).toBe(path.join(root, 'src'));
+        }
+    });
+
+    it('is the run\'s for a token: a token relative to the folder the run ran in', async () => {
+        const { root, flow } = await project();
+        const runFolder = path.join(root, 'runs', 'r1');
+        await fs.mkdir(runFolder, { recursive: true });
+        const storage = storageWith(runFolder, '', SPECS);
+        storage.storageOptions.nodePictureBase = async (of: { file: string; runFolder?: string }) => (of.runFolder === runFolder ? root : undefined);
+        const runBase = await storage.pictureBaseOf(flow, runFolder);
+        expect(runBase).toBe(root);
+        const { root: model, node } = pictureModel('inputs/photo.png');
+        expect(await applyNodePictures(model as any, runBase)).toEqual([path.join(root, 'inputs', 'photo.png')]);
+        expect((node.args as any)[WorkflowDiagramMetadata.PICTURE].state).toBe('image');
+    });
+});
+
+// ── A viewer whose port types say no picture ────────────────────────────────
+
+/** paint -> shown, every port a plain `File`: nothing in the graph says a picture. */
+function plainDocument(): PyGraphDocument {
+    const doc = documentOf();
+    (doc.graph.nodes[1] as any).ports[1].type = 'File';
+    return doc;
+}
+
+describe('a viewer whose port types say no picture (NodePictureSpec.growOnFirstPicture)', () => {
+    const source = (): GraphGModelSource => new GraphGModelSource({ settingsNamespace: 'x', operationPrefix: 'x', nodeFamilies: FAMILIES });
+    const shownOf = (model: any): any => nodesOf(model.graph).get('shown');
+
+    /** The model with the token `token` on the edge into the viewer, as the run's overlay puts it. */
+    function withToken(model: any, token: string | undefined): any {
+        const shown = shownOf(model);
+        const portIds = new Set((shown.children ?? []).map((child: any) => child.id));
+        const visit = (element: any): void => {
+            if (typeof element.targetId === 'string' && portIds.has(element.targetId)) {
+                element.args = { ...(element.args ?? {}), ...(token ? { [WorkflowDiagramMetadata.VIEWER_LAST_TOKEN]: token } : {}) };
+            }
+            (element.children ?? []).forEach(visit);
+        };
+        visit(model.graph);
+        return model;
+    }
+
+    it('is a normal node before a picture reaches it, the same as without pictures, and a candidate', async () => {
+        const dir = await tempDir();
+        const storage = storageWith(dir, '', SPECS);
+        const pictures = await storage.pictureOptionsOf(plainDocument(), path.join(dir, 'flow.src'));
+        const before = source().transform(plainDocument(), { pictures });
+        expect(JSON.stringify(shownOf(before))).toBe(JSON.stringify(shownOf(source().transform(plainDocument()))));
+        // The report beside it, given an HTML file, is one too: it grows only if a picture reaches it.
+        expect([...pictures.candidates.values()]).toEqual([{ key: 'n:shown', inputs: ['In'] }, { key: 'n:report', inputs: ['In'] }]);
+    });
+
+    it('takes its room at the step its picture arrives, keeps it at a later step with none, and a new session starts without it', async () => {
+        const dir = await tempDir();
+        const file = path.join(dir, 'painted.png');
+        await fs.writeFile(file, pngHeader(1024, 1024));
+        const flow = path.join(dir, 'flow.src');
+        const storage = storageWith(dir, '', SPECS);
+        const dispatched: any[] = [];
+        storage.actionDispatcher = { dispatch: (action: any) => { dispatched.push(action); } };
+
+        // The step before: no token, no room.
+        let pictures = await storage.pictureOptionsOf(plainDocument(), flow);
+        let model = withToken(source().transform(plainDocument(), { pictures }), undefined);
+        expect(await picturesArrived(model.graph, pictures.candidates, dir)).toEqual([]);
+
+        // The step it arrives: the load sees it, and the next drawing has the room.
+        model = withToken(source().transform(plainDocument(), { pictures }), file);
+        expect(await picturesArrived(model.graph, pictures.candidates, dir)).toEqual(['n:shown']);
+        storage.grownRoomsOf(flow).add('n:shown');
+        storage.dispatchPictureRoomRefresh('file:///x', { queueTraceStep: 4 });
+        expect(dispatched[0].requestId).toMatch(/^refresh-live-overlay-pictures-/);
+        expect(dispatched[0].options).toMatchObject({ queueTraceStep: 4, sourceUri: 'file:///x' });
+        pictures = await storage.pictureOptionsOf(plainDocument(), flow);
+        model = withToken(source().transform(plainDocument(), { pictures }), file);
+        const grown = shownOf(model);
+        expect(grown.args[WorkflowDiagramMetadata.PICTURE_ROOM]).toMatchObject({ inputs: ['In'], width: 364, height: 364 });
+        expect(await applyNodePictures(model.graph, dir)).toEqual([file]);
+        expect([...pictures.candidates.values()].map(candidate => candidate.key)).toEqual(['n:report']);
+
+        // A later step with no picture on the edge: the room kept, no picture yet.
+        pictures = await storage.pictureOptionsOf(plainDocument(), flow);
+        model = withToken(source().transform(plainDocument(), { pictures }), undefined);
+        expect(shownOf(model).size).toEqual(grown.size);
+        await applyNodePictures(model.graph, dir);
+        expect(shownOf(model).args[WorkflowDiagramMetadata.PICTURE]).toEqual({ state: 'none' });
+
+        // A new editor: a normal node until a picture reaches it again.
+        const fresh = storageWith(dir, '', SPECS);
+        pictures = await fresh.pictureOptionsOf(plainDocument(), flow);
+        expect(shownOf(source().transform(plainDocument(), { pictures })).args[WorkflowDiagramMetadata.PICTURE_ROOM]).toBeUndefined();
+    });
+
+    it('a token that is no picture does not grow it, and a spec can turn the growing off', async () => {
+        const dir = await tempDir();
+        await fs.writeFile(path.join(dir, 'notes.txt'), 'text');
+        const flow = path.join(dir, 'flow.src');
+        const storage = storageWith(dir, '', SPECS);
+        let pictures = await storage.pictureOptionsOf(plainDocument(), flow);
+        const model = withToken(source().transform(plainDocument(), { pictures }), path.join(dir, 'notes.txt'));
+        expect(await picturesArrived(model.graph, pictures.candidates, dir)).toEqual([]);
+
+        const off = storageWith(dir, '', [SPECS[0], { ...SPECS[1], growOnFirstPicture: false }]);
+        pictures = await off.pictureOptionsOf(plainDocument(), flow);
+        source().transform(plainDocument(), { pictures });
+        expect(pictures.candidates.size).toBe(0);
+        // A spec with no port types grows its nodes the same way.
+        const untyped = storageWith(dir, '', [SPECS[0], { family: 'display', from: 'inputs' }]);
+        pictures = await untyped.pictureOptionsOf(documentOf(), flow);
+        const typedAnyway = source().transform(documentOf(), { pictures });
+        expect(shownOf(typedAnyway).args[WorkflowDiagramMetadata.PICTURE_ROOM]).toBeUndefined();
+        expect(pictures.candidates.size).toBe(2);
+    });
+});
+
+describe('the families the pictures read', () => {
+    it('are the client\'s where the profile gives them, as the node list reads them', async () => {
+        const dir = await tempDir();
+        await fs.writeFile(path.join(dir, 'photo.png'), pngHeader(64, 64));
+        const storage = storageWith(dir, '', SPECS);
+        storage.storageOptions = { settingsNamespace: 'x', operationPrefix: 'x', nodePictures: SPECS, clientNodeFamilies: FAMILIES };
+        const pictures = await storage.pictureOptionsOf(namingDocument(['photo.png']), path.join(dir, 'flow.src'));
+        expect(pictures.families).toEqual(FAMILIES);
+        const model = new GraphGModelSource({ settingsNamespace: 'x', operationPrefix: 'x' }).transform(namingDocument(['photo.png']), { pictures });
+        expect(nodesOf(model.graph).get('source0').args[WorkflowDiagramMetadata.PICTURE_ROOM]).toBeDefined();
+    });
+});
+
+// ── A whole load ────────────────────────────────────────────────────────────
+
+describe('a whole load of a diagram whose viewer a picture reaches', () => {
+    /** Find the gmodel node named `name`. */
+    const named = (root: any, name: string): any => nodesOf(root).get(name);
+
+    it('reads the token from the run\'s base, draws the room on the refresh it asks for, and not before', async () => {
+        const dir = await tempDir();
+        await fs.mkdir(path.join(dir, 'src'));
+        await fs.mkdir(path.join(dir, 'out'));
+        const flow = path.join(dir, 'src', 'flow.src');
+        await fs.writeFile(flow, '');
+        await fs.writeFile(path.join(dir, 'out', 'painted.png'), pngHeader(640, 640));
+        const runFolder = path.join(dir, 'runs', 'r1');
+
+        const storage: any = new (WorkflowSourceModelStorage as any)();
+        storage.injectedModelSource = { getGraph: async () => plainDocument() };
+        const asked: unknown[] = [];
+        storage.storageOptions = {
+            settingsNamespace: 'x', operationPrefix: 'x', nodeFamilies: FAMILIES, nodePictures: SPECS,
+            nodePictureBase: (of: { file: string; runFolder?: string }) => { asked.push(of); return of.runFolder ? dir : undefined; }
+        };
+        let root: any;
+        storage.modelState = { set: () => undefined, get: () => undefined, updateRoot: (r: unknown) => { root = r; }, get root() { return root; } };
+        storage.layoutPersistence = { loadLayout: async () => undefined, loadEdgeRoutes: async () => undefined, loadPortBuses: async () => undefined, loadPortOrders: async () => undefined };
+        storage.publishGraphDiagnostics = async () => undefined;
+        storage.applyAgentContextToNodes = async () => undefined;
+        storage.attachWorkflowRunHistory = async () => undefined;
+        storage.getWorkflowCallerReferences = async () => [];
+        // The run's overlay: the token on the edge into the viewer, relative to where the run ran.
+        storage.applyViewerOverlayToEdges = async (gmodel: any) => {
+            const shown = named(gmodel, 'shown');
+            const ports = new Set((shown.children ?? []).map((child: any) => child.id));
+            const visit = (element: any): void => {
+                if (ports.has(element.targetId)) {
+                    element.args = { ...(element.args ?? {}), [WorkflowDiagramMetadata.VIEWER_LAST_TOKEN]: 'out/painted.png' };
+                }
+                (element.children ?? []).forEach(visit);
+            };
+            visit(gmodel);
+            return { runId: 'r1', outDir: runFolder, tokenOf: () => undefined };
+        };
+        const dispatched: any[] = [];
+        storage.actionDispatcher = { dispatch: (action: any) => { dispatched.push(action); } };
+
+        await storage.loadSourceModelDocument({ options: {} }, `file://${flow}`);
+        expect(named(root, 'shown').args[WorkflowDiagramMetadata.PICTURE_ROOM]).toBeUndefined();
+        expect(asked).toEqual(expect.arrayContaining([{ file: flow }, { file: flow, runFolder }]));
+        expect(dispatched.map(action => action.requestId)).toEqual([expect.stringMatching(/^refresh-live-overlay-pictures-/)]);
+
+        await storage.loadSourceModelDocument(dispatched[0], `file://${flow}`);
+        const shown = named(root, 'shown');
+        expect(shown.args[WorkflowDiagramMetadata.PICTURE_ROOM]).toBeDefined();
+        expect(shown.args[WorkflowDiagramMetadata.PICTURE]).toMatchObject({ state: 'image', path: path.join(dir, 'out', 'painted.png') });
+        // Once grown, no more refreshes.
+        expect(dispatched).toHaveLength(1);
     });
 });
