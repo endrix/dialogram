@@ -53,7 +53,29 @@ import {
 import { probeStream, RunStreamForwarder } from './run-stream-forwarder.js';
 import { streamLogKind } from './run-event-stream-client.js';
 
-type RunWorkflowArgs = {
+/**
+ * The key of the arguments code of the extension host gives one run of the
+ * run command, as a person asked at that moment (a notification's button): a list of strings,
+ * put at the end of the command line, after the driver's own arguments and
+ * the product's (`cliRunArgs`, `cliResumeArgs`), for that run only.
+ *
+ * It is a symbol, not a name, so that no message can carry it: whatever
+ * reaches the run command as JSON (a diagram webview's command bridge, a
+ * viewer's command and its arguments, a command link) has string keys only.
+ * Only code of the extension host can set it (`Symbol.for` is the process's
+ * registry, so any code there can, and gains nothing it did not have):
+ *
+ * ```ts
+ * vscode.commands.executeCommand(runCommandId, { sourceUri, [RUN_EXTRA_ARGS]: ['--flag'] });
+ * ```
+ *
+ * `Symbol.for`, so that a product bundle with a copy of its own of this
+ * module, or none, names the same key.
+ */
+export const RUN_EXTRA_ARGS: unique symbol = Symbol.for('dialogram.runWorkflow.extraArgs') as typeof RUN_EXTRA_ARGS;
+
+/** What the run command takes. */
+export type RunWorkflowArgs = {
     sourceUri?: string;
     workflowName?: string;
     namespaceName?: string;
@@ -74,7 +96,42 @@ type RunWorkflowArgs = {
     /** The plan its caller already made (the chat's run checks the inputs against it), so the
      *  file is not planned twice. */
     planned?: PlannedRun;
+    /** Arguments for this run only: see {@link RUN_EXTRA_ARGS}. */
+    [RUN_EXTRA_ARGS]?: readonly string[];
 };
+
+/**
+ * The arguments `args` gives its run alone, and what the output says of what
+ * was given and not taken. A list of strings is taken as it is, an empty
+ * string too (it may be a flag's value, and leaving it out would shift the
+ * next); anything else is not taken, and the run starts without it. A field
+ * named `extraArgs` is never taken: it could have come from a message.
+ */
+export function oneRunArgsOf(args: unknown): { args: string[]; said?: string } {
+    if (!args || typeof args !== 'object') {
+        return { args: [] };
+    }
+    const given = (args as { [RUN_EXTRA_ARGS]?: unknown })[RUN_EXTRA_ARGS];
+    const named = Object.prototype.hasOwnProperty.call(args, 'extraArgs');
+    if (given === undefined) {
+        return named
+            ? { args: [], said: 'A field named extraArgs was given to the run and is ignored: arguments for one run are taken only under the run command\'s own key (RUN_EXTRA_ARGS), which no message can carry.' }
+            : { args: [] };
+    }
+    if (!Array.isArray(given) || !given.every(arg => typeof arg === 'string')) {
+        return { args: [], said: `The arguments given for this run only are ignored: they are not a list of strings (${describeValue(given)}). The run starts without them.` };
+    }
+    return { args: [...given] };
+}
+
+/** A value, in a few words, for a line of the output. */
+function describeValue(value: unknown): string {
+    if (Array.isArray(value)) {
+        const odd = value.find(item => typeof item !== 'string');
+        return `a list with ${odd === null ? 'null' : typeof odd} in it`;
+    }
+    return value === null ? 'null' : `a ${typeof value}`;
+}
 
 /** What a run of a file needs to know before it starts, from the plan the diagram is drawn from. */
 export interface PlannedRun {
@@ -1640,6 +1697,12 @@ export class CliRunDriver {
 
         const output = this.host.output;
         output.show(true);
+        // This run's own arguments, read once and kept nowhere but this run's
+        // command line: no rerun or resume started from it inherits them.
+        const oneRun = oneRunArgsOf(args);
+        if (oneRun.said) {
+            output.appendLine(`[wf-lang] ${oneRun.said}`);
+        }
 
         // A product whose CLI has a `run` of its own says what a run takes;
         // then none of the runtime's flags below are added either.
@@ -1701,6 +1764,11 @@ export class CliRunDriver {
             : undefined;
         if (elicitSocketPath) {
             cliArgs.push('--elicit-socket', elicitSocketPath);
+        }
+        // Last of all: whatever the driver and the product put before them.
+        if (oneRun.args.length > 0) {
+            cliArgs.push(...oneRun.args);
+            output.appendLine(`[wf-lang] For this run only: ${oneRun.args.map(arg => JSON.stringify(arg)).join(' ')}`);
         }
 
         const title = workflowName ? `Running workflow ${workflowName}` : 'Running workflow';
