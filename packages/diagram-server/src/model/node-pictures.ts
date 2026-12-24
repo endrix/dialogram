@@ -1,0 +1,193 @@
+/**
+ * Which nodes show a picture, where it comes from, and how large their room
+ * is (shared `node-picture.ts` holds the rule; this applies it to a graph).
+ *
+ * A node shows one when its producer says so (`meta.picture`, an object) or
+ * when it is of a family the profile lists (`storageOptions.nodePictures`),
+ * unless its producer says `false`. Its room is decided here, from what is
+ * known before a run: a file the graph names, whose header the storage read
+ * beforehand (`sizes`), or the room of a picture not known yet. A run's
+ * picture is drawn in that room (source-model-storage.ts,
+ * `applyNodePictures`).
+ */
+import * as path from 'node:path';
+import { URI } from 'vscode-uri';
+import {
+    fitPicture,
+    isRemotePicturePath,
+    nodeFamilyName,
+    pictureBox,
+    pictureNodeSize,
+    pictureScale,
+    resolveNodeFamily,
+    type NodeAnnotationList,
+    type NodeFamilySpec,
+    type NodePictureRoom,
+    type NodePictureSpec
+} from '@dialogram/shared';
+
+/** What the graph transform is told of pictures. */
+export interface PictureOptions {
+    /** The product's spec. */
+    specs: readonly NodePictureSpec[];
+    /** The product's families, which a spec names. */
+    families: readonly NodeFamilySpec[];
+    /** The folder a relative path is relative to: the folder of the file the diagram shows. */
+    base?: string;
+    /** The sizes of the files the graph names, read before the transform ({@link picturePathsOf}). */
+    sizes?: ReadonlyMap<string, { width: number; height: number }>;
+}
+
+/** What a node's picture is, before its room is sized. */
+export interface PicturePlan {
+    /** The file the node stands for, resolved; a URL stays as it is (it is never read). */
+    path?: string;
+    /** The picture is the run's token on an edge into these ports (names, the preferred first). */
+    inputs?: string[];
+    /** Which input port types make an `inputs` node show one; absent, any. */
+    portTypes?: readonly string[];
+    scale: number;
+    aspect?: number;
+    alt?: string;
+}
+
+type PlanNode = {
+    meta?: Record<string, unknown>;
+    ports: Array<{ id: string; name: string; direction: 'in' | 'out'; type?: string }>;
+};
+
+/** A value as an annotation argument carries it: a string literal's quotes taken off. */
+function unquoted(value: string): string {
+    const trimmed = value.trim();
+    return /^(["']).*\1$/s.test(trimmed) ? trimmed.slice(1, -1) : trimmed;
+}
+
+/**
+ * A path as a node names it, made absolute against `base`: a `file:` URI is
+ * its path, a URL is left as it is (never read), a relative path is under
+ * `base`.
+ */
+export function resolvePicturePath(raw: string, base: string | undefined): string | undefined {
+    const value = unquoted(raw);
+    if (value === '') {
+        return undefined;
+    }
+    if (/^file:/i.test(value)) {
+        try {
+            return URI.parse(value).fsPath;
+        } catch {
+            return undefined;
+        }
+    }
+    if (isRemotePicturePath(value) || path.isAbsolute(value)) {
+        return value;
+    }
+    return base ? path.resolve(base, value) : undefined;
+}
+
+/** The node's picture as its producer and the profile say it, or none. */
+export function picturePlanOf(node: PlanNode, options: PictureOptions | undefined): PicturePlan | undefined {
+    const meta = node.meta?.['picture'];
+    if (meta === false) {
+        return undefined;
+    }
+    const inputNames = node.ports.filter(p => p.direction === 'in').map(p => p.name);
+    if (meta && typeof meta === 'object') {
+        const given = meta as Record<string, unknown>;
+        const alt = typeof given.alt === 'string' && given.alt.trim() !== '' ? given.alt.trim() : undefined;
+        const aspect = typeof given.aspect === 'number' && Number.isFinite(given.aspect) && given.aspect > 0 ? given.aspect : undefined;
+        const scale = pictureScale(given.scale);
+        if (typeof given.path === 'string' && given.path.trim() !== '') {
+            return { path: resolvePicturePath(given.path, options?.base), scale, aspect, alt };
+        }
+        const port = typeof given.port === 'string' ? given.port : undefined;
+        const inputs = port && inputNames.includes(port) ? [port, ...inputNames.filter(name => name !== port)] : inputNames;
+        return { inputs, scale, aspect, alt };
+    }
+    if (!options || options.specs.length === 0) {
+        return undefined;
+    }
+    const annotations = node.meta?.['definitionAnnotations'] as NodeAnnotationList | undefined;
+    const family = resolveNodeFamily(annotations, options.families);
+    if (!family) {
+        return undefined;
+    }
+    const name = nodeFamilyName(family);
+    const spec = options.specs.find(candidate => candidate?.family === name);
+    if (!spec) {
+        return undefined;
+    }
+    const scale = pictureScale(spec.scale);
+    if (spec.from === 'argument') {
+        const annotation = (Array.isArray(annotations) ? annotations : []).find(a => a?.name === spec.argument?.annotation);
+        const value = annotation?.arguments?.find(arg => arg?.name === spec.argument?.name)?.value;
+        return { path: typeof value === 'string' ? resolvePicturePath(value, options.base) : undefined, scale };
+    }
+    if (spec.from === 'inputs') {
+        return { inputs: inputNames, portTypes: spec.portTypes, scale };
+    }
+    return undefined;
+}
+
+/**
+ * Whether an `inputs` node shows a picture: with `portTypes`, when the type
+ * of one of its input ports, or of an output port wired to one, contains one
+ * of them. `feeding(portId)` gives the types of the ports wired to an input.
+ */
+export function typedForPicture(
+    node: PlanNode,
+    portTypes: readonly string[] | undefined,
+    feeding: (portId: string) => readonly (string | undefined)[]
+): boolean {
+    if (!portTypes || portTypes.length === 0) {
+        return true;
+    }
+    const matches = (type: string | undefined): boolean =>
+        typeof type === 'string' && portTypes.some(wanted => wanted !== '' && type.includes(wanted));
+    return node.ports.some(port => port.direction === 'in' && (matches(port.type) || feeding(port.id).some(matches)));
+}
+
+/** The files the graph's nodes name for a picture, for the storage to read their headers before the transform. */
+export function picturePathsOf(nodes: readonly PlanNode[], options: PictureOptions | undefined): string[] {
+    const paths = new Set<string>();
+    for (const node of nodes) {
+        const plan = picturePlanOf(node, options);
+        if (plan?.path && !isRemotePicturePath(plan.path)) {
+            paths.add(plan.path);
+        }
+    }
+    return [...paths];
+}
+
+/**
+ * A picture node's size and room: the picture of the file the graph names
+ * where its size is known, else the room of one not known yet, at the
+ * producer's aspect or `NodePictureRule.EMPTY_ASPECT`; `above` is what
+ * the node has over it (its header and ports' rows), `below` under it, and
+ * `minWidth` what the node needs across without it.
+ */
+export function pictureRoomOf(
+    plan: PicturePlan,
+    above: number,
+    below: number,
+    minWidth: number,
+    sizes?: ReadonlyMap<string, { width: number; height: number }>
+): { width: number; height: number; room: NodePictureRoom } {
+    const box = pictureBox(plan.scale, above, below);
+    const known = plan.path ? sizes?.get(plan.path) : undefined;
+    const picture = known
+        ? fitPicture(box, known)
+        : fitPicture(box, plan.aspect ? { width: plan.aspect, height: 1 } : undefined, true);
+    const sized = pictureNodeSize(picture, above, below, minWidth);
+    return {
+        width: sized.width,
+        height: sized.height,
+        room: {
+            ...sized.room,
+            ...(plan.path ? { path: plan.path } : {}),
+            ...(plan.inputs ? { inputs: plan.inputs } : {}),
+            ...(plan.alt ? { alt: plan.alt } : {})
+        }
+    };
+}
+

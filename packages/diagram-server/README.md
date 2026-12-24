@@ -100,6 +100,17 @@ example, for one file, and `@dialogram/diagram-server/server/layout-cost` estima
   `<settingsNamespace>.layout.javaPath`, `JAVA_HOME` or the `PATH`. `<settingsNamespace>.layout.engine` chooses: `auto`, `elkjs` or
   `elk-server`.
 
+## Pictures in nodes
+
+With `nodePictures` in the storage options (see
+[`@dialogram/extension-core`](https://www.npmjs.com/package/@dialogram/extension-core)), the transform keeps a room in each node
+that shows a picture (`wf:pictureRoom`) and sizes the node by the shared rule (`NodePictureRule`, `pictureNodeSize`). After the
+run's overlay, the storage reads what is at each picture's path (`wf:picture`: its kind and size, from the file's first bytes,
+never its whole) and tells the host which files the model shows, through the sink `createWorkflowServerModules({ nodePictures })`
+is given: the host hands the webview those files and no other. The facts of a file are kept while its modification time and
+size stay the same. Without `nodePictures`, and with the reader's view option off, the transform is given nothing, and the model
+is the same as without the feature.
+
 ## The six packages
 
 | Package | What it holds |

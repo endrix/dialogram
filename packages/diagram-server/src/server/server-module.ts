@@ -41,6 +41,7 @@ import { WorkflowLayoutBoundaryFlowOperationHandler } from '../operations/layout
 import { DIAGRAM_MODEL_SOURCE } from './model-source-token';
 import { STORAGE_RUNTIME_OPTIONS, type StorageRuntimeOptions } from './storage-runtime-options';
 import { LOAD_PHASE_WORDS, LOAD_PROGRESS_SINK, LoadProgressReporter, type LoadProgressSink } from './load-progress';
+import { NODE_PICTURE_SINK, type NodePictureSink } from './node-picture-facts';
 import { LayoutPreview } from '../operations/layout-preview';
 import { DIAGRAM_CHAT_HOST, type DiagramChatHost } from './diagram-chat-host';
 import { OUT_OF_BAND_WRITE_SINK, type OutOfBandWriteSink } from './out-of-band-writes';
@@ -133,6 +134,12 @@ export function createWorkflowServerModules(
          * nothing is said and the diagram shows only that it is opening.
          */
         loadProgress?: LoadProgressSink;
+        /**
+         * Where a session says which picture files its client's model shows
+         * (see `node-picture-facts.ts`): the host, which hands the webview the
+         * bytes of those and of no other file. Absent, nothing is said.
+         */
+        nodePictures?: NodePictureSink;
         /**
          * The chat of each diagram, for a session to put a card or a message
          * to the person there (see `diagram-chat-host.ts`). Absent where the
@@ -307,6 +314,7 @@ export function createWorkflowServerModules(
     // session, since a wait is several requests long, and the host's sink
     // when it gave one. Without a sink the reporter says nothing.
     const loadProgress = options?.loadProgress;
+    const nodePictures = options?.nodePictures;
     const chatHost = options?.chatHost;
     const outOfBandWrites = options?.outOfBandWrites;
     const loadPhaseWords = options?.loadPhaseWords;
@@ -316,6 +324,9 @@ export function createWorkflowServerModules(
         new ContainerModule((bind, _unbind, isBound) => {
             if (loadProgress && !isBound(LOAD_PROGRESS_SINK)) {
                 bind(LOAD_PROGRESS_SINK).toConstantValue(loadProgress);
+            }
+            if (nodePictures && !isBound(NODE_PICTURE_SINK)) {
+                bind(NODE_PICTURE_SINK).toConstantValue(nodePictures);
             }
             if (chatHost && !isBound(DIAGRAM_CHAT_HOST)) {
                 bind(DIAGRAM_CHAT_HOST).toConstantValue(chatHost);

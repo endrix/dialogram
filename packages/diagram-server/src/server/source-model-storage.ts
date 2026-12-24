@@ -8,6 +8,7 @@ import 'reflect-metadata';
 
 import {
     ActionDispatcher,
+    ClientId,
     GModelRoot,
     GNode,
     GEdge,
@@ -19,7 +20,7 @@ import { RequestModelAction, SaveModelAction } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { URI } from 'vscode-uri';
 import { instanceLayoutFor, type LayoutTarget, viewKey } from './layout-target';
-import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, reloadOfRequestId, trailInstancePath, type LoadProgress } from '@dialogram/shared';
+import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, picturesShown, reloadOfRequestId, trailInstancePath, type LoadProgress } from '@dialogram/shared';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
 import {
@@ -77,6 +78,8 @@ import {
     deriveTrailFallback as sharedDeriveTrailFallback
 } from './graph-load-request-options';
 import { DIAGRAM_MODEL_SOURCE } from './model-source-token';
+import { applyNodePictures, NODE_PICTURE_SINK, pictureSizesOf, type NodePictureSink } from './node-picture-facts';
+import { picturePathsOf, type PictureOptions } from '../model/node-pictures';
 import { asksForKeptView, buildFailed, firstBuildError, staleDocument } from './stale-graph';
 
 /** A document that built, and when it was drawn (`keptGraphFor`). */
@@ -357,6 +360,18 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
     @inject(STORAGE_RUNTIME_OPTIONS)
     @optional()
     protected storageOptions?: StorageRuntimeOptions;
+
+    /** Where the host hears which picture files this client's model shows (node-picture-facts.ts). */
+    @inject(NODE_PICTURE_SINK)
+    @optional()
+    protected pictureSink?: NodePictureSink;
+
+    @inject(ClientId)
+    @optional()
+    protected clientId?: string;
+
+    /** Whether this session has told the host of pictures: it is told again when there are none any more. */
+    private toldPictures = false;
 
     /** The product's name, for the Problems panel; absent, the platform's `workflow`. */
     @inject(DIAGNOSTIC_SOURCE)
@@ -807,7 +822,13 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // The families are the product's; without them every external node
         // renders in the default family.
         const graphTransform = new GraphGModelSource(this.storageOptions);
-        const diagramModel = graphTransform.transform(withUnwrittenStates(doc, heldStates), { portBuses: portBusStateOf(portBuses) });
+        // The nodes that show a picture, and the sizes of the files the graph
+        // names for one, read before the transform sizes their rooms.
+        const pictures = await this.pictureOptionsOf(doc, workflowFilePath);
+        const diagramModel = graphTransform.transform(withUnwrittenStates(doc, heldStates), {
+            portBuses: portBusStateOf(portBuses),
+            ...(pictures ? { pictures } : {})
+        });
         perf?.mark('transform');
         // The port orders the file keeps for its definitions (a Free Ports
         // layout, an untangle applied), drawn once the model is built (below):
@@ -1090,6 +1111,12 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             recordedRun
         );
         perf?.mark('ov:viewer');
+        // What each picture node shows now: the file it names, or the token the
+        // run left on an edge into it, as the overlay just put it there.
+        if (pictures || this.toldPictures) {
+            const shown = pictures ? await applyNodePictures(gmodelRoot as any, pictures.base) : [];
+            this.tellPictures(shown);
+        }
         await this.attachNodeList(gmodelRoot, doc, appliedOverlay, workflowFilePath, navigationTrail, recordedRun, askedRunId);
         perf?.mark('ov:nodeList');
         await this.applyAgentContextToNodes(
@@ -1127,6 +1154,48 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // single open triggers more than one build (a redundant rebuild would print `#2` right after
         // `#1` for the same file). Layout/reroute cost lands on the separate `layout` line.
         perf?.emitOpenBreadcrumb(nextBuildCount(workflowFilePath), { nodes: nodeCount, edges: edgeCount });
+    }
+
+    /**
+     * What the transform is told of pictures, or nothing when no node of the
+     * graph can show one: the profile lists no family for it and no node's
+     * producer asks for one, or the reader turned pictures off for the file
+     * (`NODE_PICTURES_VIEW_OPTION`). Nothing, the model is as it was before
+     * pictures.
+     */
+    private async pictureOptionsOf(doc: any, workflowFilePath: string): Promise<PictureOptions | undefined> {
+        const specs = (this.storageOptions?.nodePictures ?? []).filter(spec => !!spec && typeof spec.family === 'string');
+        const nodes = Array.isArray(doc?.graph?.nodes) ? doc.graph.nodes : [];
+        const asked = nodes.some((node: any) => node?.meta?.['picture'] && typeof node.meta['picture'] === 'object');
+        if (specs.length === 0 && !asked) {
+            return undefined;
+        }
+        if (!picturesShown(doc?.viewOptions)) {
+            return undefined;
+        }
+        const options: PictureOptions = {
+            specs,
+            families: this.storageOptions?.nodeFamilies ?? [],
+            base: path.dirname(workflowFilePath)
+        };
+        try {
+            return { ...options, sizes: await pictureSizesOf(picturePathsOf(nodes, options)) };
+        } catch {
+            return options;
+        }
+    }
+
+    /** Tell the host which picture files this client's model shows now: those it may hand the webview. */
+    private tellPictures(paths: string[]): void {
+        if (!this.pictureSink || !this.clientId) {
+            return;
+        }
+        try {
+            this.pictureSink(this.clientId, paths);
+            this.toldPictures = paths.length > 0;
+        } catch (error) {
+            console.warn('[dialogram] could not publish the pictures shown:', error);
+        }
     }
 
     /**

@@ -11,7 +11,7 @@
  * needs no `@dialogram/extension-core` dependency; the shell annotates the
  * result as `DiagramProfile` at the assignment site.
  */
-import type { DiagramClientAssets, DiagramCommandIds, EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, ProductClientBehavior } from '@dialogram/shared';
+import type { DiagramClientAssets, DiagramCommandIds, EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, NodePictureSpec, ProductClientBehavior } from '@dialogram/shared';
 import * as vscode from 'vscode';
 import { DEFAULT_EXPORT_OP, invokeSidecarOp } from './sidecar-graph-export.js';
 import { createSourceReferenceContext } from './chat-source-reference.js';
@@ -332,6 +332,13 @@ export interface SidecarProfileInput {
      * from the hierarchy's export.
      */
     nodeList?: NodeListSpec;
+    /**
+     * The node families that show a picture in their body (shared
+     * `NodePictureSpec`): a file their definition names, or the file the
+     * last run's token on an edge into them names. Passed to the platform as
+     * `storageOptions.nodePictures`.
+     */
+    nodePictures?: NodePictureSpec[];
     /**
      * The layout the diagrams open with and Layout > Default Layout runs:
      * `untangled` or `free-ports`, two of the Layout submenu's others.
@@ -1019,6 +1026,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             entityPaletteItems: input.entityPaletteItems,
             nodeFamilies: input.nodeFamilies,
             nodeList: input.nodeList,
+            nodePictures: input.nodePictures,
             nestedNavigation: input.clientBehavior?.nestedNavigation,
             defaultLayout: input.defaultLayout,
             toggleLayout: input.toggleLayout,

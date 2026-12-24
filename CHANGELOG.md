@@ -8,6 +8,32 @@ platform API version.
 
 ### Added
 
+- **Pictures in nodes.** A product can have the nodes of some families show
+  a picture in their body (`storageOptions.nodePictures`, shared
+  `NodePictureSpec`): a file the node's definition names (`from:
+  'argument'`), or the file named by the token the last run left on an edge
+  into the node, at the step the stepper shows (`from: 'inputs'`, for the
+  nodes whose input is typed as a picture when `portTypes` is given). A
+  producer can also ask for one node's picture, or refuse it, in
+  `meta.picture`. Such a node grows to hold the picture, never past `k`
+  normal node widths (140 pixels) on either side, `k` 2 by default and 1.5
+  to 3 as the product sets it (`scale`, clamped); the picture keeps its
+  aspect and is never scaled up. A node whose picture a run will make keeps
+  a square room of that size from the first drawing, so that nothing moves
+  during a run. PNG, JPEG, WebP and GIF are drawn (a GIF at its first
+  frame, marked as one); an MP4 or a WebM shows a placeholder with its name;
+  a file that is missing, too large (50 MiB, or 8192 pixels a side), or not
+  one of those four by its first bytes (an SVG included) shows why, and so
+  does a node before the run reaches it. The host hands the webview the
+  bytes of a file only when the server published it for that webview's
+  model, and in a workspace that is not trusted only a file inside the
+  workspace's folders, links followed; it never fetches a URL. The webview
+  draws a small copy of the picture as a `data:` image, so its resource
+  roots and content security policy are unchanged and an SVG or PNG export
+  carries the pictures. A view option, Pictures on nodes, turns them off for
+  a file, and the nodes go back to their normal size. A product that says
+  nothing is drawn as before; a Dialogram older than this ignores
+  `nodePictures`.
 - **A tree of the workspace's definitions.** A product can show, in a view
   of its own, the definitions its workspace holds (what a diagram makes
   nodes of), grouped by kind in the order the product gives, or by project

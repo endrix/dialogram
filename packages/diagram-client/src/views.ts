@@ -49,6 +49,7 @@ import { NODE_OPEN_TOGGLE_RADIUS_PX, nodeOpenToggle, openTitleOf } from './node-
 import { nodeLinesHeight, nodeLinesOf, renderNodeLines } from './node-lines';
 import { nodeSummaryOf, renderNodeSummary } from './node-summary';
 import { nodeBodyOf, renderNodeBody } from './node-body';
+import { pictureRoomOf, renderNodePicture } from './node-picture-view';
 import { listRowOf, renderListRow } from './list-row-view';
 import { GROUP_INITIAL_MARK_ROOM_PX, groupInitialMark, isGroupInitial } from './group-initial-mark';
 import { isDrawnBackwards } from './feedback-direction';
@@ -1039,6 +1040,8 @@ function renderEntityNode(
     const linesBottom = bodyHeight - portRows.bottom;
     const openHeight = linesBottom - nodeLinesHeight(lines);
     const marked = summary.length === 0 && !middle;
+    // A node that shows a picture shows it in the mark's place (node-picture-view.ts).
+    const pictured = pictureRoomOf((node as any).args) !== undefined;
     const headerH = nodeHeaderHeight(node as any) + portRows.top;
     // Under a node whose outputs leave from its bottom edge, the type is at
     // its end, clear of the edges that leave from the middle.
@@ -1083,8 +1086,9 @@ function renderEntityNode(
         ...(isExecuting ? [renderRunRing(width, bodyHeight)] : []),
         // The mark only where the body above the lines has room for it: a
         // node that is its header and its lines has none.
-        ...(marked && family?.icon && markFits(openHeight, headerH) ? [renderNodeCenterIcon(family, width, openHeight, headerH)] : []),
-        ...(marked && family?.image && markFits(openHeight, headerH) ? renderNodeCenterImage(family, width, openHeight, headerH) : []),
+        ...(marked && !pictured && family?.icon && markFits(openHeight, headerH) ? [renderNodeCenterIcon(family, width, openHeight, headerH)] : []),
+        ...(marked && !pictured && family?.image && markFits(openHeight, headerH) ? renderNodeCenterImage(family, width, openHeight, headerH) : []),
+        ...renderNodePicture((node as any).args),
         ...renderNodeBody(middle, width),
         ...renderNodeSummary(summary, openHeight),
         ...renderNodeLines(lines, width, linesBottom, portRows.bottom === 0),

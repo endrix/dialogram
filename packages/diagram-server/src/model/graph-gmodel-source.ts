@@ -13,6 +13,7 @@ import { stableNodeId as stableNodeIdOf, stableNodeIds, stablePortNames } from '
 import { canOpen, openNodes, openScopeId, startsOpen } from './open-nodes';
 import { compressAutomaton, type OpenRuns } from './automaton-compress';
 import { listColumns, listRowOf, type ListColumns, type ListMember } from './list-rows';
+import { picturePlanOf, pictureRoomOf, typedForPicture, type PictureOptions } from './node-pictures';
 
 /** What an openable node's header toggle takes from its start: its ring and a gap. */
 const OPEN_TOGGLE_ROOM_PX = 20;
@@ -391,10 +392,14 @@ export class GraphGModelSource {
      * node's inputs are on its top edge and its outputs on its bottom edge,
      * each named in its body in a column of its own (`NODE_PORT_ROWS`). A
      * symbol, a frame and a state are drawn as ever.
+     * @param options.pictures the nodes that show a picture
+     * (`storageOptions.nodePictures`, `meta.picture`; node-pictures.ts): each
+     * gets the room for it, and nothing else changes. Absent, no node is
+     * sized for a picture, whatever its producer says: pictures are off.
      */
     transform(
         doc: PyGraphDocument,
-        options?: { portBuses?: PortBusState; openRuns?: OpenRuns; oneNode?: boolean; flowDown?: boolean }
+        options?: { portBuses?: PortBusState; openRuns?: OpenRuns; oneNode?: boolean; flowDown?: boolean; pictures?: PictureOptions }
     ): { graph: GGraph } {
         const oneNode = options?.oneNode === true && !options.portBuses
             && doc.graph.nodes.length === 1 && doc.graph.edges.length === 0;
@@ -450,6 +455,25 @@ export class GraphGModelSource {
             if (scope.kind === 'group' && scope.list === true) {
                 const members = doc.graph.nodes.filter(node => node.scope === scope.id).map(listMemberOf);
                 listColumnsOf.set(scope.id, listColumns(members, textColumns, rowColumn));
+            }
+        }
+
+        // The types of the output ports wired to each input port, for a node
+        // that shows a picture only when what it is given is one
+        // (`NodePictureSpec.portTypes`).
+        const pictures = options?.pictures;
+        const feedingTypes = new Map<string, Array<string | undefined>>();
+        if (pictures) {
+            const portTypeOf = new Map<string, string | undefined>();
+            for (const node of doc.graph.nodes) {
+                for (const port of node.ports ?? []) {
+                    portTypeOf.set(port.id, port.type);
+                }
+            }
+            for (const edge of doc.graph.edges) {
+                const types = feedingTypes.get(edge.to) ?? [];
+                types.push(portTypeOf.get(edge.from));
+                feedingTypes.set(edge.to, types);
             }
         }
 
@@ -686,7 +710,28 @@ export class GraphGModelSource {
                 : portless ? headerH + (bodyLines.length > 0 ? bodyHeight + 2 * areaPad : 0)
                     : bodyLines.length > 0 ? Math.max(minHeight, requiredHeight, headerH + bodyHeight + 2 * areaPad)
                         : summary.length > 0 ? requiredHeight : Math.max(minHeight, requiredHeight);
-            const size = symbolKind
+            // A node that shows a picture (node-pictures.ts): under its header
+            // and its ports' rows, over its lines, in the mark's place. Not a
+            // symbol, a frame, a state or a row of a list, which have no such
+            // place; nor a node whose flow runs down, or that has a paragraph
+            // or a middle of its own to show there.
+            const picturePlan = pictures && !symbolKind && !framed && node.kind !== 'state' && !portRows
+                && summary.length === 0 && bodyLines.length === 0
+                && !(maxPorts === 0 && listColumnsOf.has(node.scope))
+                ? picturePlanOf(node, pictures)
+                : undefined;
+            const picture = picturePlan && (picturePlan.path !== undefined || typedForPicture(node, picturePlan.portTypes, id => feedingTypes.get(id) ?? []))
+                ? pictureRoomOf(
+                    picturePlan,
+                    portless || maxPorts === 0 ? headerH + areaPad : requiredHeight,
+                    areaPad + linesHeight,
+                    nodeWidth,
+                    pictures!.sizes
+                )
+                : undefined;
+            const size = picture
+                ? { width: picture.width, height: picture.height + footerReserve }
+                : symbolKind
                 ? SymbolGeometry.size(symbolKind, rowInputs.length, outputs.length,
                     symbolKind === 'register' ? SymbolGeometry.registerBodyWidth(pinNameWidth(rowInputs), pinNameWidth(outputs))
                         : symbolKind === 'operator' && typeof node.meta?.['operator'] === 'string'
@@ -730,6 +775,9 @@ export class GraphGModelSource {
             };
             if (portRows) {
                 gnode.args![WorkflowDiagramMetadata.NODE_PORT_ROWS] = portRows;
+            }
+            if (picture && !isState && !columns) {
+                gnode.args![WorkflowDiagramMetadata.PICTURE_ROOM] = picture.room as any;
             }
             if (listRow) {
                 gnode.args![WorkflowDiagramMetadata.LIST_ROW] = listRow as any;

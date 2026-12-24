@@ -67,6 +67,7 @@ Everything is exported from the package root.
 | Read or write an element's type and arguments | `WorkflowDiagramTypes`, `WorkflowDiagramMetadata`, `WorkflowDiagramCss` |
 | Colour the kinds of node of your product | `NodeFamilySpec` |
 | Offer groups that the reader shows and hides | `ViewOptionGroup`, `ViewOptionsChangedAction` |
+| Show a picture in the body of a node, and size the node for it | `NodePictureSpec`, `NodePictureMeta`, `NodePictureRule`, `pictureScale`, `fitPicture`, `pictureNodeSize`, `sniffPicture` |
 | Fill the outline of a hierarchy, and find a way in it | `HierarchyOutlineEntry`, `hierarchyRootAt`, `hierarchyTrailTo` |
 | Adjust the webview client | `ProductClientBehavior` |
 | Name a view of your own server, so that a refresh keeps its viewport | `VIEWPORT_KEY_ARG` |
@@ -79,6 +80,9 @@ Each module is also a path of its own, `@dialogram/shared/diagram-seams` for ins
 - What crosses the API of another VS Code extension is data: objects, strings, functions. The types of this package are safe there.
   Classes and dependency-injection modules of the other packages are not.
 - The arguments that the platform writes on elements begin with `wf:` or `cal:`. Give your own another prefix.
+- The rule of a node's picture is in one place, `NodePictureRule` of `node-picture.ts`: the normal width the cap counts in
+  (140), the default and the bounds of the scale (2, 1.5 to 3), the room of a picture not known yet (square), and the limits
+  of a file (50 MiB, 8192 pixels a side). The server sizes the node and the client draws it by the same functions.
 
 ## The six packages
 

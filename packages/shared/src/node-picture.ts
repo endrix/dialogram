@@ -1,0 +1,414 @@
+/**
+ * A picture in a node's body.
+ *
+ * A node that stands for a picture (a file a graph is given, a file a run
+ * made) can show it under its header, where its family's mark would be. The
+ * product says which nodes, by family, in its profile
+ * ({@link NodePictureSpec}, `storageOptions.nodePictures`); a producer can
+ * say it of one node in its payload (`meta.picture`, {@link NodePictureMeta}).
+ * A product that says neither is drawn as before.
+ *
+ * The node's size is the server's, and is decided by what is known before a
+ * run: the spec, the payload, and the header of a file the graph names. A
+ * picture a run makes is drawn in the room the node already has, so that
+ * nothing moves while a run draws. A node waiting for its first picture has
+ * that room too, empty.
+ *
+ * The rule of the room is here, in one place, for the server that sizes the
+ * node and the client that draws in it: {@link NodePictureRule},
+ * {@link pictureScale}, {@link pictureBox}, {@link fitPicture} and
+ * {@link pictureNodeSize}. So is the reading of a picture's first bytes
+ * ({@link sniffPicture}), for the server that says what a file is and the
+ * host that hands its bytes over, and the words a screen reader is given
+ * ({@link nodePictureLabel}).
+ */
+import type { ViewOptionGroup, ViewOptionsState } from './view-options';
+
+/** A family of nodes that show a picture in their body (`storageOptions.nodePictures`). */
+export interface NodePictureSpec {
+    /** The family: a `NodeFamilySpec`'s `id`, else its annotation (as `NodeListSpec.family`). */
+    family: string;
+    /**
+     * Where the picture comes from: a file the node's definition names
+     * (`argument`), or the token the last run left on an edge into the node
+     * (`inputs`), at the step of the run shown.
+     */
+    from: 'argument' | 'inputs';
+    /**
+     * With `argument`: the definition annotation argument whose value is the
+     * file's path, as a string literal or bare. A relative path is relative
+     * to the folder of the file the diagram shows.
+     */
+    argument?: { annotation: string; name: string };
+    /**
+     * With `inputs`: the node shows a picture only when the type of one of
+     * its input ports, or of the output port wired to it, contains one of
+     * these strings, as its producer wrote it (`.png`). Absent: every node of
+     * the family does.
+     */
+    portTypes?: string[];
+    /**
+     * How large the node may grow, in normal node widths, on each side:
+     * {@link NodePictureRule.MIN_SCALE} to {@link NodePictureRule.MAX_SCALE},
+     * {@link NodePictureRule.DEFAULT_SCALE} when absent. A value outside is
+     * clamped ({@link pictureScale}).
+     */
+    scale?: number;
+}
+
+/**
+ * What a producer says of one node's picture (`meta.picture`): `false`, it
+ * shows none whatever its family; an object, it shows one, with what is
+ * given. Read before the profile's spec.
+ */
+export type NodePictureMeta = false | {
+    /** A file the node stands for; relative to the folder of the file the diagram shows. */
+    path?: string;
+    /** Width over height of the room, for a picture not known yet (a run makes it). */
+    aspect?: number;
+    /** As {@link NodePictureSpec.scale}. */
+    scale?: number;
+    /** What a screen reader says of the picture. */
+    alt?: string;
+    /** With no `path`: the input port whose edge carries the picture. Absent: the first that does. */
+    port?: string;
+};
+
+/**
+ * The room a node keeps for its picture (`wf:pictureRoom`, set by the
+ * server as it sizes the node): where in the node, and where the picture
+ * comes from. Fixed for the node's model: a run changes the picture, not
+ * the room.
+ */
+export interface NodePictureRoom {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    /** The file the definition or the producer names, resolved. */
+    path?: string;
+    /** The run's token on an edge into one of these ports (the model's port ids, in order). */
+    inputs?: string[];
+    /** What a screen reader says of it, when the producer gave it. */
+    alt?: string;
+}
+
+/**
+ * What the picture is now:
+ * - `none`: no picture yet (the run has not reached the node);
+ * - `image`: a PNG, JPEG or WebP to draw;
+ * - `animated`: a GIF, drawn at its first frame;
+ * - `video`: a video, which the node does not play (its placeholder);
+ * - `missing`: no file at the path;
+ * - `too-large`: over {@link NodePictureRule.MAX_BYTES} or
+ *   {@link NodePictureRule.MAX_SIDE_PX} on a side;
+ * - `unsupported`: anything else (a URL, an SVG, a file of another kind).
+ */
+export type NodePictureState = 'none' | 'image' | 'animated' | 'video' | 'missing' | 'too-large' | 'unsupported';
+
+/** What the server found at a picture's path (`wf:picture`). */
+export interface NodePictureFacts {
+    state: NodePictureState;
+    path?: string;
+    /** With a file: its modification time and size, which a cached copy is kept under. */
+    mtimeMs?: number;
+    bytes?: number;
+    /** With `image`, `animated`, or a `too-large` picture whose header was read. */
+    width?: number;
+    height?: number;
+    format?: PictureFormat;
+}
+
+/** The four kinds of picture a node draws. SVG is not one: it is a document, opened in an editor. */
+export type PictureFormat = 'png' | 'jpeg' | 'webp' | 'gif';
+
+export const PICTURE_MIME_TYPES: Readonly<Record<PictureFormat, string>> = {
+    png: 'image/png',
+    jpeg: 'image/jpeg',
+    webp: 'image/webp',
+    gif: 'image/gif'
+};
+
+/** The numbers of the rule, the one place they are written. */
+export const NodePictureRule = {
+    /** The unit of the cap: a normal node's width (graph-gmodel-source.ts, its default width). */
+    NORMAL_NODE_WIDTH_PX: 140,
+    /** The cap when nobody says, in normal node widths on each side. */
+    DEFAULT_SCALE: 2,
+    MIN_SCALE: 1.5,
+    MAX_SCALE: 3,
+    /** Between the picture and the node's sides and bottom. */
+    PADDING_PX: 6,
+    /** The width over height of the room of a picture not known yet. */
+    EMPTY_ASPECT: 1,
+    /** A file larger than this is not read. */
+    MAX_BYTES: 50 * 1024 * 1024,
+    /** A picture wider or taller than this is not decoded. */
+    MAX_SIDE_PX: 8192,
+    /** The most of a file read to know what it is. */
+    HEADER_BYTES: 1024 * 1024
+} as const;
+
+/**
+ * The cap of a spec or a payload, clamped to
+ * {@link NodePictureRule.MIN_SCALE}..{@link NodePictureRule.MAX_SCALE}; a
+ * value that is not a finite number is the default.
+ */
+export function pictureScale(value: unknown): number {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return NodePictureRule.DEFAULT_SCALE;
+    }
+    return Math.min(NodePictureRule.MAX_SCALE, Math.max(NodePictureRule.MIN_SCALE, value));
+}
+
+/**
+ * The largest picture a node of cap `scale` holds: the node is at most
+ * `scale` normal node widths wide and as many tall, and the picture is
+ * {@link NodePictureRule.PADDING_PX} from its sides, `above` from its top
+ * (its header and its ports' rows) and `below` from its bottom (the padding,
+ * and the lines a producer puts across it).
+ */
+export function pictureBox(scale: number, above: number, below: number): { width: number; height: number } {
+    const side = pictureScale(scale) * NodePictureRule.NORMAL_NODE_WIDTH_PX;
+    return {
+        width: Math.max(0, side - 2 * NodePictureRule.PADDING_PX),
+        height: Math.max(0, side - above - below)
+    };
+}
+
+/**
+ * A picture of `natural` size in `box`: its aspect kept, as large as fits,
+ * and never larger than its own pixels unless `fill` (an aspect alone, with
+ * no pixels to keep). With no size known, the room of a picture not known
+ * yet: {@link NodePictureRule.EMPTY_ASPECT}, filling the box. Whole pixels.
+ */
+export function fitPicture(
+    box: { width: number; height: number },
+    natural?: { width: number; height: number },
+    fill = false
+): { width: number; height: number } {
+    const known = natural && natural.width > 0 && natural.height > 0 && Number.isFinite(natural.width) && Number.isFinite(natural.height);
+    const w = known ? natural!.width : NodePictureRule.EMPTY_ASPECT;
+    const h = known ? natural!.height : 1;
+    let scale = Math.min(box.width / w, box.height / h);
+    if (known && !fill) {
+        scale = Math.min(scale, 1);
+    }
+    return { width: Math.max(1, Math.round(w * scale)), height: Math.max(1, Math.round(h * scale)) };
+}
+
+/**
+ * The node of a picture: as wide as the picture and its padding, never
+ * narrower than `minWidth` (what its name and ports need, a normal node's
+ * width at least), and as tall as what is above the picture, the picture
+ * and what is below it. The picture is centred across the node.
+ */
+export function pictureNodeSize(
+    picture: { width: number; height: number },
+    above: number,
+    below: number,
+    minWidth: number
+): { width: number; height: number; room: { x: number; y: number; width: number; height: number } } {
+    const width = Math.max(minWidth, picture.width + 2 * NodePictureRule.PADDING_PX);
+    return {
+        width,
+        height: above + picture.height + below,
+        room: { x: Math.round((width - picture.width) / 2), y: above, width: picture.width, height: picture.height }
+    };
+}
+
+/** A picture's kind and size, from its first bytes. */
+export interface SniffedPicture {
+    format: PictureFormat;
+    width: number;
+    height: number;
+}
+
+/** What a file's first bytes say it is, when not a picture a node draws. */
+export type SniffedOther = { format: 'video' } | undefined;
+
+/**
+ * A picture's kind and size, read from its first bytes: PNG (its IHDR), JPEG
+ * (its first start-of-frame), GIF (its screen descriptor), WebP (VP8, VP8L,
+ * VP8X). A video container (MP4, QuickTime, WebM) is `{ format: 'video' }`;
+ * anything else, an SVG and a picture whose header is cut short included,
+ * is `undefined`.
+ */
+export function sniffPicture(bytes: Uint8Array): SniffedPicture | SniffedOther {
+    const at = (offset: number, ...expected: number[]): boolean =>
+        expected.every((value, i) => bytes[offset + i] === value);
+    const u16be = (o: number): number => (bytes[o] << 8) | bytes[o + 1];
+    const u16le = (o: number): number => bytes[o] | (bytes[o + 1] << 8);
+    const u24le = (o: number): number => bytes[o] | (bytes[o + 1] << 8) | (bytes[o + 2] << 16);
+    const u32be = (o: number): number => ((bytes[o] << 24) >>> 0) + (bytes[o + 1] << 16) + (bytes[o + 2] << 8) + bytes[o + 3];
+    const sized = (format: PictureFormat, width: number, height: number): SniffedPicture | undefined =>
+        width > 0 && height > 0 ? { format, width, height } : undefined;
+
+    if (bytes.length >= 24 && at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) && at(12, 0x49, 0x48, 0x44, 0x52)) {
+        return sized('png', u32be(16), u32be(20));
+    }
+    if (bytes.length >= 10 && (at(0, 0x47, 0x49, 0x46, 0x38, 0x37, 0x61) || at(0, 0x47, 0x49, 0x46, 0x38, 0x39, 0x61))) {
+        return sized('gif', u16le(6), u16le(8));
+    }
+    if (bytes.length >= 30 && at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) {
+        if (at(12, 0x56, 0x50, 0x38, 0x20) && at(23, 0x9d, 0x01, 0x2a)) {
+            return sized('webp', u16le(26) & 0x3fff, u16le(28) & 0x3fff);
+        }
+        if (at(12, 0x56, 0x50, 0x38, 0x4c) && bytes[20] === 0x2f && bytes.length >= 25) {
+            const b = (i: number): number => bytes[21 + i];
+            return sized('webp', 1 + (((b(1) & 0x3f) << 8) | b(0)), 1 + (((b(3) & 0x0f) << 10) | (b(2) << 2) | ((b(1) & 0xc0) >> 6)));
+        }
+        if (at(12, 0x56, 0x50, 0x38, 0x58)) {
+            return sized('webp', 1 + u24le(24), 1 + u24le(27));
+        }
+        return undefined;
+    }
+    if (bytes.length >= 4 && at(0, 0xff, 0xd8, 0xff)) {
+        // The markers after the start of image, each its length after it, to
+        // the first start-of-frame (C0-CF but C4, C8 and CC).
+        let o = 2;
+        while (o + 9 < bytes.length) {
+            if (bytes[o] !== 0xff) {
+                return undefined;
+            }
+            const marker = bytes[o + 1];
+            if (marker === 0xff) {
+                o += 1;
+                continue;
+            }
+            if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+                o += 2;
+                continue;
+            }
+            if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+                return sized('jpeg', u16be(o + 7), u16be(o + 5));
+            }
+            if (marker === 0xd9 || marker === 0xda) {
+                return undefined;
+            }
+            o += 2 + u16be(o + 2);
+        }
+        return undefined;
+    }
+    if (bytes.length >= 12 && at(4, 0x66, 0x74, 0x79, 0x70)) {
+        return { format: 'video' };
+    }
+    if (bytes.length >= 4 && at(0, 0x1a, 0x45, 0xdf, 0xa3)) {
+        return { format: 'video' };
+    }
+    return undefined;
+}
+
+/** Whether a sniffed file is a picture a node can draw, its size within the limits. */
+export function isDrawablePicture(sniffed: SniffedPicture | SniffedOther): sniffed is SniffedPicture {
+    return !!sniffed && sniffed.format !== 'video';
+}
+
+/** Whether a picture's sides are within {@link NodePictureRule.MAX_SIDE_PX}. */
+export function withinPictureSides(picture: { width: number; height: number }): boolean {
+    return picture.width <= NodePictureRule.MAX_SIDE_PX && picture.height <= NodePictureRule.MAX_SIDE_PX;
+}
+
+/** A locator that names something not on this machine's disk, which is never read: it has a scheme other than `file`. */
+export function isRemotePicturePath(path: string): boolean {
+    return /^[a-zA-Z][a-zA-Z0-9+.-]+:/.test(path) && !/^file:/i.test(path);
+}
+
+/** The last segment of a path, for the words. */
+function fileNameOf(path: string | undefined): string {
+    if (!path) {
+        return '';
+    }
+    const parts = path.split(/[\\/]/);
+    return parts[parts.length - 1] || path;
+}
+
+/**
+ * What a screen reader is told of a node's picture, and what its tooltip
+ * says: the producer's words (`alt`) where it gave them, else what the
+ * picture is and its file's name. `loading` is the client's: the picture is
+ * known and its copy not made yet; `unreadable`, the host would not hand it
+ * over or it did not decode.
+ */
+export function nodePictureLabel(
+    state: NodePictureState | 'loading' | 'unreadable',
+    facts?: Pick<NodePictureFacts, 'path' | 'width' | 'height'>,
+    alt?: string
+): string {
+    const name = fileNameOf(facts?.path);
+    const size = facts?.width && facts?.height ? `, ${facts.width} by ${facts.height} pixels` : '';
+    const named = (what: string): string => (name ? `${what}: ${name}` : what);
+    switch (state) {
+        case 'none':
+            return 'Picture: none yet';
+        case 'loading':
+            return named('Picture loading');
+        case 'image':
+            return alt ? `Picture: ${alt}` : `${named('Picture')}${size}`;
+        case 'animated':
+            return alt ? `Animated picture: ${alt}` : `${named('Animated picture, first frame')}${size}`;
+        case 'video':
+            return named('Video, not played here');
+        case 'missing':
+            return named('Picture not found');
+        case 'too-large':
+            return `${named('Picture too large to show')}${size}`;
+        case 'unsupported':
+            return named('Not a picture that can be shown');
+        case 'unreadable':
+            return named('Picture could not be read');
+    }
+}
+
+/** The view option group that turns pictures off for a file; declared by the platform when a profile has `nodePictures`. */
+export const NODE_PICTURES_VIEW_OPTION: Readonly<ViewOptionGroup> = {
+    id: 'dialogram.pictures',
+    label: 'Pictures',
+    items: [{ id: 'on-nodes', label: 'Pictures on nodes', checked: true }],
+    reload: true
+};
+
+/** Whether a file's view options leave pictures on: they do unless the reader unchecked the line. */
+export function picturesShown(groups: readonly ViewOptionGroup[] | undefined, chosen?: ViewOptionsState): boolean {
+    const item = NODE_PICTURES_VIEW_OPTION.items[0].id;
+    const fromChoice = chosen?.[NODE_PICTURES_VIEW_OPTION.id]?.[item];
+    if (typeof fromChoice === 'boolean') {
+        return fromChoice;
+    }
+    const group = (groups ?? []).find(candidate => candidate?.id === NODE_PICTURES_VIEW_OPTION.id);
+    const line = group?.items?.find(candidate => candidate?.id === item);
+    return line?.checked !== false;
+}
+
+/** Webview to host: the bytes of a picture the server published. */
+export const NODE_PICTURE_READ_MESSAGE = 'dialogram.picture.read';
+/** Host to webview: the answer. */
+export const NODE_PICTURE_BYTES_MESSAGE = 'dialogram.picture.bytes';
+
+export interface NodePictureReadMessage {
+    type: typeof NODE_PICTURE_READ_MESSAGE;
+    payload: { requestId: string; path: string };
+}
+
+/** Why a host did not hand a picture's bytes over. */
+export type NodePictureRefusal =
+    | 'not-published'
+    | 'outside-workspace'
+    | 'missing'
+    | 'not-a-picture'
+    | 'too-large'
+    | 'unreadable';
+
+export interface NodePictureBytesMessage {
+    type: typeof NODE_PICTURE_BYTES_MESSAGE;
+    payload:
+        | { requestId: string; ok: true; mimeType: string; bytes: Uint8Array }
+        | { requestId: string; ok: false; refusal: NodePictureRefusal };
+}
+
+/** Whether a value posted to the webview is a {@link NodePictureBytesMessage}. */
+export function isNodePictureBytesMessage(value: unknown): value is NodePictureBytesMessage {
+    const message = value as { type?: unknown; payload?: { requestId?: unknown; ok?: unknown } } | null | undefined;
+    return !!message && message.type === NODE_PICTURE_BYTES_MESSAGE
+        && typeof message.payload?.requestId === 'string' && typeof message.payload.ok === 'boolean';
+}

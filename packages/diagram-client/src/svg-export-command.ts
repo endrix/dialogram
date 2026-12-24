@@ -33,6 +33,7 @@ import { VscodeUi, type VscodeQuickPickItem } from './vscode-ui';
 import { mountedSurfaceHost, type DiagramSurfaceHost } from './diagram-surface-host';
 import { DETAIL_ZOOM, NAME_ZOOM, setDrawsEverything } from './zoom-detail';
 import { ofWholeDrawing } from './viewport-content';
+import { picturesPending } from './node-picture-thumbnails';
 
 export const SVG_EXTRACT_REQUEST = 'dialogram.svg.extract';
 export const SVG_EXTRACTED = 'dialogram.svg.extracted';
@@ -396,6 +397,11 @@ async function drawEverything<T>(run: () => T, context: SvgExportContext | undef
             }
         }
         await nextRender();
+        // The pictures of the nodes drawn now for the first time: their
+        // copies, asked for by that render, before the copy of the drawing.
+        if (await picturesPending()) {
+            await nextRender();
+        }
         return run();
     } finally {
         // Before the renders below, so that they leave out again what the

@@ -100,6 +100,9 @@ a product that loads the platform late) and `@dialogram/sidecar-toolkit/python-t
 - The setting `<settingsNamespace>.sidecarCommand` is read before `sidecarCommandDefault`. Declare it in your `package.json`.
 - A product with no sidecar sets `readOnly: true`, `graphAcquisition: 'cli-plan'` and `cliGraphArgs`: the tool named in
   `cliCommandDefault` prints the graph, and the diagram takes no edits.
+- `nodePictures` (shared `NodePictureSpec`) is passed to the platform as `storageOptions.nodePictures`: the families whose nodes
+  show a picture, from a file their definition names or from the file a run hands them. See
+  [`@dialogram/extension-core`](https://www.npmjs.com/package/@dialogram/extension-core).
 
 ## How a run is stopped
 

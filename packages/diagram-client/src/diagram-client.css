@@ -727,6 +727,64 @@ body.vscode-high-contrast-light .node-center-image-light {
     display: inline;
 }
 
+/* ── A node's picture (node-picture-view.ts) ──
+ * Drawn in the room the server kept for it. The picture is drawn as it is in
+ * every theme; the frame, the glyphs and the words take the theme's colours. */
+.node-picture-frame {
+    fill: var(--sprotty-background);
+    stroke: var(--sprotty-border);
+    stroke-width: 1px;
+}
+
+.node-picture-frame-empty {
+    fill: none;
+    stroke-dasharray: 5 4;
+}
+
+.node-picture-border {
+    fill: none;
+    stroke: var(--sprotty-border);
+    stroke-width: 1px;
+    pointer-events: none;
+}
+
+.node-picture-glyph {
+    fill: none;
+    stroke: var(--vscode-descriptionForeground, #8b8b8b);
+    stroke-width: 2px;
+    pointer-events: none;
+}
+
+.node-picture-glyph .node-picture-hole {
+    fill: var(--vscode-descriptionForeground, #8b8b8b);
+    stroke: none;
+}
+
+.sprotty text.node-picture-words {
+    fill: var(--vscode-descriptionForeground, #8b8b8b);
+    font-size: 11px;
+    pointer-events: none;
+}
+
+.node-picture-chip rect {
+    fill: var(--vscode-badge-background, #4d4d4d);
+    stroke: none;
+}
+
+.sprotty .node-picture-chip text {
+    fill: var(--vscode-badge-foreground, #ffffff);
+    font-size: 9px;
+    font-weight: bold;
+    pointer-events: none;
+}
+
+body.vscode-high-contrast .node-picture-frame,
+body.vscode-high-contrast .node-picture-border,
+body.vscode-high-contrast-light .node-picture-frame,
+body.vscode-high-contrast-light .node-picture-border {
+    stroke: var(--vscode-contrastBorder, var(--sprotty-border));
+}
+
 /* External actor node styles - header fill handled via header-compartment */
 .external-actor-node .node-header.external-actor-header {
     fill: var(--workflow-color-external-default);

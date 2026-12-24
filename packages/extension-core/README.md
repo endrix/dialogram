@@ -251,6 +251,44 @@ The catalog is a part of the platform that a product bundles: the installed Dial
 [The proposal](https://github.com/endrix/dialogram/blob/main/docs/proposals/definition-catalog.md) says what comes next: adding a
 definition to the open diagram.
 
+## Pictures in nodes
+
+The nodes of some families can show a picture in their body: a file the node's definition names, or the file named by the
+token the last run left on an edge into the node, at the step the stepper shows. The profile names the families, in its
+storage options:
+
+```ts
+const profile: DiagramProfile = {
+    // ...
+    storageOptions: {
+        nodeFamilies: [{ annotation: 'holder', color: '#4fa97a' }, { annotation: 'display', color: '#49a6b8' }],
+        nodePictures: [
+            // The file named by the `file` argument of the node's `display` annotation.
+            { family: 'holder', from: 'argument', argument: { annotation: 'display', name: 'file' } },
+            // The file a run hands the node, for a node whose input is typed as a picture; up to 3 normal widths.
+            { family: 'display', from: 'inputs', portTypes: ['.png', '.jpg', '.webp', '.gif', '.mp4'], scale: 3 }
+        ]
+    }
+};
+```
+
+A producer can ask for one node's picture, or refuse it, in the node's `meta.picture` (shared `NodePictureMeta`), which is read
+before the profile's families.
+
+- A node grows to hold its picture, never past `scale` normal node widths (140 pixels) on either side: 2 by default, and a value
+  outside 1.5 to 3 is clamped. The picture keeps its aspect and is never scaled up. A node whose picture a run will make keeps a
+  square room of that size from the first drawing, so that nothing moves during the run.
+- PNG, JPEG, WebP and GIF are drawn, a GIF at its first frame. An MP4 or a WebM shows a placeholder and its name. A file that is
+  missing, larger than 50 MiB or 8192 pixels a side, or that is none of the four by its first bytes (an SVG too) shows why.
+- The host reads a picture for the webview only when the server published it for that webview's model, and in a workspace that is
+  not trusted only inside the workspace's folders, links followed. It never fetches a URL. The webview draws a small copy as a
+  `data:` image: nothing is added to its resource roots or its content security policy, and an export carries the pictures.
+- The platform adds a view option, Pictures on nodes, after the profile's own groups. Turned off, the nodes go back to their
+  normal size.
+- A path in a definition, or a run's token, that is relative is read from the folder of the file the diagram shows.
+- A node drawn as a symbol, a frame, a state, a row of a list, with ports down its side, or with a summary or a body of its own
+  keeps no room for a picture.
+
 ## What to mind
 
 - One bundle holds one copy of GLSP and inversify. Two copies do not know each other's classes, and injected fields stay undefined.
