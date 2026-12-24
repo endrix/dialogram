@@ -452,12 +452,17 @@ function anchorOf(index: GModelIndex, portId: string): (Point & { side: 'WEST' |
  * and the drawing overlaps until it is laid out again. Two signs, each one a
  * layout of this version never leaves:
  *
- * - an open frame whose first arm is not at its padding: a layout puts what
- *   a frame holds at its padding as a whole, and nothing but a layout moves
- *   an arm in its frame (an arm is not dragged, and a frame dragged takes
- *   its arms with it);
+ * - an open frame whose first arm is not at its top padding: a layout puts
+ *   what a frame holds at its padding as a whole, and nothing but a layout
+ *   moves an arm in its frame (an arm is not dragged, and a frame dragged
+ *   takes its arms with it). The top only: the left padding changes with an
+ *   ordinary edit (an output that comes to face inward, or stops to, adds or
+ *   takes away the room of its name), the top with the frame's geometry;
  * - an `if` or a loop drawn closed (it holds no node) whose arm the record
- *   places: the record was saved while it was drawn as a frame.
+ *   places, in a record that places no node the graph no longer has: the
+ *   record was saved while it was drawn as a frame. A record saved before
+ *   the last node of a body or an arm was deleted still places that node
+ *   (a deletion saves nothing), and is the arrangement of this version.
  *
  * `graph` is the model as built, before places are put back; a diagram with
  * no `if` or loop gives `false` without reading the record.
@@ -467,18 +472,33 @@ export function savedForOtherFrames(graph: unknown, doc: PyGraphDocument, positi
     if (controls.length === 0) {
         return false;
     }
+    const keyOf = (element: any): string | undefined => {
+        const key = element?.args?.[WorkflowDiagramMetadata.AST_PATH]
+            ?? element?.args?.[WorkflowDiagramMetadata.ENTITY_NAME]
+            ?? element?.args?.[WorkflowDiagramMetadata.PORT_NAME];
+        return typeof key === 'string' ? key : undefined;
+    };
     const holding = controlsHolding(doc);
-    for (const scope of doc.graph.subgraphs ?? []) {
-        const control = scope.controlNodeId;
-        if (typeof control === 'string' && controls.some(node => node.id === control) && !holding.has(control)
-            && positions.has(`scope:${scope.id}`)) {
+    const closedArms = new Set((doc.graph.subgraphs ?? [])
+        .filter(scope => typeof scope.controlNodeId === 'string' && controls.some(node => node.id === scope.controlNodeId)
+            && !holding.has(scope.controlNodeId))
+        .map(scope => `scope:${scope.id}`));
+    if ([...closedArms].some(key => positions.has(key))) {
+        const drawn = new Set<string>();
+        const collect = (element: any): void => {
+            const key = typeof element?.type === 'string' && element.type.startsWith('node:') ? keyOf(element) : undefined;
+            if (key) {
+                drawn.add(key);
+            }
+            for (const child of element?.children ?? []) {
+                collect(child);
+            }
+        };
+        collect(graph);
+        if ([...positions.keys()].every(key => drawn.has(key) || closedArms.has(key))) {
             return true;
         }
     }
-    const keyOf = (element: any): string | undefined => {
-        const key = element?.args?.[WorkflowDiagramMetadata.AST_PATH];
-        return typeof key === 'string' ? key : undefined;
-    };
     let other = false;
     const visit = (element: any): void => {
         if (other || !element || typeof element !== 'object') {
@@ -491,9 +511,8 @@ export function savedForOtherFrames(graph: unknown, doc: PyGraphDocument, positi
                 .filter((child: any) => ARM_TYPES.has(child?.type) && typeof child.args?.['wf:scopeId'] === 'string')
                 .map((arm: any) => positions.get(keyOf(arm) ?? ''));
             if (arms.length > 0 && arms.every((arm: Point | undefined) => arm !== undefined)) {
-                const left = Math.min(...arms.map((arm: Point) => arm.x)) - at.x;
                 const top = Math.min(...arms.map((arm: Point) => arm.y)) - at.y;
-                other = Math.abs(left - layout.padding.left) > 0.5 || Math.abs(top - layout.padding.top) > 0.5;
+                other = Math.abs(top - layout.padding.top) > 0.5;
             }
         }
         for (const child of element.children ?? []) {

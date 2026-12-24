@@ -84,11 +84,13 @@ describe('the restrictor', () => {
 
     it('stops a member of an arm, or of a loop\'s body, where the server would put it back: at the padding the server gives', () => {
         for (const [type, args] of [['node:structure:then', {}], ['node:structure:else', {}], ['node:structure:foreach', { 'wf:scopeId': 'scope:2' }]] as const) {
-            const node = member(type, { args, layoutOptions: { 'elk.padding': '[top=8,left=8,bottom=8,right=8]' } });
-            expect(restrictor.validate(node as any, { x: 8, y: 8 }), type).toBe(true);
+            // The top and the left read each from its own field.
+            const node = member(type, { args, layoutOptions: { 'elk.padding': '[top=32,left=8,bottom=6,right=4]' } });
+            expect(restrictor.validate(node as any, { x: 8, y: 32 }), type).toBe(true);
             expect(restrictor.validate(node as any, { x: 400, y: 300 }), type).toBe(true);
-            expect(restrictor.validate(node as any, { x: 0, y: 8 }), type).toBe(false);
-            expect(restrictor.validate(node as any, { x: 8, y: 0 }), type).toBe(false);
+            expect(restrictor.validate(node as any, { x: 7, y: 32 }), type).toBe(false);
+            expect(restrictor.validate(node as any, { x: 8, y: 31 }), type).toBe(false);
+            expect(restrictor.validate(node as any, { x: 31, y: 9 }), type).toBe(false);
         }
         // A loop's own frame is not an arm: what sits in it directly is free.
         const inLoop = member('node:structure:foreach', { args: {}, layoutOptions: { 'elk.padding': '[top=62,left=8,bottom=8,right=8]' } });

@@ -376,6 +376,37 @@ describe('the frames of an if and a loop', () => {
         expect((port.args as Record<string, unknown>)[INWARD_PORT_ARG]).toBe(true);
     });
 
+    it('routes again, on a drop, the edges on the pins the settling moved: a grown frame\'s right-hand pins', async () => {
+        const { WorkflowChangeBoundsOperationHandler } = await import('../src/operations/change-bounds-handler');
+        const { WorkflowDiagramConfiguration } = await import('../src/server/diagram-configuration');
+        // The loop's `out` taken beside the loop: its edge starts on the frame's right edge.
+        const doc = JSON.parse(JSON.stringify(load('loop-member-inside')));
+        const onPin = 'edge:port:control:1:out->port:node:scope:root:keep:In';
+        doc.graph.edges.push({ id: onPin, from: 'port:control:1:out', to: 'port:node:scope:root:keep:In', scope: 'scope:root' });
+        const laid = build(doc);
+        await layOut(laid);
+        const edge = index(laid).get(onPin) as any;
+        expect(edge?.sourceId).toBe('loop_port_out');
+        const double = nodes(laid).find(n => n.id.includes('double'))!;
+        const handler = new WorkflowChangeBoundsOperationHandler() as any;
+        const ids = (): GModelIndex => { const at = new GModelIndex(); at.indexRoot(laid); return at; };
+        handler.modelState = {
+            root: laid,
+            index: { findByClass: (id: string, cls: any) => { const e = ids().find(id); return e instanceof cls ? e : undefined; }, find: (id: string) => ids().find(id) },
+            get: () => undefined
+        };
+        handler.diagramConfiguration = new WorkflowDiagramConfiguration();
+        const loop = nodes(laid).find(n => isControlFrame(n))!;
+        const width = loop.size.width;
+        const operation = { kind: 'changeBounds', newBounds: [{ elementId: double.id, newSize: { ...double.size }, newPosition: { x: double.position.x + 62, y: double.position.y } }] };
+        handler.applyMove(operation);
+        expect(loop.size.width).toBeGreaterThan(width);
+        // Routed again whether or not the client has just routed the dragged node's edges.
+        for (const recent of [false, true]) {
+            expect(handler.collectIncidentEdgeIds(operation, recent), String(recent)).toContain(edge.id);
+        }
+    });
+
     it('declares no frame of an if or a loop resizable, so a click inside one asks the client to measure nothing', async () => {
         const { WorkflowDiagramConfiguration } = await import('../src/server/diagram-configuration');
         const hints = new WorkflowDiagramConfiguration().shapeTypeHints;

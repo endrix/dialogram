@@ -39,6 +39,14 @@ import type { PyGraphDocument } from './graph-gmodel-source';
 /** The argument an inward port carries. */
 export const INWARD_PORT_ARG = 'wf:inwardPort';
 
+/**
+ * A frame's geometry. A saved layout is read as one for frames drawn
+ * otherwise when an open frame's first arm is not at the frame's top padding
+ * (`savedForOtherFrames`): a change of a frame's top padding (`HEADER_PX`,
+ * `PIN_NAME_PX`, the port rows under them, `controlFrameGeometry`) makes
+ * every saved layout of a diagram with an `if` or a loop be laid out again
+ * at its next opening.
+ */
 export const StructureFrameRule = {
     /** A control frame's narrowest, as it has always been drawn. */
     MIN_WIDTH_PX: 260,

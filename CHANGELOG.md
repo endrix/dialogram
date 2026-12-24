@@ -1047,10 +1047,12 @@ platform API version.
   measure of each port (its circle with its name) was applied as its size.
   The frames are no longer resizable, and the client keeps the size and
   place the server gives any port. A layout record saved for the frames
-  as an earlier version drew them (its first arm not at the frame's
-  padding, or the arm of an `if` or a loop now drawn closed placed) is
-  laid out again whole when it is opened, as a record that misses a node
-  is; a record of a diagram with no `if` or loop is not read for it.
+  as an earlier version drew them (a frame's first arm not at the frame's
+  top padding, or the arm of an `if` or a loop now drawn closed placed by
+  a record that places no node the graph no longer has) is laid out
+  again whole when it is opened, as a record that misses a node is; an
+  edit that adds no node keeps the arrangement, and a record of a diagram
+  with no `if` or loop is not read for it.
 
 - **A saved route whose port moved is drawn square again.** A layout
   record keeps each edge's points; when a port then sat elsewhere (a port
