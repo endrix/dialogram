@@ -1022,15 +1022,18 @@ platform API version.
   edges run down a lane right of the names into the arms. An edge that
   crosses a frame's or an arm's border has the container's dot there. An
   `if` or a loop that holds no node is drawn closed, as a node, with its
-  condition or what it runs over under its name. After a layout, each
+  condition or what it runs over under its name, and its ports on its
+  sides, none facing inward. After a layout, each
   frame is sized from where its members are, innermost first
   (`settleStructureFrames`), and an edge with an end in a frame or on its
   pins is routed again round the nodes and the bands onto those pins. When
   a saved layout is opened again, rebuilt for a changed view option, or
   refreshed by a run, the frames are sized the same way from the saved
   places, and the saved routes are put back onto their pins as any saved
-  route is, without the stair such a route took when two pins were nearer
-  than its two stubs; the drawing is the one the layout made. A node
+  route is: one squared onto a pin that moved since, between two pins
+  nearer than its two stubs, without the stair it took, and one whose pins
+  did not move as it was saved, a stair drawn in it included; the drawing
+  is the one the layout made. A node
   dragged inside its arm keeps the place it was dragged to, and its
   arm-mates theirs; a node dragged into an arm's band or padding, or out
   of the arm on the left or the top, is put at the arm's edge alone, and

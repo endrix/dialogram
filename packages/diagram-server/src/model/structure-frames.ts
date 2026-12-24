@@ -222,7 +222,8 @@ export function frameLayoutOf(frame: { layoutOptions?: Record<string, unknown> }
  * taken by at least one edge, and every edge from it going to a node inside
  * that node's frame, at any depth (the node's scope, or a scope under it, is
  * one the `if` or loop controls). A port also taken outside stays on the
- * right.
+ * right, and so does every port of an `if` or a loop that holds no node
+ * (`controlsHolding`): it is drawn closed, as a node, with no inside to face.
  */
 export function inwardFramePorts(doc: PyGraphDocument): Set<string> {
     const scopes = new Map((doc.graph.subgraphs ?? []).map(scope => [scope.id, scope]));
@@ -243,10 +244,11 @@ export function inwardFramePorts(doc: PyGraphDocument): Set<string> {
         }
         return false;
     };
+    const holding = controlsHolding(doc);
     const verdict = new Map<string, boolean>();
     for (const edge of doc.graph.edges ?? []) {
         const source = nodeOfPort.get(edge.from);
-        if (!source || (source.kind !== 'if' && source.kind !== 'loop')) {
+        if (!source || (source.kind !== 'if' && source.kind !== 'loop') || !holding.has(source.id)) {
             continue;
         }
         const port = (doc.graph.nodes.find(node => node.id === source.id)?.ports ?? []).find(p => p.id === edge.from);

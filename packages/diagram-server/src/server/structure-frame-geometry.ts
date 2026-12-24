@@ -361,12 +361,15 @@ function laneRoute(index: GModelIndex, edge: GEdge, frame: GNode): Point[] | und
  * side in an arm) the stubs cross, and the route steps back between two
  * vertical runs. Such a step, between two runs the same way and with the
  * route going on the way it came, is one vertical run halfway instead.
+ * `only`, when given, names the edges to look at: at an opening, the routes
+ * squared onto a port that moved; a route put back as saved is left as is.
  */
-export function unstairFrameRoutes(root: GModelRoot): void {
+export function unstairFrameRoutes(root: GModelRoot, only?: ReadonlySet<string>): void {
     const index = new GModelIndex();
     index.indexRoot(root);
     const visit = (element: GModelElement): void => {
-        if (element instanceof GEdge && [element.sourceId, element.targetId].some(id => inFrame(index.find(id)))) {
+        if (element instanceof GEdge && (!only || only.has(String(element.id)))
+            && [element.sourceId, element.targetId].some(id => inFrame(index.find(id)))) {
             const points = (element as any).routingPoints as Point[] | undefined;
             if (Array.isArray(points) && points.length >= 6) {
                 (element as any).routingPoints = unstaired(points);

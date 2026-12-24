@@ -303,18 +303,27 @@ export function edgeRouteKeyFor(
  * move is put back as it was saved. Nothing when too little of it is left to
  * draw.
  */
-export function routeOntoPorts(index: GModelIndex, edge: GEdge, points: Point[], squared?: [boolean, boolean]): Point[] | undefined {
+export function routeOntoPorts(index: GModelIndex, edge: GEdge, points: Point[], squared?: [boolean, boolean], moved?: Set<string>): Point[] | undefined {
     const full = normalizePersistedRouteToFullPolyline(index, edge, points);
-    const moved = (saved: Point | undefined, now: Point | undefined): boolean =>
+    const isMoved = (saved: Point | undefined, now: Point | undefined): boolean =>
         !!saved && !!now && (Math.abs(saved.x - now.x) > SLANT_PX || Math.abs(saved.y - now.y) > SLANT_PX);
-    const endsMoved: [boolean, boolean] = squared ?? [moved(points[0], full[0]), moved(points[points.length - 1], full[full.length - 1])];
+    const endsMoved: [boolean, boolean] = squared ?? [isMoved(points[0], full[0]), isMoved(points[points.length - 1], full[full.length - 1])];
+    if (endsMoved[0] || endsMoved[1]) {
+        moved?.add(String(edge.id));
+    }
     const cleaned = endsMoved[0] || endsMoved[1]
         ? squareRoute(cleanLegacyFanoutPoints(full), endSides(index, edge), endsMoved)
         : cleanLegacyFanoutPoints(full);
     return cleaned.length >= 2 ? cleaned : undefined;
 }
 
-export function applyPersistedEdgeRoutes(root: GModelRoot, edgeRoutes: Map<string, Point[]>): string[] {
+/**
+ * Each saved route put back onto its edge (`routeOntoPorts`); the ids of the
+ * edges it cannot route are returned. `moved`, when given, gets the id of each
+ * edge whose route was squared because one of its ports moved since it was
+ * saved: a route whose ports did not move is the one a person saved.
+ */
+export function applyPersistedEdgeRoutes(root: GModelRoot, edgeRoutes: Map<string, Point[]>, moved?: Set<string>): string[] {
     const index = new GModelIndex();
     index.indexRoot(root);
     const signatureCounts = buildEdgeSignatureCounts(root);
@@ -339,7 +348,7 @@ export function applyPersistedEdgeRoutes(root: GModelRoot, edgeRoutes: Map<strin
             const points = edgeRoutes.get(key)
                 ?? (typeof astPath === 'string' && astPath.trim() !== '' ? edgeRoutes.get(astPath) : undefined);
             if (points) {
-                (element as any).routingPoints = routeOntoPorts(index, element, points);
+                (element as any).routingPoints = routeOntoPorts(index, element, points, undefined, moved);
             }
             // Only an edge between two ports can be routed; one that cannot
             // would be listed, and rerouted for nothing, on every load.

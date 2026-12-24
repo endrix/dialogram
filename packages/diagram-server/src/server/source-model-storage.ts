@@ -1080,11 +1080,14 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             framed = settleStructureFrames(gmodelRoot as any, false);
         }
         if (hasPersistedLayout && edgeRoutes && edgeRoutes.size > 0) {
-            const unrouted = applyPersistedEdgeRoutes(gmodelRoot, edgeRoutes);
+            const squared = new Set<string>();
+            const unrouted = applyPersistedEdgeRoutes(gmodelRoot, edgeRoutes, squared);
             // In a frame, members stand nearer than two stubs: a route put
             // onto a port that moved goes straight across, not by a stair.
-            if (framed) {
-                unstairFrameRoutes(gmodelRoot as any);
+            // A route whose ports did not move is drawn as it was saved,
+            // a stair a person drew in it included.
+            if (framed && squared.size > 0) {
+                unstairFrameRoutes(gmodelRoot as any, squared);
             }
             // A bus edge the saved routes do not cover would be drawn straight,
             // port to port: a layout saved before buses has routes for the

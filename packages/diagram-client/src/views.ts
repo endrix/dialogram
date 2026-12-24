@@ -131,6 +131,11 @@ export function frameCrossings(edge: any, segments: ReadonlyArray<{ x: number; y
             points.push(point);
         }
     };
+    // The route's box: a frame it does not meet is not crossed (a render of
+    // every edge, at each move of a drag, looks at every frame).
+    const xs = segments.map(point => point.x);
+    const ys = segments.map(point => point.y);
+    const [ex0, ey0, ex1, ey1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
     for (const frame of frames) {
         const size = frame.size ?? frame.bounds;
         if (!(size?.width > 0) || !(size?.height > 0)) {
@@ -138,6 +143,9 @@ export function frameCrossings(edge: any, segments: ReadonlyArray<{ x: number; y
         }
         const at = absPos(frame);
         const [x0, y0, x1, y1] = [at.x, at.y, at.x + size.width, at.y + size.height];
+        if (x1 < ex0 || x0 > ex1 || y1 < ey0 || y0 > ey1) {
+            continue;
+        }
         for (let k = 1; k < segments.length; k++) {
             const a = segments[k - 1];
             const b = segments[k];

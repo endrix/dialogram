@@ -274,6 +274,46 @@ describe('the frames of an if and a loop', () => {
         }
     });
 
+    it('opens a route saved by hand on an edge of a frame, whose ports did not move, as it was saved: its stair included', async () => {
+        const doc = load('loop-chain');
+        const laid = build(doc);
+        await layOut(laid);
+        const id = 'edge:port:node:scope:2:painter:Out->port:node:scope:2:poster:In';
+        const laidEdge = index(laid).get(id) as any;
+        const routes = new Map(collectEdgeRoutes(laid));
+        const same = (a: Point[], b: Point[]): boolean => a.length === b.length && a.every((p, k) => Math.abs(p.x - b[k].x) < 1e-6 && Math.abs(p.y - b[k].y) < 1e-6);
+        const key = [...routes].find(([, points]) => same(points, laidEdge.routingPoints))![0];
+        const [s, t] = [laidEdge.routingPoints[0], laidEdge.routingPoints.at(-1)] as Point[];
+        expect(t.x - s.x, 'room for a stair between the two members').toBeGreaterThan(20);
+        // Out to the right, down, back left, down again, on to the right and
+        // up into the port: the stair an unstairing would make one run.
+        for (const step of [10, 40]) {
+            const hand: Point[] = [s, { x: s.x + 12, y: s.y }, { x: s.x + 12, y: s.y + step }, { x: s.x + 6, y: s.y + step },
+                { x: s.x + 6, y: s.y + 2 * step }, { x: t.x - 6, y: s.y + 2 * step }, { x: t.x - 6, y: t.y }, t];
+            const opened = await openThroughStorage(doc, collectNodePositions(laid), new Map(routes).set(key, hand.map(p => ({ ...p }))));
+            expect((index(opened.root).get(id) as any).routingPoints, `a stair of ${step}`).toEqual(hand);
+        }
+    });
+
+    it('keeps the ports of a closed loop on their sides, an output its body would take included', () => {
+        // The body lists no node, so the loop is drawn closed; the node that
+        // takes its `item` names the body as its scope all the same.
+        const doc = load('loop-member-outside');
+        const named = { ...doc, graph: { ...doc.graph, nodes: doc.graph.nodes.map(n => (n.id === 'node:scope:root:double' ? { ...n, scope: 'scope:2' } : n)) } };
+        const root = build(named);
+        const loop = nodes(root).find(n => n.type === WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH)!;
+        expect(isControlFrame(loop)).toBe(false);
+        const item = (loop.children ?? []).find((c): c is GPort => c instanceof GPort && (c.args as Record<string, unknown>)[WorkflowDiagramMetadata.PORT_NAME] === 'item')!;
+        expect((item.args as Record<string, unknown>)[INWARD_PORT_ARG]).toBeUndefined();
+        expect(item.cssClasses).not.toContain('structure-port-inward');
+        expect(item.position.x).toBe(loop.size.width - item.size.width / 2);
+        // The same node listed in the body opens the loop, and `item` faces in.
+        const listed = { ...named, graph: { ...named.graph, subgraphs: named.graph.subgraphs!.map(sc => (sc.id === 'scope:2' ? { ...sc, nodes: ['node:scope:root:double'] } : sc)) } };
+        const framed = build(listed);
+        const port = [...index(framed).values()].find((c): c is GPort => c instanceof GPort && c.id === item.id)!;
+        expect((port.args as Record<string, unknown>)[INWARD_PORT_ARG]).toBe(true);
+    });
+
     it('opens a node two scopes list, in the first arm alone', () => {
         const doc = load('member-in-two-loops');
         const root = build(doc);
