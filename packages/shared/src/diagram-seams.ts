@@ -618,6 +618,24 @@ export interface ExecutionNodeState {
  */
 export const EXECUTION_OVERLAY_ACTION_KIND = 'dialogram.executionOverlay';
 
+/**
+ * The type of the event a run driver puts among a diagram's execution events
+ * ({@link ExecutionOverlaySink.emitEvents}) as a stop by stages moves on, so
+ * that the Stop control of the stock client says what its next press does.
+ * The event names no agent, so a client older than it ignores it.
+ */
+export const RUN_STOP_EVENT_TYPE = 'dialogram.run.stop';
+
+/** A {@link RUN_STOP_EVENT_TYPE} event. */
+export interface RunStopEvent {
+    type: typeof RUN_STOP_EVENT_TYPE;
+    /** `stopping`: a stage of the stop was sent and the run has not ended.
+     *  `ended`: the run has ended, and Stop is as it was. */
+    state: 'stopping' | 'ended';
+    /** With `stopping`: what the next press of Stop does, in the product's words. */
+    next?: string;
+}
+
 /** Write side of the execution overlay, as consumed by run drivers.
  *  Contract: events are fire-and-forget; delivery to a webview that is not
  *  yet connected is DROPPED — consumers relying on completeness must replay

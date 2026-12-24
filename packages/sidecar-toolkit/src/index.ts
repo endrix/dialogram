@@ -42,6 +42,8 @@ export { type RunQuestion, type RunAnswer, type CliRunRequest } from './cli-run-
 
 export { type CliRunResult } from './cli-invocation.js';
 
+export { type WorkflowStopStages } from './process-control.js';
+
 // Installing a product's Python tool from PyPI (pip in a terminal, the
 // product's command settings pointed at what it installed). A product's
 // own code imports it by its path, `@dialogram/sidecar-toolkit/python-tool-install-host`,

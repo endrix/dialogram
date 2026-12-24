@@ -375,6 +375,12 @@ i.cal-toggle-feedback-edges.cal-feedback-hidden-icon {
     opacity: 0.6;
 }
 
+/* A run stopped by stages is stopping: Stop wears the colour of a warning,
+   since its next press does more than the last did (its tooltip says what). */
+i.cal-stop-workflow.cal-stop-workflow-stopping {
+    color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
 /* --- Validation markers (GLSP issue markers) --- */
 /* Marker root group: the GLSP view uses `class-sprotty-issue` + `sprotty-${severity}` classes. */
 .class-sprotty-issue {

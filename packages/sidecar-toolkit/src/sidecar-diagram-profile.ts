@@ -44,6 +44,7 @@ import type { PythonSourceMarkerSpec } from './python-source-marker.js';
 import { openabilityPredicateOf, sourceExtensionsOf } from './sidecar-source-marker.js';
 import { registerSidecarCommands } from './sidecar-commands.js';
 import { runCli, type CliRunResult } from './cli-invocation.js';
+import type { WorkflowStopStages } from './process-control.js';
 import { resolveRunRoot } from './run-root.js';
 import { registerPythonAnalysisPaths } from './python-analysis-paths-host.js';
 import { registerNewSourceFileCommand } from './new-source-file-command.js';
@@ -232,6 +233,28 @@ export interface SidecarProfileInput {
      * it; without it the stepper offers no resume.
      */
     cliResumeArgs?: (runDir: string, step: number) => string[];
+    /**
+     * How Stop stops a run, for a CLI that stops in steps of its own on a
+     * signal, as on a terminal's Ctrl-C pressed once and then again. Left
+     * out, a run is sent SIGTERM and its process group is killed 1.5 s later,
+     * on every press. Given (`{ signals: ['SIGINT', 'SIGINT'] }`), each press
+     * of Stop sends the next signal to the run's process group, as a terminal
+     * does, with no kill timer: the run is then stopping, and the diagram's
+     * Stop, the run's progress notification and a notification of its own
+     * offer the next press in the product's words (`offers`; "Stop at once",
+     * then "Kill the run"). A press within 500 ms of the last is the same
+     * press. A press after the last signal kills the group, and so does
+     * `killAfterMs` after the last signal where it is given. A run a press
+     * signalled is told by how it ended and by its record: finished when it
+     * exited with 0 or its record says no error, failed when it ended by a
+     * code of its own or a signal the stop did not send, and stopped
+     * otherwise, then offered to be resumed where `cliResumeArgs` is given and
+     * its queue trace can be resumed. Closing the window sends the first
+     * signal to a run no press has stopped, and does not wait for it. On
+     * Windows, where Node cannot send a console signal to a process group, a
+     * run is stopped as without it. See `WorkflowStopStages`.
+     */
+    runStop?: WorkflowStopStages;
     /**
      * The arguments of a new run of a diagram, after the CLI's own prefix and
      * in the product's syntax, for a CLI whose `run` is not the workflow
@@ -858,6 +881,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             stopWorkflowCommandId: input.commands.stopWorkflow,
             cliRunArgs: input.cliRunArgs,
             cliResumeArgs: input.cliResumeArgs,
+            ...(input.runStop ? { runStop: input.runStop } : {}),
             agentToolConfigCommands: {
                 set: input.commands.setAgentToolConfig,
                 get: input.commands.getAgentToolConfig

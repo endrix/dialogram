@@ -10,6 +10,7 @@ import { NETWORK_NAME_ARG, OPEN_DIAGRAM_ARG } from './network-navigation-target'
 import { FocusAfterLoadService } from './focus-after-load';
 import { EXECUTION_OVERLAY_ACTION_KIND, type ExecutionOverlayActionPayload, unqualifiedName } from '@dialogram/shared';
 import { showExecutionStates } from './execution-states';
+import { applyRunStopEvent } from './run-stop-state';
 
 export namespace WorkflowPromptLabelEditAction {
     export const KIND = 'dialogram.promptLabelEdit';
@@ -785,6 +786,10 @@ export class RunAgentStreamActionHandler implements IActionHandler {
     private apply(ev: RunStreamEvent): void {
         const store = RunAgentStreamActionHandler.agents;
         const type = String(ev.type ?? '');
+        // The stop of a run by stages, for the header's Stop (run-stop-state.ts).
+        if (applyRunStopEvent(ev)) {
+            return;
+        }
         if (type === 'run.started') {
             store.clear(); // fresh state for a new run
             RunAgentStreamActionHandler.runActive = true;

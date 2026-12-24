@@ -548,6 +548,21 @@ toolkit ships `CliRunDriver` — a complete implementation over a spawned CLI
 with SSE event streaming, per-entity agent-tool overrides, and process
 control — which sidecar profiles get for free.
 
+Stop sends a run's process group SIGTERM and kills it 1.5 s later. A
+product whose CLI stops in steps of its own on a signal, as on a terminal's
+Ctrl-C pressed once and then again, gives `runStop` in its profile input
+(`{ signals: ['SIGINT', 'SIGINT'] }`): each press then sends the next signal
+to the group, with no kill timer (a press within 500 ms of the last is the
+same press), the diagram's Stop and a notification say the run is stopping
+and what the next press does, and a press after the last signal kills the
+group. A run so signalled is told by how it ended and by its record: finished
+when it had finished by itself, failed when it failed by itself, and
+otherwise stopped, offered to be resumed where it can be, never to be fixed.
+Closing the window sends the first signal and does not wait. On Windows a
+run is stopped as without it. The toolkit's
+[README](packages/sidecar-toolkit/README.md#how-a-run-is-stopped) says it in
+full.
+
 `overlay.publish(sourceUri, states)` sets the node states the diagram shows
 (the whole set; `[]` takes them off): `running` draws the turning ring,
 `succeeded` green, `failed` red, the classes a live run draws with. They are
