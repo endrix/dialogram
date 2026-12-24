@@ -327,7 +327,10 @@ before the profile's families.
   ports, that holds a token. A token must be a path (or a list whose last item is one): a token that is a JSON object naming a
   path gives no picture. Hiding the run's queue overlay hides the pictures that come from the run. A file that does not parse or
   import gives a partial graph whose nodes carry no families, so its nodes show no pictures. A picture smaller than the room
-  (64 by 64 pixels, say) is shown at its own size in the middle of the room, since a picture is never scaled up.
+  (64 by 64 pixels, say) is shown at its own size in the middle of the room, since a picture is never scaled up. A path that
+  leads to another machine through a local link or a mapped drive letter is reached, since its spelling does not say so. The
+  webview's queue of pictures is first in, first out: pictures queued while on screen and scrolled away are made before one on
+  screen now.
 
 ## What to mind
 

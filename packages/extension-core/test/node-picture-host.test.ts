@@ -11,6 +11,8 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { closeSync, constants as fsConstants, openSync } from 'node:fs';
 import { NODE_PICTURE_BYTES_MESSAGE, NODE_PICTURES_VIEW_OPTION, NodePictureRule } from '@dialogram/shared';
 import { NodePictureHost, nodePictureEnvironment, type PictureHandle, type PictureHostEnvironment } from '../src/extension/diagram/node-picture-host';
 import { viewOptionsOfProfile } from '../src/extension/diagram/view-options-host';
@@ -54,6 +56,41 @@ async function layout(): Promise<{ workspace: string; outside: string; inside: s
 }
 
 const refusalOf = (answer: any): string | undefined => (answer.payload.ok ? undefined : answer.payload.refusal);
+
+/** A FIFO at `file`, made by `mkfifo`; false where the platform has none. */
+function madeFifo(file: string): boolean {
+    try {
+        execFileSync('mkfifo', [file], { stdio: 'ignore' });
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * `work`'s answer, or a failure after `ms`. Either way every reader left
+ * blocked on the FIFO at `fifo` is let go (a writer opened and closed at
+ * once, again while `work` has not settled, for at most two seconds), so
+ * that a regression fails the test and holds no thread of the pool.
+ */
+async function boundedOnFifo<T>(fifo: string, work: Promise<T>, ms = 2000): Promise<T> {
+    let timer: NodeJS.Timeout | undefined;
+    let settled = false;
+    const settling = work.then(() => { settled = true; }, () => { settled = true; });
+    try {
+        return await Promise.race([work, new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error(`still waiting on the FIFO after ${ms} ms`)), ms); })]);
+    } finally {
+        clearTimeout(timer);
+        for (const until = Date.now() + 2000; !settled && Date.now() < until; await new Promise(resolve => setTimeout(resolve, 25))) {
+            try {
+                closeSync(openSync(fifo, fsConstants.O_WRONLY | fsConstants.O_NONBLOCK));
+            } catch {
+                // ENXIO: no reader is waiting on it now.
+            }
+        }
+        await Promise.race([settling, new Promise(resolve => setTimeout(resolve, 100))]);
+    }
+}
 
 describe('the bytes of a node picture (NodePictureHost)', () => {
     it('are handed over for a published picture, with its type and every byte', async () => {
@@ -298,5 +335,20 @@ describe('the view option of the pictures', () => {
         const own = [{ id: 'mine', label: 'Mine', items: [] }];
         expect(viewOptionsOfProfile({ viewOptions: { groups: own }, storageOptions: { keepLayoutRecord: false } }, Service).groups).toBe(own);
         expect(viewOptionsOfProfile({ storageOptions: { keepLayoutRecord: false, nodePictures: [] } }, Service).groups).toBeUndefined();
+    });
+});
+
+describe('a FIFO at a published path', () => {
+    it('is refused as no picture at once, and gives its read turn back', async () => {
+        const dir = await tempDir();
+        const fifo = path.join(dir, 'painted.png');
+        if (!madeFifo(fifo)) {
+            return; // no mkfifo here (Windows): nothing to check
+        }
+        const host = new NodePictureHost(nodePictureEnvironment({ workspace: { isTrusted: true, workspaceFolders: [] } }));
+        host.publish('c', [fifo]);
+        const answers = await boundedOnFifo(fifo, Promise.all([host.read('c', 'r1', fifo), host.read('c', 'r2', fifo), host.read('c', 'r3', fifo)]));
+        expect(answers.map(refusalOf)).toEqual(['not-a-picture', 'not-a-picture', 'not-a-picture']);
+        expect(host.readsNow()).toEqual({ reading: 0, waiting: 0 });
     });
 });

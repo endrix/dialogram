@@ -106,7 +106,8 @@ a product that loads the platform late) and `@dialogram/sidecar-toolkit/python-t
 - `nodePictureBase` (shared `NodePictureBase`) is the folder a relative picture path is read from. With `nodePictures` and no
   `nodePictureBase`, the profile gives `runPictureBase`: the run root of the file shown (`resolveRunRoot`, where the CLI starts)
   for a path the graph names, and for a run's token the folder the run ran in, as its record says it (`run.wf-run.json`,
-  `cwd`, an absolute path), or the run root when the record says none.
+  `cwd`, an absolute path), or the run root when the record says none. A record that is not a regular file or holds more than
+  `RUN_RECORD_BYTES_AT_MOST` (1 MiB) says none; its answer is kept while its modification time and size stay the same.
 
 ## How a run is stopped
 

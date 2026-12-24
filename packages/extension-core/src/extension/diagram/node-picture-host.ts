@@ -61,8 +61,13 @@ export interface PictureHostEnvironment {
     open(file: string): Promise<PictureHandle>;
 }
 
-/** Read-only, and not through a link that is the file's last part, where the system has the flag (not on Windows). */
-const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+/**
+ * Read-only, not through a link that is the file's last part, and without
+ * waiting, where the system has the flags (not on Windows): a FIFO or a
+ * device put at a published path opens at once, and its `stat` refuses it
+ * before any read, instead of holding a read turn until a writer comes.
+ */
+const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 
 export const nodePictureEnvironment = (vscode: {
     workspace: { isTrusted: boolean; workspaceFolders?: readonly { uri: { scheme: string; fsPath: string } }[] };
