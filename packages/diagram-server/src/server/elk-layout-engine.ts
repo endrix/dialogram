@@ -10,7 +10,7 @@
  * All layout options are configured via WorkflowLayoutConfigurator (single source of truth).
  */
 
-import { settleStructureFramesAfterLayout } from './structure-frame-geometry';
+import { isStructureFrame, settleStructureFramesAfterLayout } from './structure-frame-geometry';
 import { ActionDispatcher, GEdge, GGraph, GLabel, GModelElement, GNode, GPort, GShapeElement, ModelState, Point, findParentByClass } from '@eclipse-glsp/server';
 import { StatusAction } from '@eclipse-glsp/protocol';
 import { GlspElkLayoutEngine, ElkFactory, ElementFilter, LayoutConfigurator } from '@eclipse-glsp/layout-elk';
@@ -1199,7 +1199,11 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
                         // Apply port label positions/sizes returned by ELK.
                         // Port labels are represented as GLabel children of GPort in the GModel.
                         const elkPortLabels = (elkPort as any).labels as ElkShape[] | undefined;
-                        if (elkPortLabels) {
+                        // A frame of an `if` or a loop is a node that holds
+                        // others, whose ports' names ELK puts outside it: they
+                        // stay where the frame was built with them, as a saved
+                        // layout opened again draws them.
+                        if (elkPortLabels && !isStructureFrame(portEl.parent)) {
                             for (const elkLabel of elkPortLabels) {
                                 try {
                                     const labelEl = this.modelState.index.get((elkLabel as any).id);

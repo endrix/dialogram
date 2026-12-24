@@ -1074,8 +1074,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         if (hasPersistedLayout) {
             restoreGroupGeometry(gmodelRoot as any, edgeRoutes);
             // And the frames of an `if` or a loop, from their members' places,
-            // as the layout that saved them left them.
-            settleStructureFrames(gmodelRoot as any);
+            // as the layout that saved them left them; a member dragged
+            // inside its arm keeps the place it was dragged to.
+            settleStructureFrames(gmodelRoot as any, false);
         }
         if (hasPersistedLayout && edgeRoutes && edgeRoutes.size > 0) {
             const unrouted = applyPersistedEdgeRoutes(gmodelRoot, edgeRoutes);

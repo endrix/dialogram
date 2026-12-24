@@ -15,7 +15,7 @@ import { compressAutomaton, type OpenRuns } from './automaton-compress';
 import { listColumns, listRowOf, type ListColumns, type ListMember } from './list-rows';
 import { picturePlanOf, pictureRoomOf, typedForPicture, type PictureOptions } from './node-pictures';
 import { NodePictureRule, pictureNameColumnAtMost, takesPictureRoom } from '@dialogram/shared';
-import { armMinimum, armPadding, controlFrameGeometry, elkMinimum, elkPadding, StructureFrameRule } from './structure-frames';
+import { armMinimum, armPadding, controlFrameGeometry, elkMinimum, elkPadding, frameLayoutOf, INWARD_PORT_ARG, inwardFramePorts, StructureFrameRule } from './structure-frames';
 
 /** What an openable node's header toggle takes from its start: its ring and a gap. */
 const OPEN_TOGGLE_ROOM_PX = 20;
@@ -452,6 +452,8 @@ export class GraphGModelSource {
             scopeMeta.set(scope.id, scope);
             scopeById.set(scope.id, scope);
         }
+        /** The ports of an `if` or a loop that face inward (structure-frames.ts). */
+        const inwardPorts = inwardFramePorts(doc);
         // The columns each list's rows share, from all its members.
         const listColumnsOf = new Map<string, ListColumns>();
         const rowColumn = estimateTextSize('x', WorkflowDiagramConstants.LIST_ROW_FONT_SIZE_PX).width;
@@ -555,7 +557,10 @@ export class GraphGModelSource {
             // Ports are laid out by SIDE, which is the direction unless the
             // producer placed the port with its bundle (`port.side`).
             const inputs = bySymbolPin(node.ports.filter(p => portSideOf(p) === 'WEST'));
-            const outputs = bySymbolPin(node.ports.filter(p => portSideOf(p) === 'EAST'));
+            // An output of an `if` or a loop that only its own members take
+            // faces inward, on the left under the inputs (structure-frames.ts).
+            const inward = node.ports.filter(p => inwardPorts.has(p.id) && portSideOf(p) === 'EAST');
+            const outputs = bySymbolPin(node.ports.filter(p => portSideOf(p) === 'EAST' && !inward.includes(p)));
             // A register's clock is drawn at its wedge, not on a pin row: a
             // port of its own on `clk`. A bus never is, whatever its members
             // are on: it and its members are on the rows, in its rail, and a
@@ -574,7 +579,7 @@ export class GraphGModelSource {
             // arms besides its own (`createControlBranchPorts`), in the rows
             // under its own on each side.
             const branchRows = node.kind === 'if' ? 2 : node.kind === 'loop' ? 1 : 0;
-            const maxPorts = Math.max(inputs.length, outputs.length) + branchRows;
+            const maxPorts = Math.max(inputs.length + inward.length, outputs.length) + branchRows;
 
             const labelGap = WorkflowDiagramConstants.PORT_LABEL_GAP_PX;
             const labelPad = WorkflowDiagramConstants.PORT_LABEL_PADDING_PX;
@@ -777,7 +782,7 @@ export class GraphGModelSource {
             // each as small as an arm with nothing in it (structure-frames.ts).
             const frame = framed
                 ? controlFrameGeometry(nodeWidth, requiredHeight,
-                    (doc.graph.subgraphs ?? []).filter(scope => scope.controlNodeId === node.id).length)
+                    (doc.graph.subgraphs ?? []).filter(scope => scope.controlNodeId === node.id).length, inward.length > 0)
                 : undefined;
             const size = frame
                 ? frame.size
@@ -1201,7 +1206,7 @@ export class GraphGModelSource {
             }
             // Two ports of one node can share a name (stable-ids.ts).
             const portNames = stablePortNames(node.ports.filter(p => !p.bus));
-            const mkPort = (port: PyGraphPort, side: PortSide, idx: number): GPort => {
+            const mkPort = (port: PyGraphPort, side: PortSide, idx: number, inward = false): GPort => {
                 // A bus is not one of the node's ports, and a member may be
                 // named exactly like its bundle: the ids must not meet.
                 const portId = port.bus
@@ -1246,6 +1251,10 @@ export class GraphGModelSource {
                         // the port views already read this one.
                         'wf:portRole': port.role,
                         ...(normalizePortSide(port.side) || column !== undefined ? { [WorkflowDiagramMetadata.PORT_SIDE]: placed } : {}),
+                        // On the left border, its edges leaving to the right:
+                        // its anchor, its hit area and its name's side are an
+                        // output's (`cal:portSide` wins over the place).
+                        ...(inward ? { [WorkflowDiagramMetadata.PORT_SIDE]: 'EAST', [INWARD_PORT_ARG]: true } : {}),
                         ...(port.group ? { [WorkflowDiagramMetadata.PORT_GROUP]: port.group } : {}),
                         ...busArgsOf(port)
                     },
@@ -1259,6 +1268,9 @@ export class GraphGModelSource {
                 ];
                 if (port.role === 'control') {
                     gport.cssClasses.push('cal-port-control');
+                }
+                if (inward) {
+                    gport.cssClasses.push('structure-port-inward');
                 }
                 if (port.bus) {
                     gport.cssClasses.push(WorkflowDiagramCss.PORT_BUS);
@@ -1287,7 +1299,7 @@ export class GraphGModelSource {
                     cssClasses: [
                         WorkflowDiagramCss.LABEL,
                         'port-label',
-                        east ? 'output-port-label' : 'input-port-label',
+                        east || inward ? 'output-port-label' : 'input-port-label',
                         ...(symbolKind && symbolKind !== 'register' ? [WorkflowDiagramCss.SYMBOL_PIN_LABEL_HIDDEN] : []),
                         // Cut to its column in a picture node: the view says it whole in a title.
                         ...(shownLabel !== labelOf(port) ? [PORT_LABEL_CUT_CLASS] : [])
@@ -1301,7 +1313,8 @@ export class GraphGModelSource {
                         }
                         : {
                             // A symbol's pin names sit inside its body, past the stubs.
-                            x: portLabelX(east, boxW, labelBoxWidth, symbolKind ? SymbolGeometry.pinNameGap(boxW) : labelGap),
+                            // An inward port's name outside the frame, on its left.
+                            x: portLabelX(east || inward, boxW, labelBoxWidth, symbolKind ? SymbolGeometry.pinNameGap(boxW) : labelGap),
                             y: portLabelY(boxH, labelSize.height)
                         },
                     size: { width: labelBoxWidth, height: labelSize.height },
@@ -1344,6 +1357,8 @@ export class GraphGModelSource {
 
             inputs.forEach((p, i) => gnode.children!.push(mkPort(p, 'WEST', i)));
             outputs.forEach((p, i) => gnode.children!.push(mkPort(p, 'EAST', i)));
+            // Under the inputs and the arms' ports on the left.
+            inward.forEach((p, k) => gnode.children!.push(mkPort(p, 'WEST', inputs.length + branchRows + k, true)));
 
             if (node.kind === 'if' || node.kind === 'loop') {
                 const branches = this.createControlBranchPorts(node.id, node.kind, inputs.length, outputs.length);
@@ -1460,7 +1475,7 @@ export class GraphGModelSource {
                 }
             }
             const ordered = this.orderControlScopes(controlScopeIds, scopeMeta);
-            const arm = armMinimum(gnode.size?.width ?? StructureFrameRule.MIN_WIDTH_PX);
+            const arm = armMinimum(gnode.size?.width ?? StructureFrameRule.MIN_WIDTH_PX, frameLayoutOf(gnode)!.padding);
             const branches = ordered.map(id => this.createScopeNode(id, scopeMeta, scopeNodes, irNodeToStableId, nodeMap, removedNodeIds, arm));
             gnode.children!.push(...branches);
         }
@@ -1978,7 +1993,9 @@ export class GraphGModelSource {
             const stableId = irNodeToStableId.get(memberIrId);
             if (!stableId) continue;
             const member = nodeMap.get(stableId);
-            if (!member) continue;
+            // A node two scopes list goes in the first arm built: a node is
+            // drawn once, and a model with one element twice does not open.
+            if (!member || removedNodeIds.has(stableId)) continue;
             node.children!.push(member);
             removedNodeIds.add(stableId);
         }

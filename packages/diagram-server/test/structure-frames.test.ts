@@ -16,16 +16,16 @@
 import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import ELK from 'elkjs/lib/elk.bundled.js';
-import { GNode, GPort } from '@eclipse-glsp/server';
+import { GModelIndex, GNode, GPort } from '@eclipse-glsp/server';
 import { DefaultElementFilter } from '@eclipse-glsp/layout-elk';
-import { WorkflowDiagramTypes } from '@dialogram/shared';
+import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import type { PyGraphDocument } from '../src/model/graph-gmodel-source';
-import { armPadding, frameLayoutOf } from '../src/model/structure-frames';
+import { armPadding, frameLayoutOf, INWARD_PORT_ARG } from '../src/model/structure-frames';
 import { WorkflowElkLayoutEngine } from '../src/server/elk-layout-engine';
 import { WorkflowLayoutConfigurator } from '../src/server/layout-configurator';
-import { collectEdgeRoutes, collectNodePositions } from '../src/server/layout-snapshot';
+import { collectEdgeRoutes, collectNodePositions, nodeLayoutKeyOf } from '../src/server/layout-snapshot';
 import { isArm, isControlFrame, settleStructureFrames } from '../src/server/structure-frame-geometry';
-import { build, CASES, drawing, expectWellDrawn, index, layOut, load, nodes, reopen, type Box } from './structure-frames-helpers';
+import { absolute, build, CASES, drawing, expectWellDrawn, index, layOut, load, nodes, openThroughStorage, type Box, type Point } from './structure-frames-helpers';
 
 process.env.WORKFLOW_DIAGRAM_LIBAVOID_DIR ??= path.resolve(__dirname, '../../../vendor/libavoid');
 
@@ -95,8 +95,14 @@ describe('the frames of an if and a loop', () => {
             // Opened again from the layout the first opening saved.
             const saved = collectNodePositions(laid);
             const routes = collectEdgeRoutes(laid);
-            const reopened = reopen(doc, saved, routes);
+            const opened = await openThroughStorage(doc, saved, routes);
+            const reopened = opened.root;
             expect(drawing(reopened)).toEqual(first);
+            expect(opened.written.filter(name => /^(save|write|persist)/i.test(name)), 'an opening writes nothing').toEqual([]);
+
+            // Rebuilt from the diagram as it stands (a view option, a run's refresh).
+            await opened.storage.rebuildFromLastDocument({ positions: collectNodePositions(opened.root), routes: collectEdgeRoutes(opened.root) });
+            expect(drawing(opened.root)).toEqual(first);
 
             // Layout Diagram on the drawing as it stands.
             await layOut(reopened);
@@ -104,6 +110,82 @@ describe('the frames of an if and a loop', () => {
             expect(drawing(reopened)).toEqual(first);
         });
     }
+
+    describe('a node dragged inside its arm', () => {
+        /** Each member of an arm, by the key its place is saved under, with what it holds. */
+        const members = (root: any): GNode[] => nodes(root).filter(node => isArm(node.parent));
+        const keyed = (root: any): Map<string, { x: number; y: number }> =>
+            new Map(nodes(root).filter(node => nodeLayoutKeyOf(node)).map(node => [nodeLayoutKeyOf(node)!, absolute(node)]));
+        /** The record after a drag, as the editor saves one: the node and every node in it, moved. */
+        const dragged = (saved: Map<string, Point>, node: GNode, dx: number, dy: number): Map<string, Point> => {
+            const out = new Map(saved);
+            for (const moved of [node, ...nodes(node).filter(n => n !== node)]) {
+                const key = nodeLayoutKeyOf(moved)!;
+                out.set(key, { x: saved.get(key)!.x + dx, y: saved.get(key)!.y + dy });
+            }
+            return out;
+        };
+        const drags: Array<[string, number, number, number]> = [
+            ['loop-member-inside', 0, 60, 0],
+            ['loop-member-inside', 0, 30, 20],
+            ['branch', 1, 40, 10],
+            ['loop-in-loop', 0, 60, 0],
+            ['branch-in-loop', 0, 30, 20],
+            ['loop-two-members', 1, 0, 10],
+            ['loop-two-members', 0, 60, 0]
+        ];
+        for (const [name, which, dx, dy] of drags) {
+            it(`keeps member ${which} of ${name} moved (${dx}, ${dy}), and every other node where it was`, async () => {
+                const doc = load(name);
+                const laid = build(doc);
+                await layOut(laid);
+                const node = members(laid)[which];
+                const record = dragged(collectNodePositions(laid), node, dx, dy);
+                const opened = await openThroughStorage(doc, record, collectEdgeRoutes(laid));
+                const wanted = new Map([...keyed(laid)].map(([key, at]) => [key, record.get(key) ?? at]));
+                expect(keyed(opened.root), 'opened again').toEqual(wanted);
+                await opened.storage.rebuildFromLastDocument({ positions: collectNodePositions(opened.root), routes: collectEdgeRoutes(opened.root) });
+                expect(keyed(opened.root), 'rebuilt').toEqual(wanted);
+            });
+        }
+
+        it('is pushed back out of its arm\'s band and padding, with its arm-mates', async () => {
+            const doc = load('loop-member-inside');
+            const laid = build(doc);
+            await layOut(laid);
+            const node = members(laid)[0];
+            const was = absolute(node);
+            const opened = await openThroughStorage(doc, dragged(collectNodePositions(laid), node, -6, -6), collectEdgeRoutes(laid));
+            expect(absolute(nodes(opened.root).find(n => n.id === node.id))).toEqual(was);
+        });
+    });
+
+    it('opens a node two scopes list, in the first arm alone', () => {
+        const doc = load('member-in-two-loops');
+        const root = build(doc);
+        const at = new GModelIndex();
+        expect(() => at.indexRoot(root)).not.toThrow();
+        const held = nodes(root).filter(node => (node.args as Record<string, unknown> | undefined)?.['wf:graphNodeId'] === 'n:y');
+        expect(held).toHaveLength(1);
+        expect(held[0].parent.id).toBe('scope:s:2');
+    });
+
+    it('puts an output that only the frame\'s own members take on its left, facing in', () => {
+        const port = (name: string): any => [...index(build(load(name))).values()]
+            .find(e => e instanceof GPort && (e.args as Record<string, unknown> | undefined)?.[WorkflowDiagramMetadata.PORT_NAME] === 'item' && isControlFrame(e.parent));
+        // Taken by the node beside the loop: on the right, as an output is.
+        expect(port('loop-member-outside').args[INWARD_PORT_ARG]).toBeUndefined();
+        expect(port('loop-member-outside').layoutOptions['elk.port.side']).toBe('EAST');
+        // Taken by its body alone: on the left border, its edge leaving to the right, its name outside.
+        for (const name of ['loop-member-inside', 'loop-in-loop', 'branch-in-loop', 'loop-two-members']) {
+            const inward = port(name);
+            expect(inward.args[INWARD_PORT_ARG], name).toBe(true);
+            expect(inward.layoutOptions['elk.port.side'], name).toBe('WEST');
+            expect(inward.args[WorkflowDiagramMetadata.PORT_SIDE], name).toBe('EAST');
+            expect(inward.position.x, name).toBe(-inward.size.width / 2);
+            expect(inward.children[0].position.x + inward.children[0].size.width, name).toBeLessThan(0);
+        }
+    });
 
     it('keeps an arm then over else, and both as wide', async () => {
         for (const name of ['branch', 'branch-in-loop'] as const) {

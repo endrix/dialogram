@@ -1,0 +1,112 @@
+{
+  "version": "1",
+  "graph": {
+    "id": "graph:member-in-two-loops",
+    "nodes": [
+      {
+        "id": "n:y",
+        "kind": "internal",
+        "label": "y",
+        "type": "Step",
+        "scope": "s:2",
+        "ports": [
+          {
+            "id": "port:n:y:In",
+            "name": "In",
+            "direction": "in",
+            "type": "int",
+            "role": "data"
+          },
+          {
+            "id": "port:n:y:Out",
+            "name": "Out",
+            "direction": "out",
+            "type": "int",
+            "role": "data"
+          }
+        ]
+      },
+      {
+        "id": "c:1",
+        "kind": "loop",
+        "label": "loop",
+        "scope": "root",
+        "ports": [
+          {
+            "id": "port:c:1:items",
+            "name": "items",
+            "direction": "in",
+            "type": "list",
+            "role": "data"
+          },
+          {
+            "id": "port:c:1:out",
+            "name": "out",
+            "direction": "out",
+            "type": "list",
+            "role": "data"
+          }
+        ]
+      },
+      {
+        "id": "c:2",
+        "kind": "loop",
+        "label": "loop",
+        "scope": "root",
+        "ports": [
+          {
+            "id": "port:c:2:items",
+            "name": "items",
+            "direction": "in",
+            "type": "list",
+            "role": "data"
+          },
+          {
+            "id": "port:c:2:out",
+            "name": "out",
+            "direction": "out",
+            "type": "list",
+            "role": "data"
+          }
+        ]
+      }
+    ],
+    "edges": [],
+    "subgraphs": [
+      {
+        "id": "root",
+        "kind": "root",
+        "parent": null,
+        "controlNodeId": null,
+        "children": [
+          "s:2",
+          "s:3"
+        ],
+        "nodes": [
+          "c:1",
+          "c:2"
+        ]
+      },
+      {
+        "id": "s:2",
+        "kind": "loop-body",
+        "parent": "root",
+        "controlNodeId": "c:1",
+        "children": [],
+        "nodes": [
+          "n:y"
+        ]
+      },
+      {
+        "id": "s:3",
+        "kind": "loop-body",
+        "parent": "root",
+        "controlNodeId": "c:2",
+        "children": [],
+        "nodes": [
+          "n:y"
+        ]
+      }
+    ]
+  }
+}

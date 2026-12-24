@@ -18,17 +18,22 @@
  *   rows), and the frame is as large as they are with its padding, never under
  *   its minimum; the ports on its right side go to its right edge.
  *
+ * When places are put back, what a frame holds is moved only out of its
+ * band and padding, never back to its corner, so that a drag inside an arm
+ * is kept.
+ *
  * Settling a settled frame changes nothing, so a saved layout opened again is
  * drawn as the layout that saved it. A frame settled after a layout is no
  * larger than the room ELK gave it (ELK keeps at least the padding round what
  * a frame holds, and puts unconnected arms one under another), so nothing it
- * did not cover before is under it after. An edge with an end in a frame, or
- * on a frame's port, is routed again onto its ports
- * (`settleStructureFramesAfterLayout`).
+ * did not cover before is under it after. After a layout, an edge with an
+ * end in a frame, or on a frame's port, is routed again onto its ports
+ * (`settleStructureFramesAfterLayout`); when places are put back, the saved
+ * routes are put back onto their ports as any saved route is.
  */
 import { GEdge, GModelElement, GModelIndex, GModelRoot, GNode, GPort } from '@eclipse-glsp/server';
 import { portAnchor, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
-import { frameLayoutOf, StructureFrameRule } from '../model/structure-frames';
+import { frameLayoutOf, INWARD_PORT_ARG, laneX, StructureFrameRule } from '../model/structure-frames';
 import { routeOrthogonal, type RouterConnector, type RouterObstacle } from '../routing/libavoid-router';
 import { routeOntoPorts } from '../routing/persisted-edge-routes';
 
@@ -111,10 +116,11 @@ function stackArms(arms: GNode[]): void {
 }
 
 /**
- * Put what `frame` holds, as a whole, at its padding, and size it round
- * that: an arm round its members, a control frame round its arms.
+ * Put what `frame` holds, as a whole, at its padding (`anchored`), or only
+ * out of its header band and padding where it lies in them, and size it
+ * round that: an arm round its members, a control frame round its arms.
  */
-function settleFrame(frame: GNode): void {
+function settleFrame(frame: GNode, anchored: boolean): void {
     const layout = frameLayoutOf(frame as any)!;
     const { padding, minimum } = layout;
     const held = heldNodes(frame);
@@ -126,8 +132,8 @@ function settleFrame(frame: GNode): void {
     if (held.length > 0) {
         const left = Math.min(...held.map(node => node.position?.x ?? 0));
         const top = Math.min(...held.map(node => node.position?.y ?? 0));
-        const dx = padding.left - left;
-        const dy = padding.top - top;
+        const dx = anchored ? padding.left - left : Math.max(0, padding.left - left);
+        const dy = anchored ? padding.top - top : Math.max(0, padding.top - top);
         for (const node of held) {
             const at = node.position ?? { x: 0, y: 0 };
             node.position = { x: at.x + dx, y: at.y + dy };
@@ -153,12 +159,17 @@ function settleFrame(frame: GNode): void {
 
 /**
  * Settle every frame of an `if` or a loop under `root`, innermost first.
- * Returns whether there was one: a diagram without frames is left as it was.
+ * After a layout (`anchored`, the default) what a frame holds goes to its
+ * padding as a whole. When places are put back (a reopening, a rebuild, a
+ * run's refresh) it stays where it was put, and is moved only out of a
+ * header band or a padding it lies in: a node dragged inside an arm keeps
+ * its place, and its arm-mates theirs. Returns whether there was a frame:
+ * a diagram without frames is left as it was.
  */
-export function settleStructureFrames(root: GModelElement): boolean {
+export function settleStructureFrames(root: GModelElement, anchored = true): boolean {
     const frames = framesInnermostFirst(root);
     for (const frame of frames) {
-        settleFrame(frame);
+        settleFrame(frame, anchored);
     }
     return frames.length > 0;
 }
@@ -202,6 +213,16 @@ function obstaclesOf(root: GModelElement): RouterObstacle[] {
                 out.push({ id: String(element.id), x: at.x, y: at.y, width: element.size.width, height: element.size.height });
             }
         }
+        // An inward port's name, outside its frame.
+        if (inwardFrameOf(element)) {
+            for (const label of element.children ?? []) {
+                const box = label as any;
+                if (box.size?.width > 0) {
+                    const port = absolute(element);
+                    out.push({ id: `${box.id}::name`, x: port.x + (box.position?.x ?? 0), y: port.y + (box.position?.y ?? 0), width: box.size.width, height: box.size.height });
+                }
+            }
+        }
         for (const child of element.children ?? []) {
             visit(child);
         }
@@ -217,8 +238,10 @@ function obstaclesOf(root: GModelElement): RouterObstacle[] {
  * nodes and the frames' bands (libavoid, as a reroute is), since ELK routed
  * it to where it put a frame's ports, not where the diagram has them; where
  * libavoid is not there, it is a jog from one port to the other
- * (`routeOntoPorts` of its two ends), without ELK's bends. Every edge of the diagram stays
- * at the root, its route absolute.
+ * (`routeOntoPorts` of its two ends), without ELK's bends. An edge from an
+ * inward port stays in its frame: where libavoid's route leaves it, or
+ * libavoid is not there, it runs down the frame's lane (`laneRoute`). Every
+ * edge of the diagram stays at the root, its route absolute.
  */
 export async function settleStructureFramesAfterLayout(root: GModelRoot): Promise<void> {
     const index = new GModelIndex();
@@ -255,9 +278,6 @@ export async function settleStructureFramesAfterLayout(root: GModelRoot): Promis
             toRoute.push(edge);
         }
     }
-    if (toRoute.length === 0) {
-        return;
-    }
     const connectors: RouterConnector[] = [];
     for (const edge of toRoute) {
         const source = anchorOf(index, edge.sourceId);
@@ -274,9 +294,23 @@ export async function settleStructureFramesAfterLayout(root: GModelRoot): Promis
     }).catch(() => undefined);
     for (const edge of toRoute) {
         const route = routes?.get(String(edge.id));
-        if (route && route.length >= 2) {
-            (edge as any).routingPoints = route.map(p => ({ x: p.x, y: p.y }));
+        // An edge from an inward port stays in its frame: where libavoid's
+        // route would leave it, or libavoid is not there, it runs down the
+        // frame's lane (`laneRoute`).
+        const frame = inwardFrameOf(index.find(edge.sourceId));
+        if (route && route.length >= 2 && (!frame || route.every(point => withinFrame(frame, point)))) {
+            // In a lane narrower than two stubs, libavoid's stubs fold back on
+            // themselves: a point between two on one line is left out.
+            const points = route.map(p => ({ x: p.x, y: p.y }));
+            (edge as any).routingPoints = frame ? straightened(points) : points;
             continue;
+        }
+        if (frame) {
+            const lane = laneRoute(index, edge, frame);
+            if (lane) {
+                (edge as any).routingPoints = lane;
+                continue;
+            }
         }
         // Without libavoid: ELK's bends led to where it put the ports, so
         // they are left, and the route is a jog from one port to the other.
@@ -285,6 +319,58 @@ export async function settleStructureFramesAfterLayout(root: GModelRoot): Promis
             (edge as any).routingPoints = routeOntoPorts(index, edge, [points[0], points[points.length - 1]], [true, true]);
         }
     }
+}
+
+/** The frame whose inward port `element` is, if it is one. */
+function inwardFrameOf(element: GModelElement | undefined): GNode | undefined {
+    return element instanceof GPort && (element.args as Record<string, unknown> | undefined)?.[INWARD_PORT_ARG] === true
+        && isControlFrame(element.parent) ? element.parent : undefined;
+}
+
+/** Whether `point` lies on `frame` or inside it. */
+function withinFrame(frame: GNode, point: Point): boolean {
+    const at = absolute(frame);
+    const e = 0.01;
+    return point.x >= at.x - e && point.x <= at.x + (frame.size?.width ?? 0) + e
+        && point.y >= at.y - e && point.y <= at.y + (frame.size?.height ?? 0) + e;
+}
+
+/**
+ * The route of an edge from an inward port of `frame` that stays in it: from
+ * the port to the right, to its lane (the `k`th inward port's at `laneX(k)`),
+ * down the lane to the row of the port it goes to, and across to that port.
+ */
+function laneRoute(index: GModelIndex, edge: GEdge, frame: GNode): Point[] | undefined {
+    const source = anchorOf(index, edge.sourceId);
+    const target = anchorOf(index, edge.targetId);
+    if (!source || !target) {
+        return undefined;
+    }
+    const inwardPorts = (frame.children ?? [])
+        .filter((child): child is GPort => child instanceof GPort && inwardFrameOf(child) === frame)
+        .sort((a, b) => (a.position?.y ?? 0) - (b.position?.y ?? 0));
+    const x = absolute(frame).x + laneX(Math.max(0, inwardPorts.findIndex(port => port.id === edge.sourceId)));
+    return straightened([{ x: source.x, y: source.y }, { x, y: source.y }, { x, y: target.y }, { x: target.x, y: target.y }]);
+}
+
+/** `points` without a point that repeats the one before it, or lies on the line through its neighbours. */
+function straightened(points: Point[]): Point[] {
+    const out: Point[] = [];
+    for (const point of points) {
+        const last = out[out.length - 1];
+        if (last && Math.abs(last.x - point.x) < 1e-6 && Math.abs(last.y - point.y) < 1e-6) {
+            continue;
+        }
+        const before = out[out.length - 2];
+        if (before && last
+            && ((Math.abs(before.x - last.x) < 1e-6 && Math.abs(last.x - point.x) < 1e-6)
+                || (Math.abs(before.y - last.y) < 1e-6 && Math.abs(last.y - point.y) < 1e-6))) {
+            out[out.length - 1] = point;
+            continue;
+        }
+        out.push(point);
+    }
+    return out;
 }
 
 /** How a route to a frame is drawn: the reroute's clearance, gap and stub. */

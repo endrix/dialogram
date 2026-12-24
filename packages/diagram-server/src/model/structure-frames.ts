@@ -16,8 +16,19 @@
  * it room for. The padding ELK is told (`elk.padding`) is the same numbers
  * the frame is drawn with, and a saved layout opened again reads both back
  * from the frame (`frameLayoutOf`).
+ *
+ * A port of the frame's own whose every consumer is inside the frame (a
+ * loop's `item` that its body takes) faces inward, as a hierarchical port
+ * does: it sits on the frame's left border, under the rows of its inputs,
+ * its name outside the border, and its edges leave it to the right, run down
+ * a lane between the border and the arms, and go into the arms from their
+ * left. The frame keeps that lane (`LANE_PX`) wherever it has such a port.
  */
 import { WorkflowDiagramConstants } from '@dialogram/shared';
+import type { PyGraphDocument } from './graph-gmodel-source';
+
+/** The argument an inward port carries. */
+export const INWARD_PORT_ARG = 'wf:inwardPort';
 
 export const StructureFrameRule = {
     /** A control frame's narrowest, as it has always been drawn. */
@@ -31,7 +42,12 @@ export const StructureFrameRule = {
     /** Round the members in an arm, under its header band. */
     ARM_PAD_PX: 8,
     /** Between two members of an arm. */
-    ARM_SPACING_PX: 25
+    ARM_SPACING_PX: 25,
+    /** The lane on a frame's left, between its border and its arms, that the edges of its inward ports run down. */
+    LANE_PX: 30,
+    /** Where in the lane the edges of the first inward port run, from the frame's left border; the next ones `LANE_STEP_PX` further in. */
+    LANE_FIRST_PX: 16,
+    LANE_STEP_PX: 6
 } as const;
 
 export interface Padding {
@@ -62,9 +78,9 @@ export function armPadding(): Padding {
  * is where its last row of ports ends (its padding under them included), and
  * `width` what its header and its ports' names ask for.
  */
-export function controlFrameGeometry(width: number, portsBottom: number, arms: number): { size: Size; padding: Padding } {
+export function controlFrameGeometry(width: number, portsBottom: number, arms: number, lane = false): { size: Size; padding: Padding } {
     const pad = StructureFrameRule.PAD_PX;
-    const padding: Padding = { top: portsBottom, left: pad, bottom: pad, right: pad };
+    const padding: Padding = { top: portsBottom, left: pad + (lane ? StructureFrameRule.LANE_PX : 0), bottom: pad, right: pad };
     const armsHeight = arms === 0 ? 0 : arms * armMinimumHeight() + (arms - 1) * StructureFrameRule.ARM_GAP_PX;
     return {
         size: { width: Math.max(StructureFrameRule.MIN_WIDTH_PX, width), height: portsBottom + armsHeight + pad },
@@ -72,9 +88,14 @@ export function controlFrameGeometry(width: number, portsBottom: number, arms: n
     };
 }
 
-/** An arm's size with nothing in it: as wide as its frame holds. */
-export function armMinimum(frameWidth: number): Size {
-    return { width: frameWidth - 2 * StructureFrameRule.PAD_PX, height: armMinimumHeight() };
+/** An arm's size with nothing in it: as wide as its frame holds inside `padding`. */
+export function armMinimum(frameWidth: number, padding: Padding): Size {
+    return { width: frameWidth - padding.left - padding.right, height: armMinimumHeight() };
+}
+
+/** Where the edges of a frame's `k`th inward port run down its lane, from its left border. */
+export function laneX(k: number): number {
+    return StructureFrameRule.LANE_FIRST_PX + Math.min(k, 2) * StructureFrameRule.LANE_STEP_PX;
 }
 
 /** ELK's `elk.padding` for `padding`. */
@@ -120,4 +141,47 @@ export function frameLayoutOf(frame: { layoutOptions?: Record<string, unknown> }
     const padding = paddingOf(frame.layoutOptions?.['elk.padding']);
     const minimum = minimumOf(frame.layoutOptions?.['elk.nodeSize.minimum']);
     return padding && minimum ? { padding, minimum } : undefined;
+}
+
+/**
+ * The output ports of the `if` and loop nodes of `doc` that face inward: each
+ * taken by at least one edge, and every edge from it going to a node inside
+ * that node's frame, at any depth (the node's scope, or a scope under it, is
+ * one the `if` or loop controls). A port also taken outside stays on the
+ * right.
+ */
+export function inwardFramePorts(doc: PyGraphDocument): Set<string> {
+    const scopes = new Map((doc.graph.subgraphs ?? []).map(scope => [scope.id, scope]));
+    const nodeOfPort = new Map<string, { id: string; kind: string; scope: string }>();
+    for (const node of doc.graph.nodes) {
+        for (const port of node.ports ?? []) {
+            nodeOfPort.set(port.id, node);
+        }
+    }
+    /** Whether `scopeId`, or a scope it is in, is one `controlId` controls. */
+    const inside = (scopeId: string | undefined, controlId: string): boolean => {
+        const seen = new Set<string>();
+        for (let id = scopeId; id && !seen.has(id); id = scopes.get(id)?.parent ?? undefined) {
+            seen.add(id);
+            if (scopes.get(id)?.controlNodeId === controlId) {
+                return true;
+            }
+        }
+        return false;
+    };
+    const verdict = new Map<string, boolean>();
+    for (const edge of doc.graph.edges ?? []) {
+        const source = nodeOfPort.get(edge.from);
+        if (!source || (source.kind !== 'if' && source.kind !== 'loop')) {
+            continue;
+        }
+        const port = (doc.graph.nodes.find(node => node.id === source.id)?.ports ?? []).find(p => p.id === edge.from);
+        if (!port || port.direction !== 'out') {
+            continue;
+        }
+        const target = nodeOfPort.get(edge.to);
+        const within = !!target && target.id !== source.id && inside(target.scope, source.id);
+        verdict.set(edge.from, (verdict.get(edge.from) ?? true) && within);
+    }
+    return new Set([...verdict].filter(([, within]) => within).map(([id]) => id));
 }
