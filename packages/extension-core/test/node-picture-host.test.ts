@@ -12,7 +12,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { NODE_PICTURE_BYTES_MESSAGE, NODE_PICTURES_VIEW_OPTION, NodePictureRule } from '@dialogram/shared';
-import { NodePictureHost, type PictureHostEnvironment } from '../src/extension/diagram/node-picture-host';
+import { NodePictureHost, nodePictureEnvironment, type PictureHandle, type PictureHostEnvironment } from '../src/extension/diagram/node-picture-host';
 import { viewOptionsOfProfile } from '../src/extension/diagram/view-options-host';
 
 const dirs: string[] = [];
@@ -37,8 +37,7 @@ function environment(trusted: boolean, folders: string[], over: Partial<PictureH
         trusted: () => trusted,
         workspaceFolders: () => folders,
         realpath: file => fs.realpath(file),
-        stat: file => fs.stat(file),
-        readFile: async file => new Uint8Array(await fs.readFile(file)),
+        open: file => fs.open(file, 'r'),
         ...over
     };
 }
@@ -155,22 +154,121 @@ describe('the bytes of a node picture (NodePictureHost)', () => {
         expect(refusalOf(await host.read('c1', 'r', inside))).toBe('missing');
     });
 
+    /** The machine's files, counting the bytes read through each handle and the handles open at once. */
+    function counting(trusted: boolean, folders: string[]) {
+        const seen = { bytesRead: 0, open: 0, mostOpen: 0 };
+        const env = environment(trusted, folders, {
+            open: async file => {
+                const handle = await fs.open(file, 'r');
+                seen.open++;
+                seen.mostOpen = Math.max(seen.mostOpen, seen.open);
+                return {
+                    stat: () => handle.stat(),
+                    read: async (buffer, offset, length, position) => {
+                        const result = await handle.read(buffer, offset, length, position);
+                        seen.bytesRead += result.bytesRead;
+                        return result;
+                    },
+                    close: async () => { seen.open--; await handle.close(); }
+                } satisfies PictureHandle;
+            }
+        });
+        return { env, seen };
+    }
+
     it('are refused over the byte limit, without the file being read, and over the side limit', async () => {
-        const { workspace, inside } = await layout();
-        let read = false;
-        const big = new NodePictureHost(environment(true, [workspace], {
-            stat: async () => ({ isFile: () => true, size: NodePictureRule.MAX_BYTES + 1 }),
-            readFile: async () => { read = true; return png(4, 4); }
-        }));
-        big.publish('c1', [inside]);
-        expect(refusalOf(await big.read('c1', 'r', inside))).toBe('too-large');
-        expect(read).toBe(false);
+        const { workspace } = await layout();
+        const big = path.join(workspace, 'big.png');
+        await fs.writeFile(big, png(16, 16));
+        await fs.truncate(big, NodePictureRule.MAX_BYTES + 1);
+        const { env, seen } = counting(true, [workspace]);
+        const host = new NodePictureHost(env);
+        host.publish('c1', [big]);
+        expect(refusalOf(await host.read('c1', 'r', big))).toBe('too-large');
+        expect(seen.bytesRead).toBe(0);
 
         const wide = path.join(workspace, 'wide.png');
         await fs.writeFile(wide, png(NodePictureRule.MAX_SIDE_PX + 1, 16));
-        const host = new NodePictureHost(environment(true, [workspace]));
         host.publish('c1', [wide]);
         expect(refusalOf(await host.read('c1', 'r', wide))).toBe('too-large');
+    });
+
+    it('are refused, unread, for a file swapped for a larger one after the server looked', async () => {
+        const { workspace, inside } = await layout();
+        const { env, seen } = counting(true, [workspace]);
+        const host = new NodePictureHost(env);
+        host.publish('c1', [inside]);
+        const larger = path.join(workspace, 'larger.png');
+        await fs.writeFile(larger, png(16, 16));
+        await fs.truncate(larger, NodePictureRule.MAX_BYTES + 1024);
+        await fs.rename(larger, inside);
+        expect(refusalOf(await host.read('c1', 'r', inside))).toBe('too-large');
+        expect(seen.bytesRead).toBe(0);
+    });
+
+    it('are refused at the first byte past the size the file had when opened: one that grows is never read whole', async () => {
+        const { workspace, inside } = await layout();
+        let served = 0;
+        // Says 33 bytes, and has 60 MiB to give.
+        const growing: PictureHandle = {
+            stat: async () => ({ isFile: () => true, size: 33 }),
+            read: async (buffer, offset, length) => {
+                const given = Math.min(length, 60 * 1024 * 1024 - served);
+                buffer.set(png(8, 8).subarray(0, Math.min(given, 33)).subarray(0, given), offset);
+                served += given;
+                return { bytesRead: given };
+            },
+            close: async () => undefined
+        };
+        const host = new NodePictureHost(environment(true, [workspace], { open: async () => growing }));
+        host.publish('c1', [inside]);
+        expect(refusalOf(await host.read('c1', 'r', inside))).toBe('unreadable');
+        expect(served).toBe(34);
+    });
+
+    it(`read ${NodePictureRule.IN_FLIGHT_AT_MOST} files at most at once (NodePictureRule.IN_FLIGHT_AT_MOST), the others waiting their turn`, async () => {
+        expect(NodePictureRule.IN_FLIGHT_AT_MOST).toBe(2);
+        const { workspace } = await layout();
+        const files: string[] = [];
+        for (let i = 0; i < 20; i++) {
+            files.push(path.join(workspace, `p${i}.png`));
+            await fs.writeFile(files[i], png(32, 32));
+        }
+        const { env, seen } = counting(true, [workspace]);
+        const host = new NodePictureHost(env);
+        host.publish('c1', files.slice(0, 10));
+        host.publish('c2', files.slice(10));
+        const answers = await Promise.all(files.map((file, i) => host.read(i < 10 ? 'c1' : 'c2', `r${i}`, file)));
+        expect(answers.every(answer => answer.payload.ok)).toBe(true);
+        expect(seen.mostOpen).toBe(2);
+        expect(host.readsNow()).toEqual({ reading: 0, waiting: 0 });
+        // A refused request takes no turn, and a failed read gives its turn back.
+        const failing = new NodePictureHost(environment(true, [workspace], { open: async () => { throw new Error('EIO'); } }));
+        failing.publish('c1', files);
+        const refused = await Promise.all(files.map((file, i) => failing.read('c1', `f${i}`, file)));
+        expect(refused.map(refusalOf)).toEqual(files.map(() => 'unreadable'));
+        expect(failing.readsNow()).toEqual({ reading: 0, waiting: 0 });
+    });
+
+    it('do not follow a link that is the last part of the path, once it is resolved', async () => {
+        const { workspace, away } = await layout();
+        // A file that turns into a link between the check and the open is not read through it.
+        const env = nodePictureEnvironment({ workspace: { isTrusted: true, workspaceFolders: [] } });
+        const link = path.join(workspace, 'now-a-link.png');
+        await fs.symlink(away, link);
+        await expect(env.open(link)).rejects.toThrow();
+    });
+
+    it('take a workspace folder that is itself a link as the folder it leads to', async () => {
+        const real = await tempDir();
+        const holder = await tempDir();
+        const folderLink = path.join(holder, 'workspace');
+        await fs.symlink(real, folderLink);
+        const picture = path.join(folderLink, 'out.png');
+        await fs.writeFile(picture, png(16, 16));
+        const host = new NodePictureHost(environment(false, [folderLink]));
+        host.publish('c1', [picture]);
+        expect((await host.read('c1', 'r', picture)).payload.ok).toBe(true);
     });
 
     it('hands a GIF over as a GIF, for its first frame to be drawn', async () => {

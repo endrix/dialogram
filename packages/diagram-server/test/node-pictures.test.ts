@@ -16,6 +16,8 @@ import * as path from 'node:path';
 import { GEdge, GModelRoot, GNode, GPort } from '@eclipse-glsp/server';
 import {
     fitPicture,
+    isAnotherMachinesPath,
+    networkShareOf,
     NODE_PICTURES_VIEW_OPTION,
     NodePictureRule,
     pictureBox,
@@ -28,7 +30,7 @@ import {
     type NodePictureSpec
 } from '@dialogram/shared';
 import { GraphGModelSource, type PyGraphDocument } from '../src/model/graph-gmodel-source';
-import { picturePlanOf, type PictureOptions } from '../src/model/node-pictures';
+import { picturePathsOf, picturePlanOf, resolvePicturePath, type PictureOptions } from '../src/model/node-pictures';
 import { __forgetPictureFacts, applyNodePictures, pictureFactsOf, type PictureFileSystem } from '../src/server/node-picture-facts';
 import { WorkflowSourceModelStorage } from '../src/server/source-model-storage';
 
@@ -501,5 +503,107 @@ describe('the storage', () => {
         storage.tellPictures(['/a.png']);
         storage.tellPictures([]);
         expect(told).toEqual([['client-1', ['/a.png']], ['client-1', []]]);
+    });
+});
+
+// ── Another machine's path ──────────────────────────────────────────────────
+
+/** A file system that fails the test if anything is looked at. */
+const UNTOUCHABLE: PictureFileSystem = {
+    stat: () => { throw new Error('stat called'); },
+    head: () => { throw new Error('head called'); }
+};
+
+describe('a path to another machine (networkShareOf, isAnotherMachinesPath)', () => {
+    it('is known by its share in every Windows form, and a path on this machine by none', () => {
+        expect(networkShareOf('\\\\host\\share\\a.png')).toBe('host\\share');
+        expect(networkShareOf('//HOST/Share/a.png')).toBe('host\\share');
+        expect(networkShareOf('\\\\?\\UNC\\host\\share\\a.png')).toBe('host\\share');
+        expect(networkShareOf('\\\\.\\pipe\\x')).toBe('');
+        expect(networkShareOf('\\\\host')).toBe('');
+        expect(networkShareOf('\\\\?\\C:\\a.png')).toBeUndefined();
+        expect(networkShareOf('C:\\w\\a.png')).toBeUndefined();
+        expect(networkShareOf('/home/w/a.png')).toBeUndefined();
+    });
+
+    it('is read only on the share of the diagram\'s own file', () => {
+        expect(isAnotherMachinesPath('\\\\fs\\proj\\pics\\a.png', '\\\\FS\\Proj\\flows')).toBe(false);
+        expect(isAnotherMachinesPath('\\\\fs\\other\\a.png', '\\\\fs\\proj\\flows')).toBe(true);
+        expect(isAnotherMachinesPath('\\\\evil\\share\\a.png', 'C:\\w')).toBe(true);
+        expect(isAnotherMachinesPath('\\\\.\\pipe\\x', '\\\\fs\\proj')).toBe(true);
+        expect(isAnotherMachinesPath('\\\\evil\\share\\a.png', undefined)).toBe(true);
+        expect(isAnotherMachinesPath('C:\\w\\a.png', 'C:\\w')).toBe(false);
+    });
+});
+
+describe('a picture path to another machine, on Windows (path.win32)', () => {
+    const forms = ['\\\\evil\\share\\a.png', '//evil/share/a.png', '\\\\?\\UNC\\evil\\share\\a.png', '\\\\.\\pipe\\a.png', '\\\\evil\\share'];
+
+    it('is not looked at: no stat, no read, and the node says it is not drawn', async () => {
+        for (const file of forms) {
+            expect(await pictureFactsOf(file, UNTOUCHABLE, 'C:\\work', path.win32), file).toEqual({ state: 'unsupported', path: file });
+            // With no folder to compare with, no network path is looked at.
+            expect((await pictureFactsOf(file, UNTOUCHABLE, undefined, path.win32)).state, file).toBe('unsupported');
+        }
+    });
+
+    it('is looked at when it is on the share the diagram\'s file is on: a workspace opened from a share', async () => {
+        let stats = 0;
+        const io: PictureFileSystem = { stat: async () => { stats++; throw new Error('ENOENT'); }, head: UNTOUCHABLE.head };
+        expect((await pictureFactsOf('\\\\fs\\proj\\pics\\a.png', io, '\\\\fs\\proj\\flows', path.win32)).state).toBe('missing');
+        expect(stats).toBe(1);
+    });
+
+    it('is kept as written by the resolution, and left out of the files read before the transform', () => {
+        for (const file of forms) {
+            expect(resolvePicturePath(`"${file}"`, 'C:\\work', path.win32), file).toBe(file);
+        }
+        // A relative path from a diagram on a share stays on that share.
+        expect(resolvePicturePath('pics\\a.png', '\\\\fs\\proj', path.win32)).toBe('\\\\fs\\proj\\pics\\a.png');
+        const nodes = forms.map((file, i) => ({ meta: { picture: { path: file } }, ports: [], id: `n${i}` }));
+        expect(picturePathsOf(nodes as any, { specs: [], families: [], base: 'C:\\work' })).toEqual([]);
+    });
+});
+
+describe('a file: URI with a host', () => {
+    it('is the network path it names, never a local path: refused unread', async () => {
+        expect(resolvePicturePath('"file://evil/share/a.png"', '/work')).toBe('//evil/share/a.png');
+        expect(resolvePicturePath('"file://localhost/work/a.png"', '/work')).toBe('/work/a.png');
+        expect(resolvePicturePath('"file:///work/a.png"', '/work')).toBe('/work/a.png');
+        expect(await pictureFactsOf('//evil/share/a.png', UNTOUCHABLE, '/work')).toEqual({ state: 'unsupported', path: '//evil/share/a.png' });
+    });
+
+    it('as a run\'s token, is not looked at either', async () => {
+        const { root, node } = pictureModel('file://evil/share/out.png');
+        expect(await applyNodePictures(root as any, '/work', UNTOUCHABLE)).toEqual([]);
+        expect((node.args as any)[WorkflowDiagramMetadata.PICTURE]).toEqual({ state: 'unsupported', path: '//evil/share/out.png' });
+        const unc = pictureModel('\\\\evil\\share\\out.png');
+        // On this machine a path with backslashes is a relative file name; on Windows the rule refuses it before the stat.
+        expect(await applyNodePictures(unc.root as any, 'C:\\work', UNTOUCHABLE)).toEqual([]);
+        expect((unc.node.args as any)[WorkflowDiagramMetadata.PICTURE].state).toBe('unsupported');
+    });
+});
+
+// ── A named file a run writes ───────────────────────────────────────────────
+
+describe('a node whose definition names a file that is not there yet', () => {
+    it('keeps the square room it had at its first drawing for the session, and a new session sizes it by the file', async () => {
+        const dir = await tempDir();
+        const flow = path.join(dir, 'flow.src');
+        const doc = documentOf(`"${path.join(dir, 'photo.png')}"`);
+        const source = new GraphGModelSource({ settingsNamespace: 'x', operationPrefix: 'x', nodeFamilies: FAMILIES });
+        const sizeIn = async (storage: any) => {
+            const pictures = await storage.pictureOptionsOf(doc, flow);
+            return nodesOf(source.transform(doc, { pictures }).graph).get('photo').size;
+        };
+        const session = storageWith(dir, '', SPECS);
+        const before = await sizeIn(session);
+        expect(before).toEqual({ width: 236, height: 280 + 14 });
+        // The run writes a wide picture there.
+        await fs.writeFile(path.join(dir, 'photo.png'), pngHeader(1600, 400));
+        expect(await sizeIn(session)).toEqual(before);
+        // Another editor of the file sizes it by the picture.
+        // 1600 by 400 in a room 268 wide: 268 by 67, under the header and the port's row.
+        expect(await sizeIn(storageWith(dir, '', SPECS))).toEqual({ width: 280, height: 50 + 67 + 6 + 14 });
     });
 });

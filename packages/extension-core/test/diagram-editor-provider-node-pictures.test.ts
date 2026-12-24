@@ -99,8 +99,7 @@ function withHost(provider: any, folder: string): void {
         trusted: () => false,
         workspaceFolders: () => [folder],
         realpath: file => fs.realpath(file),
-        stat: file => fs.stat(file),
-        readFile: async file => new Uint8Array(await fs.readFile(file))
+        open: file => fs.open(file, 'r')
     });
 }
 

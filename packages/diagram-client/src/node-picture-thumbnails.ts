@@ -11,9 +11,15 @@
  *
  * A copy is kept under the picture's path, modification time and size and
  * the size it is drawn at: a file that changes has another key and is read
- * again. At most {@link KEPT_AT_MOST} copies are kept, the least recently
- * drawn given up first. One picture is decoded at a time, so that a diagram
- * of many pictures holds one decoded picture at most.
+ * again. At most {@link KEPT_AT_MOST} copies are kept, taking at most
+ * {@link KEPT_BYTES_AT_MOST} as `data:` URLs, the least recently drawn given
+ * up first.
+ *
+ * At most {@link IN_FLIGHT_AT_MOST} pictures are asked for at once: one is
+ * asked for, answered and decoded before the next takes its place, and the
+ * others wait as their paths. The bytes of no more than that many pictures
+ * are ever held here, and the host reads no more than that many for this
+ * webview. One picture is decoded at a time.
  *
  * Asking is the view's (node-picture-view.ts): a copy not made yet is asked
  * for as the node is drawn, and the diagram is drawn again when it is made
@@ -22,13 +28,18 @@
 import {
     isNodePictureBytesMessage,
     NODE_PICTURE_READ_MESSAGE,
+    NodePictureRule,
     type NodePictureFacts,
     type NodePictureRefusal
 } from '@dialogram/shared';
 import { VscodeUi } from './vscode-ui';
 
-/** The most copies kept. */
-export const KEPT_AT_MOST = 200;
+/** The most copies kept (`NodePictureRule.COPIES_AT_MOST`). */
+export const KEPT_AT_MOST = NodePictureRule.COPIES_AT_MOST;
+/** The most the copies take, as the length of their `data:` URLs (`NodePictureRule.COPIES_BYTES_AT_MOST`). */
+export const KEPT_BYTES_AT_MOST = NodePictureRule.COPIES_BYTES_AT_MOST;
+/** The most pictures asked for, answered or decoding at once (`NodePictureRule.IN_FLIGHT_AT_MOST`). */
+export const IN_FLIGHT_AT_MOST = NodePictureRule.IN_FLIGHT_AT_MOST;
 /** How long the host has to answer: an older host does not know the request, and never answers. */
 export const ANSWER_WITHIN_MS = 15_000;
 /** The most device pixels a copy has for each pixel it is drawn at. */
@@ -85,12 +96,20 @@ const browserEnvironment = (): ThumbnailEnvironment => ({
     clearTimeout: handle => clearTimeout(handle as ReturnType<typeof setTimeout>)
 });
 
-type Pending = { key: string; size: { width: number; height: number }; timer: unknown };
+type Size = { width: number; height: number };
+/** A picture to ask for: its key, the size of its copy and its path. */
+type Wanted = { key: string; size: Size; path: string };
+/** A picture asked for, until it is decoded or has failed. */
+type Open = Wanted & { timer: unknown };
 
 let environment: ThumbnailEnvironment | undefined;
 let stopListening: (() => void) | undefined;
 const copies = new Map<string, Thumbnail>();
-const pending = new Map<string, Pending>();
+let keptBytes = 0;
+/** Asked for, in the order asked, not sent yet. */
+const queued: Wanted[] = [];
+/** Sent, by request id: {@link IN_FLIGHT_AT_MOST} at most. */
+const open = new Map<string, Open>();
 let decoding: Promise<void> = Promise.resolve();
 let redraw: (() => void) | undefined;
 let nextRequest = 0;
@@ -105,12 +124,14 @@ export function setPictureRedraw(next: (() => void) | undefined): void {
 export function setThumbnailEnvironment(next: ThumbnailEnvironment | undefined): void {
     stopListening?.();
     stopListening = undefined;
+    for (const request of open.values()) {
+        environment?.clearTimeout(request.timer);
+    }
     environment = next;
     copies.clear();
-    for (const request of pending.values()) {
-        next?.clearTimeout(request.timer);
-    }
-    pending.clear();
+    keptBytes = 0;
+    queued.length = 0;
+    open.clear();
     decoding = Promise.resolve();
 }
 
@@ -137,33 +158,80 @@ export function copySize(drawn: { width: number; height: number }, picture: { wi
 }
 
 /** The key a copy is kept under. */
-function keyOf(facts: NodePictureFacts, size: { width: number; height: number }): string {
+function keyOf(facts: NodePictureFacts, size: Size): string {
     return [facts.path ?? '', facts.mtimeMs ?? '', facts.bytes ?? '', size.width, size.height].join('\u0000');
 }
 
+const bytesOf = (thumbnail: Thumbnail | undefined): number => (thumbnail?.state === 'ready' ? thumbnail.src.length : 0);
+
+/** Keep `thumbnail` under `key`, the most recently drawn, and give up the least recently drawn past the bounds. */
 function keep(key: string, thumbnail: Thumbnail): void {
+    keptBytes -= bytesOf(copies.get(key));
     copies.delete(key);
     copies.set(key, thumbnail);
+    keptBytes += bytesOf(thumbnail);
     while (copies.size > KEPT_AT_MOST) {
-        copies.delete(copies.keys().next().value as string);
+        const oldest = copies.keys().next().value as string;
+        keptBytes -= bytesOf(copies.get(oldest));
+        copies.delete(oldest);
+    }
+    // Past the bytes, the oldest copies made go; a picture still to be made
+    // takes nothing, and keeps its place in the queue.
+    if (keptBytes > KEPT_BYTES_AT_MOST) {
+        for (const [oldest, kept] of copies) {
+            if (keptBytes <= KEPT_BYTES_AT_MOST) {
+                break;
+            }
+            if (oldest !== key && kept.state === 'ready') {
+                keptBytes -= bytesOf(kept);
+                copies.delete(oldest);
+            }
+        }
     }
 }
 
 function settled(): void {
     redraw?.();
-    if (pending.size === 0) {
+    if (open.size === 0 && queued.length === 0) {
         for (const listener of [...settledListeners]) {
             listener();
         }
     }
 }
 
+/** Send the next requests, while fewer than {@link IN_FLIGHT_AT_MOST} are open. */
+function sendNext(): void {
+    const environment = env();
+    while (open.size < IN_FLIGHT_AT_MOST && queued.length > 0) {
+        const wanted = queued.shift()!;
+        // Given up while it waited: it is asked for again when drawn again.
+        if (copies.get(wanted.key)?.state !== 'loading' || [...open.values()].some(request => request.key === wanted.key)) {
+            continue;
+        }
+        const requestId = `picture-${++nextRequest}`;
+        const timer = environment.setTimeout(() => {
+            if (open.delete(requestId)) {
+                keep(wanted.key, { state: 'failed', reason: 'not-answered' });
+                sendNext();
+                settled();
+            }
+        }, ANSWER_WITHIN_MS);
+        open.set(requestId, { ...wanted, timer });
+        if (!environment.post({ type: NODE_PICTURE_READ_MESSAGE, payload: { requestId, path: wanted.path } })) {
+            environment.clearTimeout(timer);
+            open.delete(requestId);
+            keep(wanted.key, { state: 'failed', reason: 'not-answered' });
+        }
+    }
+}
+
 /**
  * The copy of the picture `facts` names, drawn at `drawn`: ready, being made
- * (and asked for now, if it was not), or failed. Only a picture the server
- * found to be one (`image`, `animated`) is asked for.
+ * (and asked for now, or when its turn comes, if it was not), or failed.
+ * Only a picture the server found to be one (`image`, `animated`) is asked
+ * for.
  */
-export function thumbnailOf(facts: NodePictureFacts, drawn: { width: number; height: number }): Thumbnail {
+export function thumbnailOf(facts: NodePictureFacts, drawn: Size): Thumbnail {
     if ((facts.state !== 'image' && facts.state !== 'animated') || !facts.path) {
         return { state: 'failed', reason: 'not-a-picture' };
     }
@@ -176,22 +244,20 @@ export function thumbnailOf(facts: NodePictureFacts, drawn: { width: number; hei
         copies.set(key, known);
         return known;
     }
-    const requestId = `picture-${++nextRequest}`;
-    const environment = env();
-    const timer = environment.setTimeout(() => {
-        if (pending.delete(requestId)) {
-            keep(key, { state: 'failed', reason: 'not-answered' });
-            settled();
-        }
-    }, ANSWER_WITHIN_MS);
-    pending.set(requestId, { key, size, timer });
     keep(key, { state: 'loading' });
-    if (!environment.post({ type: NODE_PICTURE_READ_MESSAGE, payload: { requestId, path: facts.path } })) {
-        environment.clearTimeout(timer);
-        pending.delete(requestId);
-        keep(key, { state: 'failed', reason: 'not-answered' });
+    if (!queued.some(wanted => wanted.key === key)) {
+        queued.push({ key, size, path: facts.path });
     }
-    return copies.get(key)!;
+    sendNext();
+    return copies.get(key) ?? { state: 'loading' };
+}
+
+/** The end of an open request: its copy kept, its place given to the next. */
+function finish(requestId: string, request: Open, thumbnail: Thumbnail): void {
+    open.delete(requestId);
+    keep(request.key, thumbnail);
+    sendNext();
+    settled();
 }
 
 function answer(message: unknown): void {
@@ -199,29 +265,26 @@ function answer(message: unknown): void {
         return;
     }
     const payload = message.payload;
-    const request = pending.get(payload.requestId);
+    const request = open.get(payload.requestId);
     if (!request) {
         return;
     }
     env().clearTimeout(request.timer);
     if (payload.ok === false) {
-        pending.delete(payload.requestId);
-        keep(request.key, { state: 'failed', reason: payload.refusal });
-        settled();
+        finish(payload.requestId, request, { state: 'failed', reason: payload.refusal });
         return;
     }
     const bytes = payload.bytes instanceof Uint8Array ? payload.bytes : new Uint8Array(payload.bytes as ArrayBufferLike);
-    // One at a time: each waits for the one before.
+    // One at a time: each waits for the one before. The request stays open
+    // until its decode ends, so that no more bytes wait here than that.
     decoding = decoding.then(async () => {
+        let thumbnail: Thumbnail;
         try {
-            const src = await env().decode(bytes, payload.mimeType, request.size);
-            keep(request.key, { state: 'ready', src });
+            thumbnail = { state: 'ready', src: await env().decode(bytes, payload.mimeType, request.size) };
         } catch {
-            keep(request.key, { state: 'failed', reason: 'not-decoded' });
-        } finally {
-            pending.delete(payload.requestId);
-            settled();
+            thumbnail = { state: 'failed', reason: 'not-decoded' };
         }
+        finish(payload.requestId, request, thumbnail);
     });
 }
 
@@ -230,7 +293,7 @@ function answer(message: unknown): void {
  * for the copies its drawing asked for, and not for ever.
  */
 export function whenPicturesSettled(withinMs = 5000): Promise<void> {
-    if (pending.size === 0) {
+    if (open.size === 0 && queued.length === 0) {
         return Promise.resolve();
     }
     return new Promise(resolve => {
@@ -244,9 +307,9 @@ export function whenPicturesSettled(withinMs = 5000): Promise<void> {
     });
 }
 
-/** How many copies are kept and asked for (tests). */
-export function thumbnailCounts(): { kept: number; pending: number } {
-    return { kept: copies.size, pending: pending.size };
+/** How many copies are kept and how much they take, and how many pictures are asked for and wait (tests). */
+export function thumbnailCounts(): { kept: number; keptBytes: number; open: number; queued: number; pending: number } {
+    return { kept: copies.size, keptBytes, open: open.size, queued: queued.length, pending: open.size + queued.length };
 }
 
 /**
@@ -254,7 +317,7 @@ export function thumbnailCounts(): { kept: number; pending: number } {
  * an export draws again then, with them.
  */
 export async function picturesPending(withinMs = 5000): Promise<boolean> {
-    if (pending.size === 0) {
+    if (open.size === 0 && queued.length === 0) {
         return false;
     }
     await whenPicturesSettled(withinMs);

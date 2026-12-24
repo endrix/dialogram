@@ -276,18 +276,33 @@ A producer can ask for one node's picture, or refuse it, in the node's `meta.pic
 before the profile's families.
 
 - A node grows to hold its picture, never past `scale` normal node widths (140 pixels) on either side: 2 by default, and a value
-  outside 1.5 to 3 is clamped. The picture keeps its aspect and is never scaled up. A node whose picture a run will make keeps a
-  square room of that size from the first drawing, so that nothing moves during the run.
-- PNG, JPEG, WebP and GIF are drawn, a GIF at its first frame. An MP4 or a WebM shows a placeholder and its name. A file that is
-  missing, larger than 50 MiB or 8192 pixels a side, or that is none of the four by its first bytes (an SVG too) shows why.
+  outside 1.5 to 3 is clamped. The picture keeps its aspect and is never scaled up.
+- A node whose picture comes from its inputs keeps a square room of that size from the first drawing: it does not move during a
+  run. A node whose definition names a file is sized by that file at each drawing. While the file is missing it has the square
+  room, and keeps it for as long as the editor is open, so that a run that writes the file moves nothing; the next editor of the
+  diagram sizes it by the file. A file that is there and changes its aspect resizes the node at the next drawing, and with a
+  saved layout the node then grows over its neighbours.
+- PNG, JPEG, WebP and GIF are drawn, a GIF at its first frame. Any file of the ISO media container (an `ftyp` box: MP4 and
+  QuickTime, but also AVIF and HEIC still pictures) or of WebM shows a video's placeholder and its name. A file that is missing,
+  larger than 50 MiB or 8192 pixels a side, or that is none of the four by its first bytes (an SVG too) shows why.
 - The host reads a picture for the webview only when the server published it for that webview's model, and in a workspace that is
   not trusted only inside the workspace's folders, links followed. It never fetches a URL. The webview draws a small copy as a
   `data:` image: nothing is added to its resource roots or its content security policy, and an export carries the pictures.
+- The server does not look at a network path (a Windows share such as `\\host\share\a.png`, or a `file:` URI with a host)
+  unless it is on the share the diagram's own file is on: opening a diagram connects to no host its text names. A workspace
+  opened from a share draws the pictures on that share.
+- The bytes in flight are bounded (`NodePictureRule`): the host reads two files at a time at most, for every webview together,
+  each through one open handle and never past the size it had when opened; each webview asks for two at a time, holds the bytes
+  of no more than two, and keeps at most 200 copies taking at most 64 MiB.
 - The platform adds a view option, Pictures on nodes, after the profile's own groups. Turned off, the nodes go back to their
   normal size.
 - A path in a definition, or a run's token, that is relative is read from the folder of the file the diagram shows.
 - A node drawn as a symbol, a frame, a state, a row of a list, with ports down its side, or with a summary or a body of its own
   keeps no room for a picture.
+- Limits: a JPEG whose start-of-frame comes after its first megabyte is not drawn. A path that is missing is looked at again at
+  each drawing, since a run writes it. A node with two picture inputs shows the picture of the first port, in the order of its
+  ports, that holds a token. A token must be a path (or a list whose last item is one): a token that is a JSON object naming a
+  path gives no picture. Hiding the run's queue overlay hides the pictures that come from the run.
 
 ## What to mind
 

@@ -20,9 +20,17 @@
  *   no more than `NodePictureRule.MAX_SIDE_PX` a side.
  *
  * The checks are made on the file as it is read, not as the server found
- * it: the file may have changed since.
+ * it: the file may have changed since. The file is opened once (its last
+ * link not followed, where the system can say so), and its size and its
+ * bytes are those of the open file: one swapped for a larger file is
+ * refused by its size, and one that grows while it is read is refused at
+ * the first byte past the size it had when opened, never read whole.
+ *
+ * At most `NodePictureRule.IN_FLIGHT_AT_MOST` files are read at once, by
+ * every webview together; the others wait their turn as paths.
  */
 import * as fs from 'node:fs/promises';
+import { constants } from 'node:fs';
 import * as path from 'node:path';
 import {
     isDrawablePicture,
@@ -35,6 +43,13 @@ import {
     type NodePictureRefusal
 } from '@dialogram/shared';
 
+/** An open file, as much of `fs.promises.FileHandle` as the reader uses. */
+export interface PictureHandle {
+    stat(): Promise<{ isFile(): boolean; size: number }>;
+    read(buffer: Uint8Array, offset: number, length: number, position: number): Promise<{ bytesRead: number }>;
+    close(): Promise<void>;
+}
+
 /** What the reader needs of the machine, for a test to stand in for. */
 export interface PictureHostEnvironment {
     /** Whether the workspace is trusted (`vscode.workspace.isTrusted`). */
@@ -42,9 +57,12 @@ export interface PictureHostEnvironment {
     /** The workspace's folders, as paths on disk. */
     workspaceFolders(): string[];
     realpath(file: string): Promise<string>;
-    stat(file: string): Promise<{ isFile(): boolean; size: number }>;
-    readFile(file: string): Promise<Uint8Array>;
+    /** Open a file to read, not following a link that is its last part. */
+    open(file: string): Promise<PictureHandle>;
 }
+
+/** Read-only, and not through a link that is the file's last part, where the system has the flag (not on Windows). */
+const OPEN_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
 
 export const nodePictureEnvironment = (vscode: {
     workspace: { isTrusted: boolean; workspaceFolders?: readonly { uri: { scheme: string; fsPath: string } }[] };
@@ -52,8 +70,7 @@ export const nodePictureEnvironment = (vscode: {
     trusted: () => vscode.workspace.isTrusted,
     workspaceFolders: () => (vscode.workspace.workspaceFolders ?? []).filter(folder => folder.uri.scheme === 'file').map(folder => folder.uri.fsPath),
     realpath: file => fs.realpath(file),
-    stat: file => fs.stat(file),
-    readFile: async file => new Uint8Array(await fs.readFile(file))
+    open: file => fs.open(file, OPEN_FLAGS)
 });
 
 /** Whether `file` is `folder` or under it. */
@@ -62,9 +79,35 @@ function isInside(file: string, folder: string): boolean {
     return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
 }
 
+/**
+ * The bytes of an open file of `size` bytes, as it said when opened, or
+ * `undefined` when it holds more than that or more than `limit`: no more
+ * than `min(size, limit) + 1` bytes are ever read.
+ */
+export async function readBounded(handle: PictureHandle, size: number, limit: number): Promise<Uint8Array | undefined> {
+    const expected = Math.min(size, limit);
+    const buffer = new Uint8Array(expected);
+    let total = 0;
+    while (total < expected) {
+        const { bytesRead } = await handle.read(buffer, total, expected - total, total);
+        if (bytesRead === 0) {
+            break;
+        }
+        total += bytesRead;
+    }
+    // A byte past the size it said: it grew since it was opened.
+    const { bytesRead: past } = await handle.read(new Uint8Array(1), 0, 1, total);
+    if (past > 0) {
+        return undefined;
+    }
+    return total === expected ? buffer : buffer.slice(0, total);
+}
+
 /** The pictures each client's model shows, as the server published them, and the reading of their bytes. */
 export class NodePictureHost {
     private readonly published = new Map<string, Set<string>>();
+    private reading = 0;
+    private readonly waiting: Array<() => void> = [];
 
     constructor(private readonly environment: PictureHostEnvironment) {}
 
@@ -82,6 +125,11 @@ export class NodePictureHost {
         this.published.delete(clientId);
     }
 
+    /** How many files are being read now, and how many requests wait for their turn (tests). */
+    readsNow(): { reading: number; waiting: number } {
+        return { reading: this.reading, waiting: this.waiting.length };
+    }
+
     /** The answer to a client's request for the picture at `file`. */
     async read(clientId: string, requestId: string, file: unknown): Promise<NodePictureBytesMessage> {
         const refuse = (refusal: NodePictureRefusal): NodePictureBytesMessage => ({
@@ -91,44 +139,82 @@ export class NodePictureHost {
         if (typeof file !== 'string' || !this.published.get(clientId)?.has(file)) {
             return refuse('not-published');
         }
+        await this.turn();
+        try {
+            const answer = await this.readNow(file);
+            return typeof answer === 'string'
+                ? refuse(answer)
+                : { type: NODE_PICTURE_BYTES_MESSAGE, payload: { requestId, ok: true, ...answer } };
+        } finally {
+            this.done();
+        }
+    }
+
+    /** Wait until fewer than `IN_FLIGHT_AT_MOST` files are being read. */
+    private turn(): Promise<void> {
+        if (this.reading < NodePictureRule.IN_FLIGHT_AT_MOST) {
+            this.reading++;
+            return Promise.resolve();
+        }
+        return new Promise(resolve => this.waiting.push(resolve));
+    }
+
+    /** A read is over: the next waiting one takes its place. */
+    private done(): void {
+        const next = this.waiting.shift();
+        if (next) {
+            next();
+        } else {
+            this.reading--;
+        }
+    }
+
+    private async readNow(file: string): Promise<{ mimeType: string; bytes: Uint8Array } | NodePictureRefusal> {
         let real: string;
         try {
             real = await this.environment.realpath(file);
         } catch {
-            return refuse('missing');
+            return 'missing';
         }
         if (!this.environment.trusted()) {
             const folders = this.environment.workspaceFolders();
             const realFolders = await Promise.all(folders.map(folder => this.environment.realpath(folder).catch(() => folder)));
             if (!realFolders.some(folder => isInside(real, folder))) {
-                return refuse('outside-workspace');
+                return 'outside-workspace';
             }
         }
+        let handle: PictureHandle;
         try {
-            const stat = await this.environment.stat(real);
+            handle = await this.environment.open(real);
+        } catch {
+            return 'unreadable';
+        }
+        try {
+            const stat = await handle.stat();
             if (!stat.isFile()) {
-                return refuse('not-a-picture');
+                return 'not-a-picture';
             }
             if (stat.size > NodePictureRule.MAX_BYTES) {
-                return refuse('too-large');
+                return 'too-large';
             }
-            const bytes = await this.environment.readFile(real);
-            if (bytes.length > NodePictureRule.MAX_BYTES) {
-                return refuse('too-large');
+            const bytes = await readBounded(handle, stat.size, NodePictureRule.MAX_BYTES);
+            if (!bytes) {
+                // It grew while it was read: it is being written, and the
+                // server's next look at it asks again.
+                return 'unreadable';
             }
             const sniffed = sniffPicture(bytes.subarray(0, NodePictureRule.HEADER_BYTES));
             if (!isDrawablePicture(sniffed)) {
-                return refuse('not-a-picture');
+                return 'not-a-picture';
             }
             if (!withinPictureSides(sniffed)) {
-                return refuse('too-large');
+                return 'too-large';
             }
-            return {
-                type: NODE_PICTURE_BYTES_MESSAGE,
-                payload: { requestId, ok: true, mimeType: PICTURE_MIME_TYPES[sniffed.format], bytes }
-            };
+            return { mimeType: PICTURE_MIME_TYPES[sniffed.format], bytes };
         } catch {
-            return refuse('unreadable');
+            return 'unreadable';
+        } finally {
+            await handle.close().catch(() => undefined);
         }
     }
 }

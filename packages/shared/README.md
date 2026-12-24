@@ -81,8 +81,10 @@ Each module is also a path of its own, `@dialogram/shared/diagram-seams` for ins
   Classes and dependency-injection modules of the other packages are not.
 - The arguments that the platform writes on elements begin with `wf:` or `cal:`. Give your own another prefix.
 - The rule of a node's picture is in one place, `NodePictureRule` of `node-picture.ts`: the normal width the cap counts in
-  (140), the default and the bounds of the scale (2, 1.5 to 3), the room of a picture not known yet (square), and the limits
-  of a file (50 MiB, 8192 pixels a side). The server sizes the node and the client draws it by the same functions.
+  (140), the default and the bounds of the scale (2, 1.5 to 3), the room of a picture not known yet (square), the limits
+  of a file (50 MiB, 8192 pixels a side), and the bounds of what is in flight (two pictures at a time) and of a webview's
+  copies (200, 64 MiB). The server sizes the node and the client draws it by the same functions. `isAnotherMachinesPath`
+  is the rule of a network path.
 
 ## The six packages
 

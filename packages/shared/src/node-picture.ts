@@ -146,7 +146,24 @@ export const NodePictureRule = {
     /** A picture wider or taller than this is not decoded. */
     MAX_SIDE_PX: 8192,
     /** The most of a file read to know what it is. */
-    HEADER_BYTES: 1024 * 1024
+    HEADER_BYTES: 1024 * 1024,
+    /**
+     * The most pictures whose bytes are read, sent or waiting to be decoded
+     * at once: by the host across every webview, and by each webview, which
+     * asks for no more than this many at a time and keeps the rest of its
+     * requests as paths. With {@link MAX_BYTES}, at most 100 MiB of picture
+     * bytes are in flight on each side.
+     */
+    IN_FLIGHT_AT_MOST: 2,
+    /** The most copies a webview keeps of the pictures it has drawn. */
+    COPIES_AT_MOST: 200,
+    /**
+     * The most a webview's copies take, counted as the length of their
+     * `data:` URLs: the least recently drawn are given up past it. A copy is
+     * at most twice its drawn size on each side, 728 by 728 pixels for the
+     * largest room, about 2 MiB as a PNG of a photograph.
+     */
+    COPIES_BYTES_AT_MOST: 64 * 1024 * 1024
 } as const;
 
 /**
@@ -230,9 +247,10 @@ export type SniffedOther = { format: 'video' } | undefined;
 /**
  * A picture's kind and size, read from its first bytes: PNG (its IHDR), JPEG
  * (its first start-of-frame), GIF (its screen descriptor), WebP (VP8, VP8L,
- * VP8X). A video container (MP4, QuickTime, WebM) is `{ format: 'video' }`;
- * anything else, an SVG and a picture whose header is cut short included,
- * is `undefined`.
+ * VP8X). A file of the ISO media container (an `ftyp` box: MP4, QuickTime,
+ * and the AVIF and HEIC still pictures too) or of WebM is
+ * `{ format: 'video' }`, drawn as a video's placeholder; anything else, an
+ * SVG and a picture whose header is cut short included, is `undefined`.
  */
 export function sniffPicture(bytes: Uint8Array): SniffedPicture | SniffedOther {
     const at = (offset: number, ...expected: number[]): boolean =>
@@ -307,6 +325,48 @@ export function isDrawablePicture(sniffed: SniffedPicture | SniffedOther): sniff
 /** Whether a picture's sides are within {@link NodePictureRule.MAX_SIDE_PX}. */
 export function withinPictureSides(picture: { width: number; height: number }): boolean {
     return picture.width <= NodePictureRule.MAX_SIDE_PX && picture.height <= NodePictureRule.MAX_SIDE_PX;
+}
+
+/**
+ * The network share a path is on, as `host\share` in lower case: a Windows
+ * path to another machine (`\\host\share\a.png`, `//host/share/a.png`,
+ * `\\?\UNC\host\share\a.png`), and the path a `file:` URI with a host is
+ * made into. `''` for a device path (`\\.\pipe\x`) or a host named without
+ * a share; `undefined` for a path on this machine, a long Windows path to a
+ * drive (`\\?\C:\a.png`) included.
+ */
+export function networkShareOf(path: string): string | undefined {
+    const long = /^[\\/]{2}([?.])[\\/](.*)$/.exec(path);
+    if (long) {
+        if (long[1] === '.') {
+            return '';
+        }
+        const unc = /^UNC[\\/]+([^\\/]+)(?:[\\/]+([^\\/]+))?/i.exec(long[2]);
+        if (unc) {
+            return unc[2] ? `${unc[1]}\\${unc[2]}`.toLowerCase() : '';
+        }
+        return /^[a-zA-Z]:/.test(long[2]) ? undefined : '';
+    }
+    const share = /^[\\/]{2}([^\\/]+)(?:[\\/]+([^\\/]+))?/.exec(path);
+    if (!share) {
+        return undefined;
+    }
+    return share[2] ? `${share[1]}\\${share[2]}`.toLowerCase() : '';
+}
+
+/**
+ * Whether a picture path names another machine than the file the diagram
+ * shows (`base`, its folder) is on: a network path is read only when it is
+ * on the share that file is on, so that opening a diagram never connects to
+ * a host the diagram's text chose. A workspace opened from a share draws the
+ * pictures on that share.
+ */
+export function isAnotherMachinesPath(path: string, base: string | undefined): boolean {
+    const share = networkShareOf(path);
+    if (share === undefined) {
+        return false;
+    }
+    return share === '' || share !== networkShareOf(base ?? '');
 }
 
 /** A locator that names something not on this machine's disk, which is never read: it has a scheme other than `file`. */

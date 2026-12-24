@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
     NODE_PICTURE_BYTES_MESSAGE,
     NODE_PICTURE_READ_MESSAGE,
+    NodePictureRule,
     WorkflowDiagramMetadata,
     type NodePictureFacts,
     type NodePictureRoom
@@ -20,7 +21,9 @@ import {
 import { renderNodePicture } from '../src/node-picture-view';
 import {
     ANSWER_WITHIN_MS,
+    IN_FLIGHT_AT_MOST,
     KEPT_AT_MOST,
+    KEPT_BYTES_AT_MOST,
     picturesPending,
     setPictureRedraw,
     setThumbnailEnvironment,
@@ -250,15 +253,88 @@ describe('the copies', () => {
         expect(thumbnailOf(b, { width: 100, height: 100 })).toEqual({ state: 'ready', src: 'data:,b' });
     });
 
-    it(`are kept ${KEPT_AT_MOST} at most, the least recently drawn given up first`, () => {
+    it(`are asked for ${IN_FLIGHT_AT_MOST} at a time (NodePictureRule.IN_FLIGHT_AT_MOST): twenty pictures hold no more bytes than that here`, async () => {
+        expect(IN_FLIGHT_AT_MOST).toBe(NodePictureRule.IN_FLIGHT_AT_MOST);
+        expect(NodePictureRule.IN_FLIGHT_AT_MOST).toBe(2);
+        for (let i = 0; i < 20; i++) {
+            thumbnailOf({ ...PHOTO, path: `/p${i}.png` }, { width: 10, height: 10 });
+        }
+        expect(webview.posted).toHaveLength(2);
+        expect(thumbnailCounts()).toMatchObject({ open: 2, queued: 18 });
+        // A refusal gives its place to the next at once.
+        webview.answer(webview.posted[0].payload.requestId, { ok: false, refusal: 'missing' });
+        expect(webview.posted).toHaveLength(3);
+        // An answer with bytes keeps its place until its decode ends: the bytes waiting here are of two pictures at most.
+        let mostOpen = 0;
+        let mostBytesHeld = 0;
+        const answered = new Set<string>([webview.posted[0].payload.requestId]);
+        while (thumbnailCounts().pending > 0) {
+            for (const posted of webview.posted) {
+                if (!answered.has(posted.payload.requestId)) {
+                    answered.add(posted.payload.requestId);
+                    webview.answer(posted.payload.requestId, { ok: true, mimeType: 'image/png', bytes: new Uint8Array(1024) });
+                }
+            }
+            mostOpen = Math.max(mostOpen, thumbnailCounts().open);
+            await flush();
+            mostBytesHeld = Math.max(mostBytesHeld, webview.decodes.filter(d => !(d as any).done).length);
+            const next = webview.decodes.find(d => !(d as any).done);
+            if (next) {
+                (next as any).done = true;
+                next.resolve('data:,x');
+            }
+            await flush();
+        }
+        expect(webview.posted).toHaveLength(20);
+        expect(mostOpen).toBeLessThanOrEqual(2);
+        expect(mostBytesHeld).toBeLessThanOrEqual(2);
+    });
+
+    /** Make every copy asked for, each `src`. */
+    async function makeAll(src: string): Promise<void> {
+        const answered = new Set<string>();
+        while (thumbnailCounts().pending > 0) {
+            for (const posted of webview.posted) {
+                if (!answered.has(posted.payload.requestId)) {
+                    answered.add(posted.payload.requestId);
+                    webview.answer(posted.payload.requestId, { ok: true, mimeType: 'image/png', bytes: new Uint8Array([1]) });
+                }
+            }
+            await flush();
+            for (const decode of webview.decodes.splice(0)) {
+                decode.resolve(src);
+            }
+            await flush();
+        }
+    }
+
+    it(`are kept ${KEPT_AT_MOST} at most (NodePictureRule.COPIES_AT_MOST), the least recently drawn given up first`, async () => {
+        expect(KEPT_AT_MOST).toBe(200);
         for (let i = 0; i <= KEPT_AT_MOST; i++) {
             thumbnailOf({ ...PHOTO, path: `/p${i}.png` }, { width: 10, height: 10 });
         }
+        await makeAll('data:,x');
         expect(thumbnailCounts().kept).toBe(KEPT_AT_MOST);
         const asked = webview.posted.length;
         // The first was given up: drawn again, it is asked for again.
         thumbnailOf({ ...PHOTO, path: '/p0.png' }, { width: 10, height: 10 });
         expect(webview.posted.length).toBe(asked + 1);
+        // The last is kept.
+        expect(thumbnailOf({ ...PHOTO, path: `/p${KEPT_AT_MOST}.png` }, { width: 10, height: 10 }).state).toBe('ready');
+    });
+
+    it('take no more than NodePictureRule.COPIES_BYTES_AT_MOST, 64 MiB, the least recently drawn given up first', async () => {
+        expect(KEPT_BYTES_AT_MOST).toBe(64 * 1024 * 1024);
+        const big = `data:image/png;base64,${'A'.repeat(2 * 1024 * 1024)}`;
+        for (let i = 0; i < 40; i++) {
+            thumbnailOf({ ...PHOTO, path: `/big${i}.png` }, { width: 10, height: 10 });
+        }
+        await makeAll(big);
+        const counts = thumbnailCounts();
+        expect(counts.keptBytes).toBeLessThanOrEqual(KEPT_BYTES_AT_MOST);
+        expect(counts.kept).toBe(Math.floor(KEPT_BYTES_AT_MOST / big.length));
+        expect(thumbnailOf({ ...PHOTO, path: '/big39.png' }, { width: 10, height: 10 }).state).toBe('ready');
+        expect(thumbnailOf({ ...PHOTO, path: '/big0.png' }, { width: 10, height: 10 }).state).toBe('loading');
     });
 
     it('are of the drawn size in device pixels, two at most, and never past the picture\'s own', () => {

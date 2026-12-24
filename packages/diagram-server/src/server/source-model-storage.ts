@@ -372,6 +372,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
 
     /** Whether this session has told the host of pictures: it is told again when there are none any more. */
     private toldPictures = false;
+    /** The files named by nodes that were drawn in the square room of a picture not known yet, in this session. */
+    private readonly squareRooms = new Set<string>();
 
     /** The product's name, for the Problems panel; absent, the platform's `workflow`. */
     @inject(DIAGNOSTIC_SOURCE)
@@ -1179,7 +1181,20 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             base: path.dirname(workflowFilePath)
         };
         try {
-            return { ...options, sizes: await pictureSizesOf(picturePathsOf(nodes, options)) };
+            const files = picturePathsOf(nodes, options);
+            const sizes = await pictureSizesOf(files, options.base);
+            // A file a node names that is not a picture with a size at a
+            // drawing (missing: a run writes it) keeps the square room it
+            // had then, for as long as this session lasts: the run that
+            // writes it moves nothing. A new editor sizes it by the file.
+            for (const file of files) {
+                if (!sizes.has(file)) {
+                    this.squareRooms.add(file);
+                } else if (this.squareRooms.has(file)) {
+                    sizes.delete(file);
+                }
+            }
+            return { ...options, sizes };
         } catch {
             return options;
         }

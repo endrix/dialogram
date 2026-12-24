@@ -767,8 +767,10 @@ A node with a picture room (`wf:pictureRoom`, from the server when the profile h
 view with its picture in place of the family's mark (`renderNodePicture` of `node-picture-view.ts`, for a view of your own). The
 webview asks the host for the picture's bytes (`dialogram.picture.read`, answered by `dialogram.picture.bytes`), makes a copy at
 the size it is drawn with `createImageBitmap`, and draws it as a `data:` image: the content security policy already allows
-those, and an SVG or PNG export carries them (the export waits for the copies its drawing asked for, five seconds at most). One
-picture is decoded at a time and 200 copies are kept. A host that does not answer within 15 seconds, as one older than the
+those, and an SVG or PNG export carries them (the export waits for the copies its drawing asked for, five seconds at most). Two
+pictures at most are asked for, answered or decoding at once (`NodePictureRule.IN_FLIGHT_AT_MOST`), the others waiting as their
+paths, and one is decoded at a time; at most 200 copies are kept, taking at most 64 MiB as `data:` URLs
+(`COPIES_AT_MOST`, `COPIES_BYTES_AT_MOST`), the least recently drawn given up first. A host that does not answer within 15 seconds, as one older than the
 request, leaves the node saying the picture cannot be read.
 
 Each state is a group `node-picture node-picture-<state>` with `role="img"` and an `aria-label`: `none` (the run has not reached

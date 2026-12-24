@@ -14,6 +14,7 @@ import * as path from 'node:path';
 import { URI } from 'vscode-uri';
 import {
     fitPicture,
+    isAnotherMachinesPath,
     isRemotePicturePath,
     nodeFamilyName,
     pictureBox,
@@ -62,27 +63,50 @@ function unquoted(value: string): string {
     return /^(["']).*\1$/s.test(trimmed) ? trimmed.slice(1, -1) : trimmed;
 }
 
+/** The path functions of a platform: this machine's, or `path.win32` in a test. */
+export type PathApi = Pick<typeof path, 'isAbsolute' | 'resolve'>;
+
+/**
+ * The path a `file:` URI names. One with a host (`file://host/share/a.png`)
+ * is the network path `//host/share/a.png`, on every platform, so that the
+ * rule of another machine's path ({@link isAnotherMachinesPath}) sees it:
+ * it is never the local `/share/a.png`.
+ */
+export function filePathOfUri(value: string): string | undefined {
+    try {
+        const uri = URI.parse(value);
+        if (uri.scheme !== 'file') {
+            return undefined;
+        }
+        if (uri.authority !== '' && uri.authority.toLowerCase() !== 'localhost') {
+            return `//${uri.authority}${uri.path}`;
+        }
+        return URI.from({ scheme: 'file', path: uri.path }).fsPath;
+    } catch {
+        return undefined;
+    }
+}
+
 /**
  * A path as a node names it, made absolute against `base`: a `file:` URI is
- * its path, a URL is left as it is (never read), a relative path is under
- * `base`.
+ * its path ({@link filePathOfUri}), a URL is left as it is (never read), a
+ * relative path is under `base`. A path to another machine than the one
+ * `base` is on is given as it is written, and never read
+ * ({@link isAnotherMachinesPath}; `pictureFactsOf` refuses it and
+ * {@link picturePathsOf} leaves it out).
  */
-export function resolvePicturePath(raw: string, base: string | undefined): string | undefined {
+export function resolvePicturePath(raw: string, base: string | undefined, paths: PathApi = path): string | undefined {
     const value = unquoted(raw);
     if (value === '') {
         return undefined;
     }
     if (/^file:/i.test(value)) {
-        try {
-            return URI.parse(value).fsPath;
-        } catch {
-            return undefined;
-        }
+        return filePathOfUri(value);
     }
-    if (isRemotePicturePath(value) || path.isAbsolute(value)) {
+    if (isRemotePicturePath(value) || isAnotherMachinesPath(value, base) || paths.isAbsolute(value)) {
         return value;
     }
-    return base ? path.resolve(base, value) : undefined;
+    return base ? paths.resolve(base, value) : undefined;
 }
 
 /** The node's picture as its producer and the profile say it, or none. */
@@ -152,7 +176,7 @@ export function picturePathsOf(nodes: readonly PlanNode[], options: PictureOptio
     const paths = new Set<string>();
     for (const node of nodes) {
         const plan = picturePlanOf(node, options);
-        if (plan?.path && !isRemotePicturePath(plan.path)) {
+        if (plan?.path && !isRemotePicturePath(plan.path) && !isAnotherMachinesPath(plan.path, options?.base)) {
             paths.add(plan.path);
         }
     }

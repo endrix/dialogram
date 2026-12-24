@@ -5,7 +5,10 @@
  * A file is read only when it is a regular file on this machine's disk,
  * not larger than `NodePictureRule.MAX_BYTES`, and then only its first
  * `NodePictureRule.HEADER_BYTES`, for its kind and size
- * (`sniffPicture`). A URL is never read. What a file is, is kept by its
+ * (`sniffPicture`). A URL is never read, and a path to another machine is
+ * not even looked at (no `stat`) unless it is on the network share the
+ * diagram's own file is on (`isAnotherMachinesPath`): opening a diagram
+ * connects to no host its text names. What a file is, is kept by its
  * path, modification time and size: a run asks for the model at every
  * firing, and a picture that did not change is not read again.
  *
@@ -16,6 +19,7 @@
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import {
+    isAnotherMachinesPath,
     isDrawablePicture,
     isRemotePicturePath,
     NodePictureRule,
@@ -25,6 +29,7 @@ import {
     type NodePictureFacts,
     type NodePictureRoom
 } from '@dialogram/shared';
+import { filePathOfUri, type PathApi } from '../model/node-pictures';
 
 /** The host's side: the picture files a client's model now shows (`clientId`), which it may hand the bytes of. */
 export type NodePictureSink = (clientId: string, paths: string[]) => void;
@@ -61,9 +66,18 @@ export function __forgetPictureFacts(): void {
     known.clear();
 }
 
-/** What is at `file`, read as little as can be. */
-export async function pictureFactsOf(file: string, io: PictureFileSystem = nodeFileSystem): Promise<NodePictureFacts> {
-    if (isRemotePicturePath(file) || !path.isAbsolute(file)) {
+/**
+ * What is at `file`, read as little as can be. `base` is the folder of the
+ * file the diagram shows: a network path not on its share is refused before
+ * anything touches it, and so is any network path when `base` is not given.
+ */
+export async function pictureFactsOf(
+    file: string,
+    io: PictureFileSystem = nodeFileSystem,
+    base?: string,
+    paths: Pick<PathApi, 'isAbsolute'> = path
+): Promise<NodePictureFacts> {
+    if (isRemotePicturePath(file) || isAnotherMachinesPath(file, base) || !paths.isAbsolute(file)) {
         return { state: 'unsupported', path: file };
     }
     let stat: { isFile(): boolean; size: number; mtimeMs: number };
@@ -108,10 +122,14 @@ export async function pictureFactsOf(file: string, io: PictureFileSystem = nodeF
 }
 
 /** The sizes of the pictures at `files` that have one, for the rooms of the nodes that name them. */
-export async function pictureSizesOf(files: readonly string[], io: PictureFileSystem = nodeFileSystem): Promise<Map<string, { width: number; height: number }>> {
+export async function pictureSizesOf(
+    files: readonly string[],
+    base: string | undefined,
+    io: PictureFileSystem = nodeFileSystem
+): Promise<Map<string, { width: number; height: number }>> {
     const sizes = new Map<string, { width: number; height: number }>();
     await Promise.all(files.map(async file => {
-        const facts = await pictureFactsOf(file, io);
+        const facts = await pictureFactsOf(file, io, base);
         if (facts.width && facts.height) {
             sizes.set(file, { width: facts.width, height: facts.height });
         }
@@ -138,13 +156,9 @@ function tokenPath(token: unknown, base: string | undefined): string | undefined
         return undefined;
     }
     if (/^file:/i.test(trimmed)) {
-        try {
-            return decodeURIComponent(new URL(trimmed).pathname).replace(/^\/([a-zA-Z]:\/)/, '$1');
-        } catch {
-            return undefined;
-        }
+        return filePathOfUri(trimmed);
     }
-    if (isRemotePicturePath(trimmed) || path.isAbsolute(trimmed)) {
+    if (isRemotePicturePath(trimmed) || isAnotherMachinesPath(trimmed, base) || path.isAbsolute(trimmed)) {
         return trimmed;
     }
     return base ? path.resolve(base, trimmed) : undefined;
@@ -191,7 +205,7 @@ export async function applyNodePictures(root: Element, base: string | undefined,
                 }
             }
         }
-        const facts: NodePictureFacts = file ? await pictureFactsOf(file, io) : { state: 'none' };
+        const facts: NodePictureFacts = file ? await pictureFactsOf(file, io, base) : { state: 'none' };
         node.args![WorkflowDiagramMetadata.PICTURE] = facts as any;
         if ((facts.state === 'image' || facts.state === 'animated') && facts.path) {
             shown.add(facts.path);

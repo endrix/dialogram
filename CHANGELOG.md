@@ -18,16 +18,27 @@ platform API version.
   `meta.picture`. Such a node grows to hold the picture, never past `k`
   normal node widths (140 pixels) on either side, `k` 2 by default and 1.5
   to 3 as the product sets it (`scale`, clamped); the picture keeps its
-  aspect and is never scaled up. A node whose picture a run will make keeps
-  a square room of that size from the first drawing, so that nothing moves
-  during a run. PNG, JPEG, WebP and GIF are drawn (a GIF at its first
-  frame, marked as one); an MP4 or a WebM shows a placeholder with its name;
-  a file that is missing, too large (50 MiB, or 8192 pixels a side), or not
-  one of those four by its first bytes (an SVG included) shows why, and so
-  does a node before the run reaches it. The host hands the webview the
-  bytes of a file only when the server published it for that webview's
-  model, and in a workspace that is not trusted only a file inside the
-  workspace's folders, links followed; it never fetches a URL. The webview
+  aspect and is never scaled up. A node whose picture comes from its inputs
+  keeps a square room of that size from the first drawing, so that it does
+  not move during a run. A node whose definition names a file is sized by
+  that file at each drawing; while the file is missing it has the square
+  room, and it keeps that room for as long as the editor is open, so that a
+  run writing the file moves nothing then, but a file there that changes
+  its aspect resizes the node, over its neighbours in a saved layout. PNG,
+  JPEG, WebP and GIF are drawn (a GIF at its first frame, marked as one);
+  any file of the ISO media container (an `ftyp` box: MP4 and QuickTime,
+  but also AVIF and HEIC still pictures) or of WebM shows a video's
+  placeholder with its name; a file that is missing, too large (50 MiB, or
+  8192 pixels a side), or not one of those four by its first bytes (an SVG
+  included) shows why, and so does a node before the run reaches it. The
+  host hands the webview the bytes of a file only when the server published
+  it for that webview's model, and in a workspace that is not trusted only
+  a file inside the workspace's folders, links followed; it never fetches a
+  URL, and the server does not look at a network path (a Windows share, or
+  a `file:` URI with a host) unless it is on the share the diagram's own
+  file is on. The host reads two files at a time at most, each through one
+  open handle and never past its size, and each webview asks for two at a
+  time and keeps at most 200 copies and 64 MiB of them. The webview
   draws a small copy of the picture as a `data:` image, so its resource
   roots and content security policy are unchanged and an SVG or PNG export
   carries the pictures. A view option, Pictures on nodes, turns them off for
