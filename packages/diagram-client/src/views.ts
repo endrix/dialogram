@@ -253,6 +253,9 @@ export class StructureIfNodeView extends ShapeView {
         const { width, height } = getNodeSize(node, 260, 170);
         const conditionText = (node as any).args?.[WorkflowDiagramMetadata.CONDITION_TEXT] as string | undefined;
         const headerText = conditionText ? `if ${conditionText.trim()}` : 'if …';
+        // A frame with a header band says its name and its condition there;
+        // the frame's own line is for one without (frameLabel).
+        const label = frameLabel(node, headerText, 'structure-if-header');
 
         return svg('g', {
             class: {
@@ -276,16 +279,7 @@ export class StructureIfNodeView extends ShapeView {
                     'stroke-dasharray': '4,2'
                 }
             }),
-            // Header
-            svg('text', {
-                class: { 'structure-if-header': true },
-                attrs: {
-                    x: 10,
-                    y: 15,
-                    'text-anchor': 'start',
-                    'dominant-baseline': 'middle'
-                }
-            }, headerText),
+            ...label,
             // Render children (ports/labels) if the server provides them
             ...context.renderChildren(node)
         );
@@ -302,9 +296,14 @@ export class StructureForeachNodeView extends ShapeView {
             return undefined;
         }
 
+        // A loop's body is an arm of its frame, drawn as an `if`'s arms are.
+        if (isArmFrame(node)) {
+            return renderArmFrame(node, context);
+        }
         const { width, height } = getNodeSize(node as any, 260, 140);
         const foreachText = (node as any).args?.[WorkflowDiagramMetadata.STRUCTURE_FOREACH] as string | undefined;
         const headerText = foreachText ? `foreach ${foreachText.trim()}` : 'foreach …';
+        const label = frameLabel(node, headerText, 'structure-foreach-header');
 
         return svg('g', {
             class: {
@@ -328,17 +327,84 @@ export class StructureForeachNodeView extends ShapeView {
                     'stroke-dasharray': '3,2'
                 }
             }),
-            svg('text', {
-                class: { 'structure-foreach-header': true },
-                attrs: {
-                    x: 10,
-                    y: 15,
-                    'text-anchor': 'start',
-                    'dominant-baseline': 'middle'
-                }
-            }, headerText),
+            ...label,
             ...context.renderChildren(node)
         );
+    }
+}
+
+/** Where a frame's own line starts, from its left edge and its top. */
+const FRAME_LABEL_INSET_PX = 10;
+const FRAME_LABEL_Y_PX = 15;
+
+/**
+ * A frame's own line (`if x`, `foreach xs`), for a frame with no header band:
+ * a frame with one says its name and what it tests or runs over there, and a
+ * second line over the band would run into it. The line starts inside the
+ * frame, from its left edge (the class keeps it there: `.sprotty text`
+ * centres every text, and a rule outranks an attribute).
+ */
+function frameLabel(node: Readonly<any>, text: string, cls: string): VNode[] {
+    const hasHeader = (node.children ?? []).some((child: any) => child?.type === WorkflowDiagramTypes.COMPARTMENT_HEADER);
+    if (hasHeader) {
+        return [];
+    }
+    return [svg('text', {
+        class: { [cls]: true, 'structure-frame-label': true },
+        attrs: {
+            x: FRAME_LABEL_INSET_PX,
+            y: FRAME_LABEL_Y_PX,
+            'text-anchor': 'start',
+            'dominant-baseline': 'middle'
+        }
+    }, text)];
+}
+
+/** Whether `node` is an arm of a frame: a scope's frame inside an `if` or a loop. */
+export function isArmFrame(node: Readonly<any>): boolean {
+    return typeof node?.args?.['wf:scopeId'] === 'string';
+}
+
+/** An arm: a dashed frame, its header band (the scope's name) and its members, from its children. */
+function renderArmFrame(node: Readonly<any>, context: RenderingContext): VNode {
+    const { width, height } = getNodeSize(node as any, 240, 40);
+    return svg('g', {
+        class: {
+            'workflow-node': true,
+            [WorkflowDiagramCss.NODE_STRUCTURE]: true,
+            'workflow-node-structure-arm': true,
+            selected: (node as any).selected,
+            hover: (node as any).hoverFeedback,
+            'read-only': true
+        },
+        attrs: {
+            transform: `translate(${node.position.x}, ${node.position.y})`
+        }
+    },
+        svg('rect', {
+            class: { 'node-body': true, 'structure-arm-body': true },
+            attrs: {
+                x: 0, y: 0,
+                width, height,
+                rx: 6, ry: 6,
+                'stroke-dasharray': '3,2'
+            }
+        }),
+        ...context.renderChildren(node)
+    );
+}
+
+/**
+ * An arm of an `if` (`then`, `else`): drawn as a loop's body is, a dashed
+ * frame with the scope's name in its header band and the members inside.
+ */
+@injectable()
+export class StructureArmNodeView extends ShapeView {
+    override render(node: Readonly<any>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
+        if (!shapeInView(node, context)) {
+            return undefined;
+        }
+        return renderArmFrame(node, context);
     }
 }
 

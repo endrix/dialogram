@@ -1579,6 +1579,21 @@ body.vscode-high-contrast-light .node-picture-border {
     font-weight: 600;
 }
 
+/* A frame's own line starts at its left edge, inside it: `.sprotty text`
+   centres every text, and a rule outranks the attribute. */
+.sprotty text.structure-frame-label {
+    text-anchor: start;
+}
+
+/* An arm of an `if` or a loop's body: a dashed frame inside its control
+   frame, the scope's name in its header band. */
+.workflow-node-structure-arm .structure-arm-body {
+    fill: transparent;
+    stroke: var(--vscode-descriptionForeground, #8b8b8b);
+    stroke-width: 1px;
+    opacity: 0.9;
+}
+
 /* ============================================
    Label styles
    ============================================ */

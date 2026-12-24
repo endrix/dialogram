@@ -292,8 +292,12 @@ export class WorkflowLayoutConfigurator extends AbstractLayoutConfigurator {
             return groupLayoutOptions();
         }
 
-        if (nodeType === WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH) {
-            // Compound container: hierarchical layout for children
+        if (nodeType === WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH
+            || nodeType === WorkflowDiagramTypes.NODE_STRUCTURE_THEN
+            || nodeType === WorkflowDiagramTypes.NODE_STRUCTURE_ELSE) {
+            // Compound container: hierarchical layout for children. An arm of
+            // an `if` is one as a loop's body is; its frame gives the padding
+            // and the minimum it is drawn with (structure-frames.ts).
             return {
                 'elk.algorithm': 'layered',
                 'elk.direction': 'RIGHT',

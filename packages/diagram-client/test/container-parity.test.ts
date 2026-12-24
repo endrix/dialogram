@@ -47,7 +47,8 @@
  * `dialogram.editOutcome` action handler (hands the outcome of an annotation card's Save to the
  * property panel, edit-outcome-action-handler.ts), and the `RedrawPicturesCommand` and its startup
  * `NodePictureRedrawStartup` (draw the diagram again once a node's picture copy is made,
- * node-picture-redraw.ts) — plus two
+ * node-picture-redraw.ts), and the two arms of an `if` (`node:structure:then`,
+ * `node:structure:else`, drawn by `StructureArmNodeView` as a loop's body is) — plus two
  * changes: the graph is drawn by `DetailGraphView` (GLSP's `GGraphView`, its svg marked with the
  * level of detail of the zoom, zoom-detail.ts), and `label:boundary:type` is bound to
  * the non-editable `BoundaryLabel`, because editing it renamed the port.

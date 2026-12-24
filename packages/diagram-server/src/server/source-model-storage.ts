@@ -55,6 +55,7 @@ import { LoadProgressReporter, counted, isBackgroundLoad } from './load-progress
 import { convertToGModelRoot } from './gmodel-convert';
 import { applyPersistedEdgeRoutes } from '../routing/persisted-edge-routes';
 import { relativeToParent, restoreGroupGeometry } from './group-geometry';
+import { settleStructureFrames } from './structure-frame-geometry';
 import { withBoundaryBusPositions } from './boundary-bus-positions';
 import { withOpenNodePositions } from '../model/open-nodes';
 import { PERF_ENABLED, perfNow, GraphLoadPerf, nextBuildCount } from './graph-load-perf';
@@ -1072,6 +1073,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // saved positions and routes before the routes are snapped to ports.
         if (hasPersistedLayout) {
             restoreGroupGeometry(gmodelRoot as any, edgeRoutes);
+            // And the frames of an `if` or a loop, from their members' places,
+            // as the layout that saved them left them.
+            settleStructureFrames(gmodelRoot as any);
         }
         if (hasPersistedLayout && edgeRoutes && edgeRoutes.size > 0) {
             const unrouted = applyPersistedEdgeRoutes(gmodelRoot, edgeRoutes);

@@ -295,6 +295,25 @@ export function edgeRouteKeyFor(
  * added since the layout was saved, cleared on purpose, or drawn differently since (a bundle
  * closed into a bus).
  */
+/**
+ * A saved route of `edge` (absolute), put onto its ports where they are now:
+ * its ends snapped to them, and squared only where an end was not at its port
+ * any more (or where `squared` says, when the caller knows better than the
+ * points: a route made for ports somewhere else). A route whose ports did not
+ * move is put back as it was saved. Nothing when too little of it is left to
+ * draw.
+ */
+export function routeOntoPorts(index: GModelIndex, edge: GEdge, points: Point[], squared?: [boolean, boolean]): Point[] | undefined {
+    const full = normalizePersistedRouteToFullPolyline(index, edge, points);
+    const moved = (saved: Point | undefined, now: Point | undefined): boolean =>
+        !!saved && !!now && (Math.abs(saved.x - now.x) > SLANT_PX || Math.abs(saved.y - now.y) > SLANT_PX);
+    const endsMoved: [boolean, boolean] = squared ?? [moved(points[0], full[0]), moved(points[points.length - 1], full[full.length - 1])];
+    const cleaned = endsMoved[0] || endsMoved[1]
+        ? squareRoute(cleanLegacyFanoutPoints(full), endSides(index, edge), endsMoved)
+        : cleanLegacyFanoutPoints(full);
+    return cleaned.length >= 2 ? cleaned : undefined;
+}
+
 export function applyPersistedEdgeRoutes(root: GModelRoot, edgeRoutes: Map<string, Point[]>): string[] {
     const index = new GModelIndex();
     index.indexRoot(root);
@@ -320,16 +339,7 @@ export function applyPersistedEdgeRoutes(root: GModelRoot, edgeRoutes: Map<strin
             const points = edgeRoutes.get(key)
                 ?? (typeof astPath === 'string' && astPath.trim() !== '' ? edgeRoutes.get(astPath) : undefined);
             if (points) {
-                const full = normalizePersistedRouteToFullPolyline(index, element, points);
-                // Squared only where an end was not at its port any more: a
-                // route whose ports did not move is put back as it was saved.
-                const moved = (saved: Point | undefined, now: Point | undefined): boolean =>
-                    !!saved && !!now && (Math.abs(saved.x - now.x) > SLANT_PX || Math.abs(saved.y - now.y) > SLANT_PX);
-                const endsMoved: [boolean, boolean] = [moved(points[0], full[0]), moved(points[points.length - 1], full[full.length - 1])];
-                const cleaned = endsMoved[0] || endsMoved[1]
-                    ? squareRoute(cleanLegacyFanoutPoints(full), endSides(index, element), endsMoved)
-                    : cleanLegacyFanoutPoints(full);
-                (element as any).routingPoints = cleaned.length >= 2 ? cleaned : undefined;
+                (element as any).routingPoints = routeOntoPorts(index, element, points);
             }
             // Only an edge between two ports can be routed; one that cannot
             // would be listed, and rerouted for nothing, on every load.

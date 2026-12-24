@@ -1,0 +1,309 @@
+/**
+ * The geometry of the frames an `if` and a loop are drawn as, from where their
+ * members are: the same after a layout and when a saved layout is opened again.
+ *
+ * ELK places the members, the arms and the frames (structure-frames.ts gives
+ * it each frame's padding and minimum), but the size it gives a frame is not
+ * one a saved layout can give back: it keeps room inside a frame for the
+ * routes of the edges that end on the frame's own ports, and it moves those
+ * ports where it routes them, while the diagram keeps them on their rows.
+ * And a saved layout keeps places, not sizes. So after a layout, and after a
+ * saved layout is put back, every frame is settled the same way, innermost
+ * first, from its members' places alone:
+ *
+ * - an arm's members, as a whole, go to the arm's padding (under its header
+ *   band), and the arm is as large as they are with its padding round them,
+ *   never under its minimum;
+ * - a control frame's arms, as a whole, go to its padding (under its ports'
+ *   rows), and the frame is as large as they are with its padding, never under
+ *   its minimum; the ports on its right side go to its right edge.
+ *
+ * Settling a settled frame changes nothing, so a saved layout opened again is
+ * drawn as the layout that saved it. A frame settled after a layout is no
+ * larger than the room ELK gave it (ELK keeps at least the padding round what
+ * a frame holds, and puts unconnected arms one under another), so nothing it
+ * did not cover before is under it after. An edge with an end in a frame, or
+ * on a frame's port, is routed again onto its ports
+ * (`settleStructureFramesAfterLayout`).
+ */
+import { GEdge, GModelElement, GModelIndex, GModelRoot, GNode, GPort } from '@eclipse-glsp/server';
+import { portAnchor, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { frameLayoutOf, StructureFrameRule } from '../model/structure-frames';
+import { routeOrthogonal, type RouterConnector, type RouterObstacle } from '../routing/libavoid-router';
+import { routeOntoPorts } from '../routing/persisted-edge-routes';
+
+type Point = { x: number; y: number };
+
+const ARM_TYPES: ReadonlySet<string> = new Set([
+    WorkflowDiagramTypes.NODE_STRUCTURE_THEN,
+    WorkflowDiagramTypes.NODE_STRUCTURE_ELSE,
+    WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH
+]);
+const CONTROL_TYPES: ReadonlySet<string> = new Set([
+    WorkflowDiagramTypes.NODE_STRUCTURE_IF,
+    WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH
+]);
+
+/** An arm of an `if` or a loop's body: a scope's frame, inside its control frame. */
+export function isArm(element: unknown): element is GNode {
+    const node = element as GNode;
+    return element instanceof GNode && ARM_TYPES.has(node.type)
+        && typeof (node.args as Record<string, unknown> | undefined)?.['wf:scopeId'] === 'string'
+        && frameLayoutOf(node as any) !== undefined;
+}
+
+/** The frame of an `if` or a loop node, built with its padding and its minimum. */
+export function isControlFrame(element: unknown): element is GNode {
+    const node = element as GNode;
+    return element instanceof GNode && CONTROL_TYPES.has(node.type)
+        && typeof (node.args as Record<string, unknown> | undefined)?.['wf:scopeId'] !== 'string'
+        && frameLayoutOf(node as any) !== undefined;
+}
+
+/** Whether `element` is a frame this module settles. */
+export function isStructureFrame(element: unknown): element is GNode {
+    return isArm(element) || isControlFrame(element);
+}
+
+/** The nodes `frame` holds: its members, or its arms. */
+function heldNodes(frame: GNode): GNode[] {
+    return (frame.children ?? []).filter((child): child is GNode => child instanceof GNode);
+}
+
+/** Every frame under `element`, innermost first. */
+function framesInnermostFirst(element: GModelElement, out: GNode[] = []): GNode[] {
+    for (const child of element.children ?? []) {
+        framesInnermostFirst(child, out);
+    }
+    if (isStructureFrame(element)) {
+        out.push(element);
+    }
+    return out;
+}
+
+/**
+ * A frame's arms one under another, in the order they are its children
+ * (`then` over `else`), as wide as the widest: where ELK put them one under
+ * another, in whichever order. Arms it put side by side (an edge between two
+ * of them makes it) stay where it put them.
+ */
+function stackArms(arms: GNode[]): void {
+    if (arms.length < 2) {
+        return;
+    }
+    const span = (arm: GNode): [number, number] => [arm.position?.x ?? 0, (arm.position?.x ?? 0) + (arm.size?.width ?? 0)];
+    const stacked = arms.every(arm => arms.every(other => {
+        const [a0, a1] = span(arm);
+        const [b0, b1] = span(other);
+        return a0 < b1 && b0 < a1;
+    }));
+    if (!stacked) {
+        return;
+    }
+    const left = Math.min(...arms.map(arm => arm.position?.x ?? 0));
+    const width = Math.max(...arms.map(arm => arm.size?.width ?? 0));
+    let y = Math.min(...arms.map(arm => arm.position?.y ?? 0));
+    for (const arm of arms) {
+        arm.position = { x: left, y };
+        arm.size = { width, height: arm.size?.height ?? 0 };
+        y += (arm.size.height) + StructureFrameRule.ARM_GAP_PX;
+    }
+}
+
+/**
+ * Put what `frame` holds, as a whole, at its padding, and size it round
+ * that: an arm round its members, a control frame round its arms.
+ */
+function settleFrame(frame: GNode): void {
+    const layout = frameLayoutOf(frame as any)!;
+    const { padding, minimum } = layout;
+    const held = heldNodes(frame);
+    if (isControlFrame(frame)) {
+        stackArms(held);
+    }
+    let right = 0;
+    let bottom = 0;
+    if (held.length > 0) {
+        const left = Math.min(...held.map(node => node.position?.x ?? 0));
+        const top = Math.min(...held.map(node => node.position?.y ?? 0));
+        const dx = padding.left - left;
+        const dy = padding.top - top;
+        for (const node of held) {
+            const at = node.position ?? { x: 0, y: 0 };
+            node.position = { x: at.x + dx, y: at.y + dy };
+            right = Math.max(right, node.position.x + (node.size?.width ?? 0));
+            bottom = Math.max(bottom, node.position.y + (node.size?.height ?? 0));
+        }
+    }
+    frame.size = {
+        width: Math.max(minimum.width, right + padding.right),
+        height: Math.max(minimum.height, bottom + padding.bottom)
+    };
+    if (isControlFrame(frame)) {
+        // Its ports on their rows (the diagram places them, never ELK), the
+        // right side's on its right edge.
+        for (const port of frame.children ?? []) {
+            if (port instanceof GPort && (port as any).layoutOptions?.['elk.port.side'] === 'EAST') {
+                const width = port.size?.width ?? 0;
+                port.position = { x: frame.size.width - width / 2, y: port.position?.y ?? 0 };
+            }
+        }
+    }
+}
+
+/**
+ * Settle every frame of an `if` or a loop under `root`, innermost first.
+ * Returns whether there was one: a diagram without frames is left as it was.
+ */
+export function settleStructureFrames(root: GModelElement): boolean {
+    const frames = framesInnermostFirst(root);
+    for (const frame of frames) {
+        settleFrame(frame);
+    }
+    return frames.length > 0;
+}
+
+function absolute(element: GModelElement | undefined): Point {
+    let x = 0;
+    let y = 0;
+    for (let current: any = element; current; current = current.parent) {
+        x += current.position?.x ?? 0;
+        y += current.position?.y ?? 0;
+    }
+    return { x, y };
+}
+
+/** Whether `element` is a frame, or lies in one. */
+function inFrame(element: GModelElement | undefined): boolean {
+    for (let current: any = element; current; current = current.parent) {
+        if (isStructureFrame(current)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/** Whether `port` is a port of a control frame, which ELK places elsewhere than the diagram does. */
+function onControlFrame(element: GModelElement | undefined): boolean {
+    return element instanceof GPort && isControlFrame(element.parent);
+}
+
+/** The boxes a route through the diagram keeps clear of: every node with no node inside, and the bands of the frames. */
+function obstaclesOf(root: GModelElement): RouterObstacle[] {
+    const out: RouterObstacle[] = [];
+    const visit = (element: GModelElement): void => {
+        if (element instanceof GNode && element.size && element.size.width > 0 && element.size.height > 0) {
+            const at = absolute(element);
+            const layout = isStructureFrame(element) ? frameLayoutOf(element as any) : undefined;
+            if (layout) {
+                // A frame is crossed, but not its header band, nor its ports' rows.
+                out.push({ id: `${element.id}::band`, x: at.x, y: at.y, width: element.size.width, height: layout.padding.top - StructureFrameRule.ARM_PAD_PX / 2 });
+            } else if (!(element.children ?? []).some(child => child instanceof GNode)) {
+                out.push({ id: String(element.id), x: at.x, y: at.y, width: element.size.width, height: element.size.height });
+            }
+        }
+        for (const child of element.children ?? []) {
+            visit(child);
+        }
+    };
+    visit(root);
+    return out;
+}
+
+/**
+ * Settle the frames after a layout, and give the edges with an end in a
+ * frame, or on a frame's port, a route onto their ports. A route whose two
+ * ends moved together moves with them. Any other is routed again, round the
+ * nodes and the frames' bands (libavoid, as a reroute is), since ELK routed
+ * it to where it put a frame's ports, not where the diagram has them; where
+ * libavoid is not there, it is a jog from one port to the other
+ * (`routeOntoPorts` of its two ends), without ELK's bends. Every edge of the diagram stays
+ * at the root, its route absolute.
+ */
+export async function settleStructureFramesAfterLayout(root: GModelRoot): Promise<void> {
+    const index = new GModelIndex();
+    index.indexRoot(root);
+    const edges: GEdge[] = [];
+    const collect = (element: GModelElement): void => {
+        if (element instanceof GEdge) {
+            edges.push(element);
+        }
+        for (const child of element.children ?? []) {
+            collect(child);
+        }
+    };
+    collect(root);
+    const ends = (edge: GEdge): [GModelElement | undefined, GModelElement | undefined] =>
+        [index.find(edge.sourceId), index.find(edge.targetId)];
+    const touched = edges.filter(edge => ends(edge).some(end => inFrame(end)));
+    const before = new Map(touched.map(edge => [edge, ends(edge).map(end => absolute(end))] as const));
+    if (!settleStructureFrames(root)) {
+        return;
+    }
+    const toRoute: GEdge[] = [];
+    for (const edge of touched) {
+        const points = (edge as any).routingPoints as Point[] | undefined;
+        const [sourceEnd, targetEnd] = ends(edge);
+        const [source, target] = [sourceEnd, targetEnd].map(end => absolute(end));
+        const [was, wasTarget] = before.get(edge)!;
+        const dx = source.x - was.x;
+        const dy = source.y - was.y;
+        const together = Math.abs(dx - (target.x - wasTarget.x)) < 1e-6 && Math.abs(dy - (target.y - wasTarget.y)) < 1e-6;
+        if (together && !onControlFrame(sourceEnd) && !onControlFrame(targetEnd) && Array.isArray(points) && points.length >= 2) {
+            (edge as any).routingPoints = points.map(p => ({ x: p.x + dx, y: p.y + dy }));
+        } else {
+            toRoute.push(edge);
+        }
+    }
+    if (toRoute.length === 0) {
+        return;
+    }
+    const connectors: RouterConnector[] = [];
+    for (const edge of toRoute) {
+        const source = anchorOf(index, edge.sourceId);
+        const target = anchorOf(index, edge.targetId);
+        if (source && target) {
+            connectors.push({ id: String(edge.id), source, target, sourceSide: source.side, targetSide: target.side });
+        }
+    }
+    const routes = await routeOrthogonal(obstaclesOf(root), connectors, {
+        shapeBufferDistance: FRAME_ROUTE.CLEARANCE_PX,
+        idealNudgingDistance: FRAME_ROUTE.EDGE_GAP_PX,
+        portStub: FRAME_ROUTE.STUB_PX,
+        sharedPortPaths: true
+    }).catch(() => undefined);
+    for (const edge of toRoute) {
+        const route = routes?.get(String(edge.id));
+        if (route && route.length >= 2) {
+            (edge as any).routingPoints = route.map(p => ({ x: p.x, y: p.y }));
+            continue;
+        }
+        // Without libavoid: ELK's bends led to where it put the ports, so
+        // they are left, and the route is a jog from one port to the other.
+        const points = (edge as any).routingPoints as Point[] | undefined;
+        if (Array.isArray(points) && points.length >= 2) {
+            (edge as any).routingPoints = routeOntoPorts(index, edge, [points[0], points[points.length - 1]], [true, true]);
+        }
+    }
+}
+
+/** How a route to a frame is drawn: the reroute's clearance, gap and stub. */
+const FRAME_ROUTE = {
+    CLEARANCE_PX: 15,
+    EDGE_GAP_PX: 8,
+    STUB_PX: 25
+} as const;
+
+function anchorOf(index: GModelIndex, portId: string): (Point & { side: 'WEST' | 'EAST' }) | undefined {
+    const port = index.find(portId);
+    if (!(port instanceof GPort)) {
+        return undefined;
+    }
+    return portAnchor({
+        absolute: absolute(port),
+        size: port.size,
+        direction: (port as any).args?.[WorkflowDiagramMetadata.PORT_DIRECTION] as string | undefined,
+        side: (port as any).args?.[WorkflowDiagramMetadata.PORT_SIDE] as string | undefined,
+        type: port.type
+    });
+}

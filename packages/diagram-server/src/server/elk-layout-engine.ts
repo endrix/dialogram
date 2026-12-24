@@ -10,6 +10,7 @@
  * All layout options are configured via WorkflowLayoutConfigurator (single source of truth).
  */
 
+import { settleStructureFramesAfterLayout } from './structure-frame-geometry';
 import { ActionDispatcher, GEdge, GGraph, GLabel, GModelElement, GNode, GPort, GShapeElement, ModelState, Point, findParentByClass } from '@eclipse-glsp/server';
 import { StatusAction } from '@eclipse-glsp/protocol';
 import { GlspElkLayoutEngine, ElkFactory, ElementFilter, LayoutConfigurator } from '@eclipse-glsp/layout-elk';
@@ -258,6 +259,9 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
             const result = (await (this as any).elk.layout(elkGraph)) as ElkNode;
             joinPinToPinEdges(result, splits);
             this.applyLayout(result);
+            // The frames of an `if` or a loop as a saved layout gives them
+            // back: round their members, their ports on their rows.
+            await settleStructureFramesAfterLayout(root);
             if (pinned.length > 0) {
                 await this.layoutPinnedGroups(root, pinned);
             }
@@ -1048,6 +1052,8 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
     private isAutoSizedContainer(node: GNode): boolean {
         return node.type === WorkflowDiagramTypes.NODE_STRUCTURE_IF
             || node.type === WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH
+            || node.type === WorkflowDiagramTypes.NODE_STRUCTURE_THEN
+            || node.type === WorkflowDiagramTypes.NODE_STRUCTURE_ELSE
             || node.type === WorkflowDiagramTypes.NODE_GROUP;
     }
 

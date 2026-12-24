@@ -15,6 +15,7 @@ import { compressAutomaton, type OpenRuns } from './automaton-compress';
 import { listColumns, listRowOf, type ListColumns, type ListMember } from './list-rows';
 import { picturePlanOf, pictureRoomOf, typedForPicture, type PictureOptions } from './node-pictures';
 import { NodePictureRule, pictureNameColumnAtMost, takesPictureRoom } from '@dialogram/shared';
+import { armMinimum, armPadding, controlFrameGeometry, elkMinimum, elkPadding, StructureFrameRule } from './structure-frames';
 
 /** What an openable node's header toggle takes from its start: its ring and a gap. */
 const OPEN_TOGGLE_ROOM_PX = 20;
@@ -443,6 +444,8 @@ export class GraphGModelSource {
         /** The states of an automaton, by the producer's ids: what a transition's ends name. */
         const stateIds = new Map<string, string>();
         const removedNodeIds = new Set<string>();
+        /** The `if` and loop nodes, given their arms once every node is built. */
+        const controlFrames: Array<{ node: PyGraphNode; gnode: GNode }> = [];
         const scopeById = new Map<string, PyGraphScope>();
         const controlBranchPortMap = new Map<string, Map<string, { inId: string; outId: string; inIndex: number; outIndex: number; branch: string }>>();
         for (const scope of doc.graph.subgraphs ?? []) {
@@ -565,9 +568,13 @@ export class GraphGModelSource {
             const portW = WorkflowDiagramConstants.PORT_WIDTH_PX;
             const portH = WorkflowDiagramConstants.PORT_HEIGHT_PX;
             const portRowH = portH + WorkflowDiagramConstants.PORT_ROW_VERTICAL_GAP_PX;
-            const defaultWidth = node.kind === 'if' || node.kind === 'loop' ? 260 : 140;
+            const defaultWidth = node.kind === 'if' || node.kind === 'loop' ? StructureFrameRule.MIN_WIDTH_PX : 140;
 
-            const maxPorts = Math.max(inputs.length, outputs.length);
+            // An `if` or a loop has a port in and a port out for each of its
+            // arms besides its own (`createControlBranchPorts`), in the rows
+            // under its own on each side.
+            const branchRows = node.kind === 'if' ? 2 : node.kind === 'loop' ? 1 : 0;
+            const maxPorts = Math.max(inputs.length, outputs.length) + branchRows;
 
             const labelGap = WorkflowDiagramConstants.PORT_LABEL_GAP_PX;
             const labelPad = WorkflowDiagramConstants.PORT_LABEL_PADDING_PX;
@@ -678,8 +685,11 @@ export class GraphGModelSource {
             const nameLines = wraps && !symbolKind && !framed && node.kind !== 'state'
                 ? headerLines(node.label, Math.max(WorkflowDiagramConstants.HEADER_WRAP_WIDTH_PX, room))
                 : [node.label];
-            const headerLabelW = Math.max(...nameLines.map(headerTextWidth)) + headerChrome;
-            const headerH = headerHeight(nameLines.length);
+            // A frame's header says its condition, or what it runs over, on a
+            // second line (`controlSubtitle`): its ports go under both.
+            const frameSubtitle = framed ? this.controlSubtitle(node) : undefined;
+            const headerLabelW = Math.max(...[...nameLines, ...(frameSubtitle ? [frameSubtitle] : [])].map(headerTextWidth)) + headerChrome;
+            const headerH = headerHeight(nameLines.length + (frameSubtitle ? 1 : 0));
             const yStart = headerH + WorkflowDiagramConstants.PORT_AREA_PADDING_PX;
             // The body keeps its height under a taller header, its family's mark with it.
             const minHeight = (framed ? 160 : 60) + headerH - WorkflowDiagramConstants.HEADER_HEIGHT_PX;
@@ -763,7 +773,15 @@ export class GraphGModelSource {
             const portsStart = (east: boolean): number => picture
                 ? picture.middle.y + (picture.middle.height - ((east ? outputs.length : inputs.length) - 1) * portRowH - portH) / 2
                 : yStart;
-            const size = picture
+            // A frame: its header, its ports' rows, and under them its arms,
+            // each as small as an arm with nothing in it (structure-frames.ts).
+            const frame = framed
+                ? controlFrameGeometry(nodeWidth, requiredHeight,
+                    (doc.graph.subgraphs ?? []).filter(scope => scope.controlNodeId === node.id).length)
+                : undefined;
+            const size = frame
+                ? frame.size
+                : picture
                 ? { width: picture.width, height: picture.height + footerReserve }
                 : symbolKind
                 ? SymbolGeometry.size(symbolKind, rowInputs.length, outputs.length,
@@ -909,13 +927,16 @@ export class GraphGModelSource {
                     ...(gnode.args ?? {}),
                     [WorkflowDiagramMetadata.STRUCTURE_KIND]: node.kind
                 };
+                // What ELK is told is what is drawn: the size the frame is
+                // built at, and its arms under its ports' rows.
                 gnode.layoutOptions = {
                     'elk.algorithm': 'layered',
                     'elk.direction': 'DOWN',
                     'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
                     'elk.nodeSize.constraints': 'MINIMUM_SIZE',
-                    'elk.padding': '[top=28,left=10,bottom=10,right=10]',
-                    'elk.spacing.nodeNode': '10',
+                    'elk.nodeSize.minimum': elkMinimum(frame!.size),
+                    'elk.padding': elkPadding(frame!.padding),
+                    'elk.spacing.nodeNode': String(StructureFrameRule.ARM_GAP_PX),
                     'elk.portConstraints': 'FIXED_POS'
                 };
             }
@@ -1325,7 +1346,7 @@ export class GraphGModelSource {
             outputs.forEach((p, i) => gnode.children!.push(mkPort(p, 'EAST', i)));
 
             if (node.kind === 'if' || node.kind === 'loop') {
-                const branches = this.createControlBranchPorts(node.id, node.kind);
+                const branches = this.createControlBranchPorts(node.id, node.kind, inputs.length, outputs.length);
                 if (branches.size > 0) {
                     controlBranchPortMap.set(node.id, branches);
                 }
@@ -1424,17 +1445,24 @@ export class GraphGModelSource {
             }
 
             if (node.kind === 'if' || node.kind === 'loop') {
-                const controlScopeIds: string[] = [];
-                const scopeInfo = doc.graph.subgraphs ?? [];
-                for (const scope of scopeInfo) {
-                    if (scope.controlNodeId === node.id) {
-                        controlScopeIds.push(scope.id);
-                    }
-                }
-                const ordered = this.orderControlScopes(controlScopeIds, scopeMeta);
-                const branches = ordered.map(id => this.createScopeNode(id, scopeMeta, scopeNodes, irNodeToStableId, nodeMap, removedNodeIds));
-                gnode.children!.push(...branches);
+                controlFrames.push({ node, gnode });
             }
+        }
+
+        // The arms of each `if` and loop, once every node is built: a member
+        // the producer lists after its control node was not built yet when
+        // the control node was, and was left outside its frame.
+        for (const { node, gnode } of controlFrames) {
+            const controlScopeIds: string[] = [];
+            for (const scope of doc.graph.subgraphs ?? []) {
+                if (scope.controlNodeId === node.id) {
+                    controlScopeIds.push(scope.id);
+                }
+            }
+            const ordered = this.orderControlScopes(controlScopeIds, scopeMeta);
+            const arm = armMinimum(gnode.size?.width ?? StructureFrameRule.MIN_WIDTH_PX);
+            const branches = ordered.map(id => this.createScopeNode(id, scopeMeta, scopeNodes, irNodeToStableId, nodeMap, removedNodeIds, arm));
+            gnode.children!.push(...branches);
         }
 
         // A scope of kind `group` is a labelled container of the nodes that
@@ -1906,7 +1934,8 @@ export class GraphGModelSource {
         scopeNodes: Map<string, string[]>,
         irNodeToStableId: Map<string, string>,
         nodeMap: Map<string, GNode>,
-        removedNodeIds: Set<string>
+        removedNodeIds: Set<string>,
+        minimum: { width: number; height: number }
     ): GNode {
         const scope = scopeMeta.get(scopeId);
         const kind = scope?.kind ?? 'scope';
@@ -1923,12 +1952,17 @@ export class GraphGModelSource {
             id: nodeId,
             type: branchType,
             cssClasses: [WorkflowDiagramCss.NODE, WorkflowDiagramCss.NODE_STRUCTURE],
+            // Its members under its header band; with none, as wide as its
+            // frame holds, and that is the size ELK is told.
+            size: { ...minimum },
             layoutOptions: {
                 'elk.algorithm': 'layered',
                 'elk.direction': 'DOWN',
                 'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
                 'elk.nodeSize.constraints': 'MINIMUM_SIZE',
-                'elk.padding': '[top=18,left=8,bottom=8,right=8]'
+                'elk.nodeSize.minimum': elkMinimum(minimum),
+                'elk.padding': elkPadding(armPadding()),
+                'elk.spacing.nodeNode': String(StructureFrameRule.ARM_SPACING_PX)
             },
             children: [this.createHeaderCompartment(`${nodeId}_label`, name, undefined, ['header-structure'])],
             args: {
@@ -2067,9 +2101,16 @@ export class GraphGModelSource {
         return kind;
     }
 
+    /**
+     * An arm's port in and port out on its frame, in the rows under the
+     * frame's own ports (`inputs` and `outputs` of them on each side): on the
+     * rows of the frame's own they were drawn over them, name over name.
+     */
     private createControlBranchPorts(
         controlNodeId: string,
-        kind: string
+        kind: string,
+        inputs: number,
+        outputs: number
     ): Map<string, { inId: string; outId: string; inIndex: number; outIndex: number; branch: string }> {
         const ports = new Map<string, { inId: string; outId: string; inIndex: number; outIndex: number; branch: string }>();
         const branchNames = kind === 'if' ? ['then', 'else'] : ['loop'];
@@ -2078,8 +2119,8 @@ export class GraphGModelSource {
             ports.set(branch, {
                 inId: `port_${controlNodeId}_${branch}_in`,
                 outId: `port_${controlNodeId}_${branch}_out`,
-                inIndex: i,
-                outIndex: i,
+                inIndex: inputs + i,
+                outIndex: outputs + i,
                 branch
             });
         }
