@@ -155,6 +155,55 @@ describe('a saved route whose port moved', () => {
     });
 });
 
+describe('the repair touches only the end whose port moved', () => {
+    /** The two anchors of the grown diagram: where the ends are now. */
+    const anchors = (): { S: Point; T: Point } => {
+        const [S, T] = savedFrom('grown');
+        return { S, T };
+    };
+
+    it('a moved target: one jog at the end, every point before it as saved, a slanted one the person saved included', () => {
+        const { S, T } = anchors();
+        const interior = [{ x: 580, y: S.y }, { x: 610, y: S.y + 60 }, { x: 630, y: S.y + 60 }];
+        const saved = [S, ...interior, { x: T.x, y: T.y - 30 }];
+        const { points } = reopened('grown', saved);
+        expect(JSON.stringify(points.slice(0, 4))).toBe(JSON.stringify([S, ...interior]));
+        // Halfway, but a stub's length at least before the port.
+        const midX = Math.min(T.x - 16, (630 + T.x) / 2);
+        expect(points.slice(4)).toEqual([{ x: midX, y: S.y + 60 }, { x: midX, y: T.y }, { x: T.x, y: T.y }]);
+    });
+
+    it('a moved source: one jog at the start, every point after it as saved', () => {
+        const { S, T } = anchors();
+        const interior = [{ x: 580, y: S.y + 40 }, { x: 610, y: S.y + 100 }, { x: 610, y: T.y }];
+        const saved = [{ x: S.x, y: S.y + 30 }, ...interior, T];
+        const { points } = reopened('grown', saved);
+        const midX = Math.max(S.x + 16, (S.x + 580) / 2);
+        expect(points.slice(0, 3)).toEqual([{ x: S.x, y: S.y }, { x: midX, y: S.y }, { x: midX, y: S.y + 40 }]);
+        expect(JSON.stringify(points.slice(3))).toBe(JSON.stringify([...interior, T]));
+    });
+
+    it('a moved target leaves a slanted first segment as saved', () => {
+        const { S, T } = anchors();
+        const saved = [S, { x: 580, y: S.y + 20 }, { x: 580, y: T.y - 30 }, { x: T.x, y: T.y - 30 }];
+        const { points } = reopened('grown', saved);
+        expect(JSON.stringify(points.slice(0, 2))).toBe(JSON.stringify([S, { x: 580, y: S.y + 20 }]));
+        expect(points[points.length - 1]).toEqual({ x: T.x, y: T.y });
+    });
+
+    it('an end 0.4 px from its port is not a move: the route drawn as main draws it, no jog; 0.6 px is one', () => {
+        const { S, T } = anchors();
+        // Saved slanted on purpose, port to port.
+        const near = reopened('grown', [S, { x: T.x, y: T.y + 0.4 }]);
+        expect(near.points).toEqual([S, { x: T.x, y: T.y }]);
+        const away = reopened('grown', [S, { x: T.x, y: T.y + 0.6 }]);
+        expect(away.points).toHaveLength(4);
+        for (let i = 1; i < away.points.length; i++) {
+            expect(away.points[i - 1].x === away.points[i].x || away.points[i - 1].y === away.points[i].y).toBe(true);
+        }
+    });
+});
+
 describe('a saved route whose port moved, without pictures', () => {
     it('a port added before another moves it a row down: the route to it is drawn square', () => {
         const before = documentOf();

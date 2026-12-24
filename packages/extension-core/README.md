@@ -281,7 +281,10 @@ A producer can ask for one node's picture, or refuse it, in the node's `meta.pic
 before the profile's families.
 
 - A node grows to hold its picture, never past `scale` normal node widths (140 pixels) on either side: 2 by default, and a value
-  outside 1.5 to 3 is clamped. The picture keeps its aspect and is never scaled up.
+  outside 1.5 to 3 is clamped. The picture keeps its aspect and is never scaled up. The cap counts the node without the type
+  line under it (14 pixels more), and gives way in two cases: a node with more ports on a side than fit beside the picture is
+  as tall as its column of ports (20 inputs: 449 pixels at every `scale`), and a node whose name is wider than the cap is as
+  wide as its name (48 characters: 389 pixels at 1.5 and 2), the picture centred as ever.
 - The picture is in the middle of the node's body, under its header, between the column of the inputs' names at its left and
   the column of the outputs' names at its right; no row of names is over it. Each side's ports are stacked as on any node and
   centred as a group on the picture's height, so the edge into a node with one input arrives at the picture's mid-height. With
@@ -333,11 +336,12 @@ before the profile's families.
   each drawing, since a run writes it. A node with two picture inputs shows the picture of the first port, in the order of its
   ports, that holds a token. A token must be a path (or a list whose last item is one): a token that is a JSON object naming a
   path gives no picture. Hiding the run's queue overlay hides the pictures that come from the run. A file that does not parse or
-  import gives a partial graph whose nodes carry no families, so its nodes show no pictures. A picture smaller than the room
-  (64 by 64 pixels, say) is shown at its own size in the middle of the room, since a picture is never scaled up. A path that
-  leads to another machine through a local link or a mapped drive letter is reached, since its spelling does not say so. The
-  webview's queue of pictures is first in, first out: pictures queued while on screen and scrolled away are made before one on
-  screen now.
+  import gives a partial graph whose nodes carry no families, so its nodes show no pictures. A picture smaller than the room (64
+  by 64 pixels, say) is shown at its own size in the middle of the room, since a picture is never scaled up. A path that leads
+  to another machine through a local link or a mapped drive letter is reached, since its spelling does not say so. The webview's
+  queue of pictures is first in, first out: pictures queued while on screen and scrolled away are made before one on screen now.
+  A saved route whose end's port moved is squared at that end only: where a bend the person kept lies behind the moved port, the
+  jog goes out of the port and back to it (main drew a slanted segment there) until the next Layout Diagram.
 
 ## What to mind
 

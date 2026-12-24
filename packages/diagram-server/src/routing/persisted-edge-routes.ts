@@ -14,7 +14,7 @@
  */
 
 import { GEdge, GModelElement, GModelIndex, GModelRoot, GPort } from '@eclipse-glsp/server';
-import { WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, portAnchor } from '@dialogram/shared';
+import { WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, portAnchor, type PortSide } from '@dialogram/shared';
 import { cleanLegacyFanoutPoints } from '../server/gmodel-convert';
 
 export type Point = { x: number; y: number };
@@ -125,8 +125,12 @@ export function normalizePersistedRouteToFullPolyline(
     return snapRouteEndpoints(persisted, source, target);
 }
 
-/** A side a port faces, as `portAnchor` says it. */
-type Side = 'EAST' | 'WEST' | 'NORTH' | 'SOUTH';
+/**
+ * A side a port faces, as `portAnchor` says it: east or west. A port on the
+ * top or the bottom edge (a flow that runs down) is anchored as a west or an
+ * east one too, so a route is squared to it as to a side port.
+ */
+type Side = PortSide;
 
 /** The sides the ports at an edge's two ends face, where they are ports. */
 function endSides(index: GModelIndex, edge: GEdge): [Side | undefined, Side | undefined] {
@@ -135,33 +139,19 @@ function endSides(index: GModelIndex, edge: GEdge): [Side | undefined, Side | un
     return [sideOf((edge as any).sourceId), sideOf((edge as any).targetId)];
 }
 
-/** A segment is slanted when it leaves both axes by more than this: a saved half pixel is not. */
-const SLANT_PX = 0.5;
+/** A segment is slanted, and an end away from its port, past this: a saved half pixel is neither. */
+export const SLANT_PX = 0.5;
 /** How far a route goes straight out of a port before it turns, where it must turn back. */
 const STUB_PX = 16;
 
-const horizontalSide = (side: Side | undefined): boolean => side !== 'NORTH' && side !== 'SOUTH';
-
 /**
  * The points a slanted segment from `a` to `b` takes instead: a jog that
- * leaves `a` along the side its port faces (`leave`, for the route's first
- * segment) and comes into `b` along the side its port faces (`arrive`, for
- * the last), straight elsewhere; turned back out of a port when the other
- * end is behind it.
+ * leaves `a` out of the side its port faces (`leave`, for the route's first
+ * segment) and comes into `b` from the side its port faces (`arrive`, for
+ * the last), horizontal at both ends; out, across and back in when the
+ * other end is behind the port.
  */
 function jog(a: Point, b: Point, leave: Side | undefined, arrive: Side | undefined): Point[] {
-    const leaveH = horizontalSide(leave);
-    const arriveH = horizontalSide(arrive);
-    if (leaveH && !arriveH) {
-        return [{ x: b.x, y: a.y }];
-    }
-    if (!leaveH && arriveH) {
-        return [{ x: a.x, y: b.y }];
-    }
-    if (!leaveH && !arriveH) {
-        const midY = (a.y + b.y) / 2;
-        return [{ x: a.x, y: midY }, { x: b.x, y: midY }];
-    }
     // Out of an east side to the right, into a west side from the left, and the mirror.
     const low = Math.max(leave === 'EAST' ? a.x + STUB_PX : -Infinity, arrive === 'EAST' ? b.x + STUB_PX : -Infinity);
     const high = Math.min(leave === 'WEST' ? a.x - STUB_PX : Infinity, arrive === 'WEST' ? b.x - STUB_PX : Infinity);
@@ -177,25 +167,28 @@ function jog(a: Point, b: Point, leave: Side | undefined, arrive: Side | undefin
 }
 
 /**
- * A saved route made orthogonal again where a port moved since it was saved:
- * each slanted segment (more than {@link SLANT_PX} off both axes) is replaced
- * by a jog, out of and into its ports along the sides they face; every other
- * point, the person's bends, is kept. A route with no slanted segment is
- * returned as it is, the same array.
+ * A saved route made orthogonal again at an end whose port moved since it
+ * was saved: the first segment when the source's end moved (`moved[0]`), the
+ * last when the target's did (`moved[1]`; a route of two points has one
+ * segment, both), replaced by a jog when the move left it slanted (more than
+ * {@link SLANT_PX} off both axes). Every other segment, a slanted one the
+ * person saved included, and every point between, is kept as saved. A route
+ * with nothing to square is returned as it is, the same array.
  */
-export function squareRoute(points: Point[], sides: [Side | undefined, Side | undefined]): Point[] {
+export function squareRoute(points: Point[], sides: [Side | undefined, Side | undefined], moved: [boolean, boolean]): Point[] {
     const slanted = (a: Point, b: Point): boolean => Math.abs(a.x - b.x) > SLANT_PX && Math.abs(a.y - b.y) > SLANT_PX;
-    if (!points.some((point, i) => i > 0 && slanted(points[i - 1], point))) {
+    const last = points.length - 1;
+    const squares = (i: number): boolean =>
+        ((i === 1 && moved[0]) || (i === last && moved[1])) && slanted(points[i - 1], points[i]);
+    if (last < 1 || !(squares(1) || squares(last))) {
         return points;
     }
     const squared: Point[] = [points[0]];
-    for (let i = 1; i < points.length; i++) {
-        const a = points[i - 1];
-        const b = points[i];
-        if (slanted(a, b)) {
-            squared.push(...jog(a, b, i === 1 ? sides[0] : undefined, i === points.length - 1 ? sides[1] : undefined));
+    for (let i = 1; i <= last; i++) {
+        if (squares(i)) {
+            squared.push(...jog(points[i - 1], points[i], i === 1 ? sides[0] : undefined, i === last ? sides[1] : undefined));
         }
-        squared.push(b);
+        squared.push(points[i]);
     }
     return squared;
 }
@@ -332,9 +325,9 @@ export function applyPersistedEdgeRoutes(root: GModelRoot, edgeRoutes: Map<strin
                 // route whose ports did not move is put back as it was saved.
                 const moved = (saved: Point | undefined, now: Point | undefined): boolean =>
                     !!saved && !!now && (Math.abs(saved.x - now.x) > SLANT_PX || Math.abs(saved.y - now.y) > SLANT_PX);
-                const endMoved = moved(points[0], full[0]) || moved(points[points.length - 1], full[full.length - 1]);
-                const cleaned = endMoved
-                    ? squareRoute(cleanLegacyFanoutPoints(full), endSides(index, element))
+                const endsMoved: [boolean, boolean] = [moved(points[0], full[0]), moved(points[points.length - 1], full[full.length - 1])];
+                const cleaned = endsMoved[0] || endsMoved[1]
+                    ? squareRoute(cleanLegacyFanoutPoints(full), endSides(index, element), endsMoved)
                     : cleanLegacyFanoutPoints(full);
                 (element as any).routingPoints = cleaned.length >= 2 ? cleaned : undefined;
             }

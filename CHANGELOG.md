@@ -1002,13 +1002,15 @@ platform API version.
   record keeps each edge's points; when a port then sat elsewhere (a port
   added before it on its node, a node whose picture grew or was turned
   off), the route was put back with its end moved to the port and drawn
-  slanted, a two-point route always. Now each segment left slanted by a
-  moved end is replaced by a jog that leaves and enters each port along
-  the side it faces (out, across and back in when the other end is behind
-  it), the person's other bends kept. Only a route an end of which moved
-  is touched: one whose ports did not move is put back as saved, byte for
-  byte, and the repair is not written to the record at the opening; the
-  next save the person makes writes it.
+  slanted, a two-point route always. Now the end segment a moved port
+  left slanted (more than half a pixel off both axes) is replaced by a
+  jog that leaves or enters the port along the side it faces (out, across
+  and back in when the other end is behind it): the first segment when
+  the source's port moved, the last when the target's did, and every
+  other segment and bend kept as saved, a slanted one included. A route
+  whose ports did not move is put back as saved, byte for byte, and the
+  repair is not written to the record at the opening; the next save the
+  person makes writes it.
 - **Closing the window sends a run stopped by stages its first signal.**
   It sent nothing: the extension host closes a run's output channel before
   it deactivates the extension, and the stop wrote its line to that channel
