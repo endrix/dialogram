@@ -54,15 +54,16 @@ import { probeStream, RunStreamForwarder } from './run-stream-forwarder.js';
 import { streamLogKind } from './run-event-stream-client.js';
 
 /**
- * The key of the arguments a product gives one run of the run command, as a
- * person asked at that moment (a notification's button): a list of strings,
+ * The key of the arguments code of the extension host gives one run of the
+ * run command, as a person asked at that moment (a notification's button): a list of strings,
  * put at the end of the command line, after the driver's own arguments and
  * the product's (`cliRunArgs`, `cliResumeArgs`), for that run only.
  *
  * It is a symbol, not a name, so that no message can carry it: whatever
  * reaches the run command as JSON (a diagram webview's command bridge, a
  * viewer's command and its arguments, a command link) has string keys only.
- * Only code of the extension host, the product's own, can set it:
+ * Only code of the extension host can set it (`Symbol.for` is the process's
+ * registry, so any code there can, and gains nothing it did not have):
  *
  * ```ts
  * vscode.commands.executeCommand(runCommandId, { sourceUri, [RUN_EXTRA_ARGS]: ['--flag'] });

@@ -262,7 +262,7 @@ export interface SidecarProfileInput {
      * <dir> --keep-intermediates`, `--workflow`, an `--input <name>=<value>`
      * per input, and the agent-tool, ACP and `--elicit-socket` flags). Given,
      * a run takes these arguments alone: see `CliRunDriverConfig.cliRunArgs`.
-     * Arguments the product's code gives one run (`RUN_EXTRA_ARGS` of the run
+     * Arguments code of the extension host gives one run (`RUN_EXTRA_ARGS` of the run
      * command) still go after them.
      */
     cliRunArgs?: (run: CliRunRequest) => string[];

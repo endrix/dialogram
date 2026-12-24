@@ -154,7 +154,7 @@ Its limits:
 
 A run of the diagram takes the arguments the driver builds: the runtime's (`run <file> --out-dir <dir> --keep-intermediates`,
 `--workflow`, an `--input` per input, the agent-tool, ACP and `--elicit-socket` flags), or the product's own (`cliRunArgs`), which
-replace them, and for a resume the product's `cliResumeArgs`. A product whose code must give one run an argument its other runs do not
+replace them, and for a resume the product's `cliResumeArgs`. Code of the extension host that must give one run an argument its other runs do not
 get, because a person asked for it at that moment (a notification's "Run Again" with a permission for that run only), gives it to the
 run command under `RUN_EXTRA_ARGS`:
 
@@ -174,10 +174,20 @@ await vscode.commands.executeCommand(input.commands.runWorkflow, {
   Resume of a stopped run and the chat's resume of a failed run go without them.
 - The key is a symbol (`Symbol.for('dialogram.runWorkflow.extraArgs')`, so a bundle with a copy of its own of the toolkit names the
   same key), so that nothing that reaches the run command as JSON can carry them: a diagram webview's command bridge, a viewer's
-  command, a command link, the chat's tools. A field named `extraArgs` is ignored, with a line in the output that says so.
+  command, a command link, the chat's tools. Only code of the extension host can set it; `Symbol.for` is the process's registry, so
+  that is any code there, which gains nothing by it that it did not have. A field named `extraArgs` is ignored, with a line in the
+  output that says so.
 - Anything other than a list of strings is ignored, with a line in the output that says what it was, and the run starts without it.
   A list is taken as it is, an empty string too, since it may be a flag's value.
 - The output says them in a line of their own (`For this run only: ...`) and in the line of the command as run.
+
+Its limits:
+
+- The call must stay in the extension host the run command is registered in: a call that crosses a host boundary goes through JSON,
+  the key is dropped without a line, and the run starts without the arguments.
+- The arguments are shown in the output channel and are visible in the process list, so they are no place for a secret.
+- Last on the line is where the tool's own parser takes them: a flag given again there overrides the earlier one, and after a trailing
+  list of values or a `--` of the product's arguments they are read as values. Only the product knows how its tool reads them.
 
 ## The six packages
 

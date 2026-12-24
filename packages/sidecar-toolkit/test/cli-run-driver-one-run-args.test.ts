@@ -184,6 +184,23 @@ describe('arguments for one run', () => {
         expect(commandLines().at(-1)).toMatch(/"--agent-tools" "--one-run-flag" "its value"$/);
     });
 
+    it('go last after the elicit socket\'s flag, the last of the driver\'s own', async () => {
+        if (process.platform === 'win32') {
+            return; // no socket there
+        }
+        const driver = makeDriver({ elicitSocket: true });
+        const file = topFile();
+        try {
+            const args = await run({ sourceUri: `file://${file}`, workflowName: 'top', [RUN_EXTRA_ARGS]: ONE });
+            const socket = args.indexOf('--elicit-socket');
+            expect(socket).toBeGreaterThan(0);
+            expect(args.slice(socket + 2)).toEqual(ONE);
+            expect(commandLines().at(-1)).toMatch(/"--elicit-socket" "[^"]+" "--one-run-flag" "its value"$/);
+        } finally {
+            driver.dispose();
+        }
+    });
+
     it('go last after the product\'s own run arguments (`cliRunArgs`), which replace the runtime\'s flags', async () => {
         makeDriver({ cliRunArgs: request => ['exec', request.file, '--to', request.outDir] });
         const file = topFile();

@@ -674,8 +674,9 @@ platform API version.
   a session of their own are not in the group, and are the tool's to end, at
   the kill too. A product that says nothing is stopped as before: SIGTERM,
   and SIGKILL 1.5 s later, on every press.
-- **Arguments for one run, from the product's code.** The run command of a
-  command-line tool's diagram takes, under the key `RUN_EXTRA_ARGS` of
+- **Arguments for one run, from code of the extension host.** The run
+  command of a command-line tool's diagram takes, under the key
+  `RUN_EXTRA_ARGS` of
   `@dialogram/sidecar-toolkit`, a list of strings for that run only: what a
   person allowed at that moment, such as a notification's "Run Again" with a
   permission no file of the workspace may grant. They go at the end of the
