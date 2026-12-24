@@ -205,8 +205,16 @@ export const NodePictureRule = {
     DEFAULT_SCALE: 2,
     MIN_SCALE: 1.5,
     MAX_SCALE: 3,
-    /** Between the picture and the node's sides and bottom. */
+    /** Between the picture and a side of the node with no ports, and above and below the middle. */
     PADDING_PX: 6,
+    /**
+     * The most a column of port names takes across, from the node's side to
+     * the picture (the port, its name and the gaps), as a part of the cap
+     * `k × NORMAL_NODE_WIDTH_PX`: a quarter, so the picture keeps at least
+     * half the width with ports on both sides. A longer name is cut, with an
+     * ellipsis, and said whole in its title.
+     */
+    NAME_COLUMN_SHARE: 0.25,
     /** The width over height of the room of a picture not known yet. */
     EMPTY_ASPECT: 1,
     /** A file larger than this is not read. */
@@ -247,17 +255,33 @@ export function pictureScale(value: unknown): number {
 }
 
 /**
- * The largest picture a node of cap `scale` holds: the node is at most
- * `scale` normal node widths wide and as many tall, and the picture is
- * {@link NodePictureRule.PADDING_PX} from its sides, `above` from its top
- * (its header and its ports' rows) and `below` from its bottom (the padding,
- * and the lines a producer puts across it).
+ * What a picture node has around its picture: `top` over the middle (its
+ * header and a padding), `bottom` under it (a padding and its lines), `left`
+ * and `right` beside the picture (the columns of the ports' names, or a
+ * padding on a side with no ports), `minWidth` what the node needs across
+ * without the picture (its name), and `middle` the least height of the
+ * middle (the taller column of ports, or a normal node's body).
  */
-export function pictureBox(scale: number, above: number, below: number): { width: number; height: number } {
+export interface PictureFrame {
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+    minWidth: number;
+    middle: number;
+}
+
+/** The most a column of port names takes across, at the cap `scale` ({@link NodePictureRule.NAME_COLUMN_SHARE}). */
+export function pictureNameColumnAtMost(scale: number): number {
+    return Math.floor(pictureScale(scale) * NodePictureRule.NORMAL_NODE_WIDTH_PX * NodePictureRule.NAME_COLUMN_SHARE);
+}
+
+/** The most room a picture has in a node of cap `scale` and that `frame`: the cap less what is around it. */
+export function pictureBox(scale: number, frame: Pick<PictureFrame, 'top' | 'bottom' | 'left' | 'right'>): { width: number; height: number } {
     const side = pictureScale(scale) * NodePictureRule.NORMAL_NODE_WIDTH_PX;
     return {
-        width: Math.max(0, side - 2 * NodePictureRule.PADDING_PX),
-        height: Math.max(0, side - above - below)
+        width: Math.max(0, side - frame.left - frame.right),
+        height: Math.max(0, side - frame.top - frame.bottom)
     };
 }
 
@@ -283,22 +307,31 @@ export function fitPicture(
 }
 
 /**
- * The node of a picture: as wide as the picture and its padding, never
- * narrower than `minWidth` (what its name and ports need, a normal node's
- * width at least), and as tall as what is above the picture, the picture
- * and what is below it. The picture is centred across the node.
+ * The node of a picture: the picture in its middle, between the column of
+ * the inputs' names at its left and the outputs' at its right, centred
+ * between them across and down. As wide as the two columns and the picture,
+ * never narrower than `minWidth`, the picture centred in the width the
+ * columns leave; as tall as what is over the middle, the middle (the
+ * picture, or the taller column of ports when it is taller) and what is
+ * under it. `middle` is the middle's top and height: each side's ports are
+ * centred on it as a group.
  */
 export function pictureNodeSize(
     picture: { width: number; height: number },
-    above: number,
-    below: number,
-    minWidth: number
-): { width: number; height: number; room: { x: number; y: number; width: number; height: number } } {
-    const width = Math.max(minWidth, picture.width + 2 * NodePictureRule.PADDING_PX);
+    frame: PictureFrame
+): { width: number; height: number; room: { x: number; y: number; width: number; height: number }; middle: { y: number; height: number } } {
+    const width = Math.max(frame.minWidth, frame.left + picture.width + frame.right);
+    const middle = Math.max(picture.height, frame.middle);
     return {
         width,
-        height: above + picture.height + below,
-        room: { x: Math.round((width - picture.width) / 2), y: above, width: picture.width, height: picture.height }
+        height: frame.top + middle + frame.bottom,
+        room: {
+            x: frame.left + Math.round((width - frame.left - frame.right - picture.width) / 2),
+            y: frame.top + Math.round((middle - picture.height) / 2),
+            width: picture.width,
+            height: picture.height
+        },
+        middle: { y: frame.top, height: middle }
     };
 }
 

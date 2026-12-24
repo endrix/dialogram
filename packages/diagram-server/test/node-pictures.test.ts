@@ -21,9 +21,10 @@ import {
     NODE_PICTURES_VIEW_OPTION,
     NodePictureRule,
     pictureBox,
-    pictureNodeSize,
+    pictureNameColumnAtMost,
     pictureScale,
     sniffPicture,
+    WorkflowDiagramConstants,
     WorkflowDiagramMetadata,
     type NodePictureFacts,
     type NodePictureRoom,
@@ -84,14 +85,69 @@ const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" wi
 
 // ── The rule ─────────────────────────────────────────────────────────────────
 
-/** A node with a header and one row of ports over its picture, nothing under it but the padding. */
-const ABOVE = 24 + 26;
-const BELOW = NodePictureRule.PADDING_PX;
+/** The ports of the nodes of the table: one input, one output, one of each, a long name, two inputs. */
+const TABLE_PORTS: Record<string, PyGraphDocument['graph']['nodes'][number]['ports']> = {
+    'one input': [{ id: 'i', name: 'In', direction: 'in', type: 'File' }],
+    'one output': [{ id: 'o', name: 'Out', direction: 'out', type: 'File' }],
+    'one of each': [{ id: 'i', name: 'In', direction: 'in', type: 'File' }, { id: 'o', name: 'Out', direction: 'out', type: 'File' }],
+    'a long name': [{ id: 'i', name: 'reference_picture_of_the_scene', direction: 'in', type: 'File' }, { id: 'o', name: 'Out', direction: 'out', type: 'File' }],
+    'two inputs': [{ id: 'i', name: 'image', direction: 'in', type: 'File' }, { id: 'j', name: 'prompt', direction: 'in', type: 'File' }]
+} as any;
 
-function nodeOf(picture: { width: number; height: number }, scale: number): { width: number; height: number } {
-    const fitted = fitPicture(pictureBox(scale, ABOVE, BELOW), picture);
-    const { width, height } = pictureNodeSize(fitted, ABOVE, BELOW, NodePictureRule.NORMAL_NODE_WIDTH_PX);
-    return { width, height };
+const TABLE_PICTURES: Record<string, { width: number; height: number } | undefined> = {
+    '1:1': { width: 1024, height: 1024 },
+    '16:9': { width: 1920, height: 1080 },
+    '9:16': { width: 1080, height: 1920 },
+    'none yet': undefined
+};
+
+/**
+ * One node of the table, through the transform: its definition names
+ * `p.png` of `picture`'s size (none: not known yet) at cap `k`. Its size
+ * with the type line under it apart, its room, and its ports: each port's
+ * dot's centre and its name's box, in the node's coordinates.
+ */
+function tableNode(ports: keyof typeof TABLE_PORTS | PyGraphDocument['graph']['nodes'][number]['ports'], picture: { width: number; height: number } | undefined, k: number) {
+    const doc = {
+        version: '1',
+        graph: {
+            id: 'g',
+            nodes: [{
+                id: 'n', kind: 'task', label: 'node', type: 'Node', scope: 'root',
+                ports: typeof ports === 'string' ? TABLE_PORTS[ports] : ports,
+                meta: { definitionAnnotations: [{ name: 'holder' }, { name: 'display', arguments: [{ name: 'file', value: '"p.png"' }] }] }
+            }],
+            edges: [],
+            subgraphs: [{ id: 'root', kind: 'workflow' }]
+        }
+    } as unknown as PyGraphDocument;
+    const pictures: PictureOptions = {
+        specs: [{ family: 'holder', from: 'argument', argument: { annotation: 'display', name: 'file' }, scale: k }],
+        families: FAMILIES,
+        base: '/w',
+        sizes: new Map(picture ? [['/w/p.png', picture]] : [])
+    };
+    const model = new GraphGModelSource({ settingsNamespace: 'x', operationPrefix: 'x' }).transform(doc, { pictures });
+    const node: any = nodesOf(model.graph).get('node');
+    const footer = WorkflowDiagramConstants.NODE_FOOTER_LABEL_HEIGHT_PX;
+    return {
+        size: { width: node.size.width, height: node.size.height - footer },
+        room: node.args[WorkflowDiagramMetadata.PICTURE_ROOM] as { x: number; y: number; width: number; height: number },
+        ports: (node.children as any[]).filter(child => String(child.type).includes('port')).map(port => {
+            const label = port.children[0];
+            return {
+                name: port.args['cal:portName'] as string,
+                east: port.args['cal:portDirection'] === 'output',
+                dotY: port.position.y + port.size.height / 2,
+                text: label.text as string,
+                cut: (label.cssClasses as string[]).includes('port-label-cut'),
+                left: port.position.x + label.position.x,
+                right: port.position.x + label.position.x + label.size.width,
+                top: port.position.y + label.position.y,
+                bottom: port.position.y + label.position.y + label.size.height
+            };
+        })
+    };
 }
 
 describe('the cap (NodePictureRule, pictureScale): k normal node widths on each side', () => {
@@ -111,35 +167,138 @@ describe('the cap (NodePictureRule, pictureScale): k normal node widths on each 
         expect(pictureScale('3')).toBe(2);
     });
 
-    it('gives the table of the design: 1:1, 16:9 and 9:16 at k 2 and 3', () => {
-        const square = { width: 1024, height: 1024 };
-        const wide = { width: 1920, height: 1080 };
-        const tall = { width: 1080, height: 1920 };
-        expect(nodeOf(square, 2)).toEqual({ width: 236, height: 280 });
-        expect(nodeOf(wide, 2)).toEqual({ width: 280, height: 207 });
-        expect(nodeOf(tall, 2)).toEqual({ width: 140, height: 280 });
-        expect(nodeOf(square, 3)).toEqual({ width: 376, height: 420 });
-        expect(nodeOf(wide, 3)).toEqual({ width: 420, height: 286 });
-        expect(nodeOf(tall, 3)).toEqual({ width: 217, height: 420 });
-        // Never past k normal widths on either side.
-        for (const picture of [square, wide, tall]) {
-            for (const k of [2, 3]) {
-                const node = nodeOf(picture, k);
-                expect(node.width).toBeLessThanOrEqual(k * 140);
-                expect(node.height).toBeLessThanOrEqual(k * 140);
+    it('gives the table of the design: 1:1, 16:9 and 9:16 at k 2 and 3, by the ports beside the picture', () => {
+        // node width × height (the type line under it apart), and the picture in it.
+        const table: Record<string, string> = {};
+        for (const k of [2, 3]) {
+            for (const [aspect, picture] of Object.entries(TABLE_PICTURES)) {
+                for (const ports of Object.keys(TABLE_PORTS)) {
+                    const { size, room } = tableNode(ports, picture, k);
+                    table[`k ${k}, ${aspect}, ${ports}`] = `${size.width}×${size.height}, picture ${room.width}×${room.height}`;
+                    // Never past k normal widths on either side.
+                    expect(size.width).toBeLessThanOrEqual(k * 140);
+                    expect(size.height).toBeLessThanOrEqual(k * 140);
+                }
             }
         }
+        expect(table).toEqual({
+            'k 2, 1:1, one input': '280×276, picture 240×240',
+            'k 2, 1:1, one output': '280×269, picture 233×233',
+            'k 2, 1:1, one of each': '280×241, picture 205×205',
+            'k 2, 1:1, a long name': '280×205, picture 169×169',
+            'k 2, 1:1, two inputs': '280×248, picture 212×212',
+            'k 2, 16:9, one input': '280×171, picture 240×135',
+            'k 2, 16:9, one output': '280×167, picture 233×131',
+            'k 2, 16:9, one of each': '280×151, picture 205×115',
+            'k 2, 16:9, a long name': '280×131, picture 169×95',
+            'k 2, 16:9, two inputs': '280×155, picture 212×119',
+            'k 2, 9:16, one input': '177×280, picture 137×244',
+            'k 2, 9:16, one output': '184×280, picture 137×244',
+            'k 2, 9:16, one of each': '212×280, picture 137×244',
+            'k 2, 9:16, a long name': '248×280, picture 137×244',
+            'k 2, 9:16, two inputs': '205×280, picture 137×244',
+            'k 2, none yet, one input': '280×276, picture 240×240',
+            'k 2, none yet, one output': '280×269, picture 233×233',
+            'k 2, none yet, one of each': '280×241, picture 205×205',
+            'k 2, none yet, a long name': '280×205, picture 169×169',
+            'k 2, none yet, two inputs': '280×248, picture 212×212',
+            'k 3, 1:1, one input': '420×416, picture 380×380',
+            'k 3, 1:1, one output': '420×409, picture 373×373',
+            'k 3, 1:1, one of each': '420×381, picture 345×345',
+            'k 3, 1:1, a long name': '420×310, picture 274×274',
+            'k 3, 1:1, two inputs': '420×388, picture 352×352',
+            'k 3, 16:9, one input': '420×250, picture 380×214',
+            'k 3, 16:9, one output': '420×246, picture 373×210',
+            'k 3, 16:9, one of each': '420×230, picture 345×194',
+            'k 3, 16:9, a long name': '420×190, picture 274×154',
+            'k 3, 16:9, two inputs': '420×234, picture 352×198',
+            'k 3, 9:16, one input': '256×420, picture 216×384',
+            'k 3, 9:16, one output': '263×420, picture 216×384',
+            'k 3, 9:16, one of each': '291×420, picture 216×384',
+            'k 3, 9:16, a long name': '362×420, picture 216×384',
+            'k 3, 9:16, two inputs': '284×420, picture 216×384',
+            'k 3, none yet, one input': '420×416, picture 380×380',
+            'k 3, none yet, one output': '420×409, picture 373×373',
+            'k 3, none yet, one of each': '420×381, picture 345×345',
+            'k 3, none yet, a long name': '420×310, picture 274×274',
+            'k 3, none yet, two inputs': '420×388, picture 352×352'
+        });
     });
 
     it('keeps the aspect, and never scales a picture smaller than the cap up', () => {
-        expect(fitPicture(pictureBox(2, ABOVE, BELOW), { width: 64, height: 48 })).toEqual({ width: 64, height: 48 });
-        expect(nodeOf({ width: 64, height: 48 }, 3)).toEqual({ width: 140, height: ABOVE + 48 + BELOW });
+        const frame = { top: 30, bottom: 6, left: 6, right: 6 };
+        expect(fitPicture(pictureBox(2, frame), { width: 64, height: 48 })).toEqual({ width: 64, height: 48 });
+        const small = tableNode('one of each', { width: 64, height: 48 }, 3);
+        expect(small.room).toMatchObject({ width: 64, height: 48 });
+        // A normal node's width at least, the picture centred in the width the columns leave.
+        expect(small.size.width).toBe(140);
+        expect(small.room.x).toBe(34 + Math.round((140 - 34 - 41 - 64) / 2));
     });
 
     it('keeps the room of a picture not known yet at 1:1 (NodePictureRule.EMPTY_ASPECT), filling the cap', () => {
         expect(NodePictureRule.EMPTY_ASPECT).toBe(1);
-        expect(fitPicture(pictureBox(2, ABOVE, BELOW))).toEqual({ width: 224, height: 224 });
-        expect(fitPicture(pictureBox(3, ABOVE, BELOW))).toEqual({ width: 364, height: 364 });
+        expect(fitPicture(pictureBox(2, { top: 30, bottom: 6, left: 6, right: 6 }))).toEqual({ width: 244, height: 244 });
+        expect(fitPicture(pictureBox(3, { top: 30, bottom: 6, left: 6, right: 6 }))).toEqual({ width: 384, height: 384 });
+    });
+});
+
+describe('the arrangement of a picture node: the picture between the columns of the ports\' names', () => {
+    const cases = Object.keys(TABLE_PORTS).flatMap(ports => Object.entries(TABLE_PICTURES).flatMap(([aspect, picture]) => [2, 3].map(k => ({ ports, aspect, picture, k }))));
+
+    it.each(cases)('$ports, $aspect, k $k: the inputs\' names at its left, the outputs\' at its right, none above it', ({ ports, picture, k }) => {
+        const node = tableNode(ports, picture, k);
+        const { room } = node;
+        for (const port of node.ports) {
+            if (port.east) {
+                expect(port.left, port.name).toBeGreaterThanOrEqual(room.x + room.width);
+            } else {
+                expect(port.right, port.name).toBeLessThanOrEqual(room.x);
+            }
+            // Beside the picture, never in a row over it.
+            expect(port.top, port.name).toBeGreaterThanOrEqual(room.y);
+            expect(port.bottom, port.name).toBeLessThanOrEqual(room.y + room.height);
+        }
+        // Each side's dots centred as a group on the picture's height: an
+        // edge to a lone port arrives at the picture's mid-height.
+        for (const east of [false, true]) {
+            const side = node.ports.filter(port => port.east === east);
+            if (side.length > 0) {
+                const centre = side.reduce((sum, port) => sum + port.dotY, 0) / side.length;
+                expect(Math.abs(centre - (room.y + room.height / 2))).toBeLessThanOrEqual(0.5);
+            }
+        }
+        // Centred across between the two columns; with ports on one side,
+        // in the width that is left, a padding on the other.
+        const inputs = node.ports.filter(port => !port.east);
+        const outputs = node.ports.filter(port => port.east);
+        const leftGap = room.x - (inputs.length ? Math.max(...inputs.map(port => port.right)) : 0);
+        const rightGap = (outputs.length ? Math.min(...outputs.map(port => port.left)) : node.size.width) - (room.x + room.width);
+        if (inputs.length && outputs.length) {
+            expect(Math.abs(leftGap - rightGap)).toBeLessThanOrEqual(8);
+        } else if (inputs.length) {
+            expect(rightGap).toBe(NodePictureRule.PADDING_PX);
+        } else {
+            expect(leftGap).toBe(NodePictureRule.PADDING_PX);
+        }
+    });
+
+    it('cuts a long name to its column, a quarter of the cap, and says it whole', () => {
+        expect(pictureNameColumnAtMost(2)).toBe(70);
+        expect(pictureNameColumnAtMost(3)).toBe(105);
+        expect(pictureNameColumnAtMost(1.5)).toBe(52);
+        for (const k of [2, 3]) {
+            const long = tableNode('a long name', TABLE_PICTURES['1:1'], k).ports.find(port => !port.east)!;
+            expect(long.cut).toBe(true);
+            expect(long.text.endsWith('\u2026')).toBe(true);
+            expect('reference_picture_of_the_scene'.startsWith(long.text.slice(0, -1))).toBe(true);
+            expect(long.name).toBe('reference_picture_of_the_scene');
+            // Its column: the dot's half, the gap, the name and its padding, within the bound.
+            expect(long.right + WorkflowDiagramConstants.PORT_LABEL_PADDING_PX).toBeLessThanOrEqual(pictureNameColumnAtMost(k));
+        }
+        expect(tableNode('a long name', TABLE_PICTURES['1:1'], 2).ports.find(port => !port.east)!.text).toBe('refere\u2026');
+        expect(tableNode('a long name', TABLE_PICTURES['1:1'], 3).ports.find(port => !port.east)!.text).toBe('reference_p\u2026');
+        // A name that fits is not cut.
+        expect(tableNode('two inputs', TABLE_PICTURES['1:1'], 2).ports.map(port => [port.text, port.cut])).toEqual([['image', false], ['prompt', false]]);
     });
 });
 
@@ -250,9 +409,10 @@ describe('the transform of a graph', () => {
         const holder = nodes.get('photo');
         const room = holder.args[WorkflowDiagramMetadata.PICTURE_ROOM] as NodePictureRoom;
         expect(room.path).toBe('/work/pictures/photo.png');
-        expect({ width: room.width, height: room.height }).toEqual({ width: 268, height: 151 });
+        // Its output's name at its right: the picture in the width left (the table's "one output").
+        expect({ width: room.width, height: room.height }).toEqual({ width: 233, height: 131 });
         // Its type line is under it, as on any node.
-        expect(holder.size).toEqual({ width: 280, height: 207 + 14 });
+        expect(holder.size).toEqual({ width: 280, height: 30 + 131 + 6 + 14 });
     });
 
     it('keeps the 1:1 room at the cap for a node whose picture a run will make, when what it is given is a picture', () => {
@@ -262,8 +422,8 @@ describe('the transform of a graph', () => {
         const shown = nodes.get('shown');
         const room = shown.args[WorkflowDiagramMetadata.PICTURE_ROOM] as NodePictureRoom;
         expect(room.inputs).toEqual(['In']);
-        expect({ width: room.width, height: room.height }).toEqual({ width: 364, height: 364 });
-        expect(shown.size).toEqual({ width: 376, height: 420 + 14 });
+        expect({ width: room.width, height: room.height }).toEqual({ width: 380, height: 380 });
+        expect(shown.size).toEqual({ width: 420, height: 30 + 380 + 6 + 14 });
         // Given an HTML report, no room: drawn as before.
         expect(nodes.get('report').args[WorkflowDiagramMetadata.PICTURE_ROOM]).toBeUndefined();
         expect(nodes.get('report').size).toEqual(plain.get('report').size);
@@ -279,7 +439,7 @@ describe('the transform of a graph', () => {
             .transform(doc, { pictures: OPTIONS() }).graph);
         expect(nodes.get('photo').args[WorkflowDiagramMetadata.PICTURE_ROOM]).toBeUndefined();
         const room = nodes.get('paint').args[WorkflowDiagramMetadata.PICTURE_ROOM] as NodePictureRoom;
-        expect({ width: room.width, height: room.height, alt: room.alt }).toEqual({ width: 268, height: 151, alt: 'the painted photo' });
+        expect({ width: room.width, height: room.height, alt: room.alt }).toEqual({ width: 170, height: 96, alt: 'the painted photo' });
         // Its picture is the token on its input.
         expect(room.inputs).toEqual(['image']);
     });
@@ -598,13 +758,13 @@ describe('a node whose definition names a file that is not there yet', () => {
         };
         const session = storageWith(dir, '', SPECS);
         const before = await sizeIn(session);
-        expect(before).toEqual({ width: 236, height: 280 + 14 });
+        expect(before).toEqual({ width: 280, height: 30 + 233 + 6 + 14 });
         // The run writes a wide picture there.
         await fs.writeFile(path.join(dir, 'photo.png'), pngHeader(1600, 400));
         expect(await sizeIn(session)).toEqual(before);
         // Another editor of the file sizes it by the picture.
         // 1600 by 400 in a room 268 wide: 268 by 67, under the header and the port's row.
-        expect(await sizeIn(storageWith(dir, '', SPECS))).toEqual({ width: 280, height: 50 + 67 + 6 + 14 });
+        expect(await sizeIn(storageWith(dir, '', SPECS))).toEqual({ width: 280, height: 30 + 58 + 6 + 14 });
     });
 });
 
@@ -773,7 +933,7 @@ describe('a viewer whose port types say no picture (NodePictureSpec.growOnFirstP
         pictures = await storage.pictureOptionsOf(plainDocument(), flow);
         model = withToken(source().transform(plainDocument(), { pictures }), file);
         const grown = shownOf(model);
-        expect(grown.args[WorkflowDiagramMetadata.PICTURE_ROOM]).toMatchObject({ inputs: ['In'], width: 364, height: 364 });
+        expect(grown.args[WorkflowDiagramMetadata.PICTURE_ROOM]).toMatchObject({ inputs: ['In'], width: 380, height: 380 });
         expect(await applyNodePictures(model.graph, dir)).toEqual([file]);
         expect([...pictures.candidates.values()].map(candidate => candidate.key)).toEqual(['n:report']);
 

@@ -15,10 +15,12 @@ import {
     NODE_PICTURE_READ_MESSAGE,
     NodePictureRule,
     WorkflowDiagramMetadata,
+    WorkflowDiagramTypes,
     type NodePictureFacts,
     type NodePictureRoom
 } from '@dialogram/shared';
 import { renderNodePicture } from '../src/node-picture-view';
+import { WorkflowLabelView } from '../src/views';
 import {
     ANSWER_WITHIN_MS,
     IN_FLIGHT_AT_MOST,
@@ -379,5 +381,36 @@ describe('the stylesheet of the pictures', () => {
         }
         expect(rules).toMatch(/body\.vscode-high-contrast \.node-picture-frame/);
         expect(rules).toMatch(/body\.vscode-high-contrast-light \.node-picture-frame/);
+    });
+});
+
+describe('a port name cut to its column in a picture node', () => {
+    const CONTEXT = { renderElement: () => undefined, renderChildren: () => [] } as any;
+    const all = (vnode: any, out: any[] = []): any[] => {
+        for (const child of vnode?.children ?? []) {
+            if (child && typeof child === 'object') {
+                out.push(child);
+                all(child, out);
+            }
+        }
+        return out;
+    };
+    const render = (cssClasses: string[]): any => new (WorkflowLabelView as any)().render({
+        id: 'l', type: WorkflowDiagramTypes.LABEL_PORT, text: 'refere\u2026', size: { width: 49, height: 14 }, cssClasses,
+        args: { [WorkflowDiagramMetadata.PORT_NAME]: 'reference_picture_of_the_scene' },
+        parent: { id: 'p', type: WorkflowDiagramTypes.PORT_INPUT, args: { [WorkflowDiagramMetadata.PORT_DIRECTION]: 'input' }, children: [] }
+    }, CONTEXT);
+
+    it('shows the cut name and says the whole one in its title', () => {
+        const text = all(render(['label', 'port-label', 'input-port-label', 'port-label-cut'])).find(element => (element?.data?.class ?? element?.props?.class ?? {})['port-label']);
+        const title = (text.children as any[]).find(child => (child?.sel ?? child?.tag) === 'title');
+        const said = title?.children?.[0];
+        expect(typeof said === 'string' ? said : said?.text ?? title?.text).toBe('reference_picture_of_the_scene');
+        expect((text.children as any[]).some(child => child === 'refere\u2026' || child?.text === 'refere\u2026')).toBe(true);
+    });
+
+    it('a name that is not cut has no title, as before', () => {
+        const text = all(render(['label', 'port-label', 'input-port-label'])).find(element => (element?.data?.class ?? element?.props?.class ?? {})['port-label']);
+        expect((text.children as any[]).some(child => (child?.sel ?? child?.tag) === 'title')).toBe(false);
     });
 });

@@ -282,6 +282,12 @@ before the profile's families.
 
 - A node grows to hold its picture, never past `scale` normal node widths (140 pixels) on either side: 2 by default, and a value
   outside 1.5 to 3 is clamped. The picture keeps its aspect and is never scaled up.
+- The picture is in the middle of the node's body, under its header, between the column of the inputs' names at its left and
+  the column of the outputs' names at its right; no row of names is over it. Each side's ports are stacked as on any node and
+  centred as a group on the picture's height, so the edge into a node with one input arrives at the picture's mid-height. With
+  ports on one side only, the picture is centred in the width that side's column leaves, a padding on the other side. A column
+  takes at most a quarter of `scale × 140` across (70 pixels at 2, 105 at 3), port and gaps included: a longer name is cut with
+  an ellipsis and said whole in its title.
 - A node whose picture comes from its inputs, and one of whose input ports is typed as a picture (`portTypes`, matched against
   the port's type or the type of the port that feeds it), keeps a square room of that size from the first drawing: nothing
   moves during a run.

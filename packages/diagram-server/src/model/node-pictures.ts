@@ -19,6 +19,7 @@ import {
     nodeFamilyName,
     pictureBox,
     pictureNodeSize,
+    type PictureFrame,
     pictureScale,
     resolveNodeFamily,
     takesPictureRoom,
@@ -211,26 +212,25 @@ export function picturePathsOf(nodes: readonly PlanNode[], options: PictureOptio
 /**
  * A picture node's size and room: the picture of the file the graph names
  * where its size is known, else the room of one not known yet, at the
- * producer's aspect or `NodePictureRule.EMPTY_ASPECT`; `above` is what
- * the node has over it (its header and ports' rows), `below` under it, and
- * `minWidth` what the node needs across without it.
+ * producer's aspect or `NodePictureRule.EMPTY_ASPECT`, in the middle of the
+ * node between the columns of its ports' names (`frame`, shared
+ * `PictureFrame`). `middle` is where each side's ports are centred.
  */
 export function pictureRoomOf(
     plan: PicturePlan,
-    above: number,
-    below: number,
-    minWidth: number,
+    frame: PictureFrame,
     sizes?: ReadonlyMap<string, { width: number; height: number }>
-): { width: number; height: number; room: NodePictureRoom } {
-    const box = pictureBox(plan.scale, above, below);
+): { width: number; height: number; room: NodePictureRoom; middle: { y: number; height: number } } {
+    const box = pictureBox(plan.scale, frame);
     const known = plan.path ? sizes?.get(plan.path) : undefined;
     const picture = known
         ? fitPicture(box, known)
         : fitPicture(box, plan.aspect ? { width: plan.aspect, height: 1 } : undefined, true);
-    const sized = pictureNodeSize(picture, above, below, minWidth);
+    const sized = pictureNodeSize(picture, frame);
     return {
         width: sized.width,
         height: sized.height,
+        middle: sized.middle,
         room: {
             ...sized.room,
             ...(plan.path ? { path: plan.path } : {}),

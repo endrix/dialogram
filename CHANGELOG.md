@@ -29,7 +29,12 @@ platform API version.
   is open (`growOnFirstPicture: false` turns that off). Such a node grows to hold the picture, never past `k`
   normal node widths (140 pixels) on either side, `k` 2 by default and 1.5
   to 3 as the product sets it (`scale`, clamped); the picture keeps its
-  aspect and is never scaled up. A node whose picture comes from an input
+  aspect and is never scaled up. The picture sits in the middle of the
+  body, between the column of the inputs' names at its left and the
+  outputs' at its right, and each side's ports are centred on its height,
+  so an edge to a lone port arrives at the picture's mid-height; a column
+  takes at most a quarter of the cap across, and a longer name is cut and
+  said whole in its title. A node whose picture comes from an input
   typed as a picture keeps a square room of that size from the first drawing, so that it does
   not move during a run. A node whose definition names a file is sized by
   that file at each drawing; while the file is missing it has the square

@@ -2679,6 +2679,10 @@ export class WorkflowLabelView implements IView {
             const labelW = labelWRaw > 0 ? labelWRaw : pinBox ? pinBox.width : estimate.width + slot;
             const labelH = labelHRaw > 0 ? labelHRaw : (pinBox ?? estimate).height;
             const textX = centred ? labelW / 2 : isOutput ? labelW - slot : slot;
+            // A name cut to its column in a picture node (`port-label-cut`), said whole on hover.
+            const cutName = label.cssClasses?.includes('port-label-cut')
+                ? String((label as any).args?.[WorkflowDiagramMetadata.PORT_NAME] ?? label.text ?? '')
+                : undefined;
             const textY = Math.round(labelH / 2);
             // The slot is drawn, not only left: the client measures a label by
             // what it draws, and a slot with nothing in it would be measured
@@ -2721,7 +2725,7 @@ export class WorkflowLabelView implements IView {
                         // Vertically center glyphs within the label box.
                         'dominant-baseline': 'middle'
                     }
-                }, ...(pin
+                }, ...(cutName ? [svg('title', {}, cutName)] : []), ...(pin
                     ? portLabelParts(label.text || '', pin).map(part => svg('tspan', part.pin
                         ? { class: { 'port-label-pin': true } }
                         : { attrs: { dx: part.dx } }, part.text))
