@@ -296,7 +296,8 @@ before the profile's families.
   the run or step the diagram shows. The diagram is then drawn once more, and the node takes its square room, which it keeps for
   as long as the editor is open, at a later step with no picture too; the next editor of the diagram draws it as a normal node
   again until a picture reaches it. When it grows, a node whose place is kept (a saved layout, or the layout computed for the
-  diagram's first drawing and saved then) keeps its place and grows over its neighbours until Layout Diagram is run; a diagram
+  diagram's first drawing and saved then) keeps its place and grows over its neighbours until Layout Diagram is run, and a saved
+  route to a port that moved is drawn square to the port's new place, not written to the record until the next save; a diagram
   whose layout is not kept (`keepLayoutRecord: false`) is laid out again at that drawing, and the nodes around it move. A spec
   with `growOnFirstPicture: false` never gives such a node a picture.
 - A node whose definition names a file is sized by that file at each drawing. While the file is missing it has the square

@@ -125,6 +125,81 @@ export function normalizePersistedRouteToFullPolyline(
     return snapRouteEndpoints(persisted, source, target);
 }
 
+/** A side a port faces, as `portAnchor` says it. */
+type Side = 'EAST' | 'WEST' | 'NORTH' | 'SOUTH';
+
+/** The sides the ports at an edge's two ends face, where they are ports. */
+function endSides(index: GModelIndex, edge: GEdge): [Side | undefined, Side | undefined] {
+    const sideOf = (id: string | undefined): Side | undefined =>
+        (portAnchorAbsolute(index, id) as { side?: Side } | undefined)?.side;
+    return [sideOf((edge as any).sourceId), sideOf((edge as any).targetId)];
+}
+
+/** A segment is slanted when it leaves both axes by more than this: a saved half pixel is not. */
+const SLANT_PX = 0.5;
+/** How far a route goes straight out of a port before it turns, where it must turn back. */
+const STUB_PX = 16;
+
+const horizontalSide = (side: Side | undefined): boolean => side !== 'NORTH' && side !== 'SOUTH';
+
+/**
+ * The points a slanted segment from `a` to `b` takes instead: a jog that
+ * leaves `a` along the side its port faces (`leave`, for the route's first
+ * segment) and comes into `b` along the side its port faces (`arrive`, for
+ * the last), straight elsewhere; turned back out of a port when the other
+ * end is behind it.
+ */
+function jog(a: Point, b: Point, leave: Side | undefined, arrive: Side | undefined): Point[] {
+    const leaveH = horizontalSide(leave);
+    const arriveH = horizontalSide(arrive);
+    if (leaveH && !arriveH) {
+        return [{ x: b.x, y: a.y }];
+    }
+    if (!leaveH && arriveH) {
+        return [{ x: a.x, y: b.y }];
+    }
+    if (!leaveH && !arriveH) {
+        const midY = (a.y + b.y) / 2;
+        return [{ x: a.x, y: midY }, { x: b.x, y: midY }];
+    }
+    // Out of an east side to the right, into a west side from the left, and the mirror.
+    const low = Math.max(leave === 'EAST' ? a.x + STUB_PX : -Infinity, arrive === 'EAST' ? b.x + STUB_PX : -Infinity);
+    const high = Math.min(leave === 'WEST' ? a.x - STUB_PX : Infinity, arrive === 'WEST' ? b.x - STUB_PX : Infinity);
+    if (low <= high) {
+        const midX = Math.min(high, Math.max(low, (a.x + b.x) / 2));
+        return [{ x: midX, y: a.y }, { x: midX, y: b.y }];
+    }
+    // The other end is behind: out, across between the two, and in.
+    const outX = leave === 'EAST' ? a.x + STUB_PX : leave === 'WEST' ? a.x - STUB_PX : a.x;
+    const inX = arrive === 'WEST' ? b.x - STUB_PX : arrive === 'EAST' ? b.x + STUB_PX : b.x;
+    const midY = (a.y + b.y) / 2;
+    return [{ x: outX, y: a.y }, { x: outX, y: midY }, { x: inX, y: midY }, { x: inX, y: b.y }];
+}
+
+/**
+ * A saved route made orthogonal again where a port moved since it was saved:
+ * each slanted segment (more than {@link SLANT_PX} off both axes) is replaced
+ * by a jog, out of and into its ports along the sides they face; every other
+ * point, the person's bends, is kept. A route with no slanted segment is
+ * returned as it is, the same array.
+ */
+export function squareRoute(points: Point[], sides: [Side | undefined, Side | undefined]): Point[] {
+    const slanted = (a: Point, b: Point): boolean => Math.abs(a.x - b.x) > SLANT_PX && Math.abs(a.y - b.y) > SLANT_PX;
+    if (!points.some((point, i) => i > 0 && slanted(points[i - 1], point))) {
+        return points;
+    }
+    const squared: Point[] = [points[0]];
+    for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1];
+        const b = points[i];
+        if (slanted(a, b)) {
+            squared.push(...jog(a, b, i === 1 ? sides[0] : undefined, i === points.length - 1 ? sides[1] : undefined));
+        }
+        squared.push(b);
+    }
+    return squared;
+}
+
 /** How a route key spells an end at the workflow's boundary. */
 export const BOUNDARY_END = 'boundary';
 
@@ -253,7 +328,14 @@ export function applyPersistedEdgeRoutes(root: GModelRoot, edgeRoutes: Map<strin
                 ?? (typeof astPath === 'string' && astPath.trim() !== '' ? edgeRoutes.get(astPath) : undefined);
             if (points) {
                 const full = normalizePersistedRouteToFullPolyline(index, element, points);
-                const cleaned = cleanLegacyFanoutPoints(full);
+                // Squared only where an end was not at its port any more: a
+                // route whose ports did not move is put back as it was saved.
+                const moved = (saved: Point | undefined, now: Point | undefined): boolean =>
+                    !!saved && !!now && (Math.abs(saved.x - now.x) > SLANT_PX || Math.abs(saved.y - now.y) > SLANT_PX);
+                const endMoved = moved(points[0], full[0]) || moved(points[points.length - 1], full[full.length - 1]);
+                const cleaned = endMoved
+                    ? squareRoute(cleanLegacyFanoutPoints(full), endSides(index, element))
+                    : cleanLegacyFanoutPoints(full);
                 (element as any).routingPoints = cleaned.length >= 2 ? cleaned : undefined;
             }
             // Only an edge between two ports can be routed; one that cannot
