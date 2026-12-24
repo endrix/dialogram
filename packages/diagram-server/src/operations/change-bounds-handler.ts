@@ -12,6 +12,7 @@ import { DiagramConfiguration, GModelChangeBoundsOperationHandler, GModelSeriali
 import { inject, injectable, optional } from 'inversify';
 import type { Dimension, Point } from '@eclipse-glsp/protocol';
 import { growGroupsToFit } from '../server/group-geometry';
+import { isStructureFrame, settleStructureFrames } from '../server/structure-frame-geometry';
 
 import { WorkflowDiagramMetadata } from '@dialogram/shared';
 import { LayoutPersistenceService } from '../services/layout-persistence-service';
@@ -41,6 +42,9 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
     /** The groups the last change of bounds grew, whose edges are routed again with the moved nodes'. */
     private grownGroups: GNode[] = [];
 
+    /** The ports the frames of an `if` or a loop moved when the last change of bounds settled them. */
+    private settledPorts = new Set<string>();
+
     /**
      * A move changes where a node is, not how big it is. GLSP's handler copies
      * the size the client sends, and a client that measured a node in its
@@ -63,25 +67,16 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
 
     override createCommand(operation: ChangeBoundsOperation): MaybePromise<Command | undefined> {
         return new GModelRecordingCommand(this.modelState, this.serializer, async () => {
-            this.executeChangeBounds(operation);
-            // A member dragged towards its group's edge takes the frame with it.
-            this.grownGroups = [];
-            for (const element of operation.newBounds) {
-                const node = this.modelState.index.findByClass(element.elementId, GNode);
-                if (node) {
-                    this.grownGroups.push(...growGroupsToFit(node));
-                }
-            }
+            this.applyMove(operation);
 
             // Keyboard moves typically only send ChangeBounds; without an explicit reroute op,
             // edges keep stale routing points (visual glitches). Trigger a canonical incident-edge
             // reroute here, but debounce if a reroute just ran (e.g. after a mouse drag end).
             const lastClientRerouteAtMs = Number(this.modelState.get('workflow.lastClientRerouteAtMs') ?? 0);
-            if (Number.isFinite(lastClientRerouteAtMs) && Date.now() - lastClientRerouteAtMs < 400) {
-                return;
-            }
-
-            const incidentEdgeIds = this.collectIncidentEdgeIds(operation);
+            const recent = Number.isFinite(lastClientRerouteAtMs) && Date.now() - lastClientRerouteAtMs < 400;
+            // The client's reroute after a drag routes the dragged nodes'
+            // edges, not the edges of the pins and members a frame moved.
+            const incidentEdgeIds = this.collectIncidentEdgeIds(operation, recent);
             if (incidentEdgeIds.length === 0) {
                 return;
             }
@@ -137,19 +132,87 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
         })();
     }
 
-    private collectIncidentEdgeIds(operation: ChangeBoundsOperation): string[] {
+    /**
+     * The move itself, before any routing: the nodes where they were dropped
+     * (and saved there), the groups grown round them, and the frames of an
+     * `if` or a loop settled.
+     */
+    protected applyMove(operation: ChangeBoundsOperation): void {
+        this.executeChangeBounds(operation);
+        // A member dragged towards its group's edge takes the frame with it.
+        this.grownGroups = [];
+        for (const element of operation.newBounds) {
+            const node = this.modelState.index.findByClass(element.elementId, GNode);
+            if (node) {
+                this.grownGroups.push(...growGroupsToFit(node));
+            }
+        }
+        // A member of an `if` or a loop moved: its frames are settled at once
+        // as an opening settles them (a member in the padding put at its
+        // edge, each frame grown or shrunk round its members, its right-hand
+        // pins on its edge), so the drop draws, and saves, what the next
+        // opening will.
+        this.settledPorts = this.settleFramesOf(operation);
+    }
+
+    /**
+     * Settle the frames of an `if` or a loop when a node of `operation` lies
+     * in one, as an opening does (`settleStructureFrames(root, false)`), and
+     * return the ports that moved. Nothing when no moved node is in a frame.
+     */
+    private settleFramesOf(operation: ChangeBoundsOperation): Set<string> {
+        const moved = new Set<string>();
+        const inFrame = operation.newBounds.some(element => {
+            for (let current: any = this.modelState.index.findByClass(element.elementId, GNode)?.parent; current; current = current.parent) {
+                if (isStructureFrame(current)) {
+                    return true;
+                }
+            }
+            return false;
+        });
+        if (!inFrame) {
+            return moved;
+        }
+        const root: any = this.modelState.root;
+        const ports = new Map<string, { port: GPort; at: Point }>();
+        const absolute = (element: any): Point => {
+            let x = 0;
+            let y = 0;
+            for (let current = element; current; current = current.parent) {
+                x += current.position?.x ?? 0;
+                y += current.position?.y ?? 0;
+            }
+            return { x, y };
+        };
+        const visit = (element: any): void => {
+            if (element instanceof GPort) {
+                ports.set(String(element.id), { port: element, at: absolute(element) });
+            }
+            for (const child of element?.children ?? []) {
+                visit(child);
+            }
+        };
+        visit(root);
+        settleStructureFrames(root, false);
+        for (const [id, { port, at }] of ports) {
+            const now = absolute(port);
+            if (Math.abs(now.x - at.x) > 1e-6 || Math.abs(now.y - at.y) > 1e-6) {
+                moved.add(id);
+            }
+        }
+        return moved;
+    }
+
+    private collectIncidentEdgeIds(operation: ChangeBoundsOperation, settledOnly = false): string[] {
         const movedNodeIds = new Set<string>();
         for (const b of operation.newBounds) {
-            if (b?.elementId) {
+            if (b?.elementId && !settledOnly) {
                 movedNodeIds.add(b.elementId);
             }
         }
-        if (movedNodeIds.size === 0) {
-            return [];
-        }
 
         // Collect all ports belonging to moved nodes.
-        const movedPortIds = new Set<string>();
+        const movedPortIds = new Set<string>(this.settledPorts);
         for (const nodeId of movedNodeIds) {
             const node = this.modelState.index.findByClass(nodeId, GNode);
             if (!node) {
@@ -172,7 +235,7 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
             visit(node);
         }
         // The ports on a grown group's right-hand side moved with its edge.
-        for (const group of this.grownGroups) {
+        for (const group of settledOnly ? [] : this.grownGroups) {
             for (const child of group.children) {
                 if (child instanceof GPort) {
                     movedPortIds.add(String(child.id));

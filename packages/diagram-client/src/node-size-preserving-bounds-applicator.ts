@@ -13,11 +13,15 @@
  *
  * So a workflow node takes the measured position and keeps its size, as it
  * does through `bounds`, and as the server keeps it (`WorkflowComputedBounds
- * ActionHandler`, `WorkflowChangeBoundsOperationHandler`). Everything else is
- * applied as sprotty applies it.
+ * ActionHandler`, `WorkflowChangeBoundsOperationHandler`). A port keeps its
+ * size and its place: the server places it on its node's border, and what the
+ * client measures of it is its circle with its name and its hit area, which
+ * applied made the circle as wide as the name (`r` is half the size) and moved
+ * it off the border, more at each measure. Everything else is applied as
+ * sprotty applies it.
  */
 import { injectable } from 'inversify';
-import { ComputedBoundsApplicator } from '@eclipse-glsp/client';
+import { ComputedBoundsApplicator, GPort } from '@eclipse-glsp/client';
 import { WorkflowNode } from './model';
 
 type Point = { x: number; y: number };
@@ -31,6 +35,9 @@ export class NodeSizePreservingBoundsApplicator extends ComputedBoundsApplicator
             if (newPosition) {
                 element.position = { x: newPosition.x, y: newPosition.y };
             }
+            return;
+        }
+        if (element instanceof GPort && size && size.width > 0 && size.height > 0) {
             return;
         }
         super.applyBounds(element, newPosition as any, newSize);

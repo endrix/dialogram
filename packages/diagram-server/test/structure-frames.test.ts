@@ -247,6 +247,68 @@ describe('the frames of an if and a loop', () => {
                 expect(keyed(again.root), 'second drag').toEqual(secondWanted);
             });
         }
+
+        /**
+         * A drop, as the server takes it (`WorkflowChangeBoundsOperationHandler`):
+         * the node where it was dropped, then its frames settled as an opening
+         * settles them. What it draws and what it saves are what the next
+         * opening draws: a member dropped in the padding is at the arm's edge
+         * at once, and a member dragged right or down grows its arm and its
+         * frame at once, its right-hand pins on the new edge.
+         */
+        const drops: Array<[string, string, number, number]> = [
+            ['loop-member-inside', 'double', 62, 0],
+            ['loop-member-inside', 'double', 0, 90],
+            ['loop-member-inside', 'double', -6, -6],
+            ['loop-two-members', 'double', -400, 0],
+            ['branch', 'yes', 40, 120],
+            ['loop-in-loop', 'first', 80, 40]
+        ];
+        for (const [name, label, dx, dy] of drops) {
+            it(`draws and saves ${label} of ${name} dropped (${dx}, ${dy}) as the next opening draws it`, async () => {
+                const { WorkflowChangeBoundsOperationHandler } = await import('../src/operations/change-bounds-handler');
+                const { WorkflowDiagramConfiguration } = await import('../src/server/diagram-configuration');
+                const doc = load(name);
+                const laid = build(doc);
+                await layOut(laid);
+                const routes = collectEdgeRoutes(laid);
+                const node = members(laid).find(n => headerOf(n) === label)!;
+                expect(node, label).toBeDefined();
+                const saved: Array<Map<string, Point>> = [];
+                const handler = new WorkflowChangeBoundsOperationHandler() as any;
+                const ids = (): GModelIndex => { const at = new GModelIndex(); at.indexRoot(laid); return at; };
+                handler.modelState = {
+                    root: laid,
+                    index: { findByClass: (id: string, cls: any) => { const e = ids().find(id); return e instanceof cls ? e : undefined; }, find: (id: string) => ids().find(id) },
+                    get: () => ({ documentUri: 'file:///w/flow.src', workflowName: 'root' })
+                };
+                handler.diagramConfiguration = new WorkflowDiagramConfiguration();
+                const record = collectNodePositions(laid);
+                handler.layoutPersistence = {
+                    loadLayout: async () => new Map([...record].map(([k, v]) => [k, { ...v }])),
+                    saveLayout: (_file: string, _network: string, positions: Map<string, Point>) => { saved.push(positions); }
+                };
+                handler.applyMove({ kind: 'changeBounds', newBounds: [{ elementId: node.id, newSize: { ...node.size }, newPosition: { x: node.position.x + dx, y: node.position.y + dy } }] });
+                await new Promise(resolve => setTimeout(resolve, 0));
+                expect(saved).toHaveLength(1);
+
+                // Every member inside its arm, clear of its band and padding.
+                for (const member of members(laid)) {
+                    const arm = member.parent as GNode;
+                    const { padding } = frameLayoutOf(arm as any)!;
+                    expect(member.position.x, `${member.id} x`).toBeGreaterThanOrEqual(padding.left);
+                    expect(member.position.y, `${member.id} y`).toBeGreaterThanOrEqual(padding.top);
+                    expect(member.position.x + member.size.width, `${member.id} right`).toBeLessThanOrEqual(arm.size.width - padding.right + 1e-6);
+                    expect(member.position.y + member.size.height, `${member.id} bottom`).toBeLessThanOrEqual(arm.size.height - padding.bottom + 1e-6);
+                }
+                // The drop's drawing, nodes and ports, is the next opening's.
+                const boxes = (root: any): Record<string, unknown> => Object.fromEntries([...index(root)]
+                    .filter(([, e]) => e instanceof GNode || e instanceof GPort).map(([id, e]) => [id, boxOf(e)]));
+                const opened = await openThroughStorage(doc, saved[0], routes);
+                expect(boxes(opened.root)).toEqual(boxes(laid));
+                expect(opened.written).toEqual([]);
+            });
+        }
     });
 
     it('puts a saved route back onto a port that moved, in a frame, without a stair', async () => {
@@ -312,6 +374,14 @@ describe('the frames of an if and a loop', () => {
         const framed = build(listed);
         const port = [...index(framed).values()].find((c): c is GPort => c instanceof GPort && c.id === item.id)!;
         expect((port.args as Record<string, unknown>)[INWARD_PORT_ARG]).toBe(true);
+    });
+
+    it('declares no frame of an if or a loop resizable, so a click inside one asks the client to measure nothing', async () => {
+        const { WorkflowDiagramConfiguration } = await import('../src/server/diagram-configuration');
+        const hints = new WorkflowDiagramConfiguration().shapeTypeHints;
+        for (const type of [WorkflowDiagramTypes.NODE_STRUCTURE_IF, WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH, WorkflowDiagramTypes.NODE_STRUCTURE_THEN, WorkflowDiagramTypes.NODE_STRUCTURE_ELSE]) {
+            expect(hints.find(h => h.elementTypeId === type)?.resizable, type).toBe(false);
+        }
     });
 
     it('opens a node two scopes list, in the first arm alone', () => {

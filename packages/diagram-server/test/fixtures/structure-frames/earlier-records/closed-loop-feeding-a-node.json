@@ -1,0 +1,308 @@
+{
+ "note": "A graph and the layout record an earlier version saved for it, as found.",
+ "graph": {
+  "version": "1.1",
+  "graph": {
+   "id": "wf:grow",
+   "nodes": [
+    {
+     "id": "control:1",
+     "kind": "loop",
+     "label": "loop",
+     "scope": "scope:root",
+     "ports": [
+      {
+       "id": "port:control:1:iter",
+       "name": "iter",
+       "direction": "in",
+       "type": "iterable",
+       "role": "control"
+      },
+      {
+       "id": "port:control:1:item",
+       "name": "item",
+       "direction": "out",
+       "type": "any",
+       "role": "control"
+      },
+      {
+       "id": "port:control:1:out",
+       "name": "out",
+       "direction": "out",
+       "type": "any",
+       "role": "control"
+      }
+     ],
+     "body": "scope:2",
+     "meta": {
+      "controlKind": "loop",
+      "iterable": "['a lighthouse at dusk', 'a red kite']"
+     }
+    },
+    {
+     "id": "node:scope:root:painter",
+     "kind": "agent",
+     "label": "painter",
+     "type": "Painter",
+     "scope": "scope:root",
+     "ports": [
+      {
+       "id": "port:node:scope:root:painter:Subject",
+       "name": "Subject",
+       "direction": "in",
+       "type": "str",
+       "role": "data",
+       "source": {
+        "file": "flow.src",
+        "line": 11
+       }
+      },
+      {
+       "id": "port:node:scope:root:painter:Picture",
+       "name": "Picture",
+       "direction": "out",
+       "type": "File",
+       "role": "data",
+       "source": {
+        "file": "flow.src",
+        "line": 12
+       }
+      }
+     ],
+     "meta": {
+      "taskKind": "agent",
+      "parameters": [],
+      "definitionParams": [],
+      "agent": {
+       "prompt": "a poster of {in.Subject}, flat colours",
+       "model": "sketch",
+       "transport": "local",
+       "kind": "image",
+       "options": {
+        "seed": 7,
+        "size": "64x64"
+       },
+       "timeoutMs": 600000,
+       "timeoutFrom": "kind"
+      },
+      "definitionAnnotations": [
+       {
+        "name": "agent",
+        "arguments": [
+         {
+          "name": "prompt",
+          "value": "\"a poster of {in.Subject}, flat colours\""
+         },
+         {
+          "name": "model",
+          "value": "\"sketch\""
+         },
+         {
+          "name": "timeoutMs",
+          "value": "600000"
+         },
+         {
+          "name": "contextBudget",
+          "value": "50"
+         },
+         {
+          "name": "useClaudeAgent",
+          "value": "false"
+         },
+         {
+          "name": "useSkill",
+          "value": "true"
+         },
+         {
+          "name": "usePrompt",
+          "value": "true"
+         },
+         {
+          "name": "stateful",
+          "value": "false"
+         },
+         {
+          "name": "truncationStrategy",
+          "value": "\"sliding\""
+         },
+         {
+          "name": "transport",
+          "value": "\"local\""
+         },
+         {
+          "name": "options",
+          "value": "{\"seed\": 7, \"size\": \"64x64\"}"
+         }
+        ]
+       }
+      ],
+      "source": {
+       "file": "flow.src",
+       "line": 12
+      },
+      "referencedSource": {
+       "file": "flow.src",
+       "line": 7
+      }
+     }
+    },
+    {
+     "id": "node:scope:root:shown",
+     "kind": "viewer",
+     "label": "shown",
+     "type": "Look",
+     "scope": "scope:root",
+     "ports": [
+      {
+       "id": "port:node:scope:root:shown:In",
+       "name": "In",
+       "direction": "in",
+       "type": "File",
+       "role": "data",
+       "source": {
+        "file": "flow.src",
+        "line": 12
+       }
+      }
+     ],
+     "meta": {
+      "taskKind": "viewer",
+      "definitionAnnotations": [
+       {
+        "name": "viewer",
+        "arguments": [
+         {
+          "name": "action",
+          "value": "\"open\"",
+          "derived": true
+         },
+         {
+          "name": "inputs",
+          "value": "[\"In\"]"
+         }
+        ]
+       }
+      ],
+      "parameters": [],
+      "definitionParams": [],
+      "viewer": true,
+      "annotations": {
+       "viewer": {
+        "action": "open",
+        "inputs": [
+         "In"
+        ]
+       }
+      },
+      "source": {
+       "file": "flow.src",
+       "line": 13
+      },
+      "referencedSource": {
+       "file": "flow.src",
+       "line": 7
+      }
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "edge:port:control:1:item->port:node:scope:root:painter:Subject",
+     "from": "port:control:1:item",
+     "to": "port:node:scope:root:painter:Subject",
+     "scope": "scope:2",
+     "fromNode": "control:1",
+     "toNode": "node:scope:root:painter",
+     "source": {
+      "file": "flow.src",
+      "line": 16
+     }
+    },
+    {
+     "id": "edge:port:node:scope:root:painter:Picture->port:node:scope:root:shown:In",
+     "from": "port:node:scope:root:painter:Picture",
+     "to": "port:node:scope:root:shown:In",
+     "scope": "scope:root",
+     "fromNode": "node:scope:root:painter",
+     "toNode": "node:scope:root:shown",
+     "source": {
+      "file": "flow.src",
+      "line": 17
+     }
+    }
+   ],
+   "subgraphs": [
+    {
+     "id": "scope:root",
+     "kind": "root",
+     "parent": null,
+     "controlNodeId": null,
+     "children": [
+      "scope:2"
+     ],
+     "nodes": [
+      "control:1",
+      "node:scope:root:painter",
+      "node:scope:root:shown"
+     ],
+     "edges": [
+      "edge:port:node:scope:root:painter:Picture->port:node:scope:root:shown:In"
+     ]
+    },
+    {
+     "id": "scope:2",
+     "kind": "loop-body",
+     "parent": "scope:root",
+     "controlNodeId": "control:1",
+     "children": [],
+     "nodes": [],
+     "edges": [
+      "edge:port:control:1:item->port:node:scope:root:painter:Subject"
+     ]
+    }
+   ]
+  }
+ },
+ "record": {
+  "nodes": {
+   "loop": {
+    "x": 58,
+    "y": 12
+   },
+   "scope:scope:2": {
+    "x": 68,
+    "y": 40
+   },
+   "painter": {
+    "x": 250,
+    "y": 12
+   },
+   "shown": {
+    "x": 508,
+    "y": 12
+   }
+  },
+  "edges": {
+   "loop|item|painter|Subject": [
+    {
+     "x": 322.5,
+     "y": 45.5
+    },
+    {
+     "x": 245.5,
+     "y": 45.5
+    }
+   ],
+   "painter|Picture|shown|In": [
+    {
+     "x": 404.5,
+     "y": 45.5
+    },
+    {
+     "x": 503.5,
+     "y": 45.5
+    }
+   ]
+  }
+ }
+}

@@ -1035,11 +1035,22 @@ platform API version.
   did not move as it was saved, a stair drawn in it included; the drawing
   is the one the layout made. A node
   dragged inside its arm keeps the place it was dragged to, and its
-  arm-mates theirs; a node dragged into an arm's band or padding, or out
-  of the arm on the left or the top, is put at the arm's edge alone, and
-  no other node moves. A layout saved before this draws its frames grown
-  round their members at their saved places, which can lie over a
-  neighbour; Layout Diagram lays it out again.
+  arm-mates theirs. As with a group, a member is stopped at its arm's
+  padding while it is dragged (the limit the server puts a member back
+  to, given to the client as the arm's `elk.padding`), and on the drop
+  its arm and frame grow or shrink round their members at once, their
+  right-hand pins on the new edge, as the next opening draws them; a node
+  put in an arm's band or padding otherwise (an earlier record) is put at
+  the arm's edge alone, and no other node moves. A click inside a frame
+  no longer grows its ports' circles: the frames were declared resizable,
+  so the click was taken for the start of a resize, and the client's
+  measure of each port (its circle with its name) was applied as its size.
+  The frames are no longer resizable, and the client keeps the size and
+  place the server gives any port. A layout record saved for the frames
+  as an earlier version drew them (its first arm not at the frame's
+  padding, or the arm of an `if` or a loop now drawn closed placed) is
+  laid out again whole when it is opened, as a record that misses a node
+  is; a record of a diagram with no `if` or loop is not read for it.
 
 - **A saved route whose port moved is drawn square again.** A layout
   record keeps each edge's points; when a port then sat elsewhere (a port

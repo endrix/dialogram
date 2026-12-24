@@ -34,7 +34,8 @@
  */
 import { GEdge, GModelElement, GModelIndex, GModelRoot, GNode, GPort } from '@eclipse-glsp/server';
 import { portAnchor, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
-import { frameLayoutOf, INWARD_PORT_ARG, laneX, StructureFrameRule } from '../model/structure-frames';
+import { controlsHolding, frameLayoutOf, INWARD_PORT_ARG, laneX, StructureFrameRule } from '../model/structure-frames';
+import type { PyGraphDocument } from '../model/graph-gmodel-source';
 import { routeOrthogonal, type RouterConnector, type RouterObstacle } from '../routing/libavoid-router';
 import { routeOntoPorts } from '../routing/persisted-edge-routes';
 
@@ -442,4 +443,63 @@ function anchorOf(index: GModelIndex, portId: string): (Point & { side: 'WEST' |
         side: (port as any).args?.[WorkflowDiagramMetadata.PORT_SIDE] as string | undefined,
         type: port.type
     });
+}
+
+/**
+ * Whether `positions`, a saved record, was saved for frames of an `if` or a
+ * loop drawn otherwise than now (an earlier version's): such a record puts
+ * the members, the arms and their neighbours where those frames had them,
+ * and the drawing overlaps until it is laid out again. Two signs, each one a
+ * layout of this version never leaves:
+ *
+ * - an open frame whose first arm is not at its padding: a layout puts what
+ *   a frame holds at its padding as a whole, and nothing but a layout moves
+ *   an arm in its frame (an arm is not dragged, and a frame dragged takes
+ *   its arms with it);
+ * - an `if` or a loop drawn closed (it holds no node) whose arm the record
+ *   places: the record was saved while it was drawn as a frame.
+ *
+ * `graph` is the model as built, before places are put back; a diagram with
+ * no `if` or loop gives `false` without reading the record.
+ */
+export function savedForOtherFrames(graph: unknown, doc: PyGraphDocument, positions: ReadonlyMap<string, Point>): boolean {
+    const controls = (doc.graph.nodes ?? []).filter(node => node.kind === 'if' || node.kind === 'loop');
+    if (controls.length === 0) {
+        return false;
+    }
+    const holding = controlsHolding(doc);
+    for (const scope of doc.graph.subgraphs ?? []) {
+        const control = scope.controlNodeId;
+        if (typeof control === 'string' && controls.some(node => node.id === control) && !holding.has(control)
+            && positions.has(`scope:${scope.id}`)) {
+            return true;
+        }
+    }
+    const keyOf = (element: any): string | undefined => {
+        const key = element?.args?.[WorkflowDiagramMetadata.AST_PATH];
+        return typeof key === 'string' ? key : undefined;
+    };
+    let other = false;
+    const visit = (element: any): void => {
+        if (other || !element || typeof element !== 'object') {
+            return;
+        }
+        const layout = CONTROL_TYPES.has(element.type) && typeof element.args?.['wf:scopeId'] !== 'string' ? frameLayoutOf(element) : undefined;
+        const at = layout ? positions.get(keyOf(element) ?? '') : undefined;
+        if (layout && at) {
+            const arms = (element.children ?? [])
+                .filter((child: any) => ARM_TYPES.has(child?.type) && typeof child.args?.['wf:scopeId'] === 'string')
+                .map((arm: any) => positions.get(keyOf(arm) ?? ''));
+            if (arms.length > 0 && arms.every((arm: Point | undefined) => arm !== undefined)) {
+                const left = Math.min(...arms.map((arm: Point) => arm.x)) - at.x;
+                const top = Math.min(...arms.map((arm: Point) => arm.y)) - at.y;
+                other = Math.abs(left - layout.padding.left) > 0.5 || Math.abs(top - layout.padding.top) > 0.5;
+            }
+        }
+        for (const child of element.children ?? []) {
+            visit(child);
+        }
+    };
+    visit(graph);
+    return other;
 }

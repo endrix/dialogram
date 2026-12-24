@@ -1,0 +1,289 @@
+{
+ "note": "A graph and the layout record an earlier version saved for it, as found.",
+ "graph": {
+  "version": "1.1",
+  "graph": {
+   "id": "wf:branch",
+   "nodes": [
+    {
+     "id": "control:1",
+     "kind": "if",
+     "label": "if",
+     "scope": "scope:root",
+     "ports": [
+      {
+       "id": "port:control:1:cond",
+       "name": "cond",
+       "direction": "in",
+       "type": "bool",
+       "role": "control"
+      },
+      {
+       "id": "port:control:1:out",
+       "name": "out",
+       "direction": "out",
+       "type": "any",
+       "role": "control"
+      }
+     ],
+     "branches": {
+      "then": "scope:2",
+      "else": "scope:3"
+     },
+     "meta": {
+      "controlKind": "if",
+      "condition": "True"
+     }
+    },
+    {
+     "id": "node:scope:root:src",
+     "kind": "internal",
+     "label": "src",
+     "type": "Source",
+     "scope": "scope:root",
+     "ports": [
+      {
+       "id": "port:node:scope:root:src:Out",
+       "name": "Out",
+       "direction": "out",
+       "type": "int",
+       "role": "data",
+       "source": {
+        "file": "flow.src",
+        "line": 9
+       }
+      }
+     ],
+     "meta": {
+      "taskKind": "internal",
+      "parameters": [],
+      "definitionParams": [],
+      "source": {
+       "file": "flow.src",
+       "line": 32
+      },
+      "referencedSource": {
+       "file": "flow.src",
+       "line": 7
+      }
+     }
+    },
+    {
+     "id": "node:scope:2:yes",
+     "kind": "internal",
+     "label": "yes",
+     "type": "Sink",
+     "scope": "scope:2",
+     "ports": [
+      {
+       "id": "port:node:scope:2:yes:In",
+       "name": "In",
+       "direction": "in",
+       "type": "int",
+       "role": "data",
+       "source": {
+        "file": "flow.src",
+        "line": 23
+       }
+      },
+      {
+       "id": "port:node:scope:2:yes:Out",
+       "name": "Out",
+       "direction": "out",
+       "type": "int",
+       "role": "data",
+       "source": {
+        "file": "flow.src",
+        "line": 24
+       }
+      }
+     ],
+     "meta": {
+      "taskKind": "internal",
+      "parameters": [],
+      "definitionParams": [],
+      "source": {
+       "file": "flow.src",
+       "line": 35
+      },
+      "referencedSource": {
+       "file": "flow.src",
+       "line": 21
+      }
+     }
+    },
+    {
+     "id": "node:scope:3:no",
+     "kind": "internal",
+     "label": "no",
+     "type": "Sink",
+     "scope": "scope:3",
+     "ports": [
+      {
+       "id": "port:node:scope:3:no:In",
+       "name": "In",
+       "direction": "in",
+       "type": "int",
+       "role": "data",
+       "source": {
+        "file": "flow.src",
+        "line": 23
+       }
+      },
+      {
+       "id": "port:node:scope:3:no:Out",
+       "name": "Out",
+       "direction": "out",
+       "type": "int",
+       "role": "data",
+       "source": {
+        "file": "flow.src",
+        "line": 24
+       }
+      }
+     ],
+     "meta": {
+      "taskKind": "internal",
+      "parameters": [],
+      "definitionParams": [],
+      "source": {
+       "file": "flow.src",
+       "line": 38
+      },
+      "referencedSource": {
+       "file": "flow.src",
+       "line": 21
+      }
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "edge:port:node:scope:root:src:Out->port:node:scope:2:yes:In",
+     "from": "port:node:scope:root:src:Out",
+     "to": "port:node:scope:2:yes:In",
+     "scope": "scope:2",
+     "fromNode": "node:scope:root:src",
+     "toNode": "node:scope:2:yes",
+     "source": {
+      "file": "flow.src",
+      "line": 36
+     }
+    },
+    {
+     "id": "edge:port:node:scope:root:src:Out->port:node:scope:3:no:In",
+     "from": "port:node:scope:root:src:Out",
+     "to": "port:node:scope:3:no:In",
+     "scope": "scope:3",
+     "fromNode": "node:scope:root:src",
+     "toNode": "node:scope:3:no",
+     "source": {
+      "file": "flow.src",
+      "line": 39
+     }
+    }
+   ],
+   "subgraphs": [
+    {
+     "id": "scope:root",
+     "kind": "root",
+     "parent": null,
+     "controlNodeId": null,
+     "children": [
+      "scope:2",
+      "scope:3"
+     ],
+     "nodes": [
+      "control:1",
+      "node:scope:root:src"
+     ],
+     "edges": []
+    },
+    {
+     "id": "scope:2",
+     "kind": "if-then",
+     "parent": "scope:root",
+     "controlNodeId": "control:1",
+     "children": [],
+     "nodes": [
+      "node:scope:2:yes"
+     ],
+     "edges": [
+      "edge:port:node:scope:root:src:Out->port:node:scope:2:yes:In"
+     ]
+    },
+    {
+     "id": "scope:3",
+     "kind": "if-else",
+     "parent": "scope:root",
+     "controlNodeId": "control:1",
+     "children": [],
+     "nodes": [
+      "node:scope:3:no"
+     ],
+     "edges": [
+      "edge:port:node:scope:root:src:Out->port:node:scope:3:no:In"
+     ]
+    }
+   ]
+  }
+ },
+ "record": {
+  "nodes": {
+   "if": {
+    "x": 70,
+    "y": 12
+   },
+   "scope:scope:2": {
+    "x": 80,
+    "y": 40
+   },
+   "scope:scope:3": {
+    "x": 80,
+    "y": 150
+   },
+   "src": {
+    "x": 110,
+    "y": 310
+   },
+   "yes": {
+    "x": 414,
+    "y": 310
+   },
+   "no": {
+    "x": 414,
+    "y": 434
+   }
+  },
+  "edges": {
+   "src|Out|yes|In": [
+    {
+     "x": 254.5,
+     "y": 343.5
+    },
+    {
+     "x": 409.5,
+     "y": 343.5
+    }
+   ],
+   "src|Out|no|In": [
+    {
+     "x": 254.5,
+     "y": 343.5
+    },
+    {
+     "x": 345,
+     "y": 343.5
+    },
+    {
+     "x": 345,
+     "y": 467.5
+    },
+    {
+     "x": 409.5,
+     "y": 467.5
+    }
+   ]
+  }
+ }
+}

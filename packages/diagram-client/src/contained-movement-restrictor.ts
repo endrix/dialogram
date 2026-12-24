@@ -20,10 +20,12 @@
  * limit: the frame grows to fit a member dragged that way (the server does it
  * on the drop, see `growGroupsToFit`).
  *
- * Only groups. A control structure's branch (an if, a loop) holds its members
- * the same way but does not grow, and its layout leaves it only a few pixels
- * of padding around them, so holding a member inside it would leave a lone
- * one almost nowhere to go. Those keep moving freely, as they always have.
+ * An arm of an `if` and a loop's body hold their members the same way, with
+ * the limit the server puts a member back to (its frame's padding, which the
+ * server gives as `elk.padding`): a member is stopped where the server would
+ * clamp it, never 8 pixels short of it. They too are open to the right and
+ * downwards, where the server grows them on the drop. An arm whose padding
+ * the server does not give (an older server) is not restricted.
  */
 import { injectable } from 'inversify';
 import { GChildElement, GModelElement, GNode, isMoveable, type IMovementRestrictor, type Point } from '@eclipse-glsp/client';
@@ -42,8 +44,12 @@ export const GROUP_MEMBER_MARGIN_PX = 4;
 export function allowedArea(
     parentType: string,
     parentSize: Size,
-    childSize: Size
+    childSize: Size,
+    armPadding?: { top: number; left: number }
 ): { minX: number; minY: number; maxX: number; maxY: number } {
+    if (armPadding) {
+        return { minX: armPadding.left, minY: armPadding.top, maxX: Number.POSITIVE_INFINITY, maxY: Number.POSITIVE_INFINITY };
+    }
     const isGroup = parentType === WorkflowDiagramTypes.NODE_GROUP;
     if (isGroup) {
         return {
@@ -66,12 +72,28 @@ export function allowedArea(
  * inside a parent of `parentType` and `parentSize`. A parent without a size
  * yet cannot be judged and allows the move.
  */
-export function isInsideParent(parentType: string, parentSize: Size | undefined, childSize: Size, position: Point): boolean {
+export function isInsideParent(parentType: string, parentSize: Size | undefined, childSize: Size, position: Point, armPadding?: { top: number; left: number }): boolean {
     if (!parentSize || parentSize.width <= 0 || parentSize.height <= 0) {
         return true;
     }
-    const area = allowedArea(parentType, parentSize, childSize);
+    const area = allowedArea(parentType, parentSize, childSize, armPadding);
     return position.x >= area.minX && position.y >= area.minY && position.x <= area.maxX && position.y <= area.maxY;
+}
+
+/**
+ * The padding of an arm of an `if` or of a loop's body, as the server gives
+ * it (`elk.padding`, `[top=…,left=…,…]`); nothing for any other parent.
+ */
+export function armPaddingOf(parent: { type?: string; args?: Record<string, unknown>; layoutOptions?: Record<string, unknown> }): { top: number; left: number } | undefined {
+    const arm = parent.type === WorkflowDiagramTypes.NODE_STRUCTURE_THEN || parent.type === WorkflowDiagramTypes.NODE_STRUCTURE_ELSE
+        || (parent.type === WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH && typeof parent.args?.['wf:scopeId'] === 'string');
+    const value = parent.layoutOptions?.['elk.padding'];
+    if (!arm || typeof value !== 'string') {
+        return undefined;
+    }
+    const top = /top=(-?[0-9.]+)/.exec(value);
+    const left = /left=(-?[0-9.]+)/.exec(value);
+    return top && left ? { top: Number(top[1]), left: Number(left[1]) } : undefined;
 }
 
 @injectable()
@@ -87,6 +109,6 @@ export class ContainedMovementRestrictor implements IMovementRestrictor {
             return true;
         }
         const size = (element as unknown as { size?: Size }).size ?? { width: 0, height: 0 };
-        return isInsideParent(parent.type, parent.size, size, newLocation);
+        return isInsideParent(parent.type, parent.size, size, newLocation, armPaddingOf(parent as never));
     }
 }

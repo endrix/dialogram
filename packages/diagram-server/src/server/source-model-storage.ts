@@ -55,7 +55,7 @@ import { LoadProgressReporter, counted, isBackgroundLoad } from './load-progress
 import { convertToGModelRoot } from './gmodel-convert';
 import { applyPersistedEdgeRoutes } from '../routing/persisted-edge-routes';
 import { relativeToParent, restoreGroupGeometry } from './group-geometry';
-import { settleStructureFrames, unstairFrameRoutes } from './structure-frame-geometry';
+import { savedForOtherFrames, settleStructureFrames, unstairFrameRoutes } from './structure-frame-geometry';
 import { withBoundaryBusPositions } from './boundary-bus-positions';
 import { withOpenNodePositions } from '../model/open-nodes';
 import { PERF_ENABLED, perfNow, GraphLoadPerf, nextBuildCount } from './graph-load-perf';
@@ -926,12 +926,17 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // A graph that grows keeps the places it has and gets places for the
         // rest; any other is laid out afresh for want of one.
         const grows = graphGrows(doc as any);
+        // A record saved for the frames of an `if` or a loop as an earlier
+        // version drew them is laid out again whole, as one that misses a
+        // node is: put back, it lays the frames over their neighbours.
+        const framesRedrawn = loadedLayoutPositions !== undefined && !fromCurrent
+            && savedForOtherFrames((diagramModel as any).graph, doc as any, loadedLayoutPositions);
         const hasPersistedLayout = savedLayoutIsUsable(
             loadedLayoutPositions !== undefined,
             unpositionedNodeCount,
             countCoincidentNodes(loadedLayoutPositions?.values() ?? []),
             grows ? totalNodeCount - unpositionedNodeCount : undefined
-        );
+        ) && !framesRedrawn;
         const hasPersistedEdgeRoutesEffective = hasPersistedLayout && hasPersistedEdgeRoutes;
 
         // Where every handler that saves this view's layout saves it.
