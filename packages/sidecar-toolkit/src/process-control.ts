@@ -25,9 +25,22 @@ export interface ManagedWorkflowRun {
     child: WorkflowProcessLike;
     output: WorkflowOutputLike;
     stopRequested: boolean;
-    /** How many presses of Stop a stop by stages has handled: none before the first. */
+    /** How many presses of Stop a stop by stages has sent a signal for: none before the first. */
     stopPresses?: number;
+    /** When the last press that sent a signal came (`Date.now()`). */
+    lastStopPressAtMs?: number;
+    /** The signals the presses sent, in order. */
+    stopSignalsSent?: NodeJS.Signals[];
 }
+
+/**
+ * A press of Stop this soon after the last press that sent a signal is the
+ * same press, and is ignored: a double-click. 500 ms is the double-click
+ * time of Windows and macOS by default and above GNOME's 400 ms, while a
+ * second press made on purpose, after the tooltip or the notification has
+ * said what it does, comes later than that.
+ */
+export const STOP_PRESS_SPACING_MS = 500;
 
 /**
  * A stop by stages, for a command-line tool that stops on a signal of its
@@ -42,6 +55,12 @@ export interface ManagedWorkflowRun {
  * On Windows Node cannot send a console Ctrl-C to a process group (a SIGINT
  * sent there ends the process outright, as SIGKILL does), so a stop by stages
  * is the stop of every other tool there.
+ *
+ * Limits: a signal in the first instants of the tool's start, before the tool
+ * has set up its own handling of it, meets its default handling. Processes the
+ * tool started in a session of their own are not in the group, and are the
+ * tool's to end, at the kill too. A press within
+ * {@link STOP_PRESS_SPACING_MS} of the last is ignored.
  */
 export interface WorkflowStopStages {
     /** The signal each press of Stop sends, the first press the first (`['SIGINT', 'SIGINT']`). */
@@ -60,10 +79,14 @@ export interface WorkflowStopStages {
 
 /** What a press of Stop did, in a stop by stages. */
 export interface WorkflowStopPress {
-    /** The signal sent, or none when it could not be sent (the process had ended). */
+    /** The signal of the press: sent when `sent`. */
     signal: NodeJS.Signals;
+    /** Whether the signal was sent. A press whose signal was not sent (the
+     *  process had ended, or the press was ignored) is not counted. */
     sent: boolean;
-    /** The press it was, the first 1. */
+    /** The press came within {@link STOP_PRESS_SPACING_MS} of the last: ignored. */
+    ignored?: boolean;
+    /** The press it was, the first 1; for one not counted, the presses counted. */
     press: number;
     /** Whether this press killed the run (SIGKILL after the last signal). */
     kill: boolean;
@@ -80,11 +103,7 @@ const KILL_THE_RUN = 'Kill the run';
  * cannot be used; the run is then stopped as every other one is.
  */
 export function usableStopStages(stages: WorkflowStopStages | undefined): WorkflowStopStages | undefined {
-    if (!stages || !Array.isArray(stages.signals) || stages.signals.length === 0) {
-        return undefined;
-    }
-    const known = Object.keys(os.constants.signals);
-    if (!stages.signals.every(signal => typeof signal === 'string' && known.includes(signal))) {
+    if (!stages || stopStagesFault(stages) !== undefined) {
         return undefined;
     }
     const after = stages.killAfterMs;
@@ -93,6 +112,54 @@ export function usableStopStages(stages: WorkflowStopStages | undefined): Workfl
         ...(Array.isArray(stages.offers) ? { offers: [...stages.offers] } : {}),
         ...(typeof after === 'number' && Number.isFinite(after) && after >= 0 ? { killAfterMs: after } : {})
     };
+}
+
+/** Why `stages` cannot be used, in a few words; `undefined` when they can. */
+export function stopStagesFault(stages: WorkflowStopStages | undefined): string | undefined {
+    if (!stages || !Array.isArray(stages.signals)) {
+        return '`signals` is not a list of signals';
+    }
+    if (stages.signals.length === 0) {
+        return '`signals` names no signal';
+    }
+    const known = Object.keys(os.constants.signals);
+    const unknown = stages.signals.filter(signal => typeof signal !== 'string' || !known.includes(signal));
+    if (unknown.length > 0) {
+        return `${unknown.map(signal => JSON.stringify(signal)).join(', ')} is no signal Node knows`;
+    }
+    return undefined;
+}
+
+/** How a run ended after a press of Stop that sent a signal, by what is known of its end. */
+export type StoppedRunEnd = 'finished' | 'failed' | 'stopped';
+
+/**
+ * How a run that a stop by stages signalled ended:
+ * - `finished`: it exited with 0, or it ended by a signal the stop sent but
+ *   its record (`record`) is there and says no error: it had ended by
+ *   itself when the signal came;
+ * - `stopped`: it ended by a signal the stop sent (or by the exit code 128 +
+ *   that signal's number, as a shell reports it), with no record or a record
+ *   that says an error;
+ * - `failed`: any other end, a non-zero exit code of its own or a signal the
+ *   stop did not send: it failed by itself.
+ */
+export function endOfASignalledRun(
+    exit: { code: number | null; signal: NodeJS.Signals | null },
+    sent: readonly NodeJS.Signals[],
+    record: 'none' | 'error' | 'no-error'
+): StoppedRunEnd {
+    if (exit.code === 0) {
+        return 'finished';
+    }
+    const numbers = os.constants.signals as Record<string, number>;
+    const bySent = exit.signal !== null
+        ? sent.includes(exit.signal)
+        : exit.code !== null && sent.some(signal => exit.code === 128 + (numbers[signal] ?? NaN));
+    if (!bySent) {
+        return 'failed';
+    }
+    return record === 'no-error' ? 'finished' : 'stopped';
 }
 
 /** Whether a run on `platform` is stopped by `stages`: given and usable, and not on Windows. */
@@ -191,7 +258,8 @@ export function requestWorkflowStopByStages(
     getIsStillActive: () => boolean,
     schedule: typeof setTimeout = setTimeout,
     platform: NodeJS.Platform = process.platform,
-    killProcess: KillWorkflowProcess = process.kill
+    killProcess: KillWorkflowProcess = process.kill,
+    now: () => number = Date.now
 ): WorkflowStopPress | undefined {
     const usable = usableStopStages(stages);
     if (!usable || platform === 'win32') {
@@ -199,10 +267,21 @@ export function requestWorkflowStopByStages(
         return undefined;
     }
     const out = activeRun.output;
-    const press = (activeRun.stopPresses ?? 0) + 1;
-    activeRun.stopPresses = press;
-    activeRun.stopRequested = true;
     const count = usable.signals.length;
+    const counted = activeRun.stopPresses ?? 0;
+    const at = now();
+    if (activeRun.lastStopPressAtMs !== undefined && at - activeRun.lastStopPressAtMs < STOP_PRESS_SPACING_MS) {
+        out.appendLine(`[wf-lang] Stop pressed again within ${STOP_PRESS_SPACING_MS} ms of the last press: ignored, as the same press.`);
+        return {
+            signal: counted >= count ? 'SIGKILL' : usable.signals[counted],
+            sent: false,
+            ignored: true,
+            press: counted,
+            kill: counted >= count,
+            next: stopOfferAfter(usable, counted)
+        };
+    }
+    const press = counted + 1;
     const kill = press > count;
     const signal: NodeJS.Signals = kill ? 'SIGKILL' : usable.signals[press - 1];
     const next = stopOfferAfter(usable, press);
@@ -213,8 +292,13 @@ export function requestWorkflowStopByStages(
     const sent = signalWorkflowProcess(activeRun.child, signal, platform, killProcess);
     if (!sent) {
         out.appendLine(`[wf-lang] Could not send ${signal} (process may have already exited).`);
-        return { signal, sent, press, kill, next };
+        return { signal, sent, press: counted, kill, next: stopOfferAfter(usable, counted) };
     }
+    // Counted only once sent: a press that signalled nothing stopped nothing.
+    activeRun.stopPresses = press;
+    activeRun.stopRequested = true;
+    activeRun.lastStopPressAtMs = at;
+    activeRun.stopSignalsSent = [...(activeRun.stopSignalsSent ?? []), signal];
     if (kill) {
         return { signal, sent, press, kill, next };
     }
@@ -226,7 +310,9 @@ export function requestWorkflowStopByStages(
         schedule(() => {
             if (getIsStillActive() && activeRun.stopPresses === press) {
                 out.appendLine(`[wf-lang] Process still running ${afterMs} ms after ${signal}. Sending SIGKILL...`);
-                signalWorkflowProcess(activeRun.child, 'SIGKILL', platform, killProcess);
+                if (signalWorkflowProcess(activeRun.child, 'SIGKILL', platform, killProcess)) {
+                    activeRun.stopSignalsSent = [...(activeRun.stopSignalsSent ?? []), 'SIGKILL'];
+                }
             }
         }, afterMs);
     } else {

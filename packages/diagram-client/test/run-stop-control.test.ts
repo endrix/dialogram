@@ -12,6 +12,7 @@ import { RunAgentStreamActionHandler } from '../src/editing-action-handlers';
 import { applyRunStopEvent } from '../src/run-stop-state';
 import { installToolPaletteHeaderControls } from '../src/tool-palette-header-controls';
 import { VscodeUi } from '../src/vscode-ui';
+import { EXECUTION_EVENT_REPLAY_LIMIT, ExecutionOverlayRegistry } from '../../extension-core/src/extension/diagram/execution-overlay';
 
 let commands: string[];
 
@@ -80,8 +81,46 @@ describe('the Stop of a run stopped by stages', () => {
         expect(said(icon)).toEqual(['Stop workflow run (the run is stopping)', 'Stop workflow run (the run is stopping)', true]);
     });
 
+    it('is itself again when the run says it has ended, before the driver does', () => {
+        for (const end of [{ type: 'run.finished' }, { type: 'run.stream.closing', reason: 'the run ended' }]) {
+            const icon = stopIcon();
+            deliver({ type: RUN_STOP_EVENT_TYPE, state: 'stopping', next: 'Kill the run' });
+            expect(said(icon)[2]).toBe(true);
+            deliver(end);
+            expect(said(icon)).toEqual(['Stop workflow run', 'Stop workflow run', false]);
+            expect(RunAgentStreamActionHandler.isRunActive()).toBe(false);
+        }
+    });
+
     it('is drawn stopping when the header is drawn after the event', () => {
         deliver({ type: RUN_STOP_EVENT_TYPE, state: 'stopping', next: 'Stop at once' });
         expect(said(stopIcon())[0]).toBe('Stop at once (the run is stopping)');
+    });
+});
+
+describe('the Stop of a webview opened during a long run, or after it', () => {
+    /** A run that streamed more events than the host's replay window keeps, then was stopped. */
+    function stoppedChattyRun(): ExecutionOverlayRegistry {
+        const reg = new ExecutionOverlayRegistry();
+        reg.emitEvents('file:///w/a.flow', [{ type: 'run.started' }]);
+        reg.emitEvents('file:///w/a.flow', Array.from({ length: EXECUTION_EVENT_REPLAY_LIMIT + 10 }, (_, i) => ({ type: 'agent.message.delta', instance: 'a', delta: String(i) })));
+        reg.emitEvents('file:///w/a.flow', [{ type: RUN_STOP_EVENT_TYPE, state: 'stopping', next: 'Stop at once' }]);
+        reg.emitEvents('file:///w/a.flow', [{ type: RUN_STOP_EVENT_TYPE, state: 'stopping', next: 'Kill the run' }]);
+        return reg;
+    }
+
+    it('says the run is stopping while it is, though the stop came past the window', () => {
+        const reg = stoppedChattyRun();
+        const icon = stopIcon();
+        deliver(...reg.replayEvents('file:///w/a.flow'));
+        expect(said(icon)).toEqual(['Kill the run (the run is stopping)', 'Kill the run (the run is stopping)', true]);
+    });
+
+    it('is itself once the run has ended, though its end came past the window', () => {
+        const reg = stoppedChattyRun();
+        reg.emitEvents('file:///w/a.flow', [{ type: RUN_STOP_EVENT_TYPE, state: 'ended' }]);
+        const icon = stopIcon();
+        deliver(...reg.replayEvents('file:///w/a.flow'));
+        expect(said(icon)).toEqual(['Stop workflow run', 'Stop workflow run', false]);
     });
 });

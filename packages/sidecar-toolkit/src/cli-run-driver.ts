@@ -41,10 +41,12 @@ import { RUN_STOP_EVENT_TYPE, type ExecutionOverlaySink, type RunStopEvent } fro
 import { resumeStepFor } from './resume-at-step.js';
 import { appendTail, failureHeadline, failureWhere, fixTask, type FixTask, type RunFailure } from './run-failure.js';
 import {
+    endOfASignalledRun,
     requestWorkflowStop,
     requestWorkflowStopByStages,
     spawnWorkflowProcess,
     stopsByStages,
+    stopStagesFault,
     type WorkflowCliInvocation,
     type WorkflowStopStages
 } from './process-control.js';
@@ -171,8 +173,12 @@ type ActiveWorkflowRun = {
     child: cp.ChildProcessWithoutNullStreams;
     output: vscode.OutputChannel;
     stopRequested: boolean;
-    /** The presses of Stop a stop by stages has handled (`process-control.ts`). */
+    /** The presses of Stop a stop by stages has sent a signal for (`process-control.ts`). */
     stopPresses?: number;
+    lastStopPressAtMs?: number;
+    stopSignalsSent?: NodeJS.Signals[];
+    /** The output has said why this run is not stopped by the product's stages. */
+    stagesFallbackSaid?: boolean;
     /** Says a word on the run's progress notification, after its title. */
     say?: (message: string) => void;
 };
@@ -1057,7 +1063,8 @@ export class CliRunDriver {
         output: vscode.OutputChannel,
         onSpawn?: (child: cp.ChildProcessWithoutNullStreams) => void,
         wasStopRequested?: () => boolean,
-        onStderr?: (text: string) => void
+        onStderr?: (text: string) => void,
+        onClose?: (code: number | null, signal: NodeJS.Signals | null) => void
     ): Promise<number> {
         return await new Promise<number>((resolve) => {
             const child = spawnWorkflowProcess(inv);
@@ -1075,6 +1082,7 @@ export class CliRunDriver {
             child.on('close', (code, signal) => {
                 const exitSummary = `\n[wf-lang] Process exited (code=${code ?? 'null'}${signal ? `, signal=${signal}` : ''})\n`;
                 output.append(exitSummary);
+                onClose?.(code, signal);
                 if (wasStopRequested?.()) {
                     output.append('[wf-lang] Run stopped by user request.\n');
                     resolve(130);
@@ -1158,6 +1166,23 @@ export class CliRunDriver {
             };
         } catch {
             return undefined;
+        }
+    }
+
+    /**
+     * What the run's record says of an error: `none` when there is no record
+     * to read, `no-error` when it has none (the run finished), `error` when it
+     * has one. Read as `readRunFailure` reads it.
+     */
+    private async readRunRecordError(runDir: string): Promise<'none' | 'error' | 'no-error'> {
+        try {
+            const record = JSON.parse(await fs.readFile(path.join(runDir, 'run.wf-run.json'), 'utf-8'));
+            if (!record || typeof record !== 'object') {
+                return 'none';
+            }
+            return record.error === undefined || record.error === null ? 'no-error' : 'error';
+        } catch {
+            return 'none';
         }
     }
 
@@ -1444,6 +1469,14 @@ export class CliRunDriver {
         if (stages && stopsByStages(stages)) {
             return this.stopByStages(active, stages);
         }
+        if (stages && !active.stagesFallbackSaid) {
+            // Said once a run, where whoever pressed Stop reads it.
+            active.stagesFallbackSaid = true;
+            const fault = stopStagesFault(stages);
+            active.output.appendLine(fault
+                ? `[wf-lang] The product's stop by stages cannot be used (${fault}): the run is stopped as any other run is.`
+                : '[wf-lang] On Windows a run is not stopped by stages: Node cannot send a console Ctrl-C to its process group. It is stopped as any other run is.');
+        }
 
         requestWorkflowStop(active, () => this.activeRun === active);
 
@@ -1460,6 +1493,10 @@ export class CliRunDriver {
      */
     private stopByStages(active: ActiveWorkflowRun, stages: WorkflowStopStages): { ok: boolean; message: string } {
         const press = requestWorkflowStopByStages(active, stages, () => this.activeRun === active);
+        if (press?.ignored) {
+            // A double-click: the output says so, and nothing else is told.
+            return { ok: false, message: 'Ignored: Stop was pressed again at once, as the same press.' };
+        }
         if (!press || !press.sent) {
             const message = 'The run could not be signalled: it may have ended already.';
             void vscode.window.showInformationMessage(message);
@@ -1798,6 +1835,7 @@ export class CliRunDriver {
         // The end of what the run wrote to stderr -- its traceback, when it fails.
         let stderrTail = '';
         let exitCode: number;
+        let closed: { code: number | null; signal: NodeJS.Signals | null } = { code: null, signal: null };
         try {
             exitCode = await vscode.window.withProgress(
                 {
@@ -1836,9 +1874,13 @@ export class CliRunDriver {
                                 listener();
                             }
                         },
-                        () => this.activeRun?.stopRequested === true,
+                        // A run stopped by stages is told by how it ended, below.
+                        () => this.activeRun?.stopRequested === true && !this.activeRun.stopPresses,
                         (text) => {
                             stderrTail = appendTail(stderrTail, text);
+                        },
+                        (code, signal) => {
+                            closed = { code, signal };
                         }
                     );
                 }
@@ -1862,26 +1904,37 @@ export class CliRunDriver {
         }
         stopStream();
 
-        if (stopRequested && endedRun && (endedRun.stopPresses ?? 0) > 0) {
-            // Stopped by stages: the CLI may have written its records on the way out.
+        if (endedRun && (endedRun.stopPresses ?? 0) > 0) {
+            // A press sent a signal: told by how the run ended, and what it wrote.
             this.tellStopState(endedRun, { type: RUN_STOP_EVENT_TYPE, state: 'ended' });
-            await refreshDiagram(true);
             const runDir = await this.findLatestRunDir({
                 baseOutDir: runOutDir,
                 sourcePath: sourceUri.fsPath,
                 startedAfterMs: runStartedAtMs,
                 workflowName
             });
-            const resumable = Boolean(this.config.cliResumeArgs) && (await queueTraceIn(runDir)) !== undefined;
-            if (runDir) {
-                output.appendLine(`[wf-lang] The stopped run wrote its records in ${runDir}${resumable ? '; it can be resumed from where it stopped.' : '.'}`);
+            const record = runDir ? await this.readRunRecordError(runDir) : 'none';
+            const end = endOfASignalledRun(closed, endedRun.stopSignalsSent ?? [], record);
+            if (end === 'stopped') {
+                output.append('[wf-lang] Run stopped by user request.\n');
+                await refreshDiagram(true);
+                const resumable = Boolean(this.config.cliResumeArgs && runDir)
+                    && 'step' in (await resumeStepFor(runDir!, { atLastStep: true }));
+                if (runDir) {
+                    output.appendLine(`[wf-lang] The stopped run wrote its records in ${runDir}${resumable ? '; it can be resumed from where it stopped.' : '.'}`);
+                }
+                this.tellRunEnd({ kind: 'stopped', ...(runDir ? { runDir } : {}), ...(resumable ? { resumable } : {}) }, { sourceUri, workflowName });
+                void this.reportStop({ sourceUri, workflowName, runDir: resumable ? runDir : undefined, output });
+                return { ok: false, canceled: true };
             }
-            this.tellRunEnd({ kind: 'stopped', ...(runDir ? { runDir } : {}), ...(resumable ? { resumable } : {}) }, { sourceUri, workflowName });
-            void this.reportStop({ sourceUri, workflowName, runDir: resumable ? runDir : undefined, output });
-            return { ok: false, canceled: true };
-        }
-
-        if (stopRequested) {
+            if (end === 'finished') {
+                output.appendLine('[wf-lang] The run had finished by itself when the stop reached it.');
+                exitCode = 0;
+            } else {
+                output.appendLine('[wf-lang] The run failed by itself after Stop was pressed.');
+                exitCode = closed.code !== null && closed.code !== 0 ? closed.code : 1;
+            }
+        } else if (stopRequested) {
             this.tellRunEnd({ kind: 'stopped' }, { sourceUri, workflowName });
             vscode.window.showInformationMessage('Workflow run canceled.');
             return { ok: false, canceled: true };

@@ -640,26 +640,40 @@ platform API version.
   'SIGINT'] }`, `WorkflowStopStages` of `@dialogram/sidecar-toolkit`). Each
   press of Stop then sends the next signal to the run's process group, as a
   terminal sends Ctrl-C to its foreground group, with no kill timer: a tool
-  that waits minutes for its work in progress is not killed 1.5 s later. The
-  run is then stopping, and three places say so and offer the next press in
-  the product's words (`offers`, by default "Stop at once" and then "Kill the
-  run"): the diagram's Stop, whose tooltip names it and which wears the
-  colour of a warning; the run's progress notification; and a notification
-  whose button is that press. The output says each press and its signal. A
-  press after the last signal kills the group (SIGKILL), and so does
-  `killAfterMs` after the last signal, where the product gives it. A run so
-  stopped is reported stopped, never failed and never offered to be fixed;
-  where the tool left a queue trace and the product gives `cliResumeArgs`,
-  the notification offers to resume it from where it stopped, as the chat
-  resumes a failed run, and the chat's `run_workflow` says it can be. The
-  platform hears it as `stopped`, now with the run's folder. Closing the
-  window, or the extension deactivating, sends the first signal to a run no
-  press has stopped, and does not wait for it. On Windows, where Node cannot
-  send a console signal to a process group, a run is stopped as before. The
-  diagram's Stop hears of the stop through the run's execution events
-  (`RUN_STOP_EVENT_TYPE` of `@dialogram/shared`), which a client older than
-  it ignores. A product that says nothing is stopped as before: SIGTERM, and
-  SIGKILL 1.5 s later, on every press.
+  that waits minutes for its work in progress is not killed 1.5 s later. A
+  press counts once its signal is sent, and a press within 500 ms of the last
+  is ignored, with a line in the output, so that a double-click is not the
+  second stage. The run is then stopping, and three places say so and offer
+  the next press in the product's words (`offers`, by default "Stop at once"
+  and then "Kill the run"): the diagram's Stop, whose tooltip names it and
+  which wears the colour of a warning, also in a diagram opened while the run
+  stops; the run's progress notification; and a notification whose button is
+  that press. The output says each press and its signal. A press after the
+  last signal kills the group (SIGKILL), and so does `killAfterMs` after the
+  last signal, where the product gives it. A run a press signalled is told by
+  how it ended and by its record: an exit with 0, or an end by the signal
+  whose record says no error, is a run that finished by itself, told as
+  finished; any other end of its own is a failure, told as one; an end by a
+  signal the stop sent, with no record or a record of an error, is a stop,
+  never offered to be fixed. Where the tool left a queue trace that can be
+  resumed and the product gives `cliResumeArgs`, the notification offers to
+  resume a stopped run from where it stopped, as the chat resumes a failed
+  run, and the chat's `run_workflow` says it can be. The platform hears it as
+  `stopped`, now with the run's folder. Closing the window, or the extension
+  deactivating, sends the first signal to a run no press has stopped, and
+  does not wait for it. On Windows, where Node cannot send a console signal to
+  a process group, a run is stopped as before, and stages that cannot be used
+  (`'SIGFOO'`) are stopped as before too; in both cases the output says why at
+  the run's first press. The diagram's Stop hears of the stop through the
+  run's execution events (`RUN_STOP_EVENT_TYPE` of `@dialogram/shared`),
+  which a client older than it ignores; the host holds the run's current stop
+  apart from the bounded replay of those events, and gives it to a diagram
+  that opens until the run has ended. Two limits: a signal in the first
+  instants of the tool's start, before the tool has set up its own handling
+  of it, meets the tool's default handling; and processes the tool started in
+  a session of their own are not in the group, and are the tool's to end, at
+  the kill too. A product that says nothing is stopped as before: SIGTERM,
+  and SIGKILL 1.5 s later, on every press.
 
 ### Changed
 

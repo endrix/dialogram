@@ -1,6 +1,9 @@
 import type * as cp from 'node:child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+    endOfASignalledRun,
+    STOP_PRESS_SPACING_MS,
+    stopStagesFault,
     requestWorkflowStop,
     requestWorkflowStopByStages,
     spawnWorkflowProcess,
@@ -164,6 +167,10 @@ function stagedRun(pid: number | undefined = 4242): { run: ManagedWorkflowRun; k
 
 const TWICE: WorkflowStopStages = { signals: ['SIGINT', 'SIGINT'] };
 
+/** A clock on which each press comes a second after the last: none is a double-click. */
+let clock = 0;
+const later = (): number => (clock += 1000);
+
 describe('a stop by stages', () => {
     afterEach(() => {
         vi.useRealTimers();
@@ -175,7 +182,7 @@ describe('a stop by stages', () => {
         const { run, kill, lines } = stagedRun();
         const killProcess = vi.fn(() => true);
 
-        const press = requestWorkflowStopByStages(run, TWICE, () => true, setTimeout, 'linux', killProcess);
+        const press = requestWorkflowStopByStages(run, TWICE, () => true, setTimeout, 'linux', killProcess, later);
 
         expect(press).toEqual({ signal: 'SIGINT', sent: true, press: 1, kill: false, next: 'Stop at once' });
         expect(killProcess.mock.calls).toEqual([[-4242, 'SIGINT']]);
@@ -196,7 +203,7 @@ describe('a stop by stages', () => {
         vi.useFakeTimers();
         const { run, lines } = stagedRun();
         const killProcess = vi.fn(() => true);
-        const stop = () => requestWorkflowStopByStages(run, TWICE, () => true, setTimeout, 'darwin', killProcess);
+        const stop = () => requestWorkflowStopByStages(run, TWICE, () => true, setTimeout, 'darwin', killProcess, later);
 
         stop();
         const second = stop();
@@ -219,9 +226,9 @@ describe('a stop by stages', () => {
         const stages: WorkflowStopStages = { signals: ['SIGINT', 'SIGINT'], offers: ['Halt now', ' '] };
         const killProcess = vi.fn(() => true);
 
-        expect(requestWorkflowStopByStages(run, stages, () => true, setTimeout, 'linux', killProcess)?.next).toBe('Halt now');
+        expect(requestWorkflowStopByStages(run, stages, () => true, setTimeout, 'linux', killProcess, later)?.next).toBe('Halt now');
         // An empty word is the platform's.
-        expect(requestWorkflowStopByStages(run, stages, () => true, setTimeout, 'linux', killProcess)?.next).toBe('Kill the run');
+        expect(requestWorkflowStopByStages(run, stages, () => true, setTimeout, 'linux', killProcess, later)?.next).toBe('Kill the run');
     });
 
     it('kills the group after the bound the product gives, counted from the last signal, while the run goes on', () => {
@@ -229,7 +236,7 @@ describe('a stop by stages', () => {
         const { run, lines } = stagedRun();
         const killProcess = vi.fn(() => true);
         const stages: WorkflowStopStages = { signals: ['SIGINT', 'SIGINT'], killAfterMs: 5000 };
-        const stop = () => requestWorkflowStopByStages(run, stages, () => true, setTimeout, 'linux', killProcess);
+        const stop = () => requestWorkflowStopByStages(run, stages, () => true, setTimeout, 'linux', killProcess, later);
 
         stop();
         vi.advanceTimersByTime(60 * 1000);
@@ -250,14 +257,14 @@ describe('a stop by stages', () => {
 
         const ended = stagedRun();
         const killEnded = vi.fn(() => true);
-        requestWorkflowStopByStages(ended.run, stages, () => false, setTimeout, 'linux', killEnded);
+        requestWorkflowStopByStages(ended.run, stages, () => false, setTimeout, 'linux', killEnded, later);
         vi.advanceTimersByTime(1000);
         expect(killEnded.mock.calls).toEqual([[-4242, 'SIGINT']]);
 
         const pressed = stagedRun();
         const killPressed = vi.fn(() => true);
-        requestWorkflowStopByStages(pressed.run, stages, () => true, setTimeout, 'linux', killPressed);
-        requestWorkflowStopByStages(pressed.run, stages, () => true, setTimeout, 'linux', killPressed);
+        requestWorkflowStopByStages(pressed.run, stages, () => true, setTimeout, 'linux', killPressed, later);
+        requestWorkflowStopByStages(pressed.run, stages, () => true, setTimeout, 'linux', killPressed, later);
         vi.advanceTimersByTime(1000);
         expect(killPressed.mock.calls).toEqual([[-4242, 'SIGINT'], [-4242, 'SIGKILL']]);
     });
@@ -268,7 +275,7 @@ describe('a stop by stages', () => {
             throw new Error('group kill unavailable');
         });
 
-        const press = requestWorkflowStopByStages(run, TWICE, () => true, setTimeout, 'linux', killProcess);
+        const press = requestWorkflowStopByStages(run, TWICE, () => true, setTimeout, 'linux', killProcess, later);
 
         expect(press?.sent).toBe(true);
         expect(kill).toHaveBeenCalledWith('SIGINT');
@@ -281,10 +288,14 @@ describe('a stop by stages', () => {
             throw new Error('no such process group');
         });
 
-        const press = requestWorkflowStopByStages(run, TWICE, () => true, setTimeout, 'linux', killProcess);
+        const press = requestWorkflowStopByStages(run, TWICE, () => true, setTimeout, 'linux', killProcess, later);
 
-        expect(press).toMatchObject({ signal: 'SIGINT', sent: false, press: 1 });
+        expect(press).toMatchObject({ signal: 'SIGINT', sent: false, press: 0 });
         expect(lines.at(-1)).toBe('[wf-lang] Could not send SIGINT (process may have already exited).');
+        // A press that signalled nothing is not counted: the run is not stopping.
+        expect(run.stopPresses).toBeUndefined();
+        expect(run.stopRequested).toBe(false);
+        expect(run.stopSignalsSent).toBeUndefined();
     });
 
     it('is the stop of every other run on Windows: SIGTERM to the child, then SIGKILL after the grace period', () => {
@@ -292,7 +303,7 @@ describe('a stop by stages', () => {
         const { run, kill, lines } = stagedRun();
         const killProcess = vi.fn(() => true);
 
-        const press = requestWorkflowStopByStages(run, TWICE, () => true, setTimeout, 'win32', killProcess);
+        const press = requestWorkflowStopByStages(run, TWICE, () => true, setTimeout, 'win32', killProcess, later);
 
         expect(press).toBeUndefined();
         expect(killProcess).not.toHaveBeenCalled();
@@ -318,7 +329,7 @@ describe('a stop by stages', () => {
             const killProcess = vi.fn(() => true);
             expect(usableStopStages(stages)).toBeUndefined();
             expect(stopsByStages(stages, 'linux')).toBe(false);
-            expect(requestWorkflowStopByStages(run, stages, () => true, setTimeout, 'linux', killProcess)).toBeUndefined();
+            expect(requestWorkflowStopByStages(run, stages, () => true, setTimeout, 'linux', killProcess, later)).toBeUndefined();
             expect(killProcess.mock.calls).toEqual([[-4242, 'SIGTERM']]);
             vi.advanceTimersByTime(WORKFLOW_STOP_GRACE_PERIOD_MS);
             expect(killProcess.mock.calls.at(-1)).toEqual([-4242, 'SIGKILL']);
@@ -326,5 +337,82 @@ describe('a stop by stages', () => {
         // A bound that is no number of milliseconds is none.
         expect(usableStopStages({ signals: ['SIGINT'], killAfterMs: -1 })).toEqual({ signals: ['SIGINT'] });
         expect(usableStopStages({ signals: ['SIGINT'], killAfterMs: Number.NaN })).toEqual({ signals: ['SIGINT'] });
+    });
+});
+
+describe('presses of a stop by stages in one instant', () => {
+    it('are one press: a press within the spacing of the last is ignored, with a line, from any control', () => {
+        const { run, lines } = stagedRun();
+        const killProcess = vi.fn(() => true);
+        let now = 10_000;
+        const press = () => requestWorkflowStopByStages(run, TWICE, () => true, setTimeout, 'linux', killProcess, () => now);
+
+        expect(press()?.sent).toBe(true);
+        now += 1;
+        const second = press();
+        now += STOP_PRESS_SPACING_MS - 2;
+        const third = press();
+
+        expect(second).toMatchObject({ sent: false, ignored: true, press: 1, next: 'Stop at once' });
+        expect(third).toMatchObject({ sent: false, ignored: true, press: 1 });
+        expect(killProcess.mock.calls).toEqual([[-4242, 'SIGINT']]);
+        expect(run.stopPresses).toBe(1);
+        expect(lines.filter(line => line.includes('ignored'))).toEqual([
+            `[wf-lang] Stop pressed again within ${STOP_PRESS_SPACING_MS} ms of the last press: ignored, as the same press.`,
+            `[wf-lang] Stop pressed again within ${STOP_PRESS_SPACING_MS} ms of the last press: ignored, as the same press.`
+        ]);
+
+        // Counted from the last press that sent a signal, not from the ignored ones.
+        now = 10_000 + STOP_PRESS_SPACING_MS;
+        expect(press()).toMatchObject({ sent: true, press: 2, signal: 'SIGINT' });
+        expect(run.stopSignalsSent).toEqual(['SIGINT', 'SIGINT']);
+    });
+
+    it('leave a stop as before untouched', () => {
+        vi.useFakeTimers();
+        const { run } = stagedRun();
+        const killProcess = vi.fn(() => true);
+        requestWorkflowStop(run, () => true, setTimeout, 'linux', killProcess);
+        requestWorkflowStop(run, () => true, setTimeout, 'linux', killProcess);
+        expect(killProcess.mock.calls).toEqual([[-4242, 'SIGTERM'], [-4242, 'SIGTERM']]);
+        vi.useRealTimers();
+    });
+});
+
+describe('the end of a run a stop by stages signalled', () => {
+    const sent: NodeJS.Signals[] = ['SIGINT'];
+
+    it('is finished when it exited with 0, whatever its record', () => {
+        for (const record of ['none', 'error', 'no-error'] as const) {
+            expect(endOfASignalledRun({ code: 0, signal: null }, sent, record)).toBe('finished');
+        }
+    });
+
+    it('is finished when it ended by the signal but its record says no error: it had ended by itself', () => {
+        expect(endOfASignalledRun({ code: null, signal: 'SIGINT' }, sent, 'no-error')).toBe('finished');
+    });
+
+    it('is stopped when it ended by a signal the stop sent, with no record or a record of an error', () => {
+        expect(endOfASignalledRun({ code: null, signal: 'SIGINT' }, sent, 'error')).toBe('stopped');
+        expect(endOfASignalledRun({ code: null, signal: 'SIGINT' }, sent, 'none')).toBe('stopped');
+        expect(endOfASignalledRun({ code: null, signal: 'SIGKILL' }, ['SIGINT', 'SIGINT', 'SIGKILL'], 'none')).toBe('stopped');
+        // As a shell reports an end by SIGINT: 128 + 2.
+        expect(endOfASignalledRun({ code: 130, signal: null }, sent, 'error')).toBe('stopped');
+    });
+
+    it('is failed when it ended otherwise: a code of its own, or a signal the stop did not send', () => {
+        expect(endOfASignalledRun({ code: 1, signal: null }, sent, 'error')).toBe('failed');
+        expect(endOfASignalledRun({ code: 1, signal: null }, sent, 'none')).toBe('failed');
+        expect(endOfASignalledRun({ code: 137, signal: null }, sent, 'error')).toBe('failed');
+        expect(endOfASignalledRun({ code: null, signal: 'SIGSEGV' }, sent, 'error')).toBe('failed');
+    });
+});
+
+describe('stages that cannot be used', () => {
+    it('are said why', () => {
+        expect(stopStagesFault({ signals: ['SIGINT', 'SIGFOO' as NodeJS.Signals] })).toBe('"SIGFOO" is no signal Node knows');
+        expect(stopStagesFault({ signals: [] })).toBe('`signals` names no signal');
+        expect(stopStagesFault({ signals: 'SIGINT' } as unknown as WorkflowStopStages)).toBe('`signals` is not a list of signals');
+        expect(stopStagesFault(TWICE)).toBeUndefined();
     });
 });

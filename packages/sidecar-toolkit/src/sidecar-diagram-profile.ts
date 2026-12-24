@@ -242,14 +242,17 @@ export interface SidecarProfileInput {
      * does, with no kill timer: the run is then stopping, and the diagram's
      * Stop, the run's progress notification and a notification of its own
      * offer the next press in the product's words (`offers`; "Stop at once",
-     * then "Kill the run"). A press after the last signal kills the group,
-     * and so does `killAfterMs` after the last signal where it is given. A run
-     * so stopped is reported stopped, never failed, and, where the CLI wrote
-     * a queue trace and `cliResumeArgs` is given, offered to be resumed from
-     * where it stopped. Closing the window sends the first signal to a run no
-     * press has stopped, and does not wait for it. On Windows, where Node
-     * cannot send a console signal to a process group, a run is stopped as
-     * without it. See `WorkflowStopStages`.
+     * then "Kill the run"). A press within 500 ms of the last is the same
+     * press. A press after the last signal kills the group, and so does
+     * `killAfterMs` after the last signal where it is given. A run a press
+     * signalled is told by how it ended and by its record: finished when it
+     * exited with 0 or its record says no error, failed when it ended by a
+     * code of its own or a signal the stop did not send, and stopped
+     * otherwise, then offered to be resumed where `cliResumeArgs` is given and
+     * its queue trace can be resumed. Closing the window sends the first
+     * signal to a run no press has stopped, and does not wait for it. On
+     * Windows, where Node cannot send a console signal to a process group, a
+     * run is stopped as without it. See `WorkflowStopStages`.
      */
     runStop?: WorkflowStopStages;
     /**

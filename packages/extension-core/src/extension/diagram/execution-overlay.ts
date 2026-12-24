@@ -1,4 +1,4 @@
-import type { ExecutionNodeState, ExecutionOverlaySink } from '@dialogram/shared';
+import { RUN_STOP_EVENT_TYPE, type ExecutionNodeState, type ExecutionOverlaySink } from '@dialogram/shared';
 
 export type ExecutionOverlayListener = (sourceUri: string) => void;
 export type ExecutionOverlayEventsListener = (sourceUri: string, events: unknown[]) => void;
@@ -24,6 +24,17 @@ function isRunStartedEvent(event: unknown): boolean {
     );
 }
 
+/** The type of an event, when it has one. */
+function eventType(event: unknown): unknown {
+    return event && typeof event === 'object' ? (event as { type?: unknown }).type : undefined;
+}
+
+/** An event after which a run's stop no longer stands: the run ended, or another started. */
+function endsTheStop(event: unknown): boolean {
+    const type = eventType(event);
+    return type === 'run.started' || type === 'run.finished' || type === 'run.stream.closing';
+}
+
 /**
  * Neutral per-diagram execution-state registry (v2 seam). Consumers push
  * node states from whatever runner they own (a run driver, a profile's status
@@ -41,6 +52,14 @@ export class ExecutionOverlayRegistry implements ExecutionOverlaySink {
      * {@link EXECUTION_EVENT_REPLAY_LIMIT}.
      */
     private readonly replayBuffers = new Map<string, unknown[]>();
+    /**
+     * How the stop of each source's run stands: its last `RUN_STOP_EVENT_TYPE`
+     * event while the run is stopping, none once it has ended. Held apart from
+     * the replay window, whose cap keeps a run's oldest events: a stop comes
+     * late in a run, and its end later still. A webview that opens is given it
+     * after the window.
+     */
+    private readonly stopStates = new Map<string, unknown>();
 
     /**
      * Derives the replay-buffer key from a source URI. Injected so the buffer
@@ -74,6 +93,7 @@ export class ExecutionOverlayRegistry implements ExecutionOverlaySink {
         // reopen does not resurrect a stale run's bar.
         const key = this.bufferKeyOf(sourceUri);
         this.replayBuffers.delete(key);
+        this.stopStates.delete(key);
         if (this.states.delete(key)) {
             for (const l of this.listeners) l(sourceUri);
         }
@@ -113,7 +133,9 @@ export class ExecutionOverlayRegistry implements ExecutionOverlaySink {
      * run.started and bounded by {@link EXECUTION_EVENT_REPLAY_LIMIT}.
      */
     replayEvents(sourceUri: string): unknown[] {
-        return (this.replayBuffers.get(this.bufferKeyOf(sourceUri)) ?? []).slice();
+        const key = this.bufferKeyOf(sourceUri);
+        const stop = this.stopStates.get(key);
+        return [...(this.replayBuffers.get(key) ?? []), ...(stop !== undefined ? [stop] : [])];
     }
 
     /**
@@ -135,6 +157,18 @@ export class ExecutionOverlayRegistry implements ExecutionOverlaySink {
         const key = this.bufferKeyOf(sourceUri);
         let next = (this.replayBuffers.get(key) ?? []).slice();
         for (const event of events) {
+            // The stop's state is held apart, never in the window (see `stopStates`).
+            if (eventType(event) === RUN_STOP_EVENT_TYPE) {
+                if ((event as { state?: unknown }).state === 'stopping') {
+                    this.stopStates.set(key, event);
+                } else {
+                    this.stopStates.delete(key);
+                }
+                continue;
+            }
+            if (endsTheStop(event)) {
+                this.stopStates.delete(key);
+            }
             if (isRunStartedEvent(event)) {
                 next = [event];
             } else if (next.length < EXECUTION_EVENT_REPLAY_LIMIT) {

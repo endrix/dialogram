@@ -5,7 +5,8 @@ import { RUN_STOP_EVENT_TYPE } from '@dialogram/shared';
  * palette's header. A run driver that stops a run by stages says it among
  * the run's execution events (`RUN_STOP_EVENT_TYPE`): `stopping` once a
  * stage was sent, with what the next press does, and `ended` once the run
- * has ended. A run that starts afresh (`run.started`) is not stopping.
+ * has ended. A run that starts afresh (`run.started`), or that says it has
+ * ended (`run.finished`, `run.stream.closing`), is not stopping.
  * Without such events, which is every run stopped as before, Stop stays as
  * it is drawn.
  */
@@ -39,7 +40,7 @@ function become(next: RunStopState): void {
  * stop's own, which then needs nothing else.
  */
 export function applyRunStopEvent(event: { type?: unknown; state?: unknown; next?: unknown }): boolean {
-    if (event.type === 'run.started') {
+    if (event.type === 'run.started' || event.type === 'run.finished' || event.type === 'run.stream.closing') {
         become({ stopping: false });
         return false;
     }
