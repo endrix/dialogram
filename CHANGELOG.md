@@ -674,6 +674,22 @@ platform API version.
   a session of their own are not in the group, and are the tool's to end, at
   the kill too. A product that says nothing is stopped as before: SIGTERM,
   and SIGKILL 1.5 s later, on every press.
+- **Arguments for one run, from the product's code.** The run command of a
+  command-line tool's diagram takes, under the key `RUN_EXTRA_ARGS` of
+  `@dialogram/sidecar-toolkit`, a list of strings for that run only: what a
+  person allowed at that moment, such as a notification's "Run Again" with a
+  permission no file of the workspace may grant. They go at the end of the
+  command line, after the driver's arguments and the product's (`cliRunArgs`,
+  `cliResumeArgs`), for a fresh run and a resume alike, and the output shows
+  them. No later run inherits them: not the next run, the stepper's resume,
+  Resume of a stopped run or the chat's resume of a failed run. The key is a
+  symbol, so that nothing that reaches the command as JSON (a diagram
+  webview's command bridge, a viewer's command, the chat's tools) can carry
+  them; a field named `extraArgs` is ignored with a line in the output, and
+  so is a value that is not a list of strings. Before, a product could add
+  an argument to one run only by resuming it at step 0 with an allowance its
+  `cliResumeArgs` took once, and a run with no queue trace to resume from
+  had to be run in a terminal, where the diagram did not follow it.
 
 ### Changed
 

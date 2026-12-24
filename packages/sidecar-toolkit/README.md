@@ -88,7 +88,7 @@ by both)
 | --- | --- |
 | Assemble the profile | `createSidecarDiagramProfile(input)`, `SidecarProfileInput` |
 | Word and shape the creation of nodes | `CreateNodeStrings`, `CreateNodeBehavior`, `CreateNodeVariant` |
-| Run the diagram with the product's tool, stop it, and show its report | `CliRunRequest`, `CliRunResult`, `WorkflowStopStages`, `SidecarStatusSourceInput` |
+| Run the diagram with the product's tool, stop it, and show its report | `CliRunRequest`, `CliRunResult`, `RunWorkflowArgs`, `RUN_EXTRA_ARGS`, `WorkflowStopStages`, `SidecarStatusSourceInput` |
 | Mark which Python files hold a diagram | `PythonSourceMarkerSpec` |
 | Use it through the installed Dialogram extension | `SidecarDialogramApi`, `CREATE_NODE_FEATURES` |
 
@@ -149,6 +149,35 @@ Its limits:
   handling of it: the tool may end at once, with nothing written.
 - Processes the tool started in a session of their own are not in the run's process group: no press reaches them, the kill
   included, and they are the tool's to end.
+
+## Arguments for one run
+
+A run of the diagram takes the arguments the driver builds: the runtime's (`run <file> --out-dir <dir> --keep-intermediates`,
+`--workflow`, an `--input` per input, the agent-tool, ACP and `--elicit-socket` flags), or the product's own (`cliRunArgs`), which
+replace them, and for a resume the product's `cliResumeArgs`. A product whose code must give one run an argument its other runs do not
+get, because a person asked for it at that moment (a notification's "Run Again" with a permission for that run only), gives it to the
+run command under `RUN_EXTRA_ARGS`:
+
+```ts
+import { RUN_EXTRA_ARGS } from '@dialogram/sidecar-toolkit';
+
+await vscode.commands.executeCommand(input.commands.runWorkflow, {
+    sourceUri, workflowName,
+    [RUN_EXTRA_ARGS]: ['--allow-this-once']
+});
+```
+
+- They go at the end of the command line, after every argument of the driver's and of the product's, the `--elicit-socket` flag
+  included, for a fresh run and for a resume (`resumeFrom`) alike. With `cliRunArgs` they go after the product's arguments, which
+  still replace the runtime's flags.
+- They are for that run only. The driver reads them once and keeps them nowhere else: the next run, a rerun, the stepper's resume,
+  Resume of a stopped run and the chat's resume of a failed run go without them.
+- The key is a symbol (`Symbol.for('dialogram.runWorkflow.extraArgs')`, so a bundle with a copy of its own of the toolkit names the
+  same key), so that nothing that reaches the run command as JSON can carry them: a diagram webview's command bridge, a viewer's
+  command, a command link, the chat's tools. A field named `extraArgs` is ignored, with a line in the output that says so.
+- Anything other than a list of strings is ignored, with a line in the output that says what it was, and the run starts without it.
+  A list is taken as it is, an empty string too, since it may be a flag's value.
+- The output says them in a line of their own (`For this run only: ...`) and in the line of the command as run.
 
 ## The six packages
 
