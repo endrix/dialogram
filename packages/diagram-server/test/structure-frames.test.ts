@@ -20,12 +20,16 @@ import { GModelIndex, GNode, GPort } from '@eclipse-glsp/server';
 import { DefaultElementFilter } from '@eclipse-glsp/layout-elk';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import type { PyGraphDocument } from '../src/model/graph-gmodel-source';
-import { armPadding, frameLayoutOf, INWARD_PORT_ARG, StructureFrameRule } from '../src/model/structure-frames';
+import { armPadding, controlsHolding, frameLayoutOf, INWARD_PORT_ARG, laneX, StructureFrameRule } from '../src/model/structure-frames';
 import { WorkflowElkLayoutEngine } from '../src/server/elk-layout-engine';
 import { WorkflowLayoutConfigurator } from '../src/server/layout-configurator';
 import { collectEdgeRoutes, collectNodePositions, nodeLayoutKeyOf } from '../src/server/layout-snapshot';
 import { isArm, isControlFrame, obstaclesOf, settleStructureFrames } from '../src/server/structure-frame-geometry';
-import { absolute, boxOf, build, CASES, drawing, expectWellDrawn, index, layOut, load, nodes, openThroughStorage, type Box, type Point } from './structure-frames-helpers';
+import { absolute, boxOf, build, CASES, drawing, expectWellDrawn, headerWordsOf, index, layOut, load, nodes, openThroughStorage, pinNamesOf, takeClientBounds, type Box, type Point } from './structure-frames-helpers';
+
+/** The drawing without the ports' names, whose sizes the client measures: the nodes, the ports and the routes. */
+const shapes = (root: any): Record<string, unknown> => Object.fromEntries(Object.entries(drawing(root))
+    .filter(([id]) => index(root).get(id) instanceof GNode || index(root).get(id) instanceof GPort || !(index(root).get(id)?.parent instanceof GPort)));
 
 process.env.WORKFLOW_DIAGRAM_LIBAVOID_DIR ??= path.resolve(__dirname, '../../../vendor/libavoid');
 
@@ -62,16 +66,53 @@ describe('the frames of an if and a loop', () => {
             const elkNodes = new Map<string, any>();
             const walk = (node: any): void => { elkNodes.set(node.id, node); (node.children ?? []).forEach(walk); };
             walk(given[given.length - 1]);
-            expect(built.size, name).toBeGreaterThan(0);
+            // One with nothing inside is drawn closed: no frame.
+            expect(built.size > 0, name).toBe(controlsHolding(load(name)).size > 0);
             for (const [id, size] of built) {
                 expect(elkNodes.get(id)?.layoutOptions?.['elk.nodeSize.minimum'], `${name} ${id}`).toBe(`(${size.width},${size.height})`);
             }
         }
-        const root = build(load('empty-loop'));
-        const before = drawing(root);
-        await layOut(root);
-        for (const frame of nodes(root).filter(n => isArm(n) || isControlFrame(n))) {
-            expect(frame.size, frame.id).toEqual((before[frame.id] as Box) && { width: (before[frame.id] as Box).width, height: (before[frame.id] as Box).height });
+        // Closed, it keeps the size it is built at, as a node does.
+        for (const name of ['empty-loop', 'loop-member-outside'] as const) {
+            const root = build(load(name));
+            const loop = nodes(root).find(n => n.type === WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH)!;
+            const before = { ...loop.size };
+            await layOut(root);
+            expect(loop.size, name).toEqual(before);
+        }
+    });
+
+    it('draws an if or a loop with nothing inside closed, as a node: its condition under its name, its ports on its sides', () => {
+        for (const name of ['empty-loop', 'loop-member-outside'] as const) {
+            const root = build(load(name));
+            const loop = nodes(root).find(n => n.type === WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH)!;
+            expect(isControlFrame(loop), name).toBe(false);
+            expect(loop.layoutOptions?.['elk.padding'], name).toBeUndefined();
+            expect((loop.children ?? []).some(c => c instanceof GNode), name).toBe(false);
+            expect(headerWordsOf(loop), name).toEqual(['loop', load(name).graph.nodes.find(n => n.kind === 'loop')!.meta!['iterable']]);
+            const ports = (loop.children ?? []).filter((c): c is GPort => c instanceof GPort);
+            expect(ports.map(p => (p.args as Record<string, unknown>)[WorkflowDiagramMetadata.PORT_NAME]).sort(), name).toEqual(['item', 'iter', 'out']);
+            for (const port of ports) {
+                expect(port.cssClasses, `${name} ${port.id}`).not.toContain('workflow-group-frame-pin');
+                const east = (port.args as Record<string, unknown>)[WorkflowDiagramMetadata.PORT_DIRECTION] === 'output';
+                expect(port.position.x, `${name} ${port.id}`).toBe(east ? loop.size.width - port.size.width / 2 : -port.size.width / 2);
+            }
+        }
+    });
+
+    it('draws the first opening, a Layout Diagram after the window has measured it, and a second the same', async () => {
+        for (const name of CASES) {
+            const doc = load(name);
+            const root = build(doc);
+            await layOut(root);
+            const first = shapes(root);
+            // The window draws it and sends what it measured back.
+            takeClientBounds(root);
+            await layOut(root);
+            expectWellDrawn(doc, root);
+            expect(shapes(root), `${name}: a layout after the window's measures`).toEqual(first);
+            await layOut(root);
+            expect(shapes(root), `${name}: a second layout`).toEqual(first);
         }
     });
 
@@ -82,6 +123,10 @@ describe('the frames of an if and a loop', () => {
         const lowest = Math.max(...(frame.children ?? []).filter((c): c is GPort => c instanceof GPort).map(p => p.position.y + p.size.height));
         expect(padding.top).toBeGreaterThanOrEqual(lowest);
         expect(frameLayoutOf(nodes(root).find(isArm)! as any)!.padding).toEqual(armPadding());
+        // A loop's body has no band: its members under its padding alone.
+        const body = nodes(build(load('loop-member-inside'))).find(isArm)!;
+        expect(frameLayoutOf(body as any)!.padding).toEqual(armPadding(false));
+        expect((body.children ?? []).some((c: any) => c.type === WorkflowDiagramTypes.COMPARTMENT_HEADER)).toBe(false);
     });
 
     for (const name of CASES) {
@@ -204,6 +249,31 @@ describe('the frames of an if and a loop', () => {
         }
     });
 
+    it('puts a saved route back onto a port that moved, in a frame, without a stair', async () => {
+        // Two members side by side in a loop's body: the next one's port
+        // moves (its picture turned off, a drag), nearer than two stubs to
+        // the first, and the saved route between them is put onto it again.
+        const doc = load('loop-chain');
+        const laid = build(doc);
+        await layOut(laid);
+        const poster = nodes(laid).find(n => (n.args as Record<string, unknown> | undefined)?.['wf:graphNodeId'] === 'node:scope:2:poster')!;
+        const painter = nodes(laid).find(n => (n.args as Record<string, unknown> | undefined)?.['wf:graphNodeId'] === 'node:scope:2:poster'.replace('poster', 'painter'))!;
+        const record = new Map(collectNodePositions(laid));
+        const key = nodeLayoutKeyOf(poster)!;
+        for (const dy of [80, -40]) {
+            const moved = new Map(record).set(key, { x: record.get(key)!.x - 10, y: record.get(key)!.y + dy });
+            const opened = await openThroughStorage(doc, moved, collectEdgeRoutes(laid));
+            const near = nodes(opened.root).filter(n => n.id === poster.id || n.id === painter.id).map(boxOf);
+            expect(near[1].x - (near[0].x + near[0].width), 'nearer than two stubs').toBeLessThan(32);
+            expectWellDrawn(doc, opened.root);
+            const edge = [...index(opened.root).values()].find(e => e.id === 'edge:port:node:scope:2:painter:Out->port:node:scope:2:poster:In') as any;
+            const points = edge.routingPoints as Point[];
+            for (let k = 1; k < points.length; k++) {
+                expect(points[k].x - points[k - 1].x, `${dy}: segment ${k} of ${JSON.stringify(points)} goes back`).toBeGreaterThanOrEqual(-0.01);
+            }
+        }
+    });
+
     it('opens a node two scopes list, in the first arm alone', () => {
         const doc = load('member-in-two-loops');
         const root = build(doc);
@@ -217,17 +287,15 @@ describe('the frames of an if and a loop', () => {
     it('puts an output that only the frame\'s own members take on its left, facing in', () => {
         const port = (name: string): any => [...index(build(load(name))).values()]
             .find(e => e instanceof GPort && (e.args as Record<string, unknown> | undefined)?.[WorkflowDiagramMetadata.PORT_NAME] === 'item' && isControlFrame(e.parent));
-        // Taken by the node beside the loop: on the right, as an output is.
-        expect(port('loop-member-outside').args[INWARD_PORT_ARG]).toBeUndefined();
-        expect(port('loop-member-outside').layoutOptions['elk.port.side']).toBe('EAST');
-        // Taken by its body alone: on the left border, its edge leaving to the right, its name outside.
+        // Taken by its body alone: on the left border, its edge leaving to the right, its name inside over its wire.
         for (const name of ['loop-member-inside', 'loop-in-loop', 'branch-in-loop', 'loop-two-members']) {
             const inward = port(name);
             expect(inward.args[INWARD_PORT_ARG], name).toBe(true);
             expect(inward.layoutOptions['elk.port.side'], name).toBe('WEST');
             expect(inward.args[WorkflowDiagramMetadata.PORT_SIDE], name).toBe('EAST');
             expect(inward.position.x, name).toBe(-inward.size.width / 2);
-            expect(inward.children[0].position.x + inward.children[0].size.width, name).toBeLessThan(0);
+            expect(inward.children[0].position.x, name).toBeGreaterThanOrEqual(inward.size.width);
+            expect(inward.children[0].position.y + inward.children[0].size.height, name).toBeLessThanOrEqual(inward.size.height / 2);
         }
     });
 
@@ -241,13 +309,21 @@ describe('the frames of an if and a loop', () => {
         expect(frameLayoutOf(item.parent)!.padding.left).toBe(StructureFrameRule.PAD_PX);
     });
 
-    it('routes round an inward port\'s name after a layout', async () => {
-        const root = build(load('loop-member-inside'));
-        await layOut(root);
-        const port = [...index(root).values()].find(e => e instanceof GPort && (e.args as Record<string, unknown> | undefined)?.[INWARD_PORT_ARG] === true) as any;
-        const name = boxOf(port.children[0]);
-        expect(obstaclesOf(root).some(o => Math.abs(o.x - name.x) < 0.01 && Math.abs(o.y - name.y) < 0.01
-            && Math.abs(o.width - name.width) < 0.01 && Math.abs(o.height - name.height) < 0.01)).toBe(true);
+    it('routes round the pins\' names after a layout, and runs an inward port\'s lane right of them', async () => {
+        for (const name of ['loop-member-inside', 'loop-in-loop', 'branch', 'branch-in-loop', 'loop-two-members'] as const) {
+            const root = build(load(name));
+            await layOut(root);
+            const obstacles = obstaclesOf(root);
+            for (const frame of nodes(root).filter(isControlFrame)) {
+                for (const { port, box } of pinNamesOf(frame)) {
+                    expect(obstacles.some(o => o.x <= box.x + 0.01 && o.y <= box.y + 0.01
+                        && o.x + o.width >= box.x + box.width - 0.01 && o.y + o.height >= box.y + box.height - 0.01), `${name} ${port.id}`).toBe(true);
+                    if ((port.args as Record<string, unknown>)[INWARD_PORT_ARG] === true) {
+                        expect(boxOf(frame).x + laneX(0, frameLayoutOf(frame as any)!.padding), `${name} ${port.id}`).toBeGreaterThan(box.x + box.width);
+                    }
+                }
+            }
+        }
     });
 
     it('keeps an arm then over else, and both as wide', async () => {

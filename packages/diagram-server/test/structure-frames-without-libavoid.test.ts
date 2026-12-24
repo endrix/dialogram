@@ -7,7 +7,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { GEdge } from '@eclipse-glsp/server';
-import { INWARD_PORT_ARG, laneX } from '../src/model/structure-frames';
+import { frameLayoutOf, INWARD_PORT_ARG, laneX } from '../src/model/structure-frames';
 import { collectEdgeRoutes, collectNodePositions } from '../src/server/layout-snapshot';
 import { boxOf, build, CASES, drawing, expectWellDrawn, index, inside, layOut, load, reopen } from './structure-frames-helpers';
 
@@ -56,8 +56,8 @@ describe('the frames of an if and a loop without libavoid', () => {
                 for (let k = 1; k < points.length; k++) {
                     expect(points[k - 1].x === points[k].x || points[k - 1].y === points[k].y, `${name} ${edge.id} square`).toBe(true);
                 }
-                // Down its frame's lane, clear of the arms.
-                const lane = boxOf(port.parent).x + laneX(0);
+                // Down its frame's lane, clear of the arms and right of the names.
+                const lane = boxOf(port.parent).x + laneX(0, frameLayoutOf(port.parent)!.padding);
                 expect(points.some((point, k) => k > 0 && point.x === lane && points[k - 1].x === lane), `${name} ${edge.id} down the lane`).toBe(true);
             }
         }

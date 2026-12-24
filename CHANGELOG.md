@@ -998,42 +998,45 @@ platform API version.
 
 ### Fixed
 
-- **The frames of an `if` and a loop are laid out round what they hold.**
-  A member listed after its `if` or loop was left outside the frame, where
-  the frame was then drawn over it; the members now go in their arm
-  whatever the order, and a node two scopes list goes in the first arm
-  only (the diagram did not open: a duplicate id). ELK was told no size
-  for a frame and laid an empty one out as a 40 by 58 box, which a saved
-  layout then drew at 260 by 160 over the next node; it is now told the
-  size the frame is drawn at (`elk.nodeSize.minimum`, `elk.padding`). A
-  frame is its header band (the name, and the condition or what the loop
-  runs over on a second line), its ports in rows under the band, the arms'
-  ports in the rows under its own instead of over them, and under all of
-  them its arms, `then` over `else`, each with its scope's name in a band
-  of its own and its members under it. An output of the frame that only
-  nodes inside it take (a loop's `item` that its body takes) faces inward,
-  as a hierarchical port does: it sits on the frame's left border under
-  the other rows, its name outside the border, and its edges run inside
-  the frame, down a lane between the border and the arms, into the arms;
-  an output that a node outside the frame takes stays on the right. After
-  a layout, each frame is sized from where its members are, innermost
-  first (`settleStructureFrames`), its ports stay on their rows and their
-  names where the frame was built with them, and an edge with an end in a
-  frame or on its ports is routed again round the nodes and the frames'
-  bands onto those ports (ELK routes them to where it moves a frame's
-  ports). When a saved layout is opened again, rebuilt for a changed view
-  option, or refreshed by a run, the frames are sized the same way from
-  the saved places, and the saved routes are put back onto their ports as
-  any saved route is; the drawing is the one the layout made. A node
+- **The frames of an `if` and a loop are laid out round what they hold,
+  and drawn as a container is.** A member listed after its `if` or loop
+  was left outside the frame, where the frame was then drawn over it; the
+  members now go in their arm whatever the order, and a node two scopes
+  list goes in the first arm only (the diagram did not open: a duplicate
+  id). ELK was told no size for a frame and laid an empty one out as a 40
+  by 58 box, which a saved layout then drew at 260 by 160 over the next
+  node; it is now told the size the frame is drawn at
+  (`elk.nodeSize.minimum`, `elk.padding`), and none of the room of the
+  names drawn inside it, so that a layout after the client has measured
+  the names is the layout made before. A frame is drawn with the
+  container's own classes and rules (`workflow-node-group`, `group-body`,
+  `group-header`, `group-frame`, `group-label`): a tinted body, a 24 pixel
+  band with the title on one line as written (`loop: xs`, `if: x > 0`),
+  a border over both. Its ports are the container's pins (an 8 pixel dot
+  on the border, inputs on the left and outputs on the right), each with
+  its name inside the frame over its wire; under them its arms, `then`
+  over `else`, each a titled container of its own; a loop's body is the
+  loop's frame, its members alone. An output of the frame that only nodes
+  inside it take (a loop's `item` that its body takes) faces inward: it
+  sits on the left border under the other pins, its name inside, and its
+  edges run down a lane right of the names into the arms. An edge that
+  crosses a frame's or an arm's border has the container's dot there. An
+  `if` or a loop that holds no node is drawn closed, as a node, with its
+  condition or what it runs over under its name. After a layout, each
+  frame is sized from where its members are, innermost first
+  (`settleStructureFrames`), and an edge with an end in a frame or on its
+  pins is routed again round the nodes and the bands onto those pins. When
+  a saved layout is opened again, rebuilt for a changed view option, or
+  refreshed by a run, the frames are sized the same way from the saved
+  places, and the saved routes are put back onto their pins as any saved
+  route is, without the stair such a route took when two pins were nearer
+  than its two stubs; the drawing is the one the layout made. A node
   dragged inside its arm keeps the place it was dragged to, and its
   arm-mates theirs; a node dragged into an arm's band or padding, or out
   of the arm on the left or the top, is put at the arm's edge alone, and
-  no other node moves. The arms of an `if` have a view (they were drawn as
-  `missing "node:structure:then" view`), and a frame's own line (`foreach
-  xs`) is drawn only on a frame without a header band, from its left edge.
-  A layout saved before this draws its frames grown round their members at
-  their saved places, which can lie over a neighbour; Layout Diagram lays
-  it out again.
+  no other node moves. A layout saved before this draws its frames grown
+  round their members at their saved places, which can lie over a
+  neighbour; Layout Diagram lays it out again.
 
 - **A saved route whose port moved is drawn square again.** A layout
   record keeps each edge's points; when a port then sat elsewhere (a port

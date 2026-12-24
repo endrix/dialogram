@@ -794,7 +794,10 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
 
         // Node labels are not required for Workflow layout (sizes are server-provided), but
         // forwarding them is harmless and can help with debugging.
-        elkNode.labels = this.findChildren(node, GLabel).map(child => (this as any).transformToElk(child));
+        // Not a frame's of an `if` or a loop: its title is in its band, which
+        // its padding keeps, and ELK would place the title's words, as they
+        // were last measured, where the band does not draw them.
+        elkNode.labels = isStructureFrame(node) ? [] : this.findChildren(node, GLabel).map(child => (this as any).transformToElk(child));
 
         (this as any).transformShape(elkNode, node);
         (this as any).idToElkElement.set(node.id, elkNode);
@@ -809,6 +812,14 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
      */
     protected override transformPort(port: GPort): ElkPort {
         const elkPort = super.transformPort(port) as unknown as ElkPort;
+        // A pin of an `if`'s or a loop's frame has its name inside the frame,
+        // where the diagram puts it: told of it, ELK keeps room for it outside
+        // the frame, as wide as the name was last measured, and a layout after
+        // the client's measures is not the layout before them.
+        if (isStructureFrame(port.parent)) {
+            delete (elkPort as any).labels;
+            return elkPort;
+        }
         if (port.children) {
             const labels = this.findChildren(port, GLabel).map(child => (this as any).transformToElk(child));
             if (labels.length > 0) {
@@ -1050,11 +1061,9 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
      * Nodes that should have their size computed by ELK based on children.
      */
     private isAutoSizedContainer(node: GNode): boolean {
-        return node.type === WorkflowDiagramTypes.NODE_STRUCTURE_IF
-            || node.type === WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH
-            || node.type === WorkflowDiagramTypes.NODE_STRUCTURE_THEN
-            || node.type === WorkflowDiagramTypes.NODE_STRUCTURE_ELSE
-            || node.type === WorkflowDiagramTypes.NODE_GROUP;
+        // (An `if` or a loop drawn closed is a node: structure-frames.ts.)
+        const frame: boolean = isStructureFrame(node);
+        return frame || node.type === WorkflowDiagramTypes.NODE_GROUP;
     }
 
     /**

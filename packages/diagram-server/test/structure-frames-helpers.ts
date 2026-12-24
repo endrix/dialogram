@@ -8,11 +8,12 @@ import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { expect } from 'vitest';
 import ELK from 'elkjs/lib/elk.bundled.js';
-import { GEdge, GModelIndex, GNode, GPort } from '@eclipse-glsp/server';
+import { GEdge, GLabel, GModelIndex, GNode, GPort } from '@eclipse-glsp/server';
 import { DefaultElementFilter } from '@eclipse-glsp/layout-elk';
-import { headerHeight, headerTextWidth, portAnchor, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { headerTextWidth, portAnchor, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { GraphGModelSource, type PyGraphDocument } from '../src/model/graph-gmodel-source';
-import { frameLayoutOf, INWARD_PORT_ARG, StructureFrameRule } from '../src/model/structure-frames';
+import { controlFrameTitle, controlsHolding, frameLayoutOf, INWARD_PORT_ARG, StructureFrameRule } from '../src/model/structure-frames';
+import { placePortLabels } from '../src/server/port-labels';
 import { WorkflowElkLayoutEngine } from '../src/server/elk-layout-engine';
 import { WorkflowLayoutConfigurator } from '../src/server/layout-configurator';
 import { convertToGModelRoot } from '../src/server/gmodel-convert';
@@ -23,7 +24,7 @@ export type Point = { x: number; y: number };
 export type Box = { x: number; y: number; width: number; height: number };
 
 const FIXTURES = path.resolve(__dirname, 'fixtures/structure-frames');
-export const CASES = ['loop-member-outside', 'loop-member-inside', 'branch', 'loop-in-loop', 'branch-in-loop', 'empty-loop', 'loop-two-members'] as const;
+export const CASES = ['loop-member-outside', 'loop-member-inside', 'branch', 'loop-in-loop', 'branch-in-loop', 'empty-loop', 'loop-two-members', 'loop-chain'] as const;
 export const load = (name: string): PyGraphDocument => JSON.parse(readFileSync(path.join(FIXTURES, `${name}.json`), 'utf8'));
 
 export function index(element: any, map = new Map<string, any>()): Map<string, any> {
@@ -57,6 +58,24 @@ export async function layOut(root: any): Promise<void> {
     const modelState: any = { root, index: { get: (id: string) => ids.get(id), find: (id: string) => ids.get(id), findByClass: (id: string) => ids.get(id) } };
     const engine = new WorkflowElkLayoutEngine(() => new (ELK as any)({ algorithms: ['layered'] }), new DefaultElementFilter(), new WorkflowLayoutConfigurator(), modelState);
     await runBoundaryFlowLayout(root, engine);
+}
+
+/**
+ * What the window sends back once it has drawn `root`, applied as the server
+ * applies it (`WorkflowComputedBoundsActionHandler.applyBounds`): each port's
+ * name at the size the client measured it, put back beside its port as every
+ * submit puts it. The client's text is not the server's estimate: here each
+ * name is measured narrower and shorter than estimated, as a browser's font
+ * measures a short word.
+ */
+export function takeClientBounds(root: any): void {
+    for (const element of index(root).values()) {
+        if (element instanceof GLabel && element.type === WorkflowDiagramTypes.LABEL_PORT) {
+            const size = (element as any).size ?? { width: 0, height: 0 };
+            (element as any).size = { width: Math.max(1, Math.ceil(size.width * 0.8 + 3)), height: 15 };
+        }
+    }
+    placePortLabels(root);
 }
 
 /**
@@ -131,16 +150,22 @@ export const ancestorsOf = (element: any): Set<any> => {
     return out;
 };
 
-/** The lines of a control frame's header: its name, and its condition or what it runs over. */
-export function headerLinesOf(frame: GNode): number {
+/** The words of a control frame's header: its name, and its condition or what it runs over. */
+export function headerWordsOf(frame: GNode): string[] {
     const header = (frame.children ?? []).find((c: any) => c.type === WorkflowDiagramTypes.COMPARTMENT_HEADER) as any;
-    return (header?.children ?? []).filter((c: any) => typeof c.text === 'string' && c.text.trim() !== '').length;
+    return (header?.children ?? []).filter((c: any) => typeof c.text === 'string' && c.text.trim() !== '').map((c: any) => c.text as string);
 }
 
-/** A frame's header band alone: what no edge crosses. */
+/** A frame's band alone, its title in it: what no edge crosses. An untitled arm (a loop's body) has none. */
 export function headerBandOf(frame: GNode): Box {
     const box = boxOf(frame);
-    return { ...box, height: isControlFrame(frame) ? headerHeight(headerLinesOf(frame)) : StructureFrameRule.ARM_HEADER_PX };
+    return { ...box, height: isControlFrame(frame) ? StructureFrameRule.HEADER_PX : frameLayoutOf(frame as any)!.padding.top - StructureFrameRule.ARM_PAD_PX };
+}
+
+/** The names of a control frame's pins, each inside the frame over its wire. */
+export function pinNamesOf(frame: GNode): Array<{ port: GPort; box: Box }> {
+    return (frame.children ?? []).filter((c): c is GPort => c instanceof GPort)
+        .flatMap(port => (port.children ?? []).filter((c: any) => c instanceof GLabel).map(label => ({ port, box: boxOf(label) })));
 }
 
 /** Whether the square segment from `a` to `b` passes through the inside of `box`. */
@@ -154,11 +179,11 @@ export function crosses(a: Point, b: Point, box: Box): boolean {
 const isInward = (port: any): boolean => port?.args?.[INWARD_PORT_ARG] === true;
 const isBranchPort = (port: any): boolean => typeof port?.args?.[WorkflowDiagramMetadata.STRUCTURE_BRANCH] === 'string';
 
-/** A frame's band: a control frame's header and its ports' rows; an arm's header. */
+/** A frame's band: a control frame's title and its ports' rows; an arm's title (none for a loop's body). */
 export function bandOf(frame: GNode): Box {
     const box = boxOf(frame);
     const layout = frameLayoutOf(frame as any)!;
-    const height = isControlFrame(frame) ? layout.padding.top : StructureFrameRule.ARM_HEADER_PX;
+    const height = isControlFrame(frame) ? layout.padding.top : layout.padding.top - StructureFrameRule.ARM_PAD_PX;
     return { ...box, height };
 }
 
@@ -166,9 +191,20 @@ export function bandOf(frame: GNode): Box {
 export function expectWellDrawn(doc: PyGraphDocument, root: any): void {
     const all = nodes(root);
     const ids = index(root);
-    // Every member is in its arm, every arm in its frame.
+    const holding = controlsHolding(doc);
+    const byGraphId = (id: string): GNode | undefined => all.find(n => (n.args as Record<string, unknown> | undefined)?.['wf:graphNodeId'] === id);
+    // Every member is in its arm, every arm in its frame; an `if` or a loop
+    // that holds nothing is drawn closed, a node with no arm and no frame.
     for (const scope of doc.graph.subgraphs ?? []) {
         if (!scope.controlNodeId) {
+            continue;
+        }
+        if (!holding.has(scope.controlNodeId)) {
+            const closed = byGraphId(scope.controlNodeId);
+            expect(closed, `${scope.controlNodeId} drawn`).toBeDefined();
+            expect(isControlFrame(closed), `${scope.controlNodeId} closed, not a frame`).toBe(false);
+            expect((closed!.children ?? []).some(c => c instanceof GNode), `${scope.controlNodeId} holds no arm`).toBe(false);
+            expect(ids.get(`scope:${scope.id}`), `${scope.id} not drawn`).toBeUndefined();
             continue;
         }
         const arm = ids.get(`scope:${scope.id}`);
@@ -203,23 +239,22 @@ export function expectWellDrawn(doc: PyGraphDocument, root: any): void {
     for (const frame of all.filter(isControlFrame)) {
         const box = boxOf(frame);
         const layout = frameLayoutOf(frame as any)!;
-        // Its header's lines fit in it.
-        const header = (frame.children ?? []).find((c: any) => c.type === WorkflowDiagramTypes.COMPARTMENT_HEADER) as any;
-        for (const label of header?.children ?? []) {
-            expect(headerTextWidth(label.text) + WorkflowDiagramConstants.HEADER_LABEL_EXTRA_WIDTH_PX, `${frame.id} header ${label.text}`)
-                .toBeLessThanOrEqual(box.width);
-        }
-        // Its header says its name and, on a second line, its condition or
-        // what it runs over.
-        const lines = headerLinesOf(frame);
-        expect(lines, `${frame.id} header lines`).toBe(2);
-        // Its ports on its border, in the rows between its header and its arms.
+        // Its title, its name and its condition or what it runs over, on one
+        // line in its band, fits in it.
+        const words = headerWordsOf(frame);
+        expect(words, `${frame.id} header words`).toHaveLength(2);
+        const title = controlFrameTitle(words[0], words[1]);
+        expect(headerTextWidth(title) + WorkflowDiagramConstants.HEADER_LABEL_EXTRA_WIDTH_PX, `${frame.id} title ${title}`)
+            .toBeLessThanOrEqual(box.width);
+        // Its ports pins on its border, in the rows between its band and its
+        // arms, a container's pin's class on each.
         const ports = (frame.children ?? []).filter((c): c is GPort => c instanceof GPort);
         for (const port of ports) {
             const east = (port as any).layoutOptions?.['elk.port.side'] === 'EAST';
             expect(port.position.x, `${port.id} on its side`).toBe(east ? box.width - port.size.width / 2 : -port.size.width / 2);
-            expect(port.position.y, `${port.id} under the header's last line`).toBeGreaterThanOrEqual(headerHeight(lines));
+            expect(port.position.y, `${port.id} under the band`).toBeGreaterThanOrEqual(StructureFrameRule.HEADER_PX);
             expect(port.position.y + port.size.height, `${port.id} over the arms`).toBeLessThanOrEqual(layout.padding.top);
+            expect((port as any).cssClasses, `${port.id} a pin`).toContain('workflow-group-frame-pin');
         }
         // On each side, the node's own ports first, then the arms' ports, then
         // (on the left) the inward ones: no two in one row.
@@ -234,14 +269,25 @@ export function expectWellDrawn(doc: PyGraphDocument, root: any): void {
             }
             expect(new Set(side.map(p => p.position.y)).size, `${frame.id} one port a row`).toBe(side.length);
         }
-        // An inward port's name outside the frame, on its left, over nothing.
-        for (const port of ports.filter(isInward)) {
-            const label = (port.children ?? [])[0];
-            const at = boxOf(label);
-            expect(at.x + at.width, `${port.id}'s name outside its frame`).toBeLessThanOrEqual(box.x + 0.01);
+        // Each pin's name inside the frame, under its band, over its wire,
+        // past its dot on the inside (an inward port's on the left), and over
+        // no node and no other name.
+        const names = pinNamesOf(frame);
+        for (const { port, box: at } of names) {
+            const wire = absolute(port).y + port.size.height / 2;
+            const left = (port as any).layoutOptions?.['elk.port.side'] !== 'EAST';
+            expect(inside(at, box), `${port.id}'s name inside its frame`).toBe(true);
+            expect(at.y, `${port.id}'s name under the band`).toBeGreaterThanOrEqual(box.y + StructureFrameRule.HEADER_PX - 0.01);
+            expect(at.y + at.height, `${port.id}'s name over its wire`).toBeLessThanOrEqual(wire + 0.01);
+            expect(left ? at.x >= absolute(port).x + port.size.width : at.x + at.width <= absolute(port).x, `${port.id}'s name past its dot`).toBe(true);
             for (const other of all) {
-                if (!ancestorsOf(frame).has(other)) {
+                if (!ancestorsOf(port).has(other)) {
                     expect(overlap(at, boxOf(other)), `${port.id}'s name over ${other.id}`).toBe(false);
+                }
+            }
+            for (const name of names) {
+                if (name.port !== port) {
+                    expect(overlap(at, name.box), `${port.id}'s name over ${name.port.id}'s`).toBe(false);
                 }
             }
         }
@@ -269,13 +315,21 @@ export function expectWellDrawn(doc: PyGraphDocument, root: any): void {
                 || (Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - c.x) < 0.5 && (b.y - a.y) * (c.y - b.y) < 0);
             expect(back, `${edge.id} turns back at point ${k - 1}`).toBe(false);
         }
+        // Through no pin's name.
+        for (const frame of all.filter(isControlFrame)) {
+            for (const { port, box } of pinNamesOf(frame)) {
+                for (let k = 1; k < points.length; k++) {
+                    expect(crosses(points[k - 1], points[k], box), `${edge.id} segment ${k} through ${port.id}'s name`).toBe(false);
+                }
+            }
+        }
         // Through no node and no header band.
         const ends = new Set([ids.get(edge.sourceId)?.parent, ids.get(edge.targetId)?.parent]);
         for (const node of all) {
             const leaf = !(node.children ?? []).some((c: any) => c instanceof GNode);
             const boxes = [
                 ...(leaf && !ends.has(node) && !isArm(node) && !isControlFrame(node) ? [boxOf(node)] : []),
-                ...(isArm(node) || isControlFrame(node) ? [headerBandOf(node)] : [])
+                ...((isArm(node) || isControlFrame(node)) && headerBandOf(node).height > 0 ? [headerBandOf(node)] : [])
             ];
             for (const box of boxes) {
                 for (let k = 1; k < points.length; k++) {

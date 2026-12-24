@@ -55,7 +55,7 @@ import { LoadProgressReporter, counted, isBackgroundLoad } from './load-progress
 import { convertToGModelRoot } from './gmodel-convert';
 import { applyPersistedEdgeRoutes } from '../routing/persisted-edge-routes';
 import { relativeToParent, restoreGroupGeometry } from './group-geometry';
-import { settleStructureFrames } from './structure-frame-geometry';
+import { settleStructureFrames, unstairFrameRoutes } from './structure-frame-geometry';
 import { withBoundaryBusPositions } from './boundary-bus-positions';
 import { withOpenNodePositions } from '../model/open-nodes';
 import { PERF_ENABLED, perfNow, GraphLoadPerf, nextBuildCount } from './graph-load-perf';
@@ -1071,15 +1071,21 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // A reopened layout skips the layout run, and a group's size and the
         // ports on its frame come from that run alone: recover them from the
         // saved positions and routes before the routes are snapped to ports.
+        let framed = false;
         if (hasPersistedLayout) {
             restoreGroupGeometry(gmodelRoot as any, edgeRoutes);
             // And the frames of an `if` or a loop, from their members' places,
             // as the layout that saved them left them; a member dragged
             // inside its arm keeps the place it was dragged to.
-            settleStructureFrames(gmodelRoot as any, false);
+            framed = settleStructureFrames(gmodelRoot as any, false);
         }
         if (hasPersistedLayout && edgeRoutes && edgeRoutes.size > 0) {
             const unrouted = applyPersistedEdgeRoutes(gmodelRoot, edgeRoutes);
+            // In a frame, members stand nearer than two stubs: a route put
+            // onto a port that moved goes straight across, not by a stair.
+            if (framed) {
+                unstairFrameRoutes(gmodelRoot as any);
+            }
             // A bus edge the saved routes do not cover would be drawn straight,
             // port to port: a layout saved before buses has routes for the
             // members only, and a toggle draws other edges than were saved.

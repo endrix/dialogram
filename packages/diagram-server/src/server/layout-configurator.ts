@@ -12,6 +12,7 @@ import { AbstractLayoutConfigurator, LayoutOptions } from '@eclipse-glsp/layout-
 import { injectable } from 'inversify';
 import { WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, normalizePortSide, verticalPortSide } from '@dialogram/shared';
 import { groupLayoutOptions } from '../model/group-edges';
+import { isStructureFrame } from './structure-frame-geometry';
 
 /** The margin a boundary node was placed in by its producer, when it was not left to its direction. */
 function boundaryMargin(node: GNode): 'WEST' | 'EAST' | undefined {
@@ -271,7 +272,9 @@ export class WorkflowLayoutConfigurator extends AbstractLayoutConfigurator {
     protected override nodeOptions(node: GNode): LayoutOptions | undefined {
         const nodeType = node.type;
 
-        if (nodeType === WorkflowDiagramTypes.NODE_STRUCTURE_IF) {
+        // An `if` or a loop with nothing in it is drawn closed, as a node
+        // is, and laid out as one (structure-frames.ts).
+        if (nodeType === WorkflowDiagramTypes.NODE_STRUCTURE_IF && isStructureFrame(node)) {
             // Compound container: hierarchical layout for branch containers
             return {
                 'elk.algorithm': 'layered',
@@ -292,9 +295,9 @@ export class WorkflowLayoutConfigurator extends AbstractLayoutConfigurator {
             return groupLayoutOptions();
         }
 
-        if (nodeType === WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH
+        if ((nodeType === WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH
             || nodeType === WorkflowDiagramTypes.NODE_STRUCTURE_THEN
-            || nodeType === WorkflowDiagramTypes.NODE_STRUCTURE_ELSE) {
+            || nodeType === WorkflowDiagramTypes.NODE_STRUCTURE_ELSE) && isStructureFrame(node)) {
             // Compound container: hierarchical layout for children. An arm of
             // an `if` is one as a loop's body is; its frame gives the padding
             // and the minimum it is drawn with (structure-frames.ts).

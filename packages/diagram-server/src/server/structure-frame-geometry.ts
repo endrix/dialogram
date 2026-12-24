@@ -203,7 +203,11 @@ function onControlFrame(element: GModelElement | undefined): boolean {
     return element instanceof GPort && isControlFrame(element.parent);
 }
 
-/** The boxes a route through the diagram keeps clear of: every node with no node inside, and the bands of the frames. */
+/**
+ * The boxes a route through the diagram keeps clear of: every node with no
+ * node inside, and the bands of the frames, which hold their titles and the
+ * rows of their ports with the ports' names.
+ */
 export function obstaclesOf(root: GModelElement): RouterObstacle[] {
     const out: RouterObstacle[] = [];
     const visit = (element: GModelElement): void => {
@@ -215,16 +219,6 @@ export function obstaclesOf(root: GModelElement): RouterObstacle[] {
                 out.push({ id: `${element.id}::band`, x: at.x, y: at.y, width: element.size.width, height: layout.padding.top - StructureFrameRule.ARM_PAD_PX / 2 });
             } else if (!(element.children ?? []).some(child => child instanceof GNode)) {
                 out.push({ id: String(element.id), x: at.x, y: at.y, width: element.size.width, height: element.size.height });
-            }
-        }
-        // An inward port's name, outside its frame.
-        if (inwardFrameOf(element)) {
-            for (const label of element.children ?? []) {
-                const box = label as any;
-                if (box.size?.width > 0) {
-                    const port = absolute(element);
-                    out.push({ id: `${box.id}::name`, x: port.x + (box.position?.x ?? 0), y: port.y + (box.position?.y ?? 0), width: box.size.width, height: box.size.height });
-                }
             }
         }
         for (const child of element.children ?? []) {
@@ -303,10 +297,10 @@ export async function settleStructureFramesAfterLayout(root: GModelRoot): Promis
         // frame's lane (`laneRoute`).
         const frame = inwardFrameOf(index.find(edge.sourceId));
         if (route && route.length >= 2 && (!frame || route.every(point => withinFrame(frame, point)))) {
-            // In a lane narrower than two stubs, libavoid's stubs fold back on
+            // Where two ends are nearer than two stubs (a lane, a frame's pin
+            // beside the node before it), libavoid's stubs fold back on
             // themselves: a point between two on one line is left out.
-            const points = route.map(p => ({ x: p.x, y: p.y }));
-            (edge as any).routingPoints = frame ? straightened(points) : points;
+            (edge as any).routingPoints = straightened(route.map(p => ({ x: p.x, y: p.y })));
             continue;
         }
         if (frame) {
@@ -323,6 +317,8 @@ export async function settleStructureFramesAfterLayout(root: GModelRoot): Promis
             (edge as any).routingPoints = routeOntoPorts(index, edge, [points[0], points[points.length - 1]], [true, true]);
         }
     }
+    // As an opening puts them back (source-model-storage.ts): the same routes.
+    unstairFrameRoutes(root);
 }
 
 /** The frame whose inward port `element` is, if it is one. */
@@ -353,8 +349,55 @@ function laneRoute(index: GModelIndex, edge: GEdge, frame: GNode): Point[] | und
     const inwardPorts = (frame.children ?? [])
         .filter((child): child is GPort => child instanceof GPort && inwardFrameOf(child) === frame)
         .sort((a, b) => (a.position?.y ?? 0) - (b.position?.y ?? 0));
-    const x = absolute(frame).x + laneX(Math.max(0, inwardPorts.findIndex(port => port.id === edge.sourceId)));
+    const x = absolute(frame).x + laneX(Math.max(0, inwardPorts.findIndex(port => port.id === edge.sourceId)), frameLayoutOf(frame as any)!.padding);
     return straightened([{ x: source.x, y: source.y }, { x, y: source.y }, { x, y: target.y }, { x: target.x, y: target.y }]);
+}
+
+/**
+ * The routes of the edges with an end in a frame of an `if` or a loop, or on
+ * a frame's port, without a stair: a saved route put onto a port that moved
+ * since (`routeOntoPorts`) goes out of one port and into the other by a stub
+ * each, and where the two ports are nearer than two stubs (members side by
+ * side in an arm) the stubs cross, and the route steps back between two
+ * vertical runs. Such a step, between two runs the same way and with the
+ * route going on the way it came, is one vertical run halfway instead.
+ */
+export function unstairFrameRoutes(root: GModelRoot): void {
+    const index = new GModelIndex();
+    index.indexRoot(root);
+    const visit = (element: GModelElement): void => {
+        if (element instanceof GEdge && [element.sourceId, element.targetId].some(id => inFrame(index.find(id)))) {
+            const points = (element as any).routingPoints as Point[] | undefined;
+            if (Array.isArray(points) && points.length >= 6) {
+                (element as any).routingPoints = unstaired(points);
+            }
+        }
+        for (const child of element.children ?? []) {
+            visit(child);
+        }
+    };
+    visit(root);
+}
+
+/** `points` with each stair (`unstairFrameRoutes`) made one vertical run halfway. */
+function unstaired(points: Point[]): Point[] {
+    const e = 1e-6;
+    const horizontal = (a: Point, b: Point): boolean => Math.abs(a.y - b.y) < e && Math.abs(a.x - b.x) >= e;
+    const vertical = (a: Point, b: Point): boolean => Math.abs(a.x - b.x) < e && Math.abs(a.y - b.y) >= e;
+    const out = [...points];
+    for (let i = 0; i + 5 < out.length; i++) {
+        const [p0, p1, p2, p3, p4, p5] = out.slice(i, i + 6);
+        const way = Math.sign(p1.x - p0.x);
+        if (horizontal(p0, p1) && vertical(p1, p2) && horizontal(p2, p3) && vertical(p3, p4) && horizontal(p4, p5)
+            && Math.sign(p3.x - p2.x) === -way && Math.sign(p5.x - p4.x) === way
+            && Math.sign(p2.y - p1.y) === Math.sign(p4.y - p3.y)) {
+            const x = (p1.x + p3.x) / 2;
+            if ((x - p0.x) * way > 0 && (p5.x - x) * way > 0) {
+                out.splice(i + 1, 4, { x, y: p0.y }, { x, y: p5.y });
+            }
+        }
+    }
+    return out;
 }
 
 /** `points` without a point that repeats the one before it, or lies on the line through its neighbours. */

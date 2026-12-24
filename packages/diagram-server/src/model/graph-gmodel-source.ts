@@ -15,7 +15,7 @@ import { compressAutomaton, type OpenRuns } from './automaton-compress';
 import { listColumns, listRowOf, type ListColumns, type ListMember } from './list-rows';
 import { picturePlanOf, pictureRoomOf, typedForPicture, type PictureOptions } from './node-pictures';
 import { NodePictureRule, pictureNameColumnAtMost, takesPictureRoom } from '@dialogram/shared';
-import { armMinimum, armPadding, controlFrameGeometry, elkMinimum, elkPadding, frameLayoutOf, INWARD_PORT_ARG, inwardFramePorts, StructureFrameRule } from './structure-frames';
+import { armMinimum, armPadding, controlFrameGeometry, controlFrameTitle, controlsHolding, elkMinimum, elkPadding, frameLayoutOf, FRAME_PIN_LABEL_CLASS, framePinLabelBox, INWARD_PORT_ARG, inwardFramePorts, pinNameRoom, StructureFrameRule } from './structure-frames';
 
 /** What an openable node's header toggle takes from its start: its ring and a gap. */
 const OPEN_TOGGLE_ROOM_PX = 20;
@@ -454,6 +454,8 @@ export class GraphGModelSource {
         }
         /** The ports of an `if` or a loop that face inward (structure-frames.ts). */
         const inwardPorts = inwardFramePorts(doc);
+        /** The `if` and loop nodes with something inside: the others are drawn closed, as nodes (structure-frames.ts). */
+        const holding = controlsHolding(doc);
         // The columns each list's rows share, from all its members.
         const listColumnsOf = new Map<string, ListColumns>();
         const rowColumn = estimateTextSize('x', WorkflowDiagramConstants.LIST_ROW_FONT_SIZE_PX).width;
@@ -573,12 +575,17 @@ export class GraphGModelSource {
             const portW = WorkflowDiagramConstants.PORT_WIDTH_PX;
             const portH = WorkflowDiagramConstants.PORT_HEIGHT_PX;
             const portRowH = portH + WorkflowDiagramConstants.PORT_ROW_VERTICAL_GAP_PX;
-            const defaultWidth = node.kind === 'if' || node.kind === 'loop' ? StructureFrameRule.MIN_WIDTH_PX : 140;
+            // An `if` or a loop with something inside is a frame round it; one
+            // with nothing inside is drawn closed, as a node is
+            // (structure-frames.ts).
+            const control = node.kind === 'if' || node.kind === 'loop';
+            const framed = control && holding.has(node.id);
+            const defaultWidth = framed ? StructureFrameRule.MIN_WIDTH_PX : 140;
 
             // An `if` or a loop has a port in and a port out for each of its
             // arms besides its own (`createControlBranchPorts`), in the rows
             // under its own on each side.
-            const branchRows = node.kind === 'if' ? 2 : node.kind === 'loop' ? 1 : 0;
+            const branchRows = !framed ? 0 : node.kind === 'if' ? 2 : 1;
             const maxPorts = Math.max(inputs.length + inward.length, outputs.length) + branchRows;
 
             const labelGap = WorkflowDiagramConstants.PORT_LABEL_GAP_PX;
@@ -645,8 +652,7 @@ export class GraphGModelSource {
             // of its body, which grows by them. A symbol has no body for
             // them; an `if` or a loop is a frame around what it holds, sized
             // by that and drawn by a view of its own.
-            const framed = node.kind === 'if' || node.kind === 'loop';
-            const lines = symbolKind || framed ? [] : parseLinesMeta(node.meta?.['lines']);
+            const lines = symbolKind || control ? [] : parseLinesMeta(node.meta?.['lines']);
             const linesHeight = lines.length * WorkflowDiagramConstants.NODE_LINE_HEIGHT_PX;
             // The font is fixed-width: a line is as wide as its columns.
             const lineColumnWidth = estimateTextSize('x', WorkflowDiagramConstants.NODE_LINE_FONT_SIZE_PX).width;
@@ -658,7 +664,7 @@ export class GraphGModelSource {
             // What the node says (`meta.summary`, node-summary.ts): a
             // paragraph in its body under its ports, in the mark's place. A
             // node with a header of its own; it asks for its width.
-            const summaryText = !symbolKind && !framed && node.kind !== 'state' && typeof node.meta?.['summary'] === 'string'
+            const summaryText = !symbolKind && !control && node.kind !== 'state' && typeof node.meta?.['summary'] === 'string'
                 ? node.meta['summary'] as string
                 : undefined;
             const summaryAsk = summaryWidth(summaryText);
@@ -679,7 +685,7 @@ export class GraphGModelSource {
             // name, the names in rows in the body: the inputs' under the
             // header, the outputs' over the bottom edge, what the node says
             // and its lines between the two.
-            const down = flowDown && !symbolKind && !framed && node.kind !== 'state' && maxPorts > 0;
+            const down = flowDown && !symbolKind && !control && node.kind !== 'state' && maxPorts > 0;
             const columnWidths = down ? [portColumnWidths(inputs, labelOf), portColumnWidths(outputs, labelOf)] : undefined;
             const portsWidth = columnWidths
                 ? Math.max(portColumnsWidth(columnWidths[0]), portColumnsWidth(columnWidths[1]))
@@ -687,17 +693,23 @@ export class GraphGModelSource {
             const room = Math.max(defaultWidth, portsWidth, linesWidth, summaryAsk, bodyAsk) - headerChrome;
             const nodeWrap = node.meta?.['headerWrap'];
             const wraps = typeof nodeWrap === 'boolean' ? nodeWrap : this.storageOptions?.headerWrap !== false;
-            const nameLines = wraps && !symbolKind && !framed && node.kind !== 'state'
+            const nameLines = wraps && !symbolKind && !control && node.kind !== 'state'
                 ? headerLines(node.label, Math.max(WorkflowDiagramConstants.HEADER_WRAP_WIDTH_PX, room))
                 : [node.label];
-            // A frame's header says its condition, or what it runs over, on a
-            // second line (`controlSubtitle`): its ports go under both.
-            const frameSubtitle = framed ? this.controlSubtitle(node) : undefined;
-            const headerLabelW = Math.max(...[...nameLines, ...(frameSubtitle ? [frameSubtitle] : [])].map(headerTextWidth)) + headerChrome;
-            const headerH = headerHeight(nameLines.length + (frameSubtitle ? 1 : 0));
-            const yStart = headerH + WorkflowDiagramConstants.PORT_AREA_PADDING_PX;
+            // An `if` says its condition, and a loop what it runs over
+            // (`controlSubtitle`): a frame in its title, on one line in its
+            // band (`name: condition`), as a container's title says what the
+            // container is; drawn closed, on a second line of its header.
+            const frameSubtitle = control ? this.controlSubtitle(node) : undefined;
+            const headerLabelW = framed
+                ? headerTextWidth(controlFrameTitle(node.label, frameSubtitle)) + headerChrome
+                : Math.max(...[...nameLines, ...(frameSubtitle ? [frameSubtitle] : [])].map(headerTextWidth)) + headerChrome;
+            const headerH = framed ? StructureFrameRule.HEADER_PX : headerHeight(nameLines.length + (frameSubtitle ? 1 : 0));
+            // A frame's ports are pins, their names inside it over their
+            // wires: the first row keeps room over it for its name.
+            const yStart = headerH + WorkflowDiagramConstants.PORT_AREA_PADDING_PX + (framed ? StructureFrameRule.PIN_NAME_PX : 0);
             // The body keeps its height under a taller header, its family's mark with it.
-            const minHeight = (framed ? 160 : 60) + headerH - WorkflowDiagramConstants.HEADER_HEIGHT_PX;
+            const minHeight = framed ? 0 : 60 + headerH - WorkflowDiagramConstants.HEADER_HEIGHT_PX;
             // Symmetric padding: PORT_AREA_PADDING_PX above the first port and below the last port.
             // requiredHeight = yStart + maxPorts * portRowH - PORT_ROW_VERTICAL_GAP_PX + PORT_HEIGHT + PORT_AREA_PADDING_PX
             const requiredHeight = yStart + maxPorts * portRowH
@@ -715,7 +727,7 @@ export class GraphGModelSource {
             // A node with lines and no ports (a declaration: a variable and
             // its value, a function and its parameters) has no port area to
             // keep: it is its header and its lines. Or its paragraph.
-            const portless = maxPorts === 0 && (lines.length > 0 || summaryAsk > 0 || bodyLines.length > 0) && !framed;
+            const portless = maxPorts === 0 && (lines.length > 0 || summaryAsk > 0 || bodyLines.length > 0) && !control;
             const nodeWidth = Math.max(defaultWidth, portsWidth, headerLabelW, linesWidth, summaryAsk, bodyAsk);
             const summary = summaryText ? summaryLines(summaryText, nodeWidth) : [];
             const portRows = down ? portNameRows(inputs, outputs, labelOf, summary.length > 0 || linesHeight > 0 || bodyLines.length > 0) : undefined;
@@ -731,7 +743,7 @@ export class GraphGModelSource {
             // symbol, a frame, a state or a row of a list, which have no such
             // place; nor a node whose flow runs down, or that has a paragraph
             // or a middle of its own to show there.
-            const picturePlan = pictures && !symbolKind && !framed && node.kind !== 'state' && !portRows
+            const picturePlan = pictures && !symbolKind && !control && node.kind !== 'state' && !portRows
                 && summary.length === 0 && bodyLines.length === 0
                 && !(maxPorts === 0 && listColumnsOf.has(node.scope))
                 ? picturePlanOf(node, pictures)
@@ -778,11 +790,14 @@ export class GraphGModelSource {
             const portsStart = (east: boolean): number => picture
                 ? picture.middle.y + (picture.middle.height - ((east ? outputs.length : inputs.length) - 1) * portRowH - portH) / 2
                 : yStart;
-            // A frame: its header, its ports' rows, and under them its arms,
-            // each as small as an arm with nothing in it (structure-frames.ts).
+            // A frame: its band, its ports' rows, and under them its arms,
+            // each as small as an arm with nothing in it (structure-frames.ts):
+            // an `if`'s titled, a loop's body the frame's own inside. Its
+            // inward ports' names keep their room on its left, before the lane.
             const frame = framed
                 ? controlFrameGeometry(nodeWidth, requiredHeight,
-                    (doc.graph.subgraphs ?? []).filter(scope => scope.controlNodeId === node.id).length, inward.length > 0)
+                    (doc.graph.subgraphs ?? []).filter(scope => scope.controlNodeId === node.id).map(() => node.kind === 'if'),
+                    inward.length > 0 ? pinNameRoom(Math.max(...inward.map(p => labelOf(p).boxWidth)), portW) : undefined)
                 : undefined;
             const size = frame
                 ? frame.size
@@ -809,7 +824,7 @@ export class GraphGModelSource {
             // A member of a list is one row: no header, no lines under it, no
             // type under it; its name and its lines in the list's columns
             // (list-rows.ts).
-            const columns = !isState && maxPorts === 0 && !symbolKind && !framed ? listColumnsOf.get(node.scope) : undefined;
+            const columns = !isState && maxPorts === 0 && !symbolKind && !control ? listColumnsOf.get(node.scope) : undefined;
             const listRow = columns ? listRowOf(listMemberOf(node), columns) : undefined;
             const gnode: GNode = {
                 id: stableNodeId,
@@ -932,8 +947,11 @@ export class GraphGModelSource {
                     ...(gnode.args ?? {}),
                     [WorkflowDiagramMetadata.STRUCTURE_KIND]: node.kind
                 };
+            }
+            if (framed) {
                 // What ELK is told is what is drawn: the size the frame is
-                // built at, and its arms under its ports' rows.
+                // built at, and its arms under its ports' rows. One drawn
+                // closed is laid out as any node is.
                 gnode.layoutOptions = {
                     'elk.algorithm': 'layered',
                     'elk.direction': 'DOWN',
@@ -1272,6 +1290,10 @@ export class GraphGModelSource {
                 if (inward) {
                     gport.cssClasses.push('structure-port-inward');
                 }
+                // A frame's port is a pin of it, drawn as a container's is.
+                if (framed) {
+                    gport.cssClasses.push(WorkflowDiagramCss.GROUP_FRAME_PIN);
+                }
                 if (port.bus) {
                     gport.cssClasses.push(WorkflowDiagramCss.PORT_BUS);
                 }
@@ -1300,6 +1322,7 @@ export class GraphGModelSource {
                         WorkflowDiagramCss.LABEL,
                         'port-label',
                         east || inward ? 'output-port-label' : 'input-port-label',
+                        ...(framed ? [FRAME_PIN_LABEL_CLASS] : []),
                         ...(symbolKind && symbolKind !== 'register' ? [WorkflowDiagramCss.SYMBOL_PIN_LABEL_HIDDEN] : []),
                         // Cut to its column in a picture node: the view says it whole in a title.
                         ...(shownLabel !== labelOf(port) ? [PORT_LABEL_CUT_CLASS] : [])
@@ -1311,10 +1334,14 @@ export class GraphGModelSource {
                             y: (east ? bodyBottom - WorkflowDiagramConstants.PORT_AREA_PADDING_PX - labelSize.height
                                 : headerH + WorkflowDiagramConstants.PORT_AREA_PADDING_PX) - y
                         }
+                        : framed
+                        // A frame's pin: its name inside the frame, over its
+                        // wire, as a container's pin's (an inward port's on
+                        // the left, as an input's).
+                        ? framePinLabelBox(east && !inward, boxW, boxH, labelBoxWidth, labelSize.height)
                         : {
                             // A symbol's pin names sit inside its body, past the stubs.
-                            // An inward port's name outside the frame, on its left.
-                            x: portLabelX(east || inward, boxW, labelBoxWidth, symbolKind ? SymbolGeometry.pinNameGap(boxW) : labelGap),
+                            x: portLabelX(east, boxW, labelBoxWidth, symbolKind ? SymbolGeometry.pinNameGap(boxW) : labelGap),
                             y: portLabelY(boxH, labelSize.height)
                         },
                     size: { width: labelBoxWidth, height: labelSize.height },
@@ -1360,7 +1387,7 @@ export class GraphGModelSource {
             // Under the inputs and the arms' ports on the left.
             inward.forEach((p, k) => gnode.children!.push(mkPort(p, 'WEST', inputs.length + branchRows + k, true)));
 
-            if (node.kind === 'if' || node.kind === 'loop') {
+            if (framed) {
                 const branches = this.createControlBranchPorts(node.id, node.kind, inputs.length, outputs.length);
                 if (branches.size > 0) {
                     controlBranchPortMap.set(node.id, branches);
@@ -1400,8 +1427,8 @@ export class GraphGModelSource {
                             'elk.port.index': ports.outIndex
                         }
                     };
-                    gport.cssClasses = [WorkflowDiagramCss.PORT, WorkflowDiagramCss.PORT_INPUT, 'cal-port-control'];
-                    gportOut.cssClasses = [WorkflowDiagramCss.PORT, WorkflowDiagramCss.PORT_OUTPUT, 'cal-port-control'];
+                    gport.cssClasses = [WorkflowDiagramCss.PORT, WorkflowDiagramCss.PORT_INPUT, 'cal-port-control', WorkflowDiagramCss.GROUP_FRAME_PIN];
+                    gportOut.cssClasses = [WorkflowDiagramCss.PORT, WorkflowDiagramCss.PORT_OUTPUT, 'cal-port-control', WorkflowDiagramCss.GROUP_FRAME_PIN];
                     const inLabelSize = estimateTextSize(inName, WorkflowDiagramConstants.PORT_LABEL_FONT_SIZE_PX);
                     const outLabelSize = estimateTextSize(outName, WorkflowDiagramConstants.PORT_LABEL_FONT_SIZE_PX);
                     gport.children = [
@@ -1409,11 +1436,8 @@ export class GraphGModelSource {
                             id: `${ports.inId}_label`,
                             type: WorkflowDiagramTypes.LABEL_PORT,
                             text: inName,
-                            cssClasses: [WorkflowDiagramCss.LABEL, 'port-label', 'input-port-label'],
-                            position: {
-                                x: portW + labelGap,
-                                y: Math.round((portH - inLabelSize.height) / 2)
-                            },
+                            cssClasses: [WorkflowDiagramCss.LABEL, 'port-label', 'input-port-label', FRAME_PIN_LABEL_CLASS],
+                            position: framePinLabelBox(false, portW, portH, inLabelSize.width, inLabelSize.height),
                             size: { width: inLabelSize.width, height: inLabelSize.height },
                             args: {
                                 [WorkflowDiagramMetadata.PORT_ID]: ports.inId,
@@ -1427,11 +1451,8 @@ export class GraphGModelSource {
                             id: `${ports.outId}_label`,
                             type: WorkflowDiagramTypes.LABEL_PORT,
                             text: outName,
-                            cssClasses: [WorkflowDiagramCss.LABEL, 'port-label', 'output-port-label'],
-                            position: {
-                                x: -labelGap - outLabelSize.width,
-                                y: Math.round((portH - outLabelSize.height) / 2)
-                            },
+                            cssClasses: [WorkflowDiagramCss.LABEL, 'port-label', 'output-port-label', FRAME_PIN_LABEL_CLASS],
+                            position: framePinLabelBox(true, portW, portH, outLabelSize.width, outLabelSize.height),
                             size: { width: outLabelSize.width, height: outLabelSize.height },
                             args: {
                                 [WorkflowDiagramMetadata.PORT_ID]: ports.outId,
@@ -1459,7 +1480,7 @@ export class GraphGModelSource {
                 scopeNodes.set(node.scope, list);
             }
 
-            if (node.kind === 'if' || node.kind === 'loop') {
+            if (framed) {
                 controlFrames.push({ node, gnode });
             }
         }
@@ -1475,8 +1496,11 @@ export class GraphGModelSource {
                 }
             }
             const ordered = this.orderControlScopes(controlScopeIds, scopeMeta);
-            const arm = armMinimum(gnode.size?.width ?? StructureFrameRule.MIN_WIDTH_PX, frameLayoutOf(gnode)!.padding);
-            const branches = ordered.map(id => this.createScopeNode(id, scopeMeta, scopeNodes, irNodeToStableId, nodeMap, removedNodeIds, arm));
+            // An `if`'s arms are titled frames inside it; a loop's body is the
+            // loop's frame's own inside, with no title of its own.
+            const titled = node.kind === 'if';
+            const arm = armMinimum(gnode.size?.width ?? StructureFrameRule.MIN_WIDTH_PX, frameLayoutOf(gnode)!.padding, titled);
+            const branches = ordered.map(id => this.createScopeNode(id, scopeMeta, scopeNodes, irNodeToStableId, nodeMap, removedNodeIds, arm, titled));
             gnode.children!.push(...branches);
         }
 
@@ -1950,7 +1974,8 @@ export class GraphGModelSource {
         irNodeToStableId: Map<string, string>,
         nodeMap: Map<string, GNode>,
         removedNodeIds: Set<string>,
-        minimum: { width: number; height: number }
+        minimum: { width: number; height: number },
+        titled: boolean
     ): GNode {
         const scope = scopeMeta.get(scopeId);
         const kind = scope?.kind ?? 'scope';
@@ -1976,10 +2001,11 @@ export class GraphGModelSource {
                 'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
                 'elk.nodeSize.constraints': 'MINIMUM_SIZE',
                 'elk.nodeSize.minimum': elkMinimum(minimum),
-                'elk.padding': elkPadding(armPadding()),
+                'elk.padding': elkPadding(armPadding(titled)),
                 'elk.spacing.nodeNode': String(StructureFrameRule.ARM_SPACING_PX)
             },
-            children: [this.createHeaderCompartment(`${nodeId}_label`, name, undefined, ['header-structure'])],
+            // A titled arm's title is the scope's name, in its band.
+            children: titled ? [this.createHeaderCompartment(`${nodeId}_label`, name, undefined, ['header-structure'])] : [],
             args: {
                 [WorkflowDiagramMetadata.AST_PATH]: nodeId,
                 'wf:scopeId': scopeId,
