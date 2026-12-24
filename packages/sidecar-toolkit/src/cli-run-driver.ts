@@ -37,10 +37,17 @@ import * as os from 'node:os';
 import * as readline from 'node:readline';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import type { ExecutionOverlaySink } from '@dialogram/shared';
+import { RUN_STOP_EVENT_TYPE, type ExecutionOverlaySink, type RunStopEvent } from '@dialogram/shared';
 import { resumeStepFor } from './resume-at-step.js';
 import { appendTail, failureHeadline, failureWhere, fixTask, type FixTask, type RunFailure } from './run-failure.js';
-import { requestWorkflowStop, spawnWorkflowProcess, type WorkflowCliInvocation } from './process-control.js';
+import {
+    requestWorkflowStop,
+    requestWorkflowStopByStages,
+    spawnWorkflowProcess,
+    stopsByStages,
+    type WorkflowCliInvocation,
+    type WorkflowStopStages
+} from './process-control.js';
 import { probeStream, RunStreamForwarder } from './run-stream-forwarder.js';
 import { streamLogKind } from './run-event-stream-client.js';
 
@@ -123,7 +130,7 @@ export function runFromChatCommandId(runWorkflowCommandId: string): string {
 type RunEnd =
     | { kind: 'clean'; runDir?: string }
     | { kind: 'failed'; headline: string; runDir?: string }
-    | { kind: 'stopped' };
+    | { kind: 'stopped'; runDir?: string; resumable?: boolean };
 
 /** What the chat's `run_workflow` tool passes: the file, and optionally the workflow, its inputs and how long to wait. */
 export interface RunFromChatArgs {
@@ -164,6 +171,10 @@ type ActiveWorkflowRun = {
     child: cp.ChildProcessWithoutNullStreams;
     output: vscode.OutputChannel;
     stopRequested: boolean;
+    /** The presses of Stop a stop by stages has handled (`process-control.ts`). */
+    stopPresses?: number;
+    /** Says a word on the run's progress notification, after its title. */
+    say?: (message: string) => void;
 };
 
 /** Profile-derived values the run machinery reads (all the configured settings
@@ -217,6 +228,10 @@ export interface CliRunDriverConfig {
     /** The run arguments that resume the run in `runDir` at `step` (the
      *  product's syntax). Without it a run cannot be resumed at a step. */
     cliResumeArgs?: (runDir: string, step: number) => string[];
+    /** How a run is stopped, by stages of signals, for a CLI that stops in
+     *  steps of its own on a signal (`WorkflowStopStages`). Without it, or on
+     *  Windows, a run is sent SIGTERM and killed 1.5 s later. */
+    runStop?: WorkflowStopStages;
     /** The two non-run config command ids the driver registers to mutate/read
      *  the per-entity agent-tool overrides (from the profile). */
     agentToolConfigCommands: { set: string; get: string };
@@ -521,6 +536,23 @@ export class CliRunDriver {
         for (const key of [...this.followedRuns.keys()]) {
             this.stopFollowedRun(key, 'the IDE stopped following the run');
         }
+        this.stopRunLeftBehind();
+    }
+
+    /**
+     * The window closes, or the extension deactivates, while a run stopped by
+     * stages goes on: it is sent the first stage of its stop, if no press of
+     * Stop has sent it yet, and not waited for. The run then stops as on a
+     * first press, and writes what it writes then, with no one reading its
+     * output. A run stopped as before is left as it was.
+     */
+    private stopRunLeftBehind(): void {
+        const active = this.activeRun;
+        const stages = this.config.runStop;
+        if (!active || !stages || !stopsByStages(stages) || (active.stopPresses ?? 0) > 0) {
+            return;
+        }
+        requestWorkflowStopByStages(active, stages, () => false);
     }
 
     /**
@@ -1170,6 +1202,36 @@ export class CliRunDriver {
         }
     }
 
+    /**
+     * Tell the person a run stopped by stages was stopped, and, where it can
+     * be resumed (`runDir` given), offer to resume it from where it stopped,
+     * as the chat's fix resumes a failed run. A stop the person asked for is
+     * no failure: nothing is offered to fix.
+     */
+    private async reportStop(opts: {
+        sourceUri: vscode.Uri;
+        workflowName?: string;
+        runDir?: string;
+        output: vscode.OutputChannel;
+    }): Promise<void> {
+        const which = opts.workflowName ? `The run of ${opts.workflowName}` : 'The run';
+        const RESUME = 'Resume';
+        const OUTPUT = 'Show Output';
+        const choice = opts.runDir
+            ? await vscode.window.showInformationMessage(`${which} was stopped. It can be resumed from where it stopped.`, RESUME, OUTPUT)
+            : await vscode.window.showInformationMessage(`${which} was stopped.`, OUTPUT);
+        if (choice === OUTPUT) {
+            opts.output.show(true);
+        } else if (choice === RESUME && opts.runDir) {
+            void this.runWorkflow({
+                sourceUri: opts.sourceUri.toString(),
+                workflowName: opts.workflowName,
+                resumeFrom: opts.runDir,
+                resumeAtLastStep: true
+            });
+        }
+    }
+
     /** Tells the chat's waits, and the platform, how the run of `run` ended: one that throws keeps none of the others from hearing it. */
     private tellRunEnd(end: RunEnd, run: { sourceUri: vscode.Uri; workflowName?: string }): void {
         for (const listener of [...this.runEndListeners]) {
@@ -1185,7 +1247,7 @@ export class CliRunDriver {
                     sourceUri: run.sourceUri.toString(),
                     ...(run.workflowName ? { scope: run.workflowName } : {}),
                     outcome: end.kind,
-                    ...(end.kind !== 'stopped' && end.runDir ? { runDir: end.runDir } : {}),
+                    ...(end.runDir ? { runDir: end.runDir } : {}),
                     ...(end.kind === 'failed' ? { headline: end.headline } : {})
                 });
             } catch {
@@ -1303,7 +1365,9 @@ export class CliRunDriver {
                 + 'Call run_workflow again on the file to wait for it to end.';
         }
         if (end.kind === 'stopped') {
-            return `${which} was stopped.`;
+            return end.resumable && end.runDir
+                ? `${which} was stopped. Its records are in ${end.runDir}; the user can resume it from where it stopped.`
+                : `${which} was stopped.`;
         }
         if (end.kind === 'failed') {
             return `${which} failed: ${end.headline}${end.runDir ? ` Its records are in ${end.runDir}.` : ''} `
@@ -1376,11 +1440,57 @@ export class CliRunDriver {
             return { ok: false, message };
         }
 
+        const stages = this.config.runStop;
+        if (stages && stopsByStages(stages)) {
+            return this.stopByStages(active, stages);
+        }
+
         requestWorkflowStop(active, () => this.activeRun === active);
 
         const message = 'Stop requested for workflow run.';
         void vscode.window.showInformationMessage(message);
         return { ok: true, message };
+    }
+
+    /**
+     * A press of Stop on a run stopped by stages: its next stage. The diagram's
+     * Stop control, the run's progress notification and a notification of its
+     * own say that the run is stopping and what the next press does; the
+     * notification's button is that press.
+     */
+    private stopByStages(active: ActiveWorkflowRun, stages: WorkflowStopStages): { ok: boolean; message: string } {
+        const press = requestWorkflowStopByStages(active, stages, () => this.activeRun === active);
+        if (!press || !press.sent) {
+            const message = 'The run could not be signalled: it may have ended already.';
+            void vscode.window.showInformationMessage(message);
+            return { ok: false, message };
+        }
+        this.tellStopState(active, { type: RUN_STOP_EVENT_TYPE, state: 'stopping', next: press.next });
+        if (press.kill) {
+            active.say?.('being killed');
+            const message = 'The run is being killed (SIGKILL).';
+            void vscode.window.showInformationMessage(message);
+            return { ok: true, message };
+        }
+        active.say?.(`stopping (Stop again: ${press.next})`);
+        const message = `The run is stopping (${press.signal} sent).`;
+        void Promise.resolve(vscode.window.showInformationMessage(message, press.next)).then(choice => {
+            // Only while the same run goes on, at the same stage: a notification
+            // outlives its run, and another press may have come first.
+            if (choice === press.next && this.activeRun === active && active.stopPresses === press.press) {
+                void this.stopWorkflow();
+            }
+        });
+        return { ok: true, message };
+    }
+
+    /** Tells the diagram of `run` how its stop stands; one that cannot be told is left as it is. */
+    private tellStopState(run: ActiveWorkflowRun, event: RunStopEvent): void {
+        try {
+            this.host.overlay.emitEvents(run.sourceUri.toString(), [event]);
+        } catch {
+            // The diagram's Stop says less; the stop itself goes on.
+        }
     }
 
     /** The plan of a run. A plan that fails is none; why is in the run output, and in `failure`. */
@@ -1695,7 +1805,7 @@ export class CliRunDriver {
                     title,
                     cancellable: false
                 },
-                async () => {
+                async (progress) => {
                     output.appendLine(`[wf-lang] cwd=${cli.cwd}`);
                     for (const [name, value] of Object.entries(cli.variables ?? {})) {
                         output.appendLine(`[wf-lang] ${name}=${shownVariableValue(name, value)}`);
@@ -1719,7 +1829,8 @@ export class CliRunDriver {
                                 startedAtMs: runStartedAtMs,
                                 child,
                                 output,
-                                stopRequested: false
+                                stopRequested: false,
+                                say: (message) => progress.report({ message })
                             };
                             for (const listener of [...this.runStartListeners]) {
                                 listener();
@@ -1742,13 +1853,33 @@ export class CliRunDriver {
             throw error;
         }
 
-        const stopRequested = this.activeRun?.stopRequested === true;
+        const endedRun = this.activeRun;
+        const stopRequested = endedRun?.stopRequested === true;
         this.activeRun = undefined;
 
         if (refreshTimer) {
             clearInterval(refreshTimer);
         }
         stopStream();
+
+        if (stopRequested && endedRun && (endedRun.stopPresses ?? 0) > 0) {
+            // Stopped by stages: the CLI may have written its records on the way out.
+            this.tellStopState(endedRun, { type: RUN_STOP_EVENT_TYPE, state: 'ended' });
+            await refreshDiagram(true);
+            const runDir = await this.findLatestRunDir({
+                baseOutDir: runOutDir,
+                sourcePath: sourceUri.fsPath,
+                startedAfterMs: runStartedAtMs,
+                workflowName
+            });
+            const resumable = Boolean(this.config.cliResumeArgs) && (await queueTraceIn(runDir)) !== undefined;
+            if (runDir) {
+                output.appendLine(`[wf-lang] The stopped run wrote its records in ${runDir}${resumable ? '; it can be resumed from where it stopped.' : '.'}`);
+            }
+            this.tellRunEnd({ kind: 'stopped', ...(runDir ? { runDir } : {}), ...(resumable ? { resumable } : {}) }, { sourceUri, workflowName });
+            void this.reportStop({ sourceUri, workflowName, runDir: resumable ? runDir : undefined, output });
+            return { ok: false, canceled: true };
+        }
 
         if (stopRequested) {
             this.tellRunEnd({ kind: 'stopped' }, { sourceUri, workflowName });

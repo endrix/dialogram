@@ -152,3 +152,22 @@ describe("a product whose CLI has a `run` of its own", () => {
         expect(runToolTakesInputs({ graphAcquisition: 'sidecar-export' })).toBe(false);
     });
 });
+
+describe('how a run is stopped', () => {
+    const context = { workspaceState: { get: () => undefined, update: async () => undefined }, subscriptions: [] } as any;
+
+    function driverConfig(overrides: Partial<SidecarProfileInput>): any {
+        constructed.length = 0;
+        createSidecarDiagramProfile({ ...input(), ...overrides } as SidecarProfileInput).runDriver!(context, platformHost() as any);
+        return constructed[0].config;
+    }
+
+    it('is by the stages the product gives', () => {
+        const runStop = { signals: ['SIGINT', 'SIGINT'] as NodeJS.Signals[], offers: ['Stop at once', 'Kill the run'] };
+        expect(driverConfig({ runStop }).runStop).toEqual(runStop);
+    });
+
+    it('is as before for a product that gives none: the driver is not told of stages', () => {
+        expect('runStop' in driverConfig({})).toBe(false);
+    });
+});

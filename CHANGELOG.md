@@ -633,6 +633,33 @@ platform API version.
     moved by a few pixels, and the whole page stood higher until the next
     press. The panel, the context menu and find now scroll their own list, and
     no `focus()` of the client scrolls the page.
+- **A run stopped by stages, for a command-line tool that stops in steps of
+  its own on a signal.** A product whose tool stops as on a terminal's Ctrl-C,
+  pressed once to stop when its work in progress has ended and again to stop
+  at once, says so in its profile input (`runStop: { signals: ['SIGINT',
+  'SIGINT'] }`, `WorkflowStopStages` of `@dialogram/sidecar-toolkit`). Each
+  press of Stop then sends the next signal to the run's process group, as a
+  terminal sends Ctrl-C to its foreground group, with no kill timer: a tool
+  that waits minutes for its work in progress is not killed 1.5 s later. The
+  run is then stopping, and three places say so and offer the next press in
+  the product's words (`offers`, by default "Stop at once" and then "Kill the
+  run"): the diagram's Stop, whose tooltip names it and which wears the
+  colour of a warning; the run's progress notification; and a notification
+  whose button is that press. The output says each press and its signal. A
+  press after the last signal kills the group (SIGKILL), and so does
+  `killAfterMs` after the last signal, where the product gives it. A run so
+  stopped is reported stopped, never failed and never offered to be fixed;
+  where the tool left a queue trace and the product gives `cliResumeArgs`,
+  the notification offers to resume it from where it stopped, as the chat
+  resumes a failed run, and the chat's `run_workflow` says it can be. The
+  platform hears it as `stopped`, now with the run's folder. Closing the
+  window, or the extension deactivating, sends the first signal to a run no
+  press has stopped, and does not wait for it. On Windows, where Node cannot
+  send a console signal to a process group, a run is stopped as before. The
+  diagram's Stop hears of the stop through the run's execution events
+  (`RUN_STOP_EVENT_TYPE` of `@dialogram/shared`), which a client older than
+  it ignores. A product that says nothing is stopped as before: SIGTERM, and
+  SIGKILL 1.5 s later, on every press.
 
 ### Changed
 

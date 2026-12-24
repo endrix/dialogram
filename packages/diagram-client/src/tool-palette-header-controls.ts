@@ -4,6 +4,7 @@ import { exportDiagram } from './svg-export-command';
 import { SURFACE_MOUNTED_EVENT, mountedSurfaceHost } from './diagram-surface-host';
 import { orderHeaderTools } from './palette-buttons';
 import { commandId, feedbackEdgesVisibleStorageKey, offersRun, queueTraceVisibleStorageKey, runHeaderControls, runHeaderWords, showsPaletteButton } from './profile';
+import { RUN_STOP_UPDATED_EVENT, runStopState } from './run-stop-state';
 
 type DiagramContext = {
     sourceUri?: string;
@@ -141,6 +142,8 @@ function patchHeaderTools(headerTools: HTMLElement): void {
         };
 
         headerTools.insertBefore(stopIcon, headerTools.firstChild);
+        sayHowTheStopStands(stopIcon, words.stop);
+        window.addEventListener(RUN_STOP_UPDATED_EVENT, () => sayHowTheStopStands(stopIcon, words.stop));
     }
 
     // 4) Add queue visibility toggle icon: what a run puts on the edges, so only where something runs.
@@ -231,6 +234,20 @@ function patchHeaderTools(headerTools: HTMLElement): void {
 
     // 6) Normalize icon order + visual grouping separators.
     orderHeaderTools(headerTools);
+}
+
+/**
+ * Stop as the stop of the run stands: its own words, or, while a run stopped
+ * by stages is stopping, what its next press does (run-stop-state.ts).
+ */
+function sayHowTheStopStands(stopIcon: HTMLElement, stopWords: string): void {
+    const { stopping, next } = runStopState();
+    const said = stopping ? `${next ?? stopWords} (the run is stopping)` : stopWords;
+    stopIcon.classList.toggle('cal-stop-workflow-stopping', stopping);
+    if (stopIcon.title !== said) {
+        stopIcon.title = said;
+        stopIcon.setAttribute('aria-label', said);
+    }
 }
 
 function addExportButton(headerTools: HTMLElement): void {

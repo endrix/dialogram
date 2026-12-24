@@ -88,7 +88,7 @@ by both)
 | --- | --- |
 | Assemble the profile | `createSidecarDiagramProfile(input)`, `SidecarProfileInput` |
 | Word and shape the creation of nodes | `CreateNodeStrings`, `CreateNodeBehavior`, `CreateNodeVariant` |
-| Run the diagram with the product's tool, and show its report | `CliRunRequest`, `CliRunResult`, `SidecarStatusSourceInput` |
+| Run the diagram with the product's tool, stop it, and show its report | `CliRunRequest`, `CliRunResult`, `WorkflowStopStages`, `SidecarStatusSourceInput` |
 | Mark which Python files hold a diagram | `PythonSourceMarkerSpec` |
 | Use it through the installed Dialogram extension | `SidecarDialogramApi`, `CREATE_NODE_FEATURES` |
 
@@ -100,6 +100,37 @@ a product that loads the platform late) and `@dialogram/sidecar-toolkit/python-t
 - The setting `<settingsNamespace>.sidecarCommand` is read before `sidecarCommandDefault`. Declare it in your `package.json`.
 - A product with no sidecar sets `readOnly: true`, `graphAcquisition: 'cli-plan'` and `cliGraphArgs`: the tool named in
   `cliCommandDefault` prints the graph, and the diagram takes no edits.
+
+## How a run is stopped
+
+By default, Stop sends SIGTERM to the run's process group and kills the group (SIGKILL) 1.5 s later, on every press. That suits a
+tool that ends on SIGTERM. A tool that stops in steps of its own on a signal, as on a terminal's Ctrl-C pressed once to stop when its
+work in progress has ended and again to stop at once, is stopped by stages instead. The product says so in its input:
+
+```ts
+const input: SidecarProfileInput = {
+    // ...
+    runStop: { signals: ['SIGINT', 'SIGINT'], offers: ['Stop at once', 'Kill the run'] }
+};
+```
+
+- Each press of Stop sends the next of `signals` to the run's process group, as a terminal sends Ctrl-C to its foreground group,
+  so that the processes the tool started in its group hear it too. No kill timer is started.
+- The run is then stopping. The diagram's Stop names what the next press does (`offers`: the first after the first press, and so
+  on; by default "Stop at once" while a signal is left, then "Kill the run") and wears the colour of a warning. The run's progress
+  notification says it as well, and a notification of each press has the next press as its button. The run's output says each
+  press and its signal.
+- A press after the last signal kills the group. With `killAfterMs`, the group is also killed that many milliseconds after the last
+  signal if the run still goes on. There is no such bound by default, since a tool's first stop may wait minutes on purpose.
+- A run so stopped is reported stopped, never failed, and is not offered to be fixed. Where the tool wrote a queue trace in its run
+  folder (`run.wf-queues.json`) and the product gives `cliResumeArgs`, the notification offers to resume it from its last step, as a
+  failed run is resumed, and the chat's `run_workflow` tool says that it can be resumed. The profile handle's `onDidEndRun` hears
+  `stopped` with the run's folder.
+- Closing the window, or the extension deactivating, sends the first signal to a run that no press has stopped, and does not wait for
+  it: the tool stops as on a first press, with no one reading its output, and its group is not killed.
+- On Windows, Node cannot send a console Ctrl-C to a process group (a SIGINT sent there ends the process outright, as SIGKILL
+  does), so there a run is stopped as by default, `runStop` or not.
+- Stages that cannot be used (no signal, or a name Node does not know) are ignored, and the run is stopped as by default.
 
 ## The six packages
 
