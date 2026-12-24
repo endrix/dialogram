@@ -44,6 +44,7 @@ import {
     endOfASignalledRun,
     requestWorkflowStop,
     requestWorkflowStopByStages,
+    sayToRunOutput,
     spawnWorkflowProcess,
     stopsByStages,
     stopStagesFault,
@@ -595,11 +596,25 @@ export class CliRunDriver {
         // Command subscriptions are owned by the extension context; the run
         // output channel is owned by core. Release only the always-on watch timer,
         // and the runs it was following.
-        this.stopLiveOverlayWatchTimer();
+        //
+        // The run's stop first: in a host that is shutting down the output,
+        // the webviews and the notifications may be gone already, and what is
+        // released after it is released apart, so that nothing that throws
+        // costs the signal, or what follows it.
+        CliRunDriver.whateverHappens(() => this.stopRunLeftBehind());
+        CliRunDriver.whateverHappens(() => this.stopLiveOverlayWatchTimer());
         for (const key of [...this.followedRuns.keys()]) {
-            this.stopFollowedRun(key, 'the IDE stopped following the run');
+            CliRunDriver.whateverHappens(() => this.stopFollowedRun(key, 'the IDE stopped following the run'));
         }
-        this.stopRunLeftBehind();
+    }
+
+    /** Runs `step`, and goes on when it throws: what it would have told, or released, is not worth the stop. */
+    private static whateverHappens(step: () => void): void {
+        try {
+            step();
+        } catch {
+            // The host is shutting down: what could not be released goes with it.
+        }
     }
 
     /**
@@ -1526,16 +1541,19 @@ export class CliRunDriver {
         if (stages && stopsByStages(stages)) {
             return this.stopByStages(active, stages);
         }
-        if (stages && !active.stagesFallbackSaid) {
-            // Said once a run, where whoever pressed Stop reads it.
+        const saysWhy = Boolean(stages) && !active.stagesFallbackSaid;
+
+        requestWorkflowStop(active, () => this.activeRun === active);
+
+        if (stages && saysWhy) {
+            // Said once a run, where whoever pressed Stop reads it: after the
+            // signal, which a line the output cannot take must not cost.
             active.stagesFallbackSaid = true;
             const fault = stopStagesFault(stages);
-            active.output.appendLine(fault
+            sayToRunOutput(active.output, fault
                 ? `[wf-lang] The product's stop by stages cannot be used (${fault}): the run is stopped as any other run is.`
                 : '[wf-lang] On Windows a run is not stopped by stages: Node cannot send a console Ctrl-C to its process group. It is stopped as any other run is.');
         }
-
-        requestWorkflowStop(active, () => this.activeRun === active);
 
         const message = 'Stop requested for workflow run.';
         void vscode.window.showInformationMessage(message);
@@ -1561,12 +1579,12 @@ export class CliRunDriver {
         }
         this.tellStopState(active, { type: RUN_STOP_EVENT_TYPE, state: 'stopping', next: press.next });
         if (press.kill) {
-            active.say?.('being killed');
+            CliRunDriver.whateverHappens(() => active.say?.('being killed'));
             const message = 'The run is being killed (SIGKILL).';
             void vscode.window.showInformationMessage(message);
             return { ok: true, message };
         }
-        active.say?.(`stopping (Stop again: ${press.next})`);
+        CliRunDriver.whateverHappens(() => active.say?.(`stopping (Stop again: ${press.next})`));
         const message = `The run is stopping (${press.signal} sent).`;
         void Promise.resolve(vscode.window.showInformationMessage(message, press.next)).then(choice => {
             // Only while the same run goes on, at the same stage: a notification

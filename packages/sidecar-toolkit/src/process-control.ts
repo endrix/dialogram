@@ -218,6 +218,20 @@ export function spawnWorkflowProcess(
     }) as cp.ChildProcessWithoutNullStreams;
 }
 
+/**
+ * Writes `line` to a run's output, and does nothing when the output cannot
+ * take it: in an extension host that is shutting down the channel is closed
+ * before the run's stop is asked for, and its `appendLine` throws. A line
+ * the output cannot take never costs the stop a signal.
+ */
+export function sayToRunOutput(output: WorkflowOutputLike, line: string): void {
+    try {
+        output.appendLine(line);
+    } catch {
+        // The channel is gone (the window is closing): nobody reads it.
+    }
+}
+
 export function requestWorkflowStop(
     activeRun: ManagedWorkflowRun,
     getIsStillActive: () => boolean,
@@ -226,18 +240,18 @@ export function requestWorkflowStop(
     killProcess: KillWorkflowProcess = process.kill
 ): boolean {
     activeRun.stopRequested = true;
-    activeRun.output.appendLine('[wf-lang] Stop requested. Sending SIGTERM...');
+    sayToRunOutput(activeRun.output, '[wf-lang] Stop requested. Sending SIGTERM...');
 
     const signalSent = signalWorkflowProcess(activeRun.child, 'SIGTERM', platform, killProcess);
 
     if (!signalSent) {
-        activeRun.output.appendLine('[wf-lang] Could not send SIGTERM (process may have already exited).');
+        sayToRunOutput(activeRun.output, '[wf-lang] Could not send SIGTERM (process may have already exited).');
         return false;
     }
 
     schedule(() => {
         if (getIsStillActive()) {
-            activeRun.output.appendLine('[wf-lang] Process still running after SIGTERM. Sending SIGKILL...');
+            sayToRunOutput(activeRun.output, '[wf-lang] Process still running after SIGTERM. Sending SIGKILL...');
             signalWorkflowProcess(activeRun.child, 'SIGKILL', platform, killProcess);
         }
     }, WORKFLOW_STOP_GRACE_PERIOD_MS);
@@ -266,12 +280,14 @@ export function requestWorkflowStopByStages(
         requestWorkflowStop(activeRun, getIsStillActive, schedule, platform, killProcess);
         return undefined;
     }
-    const out = activeRun.output;
+    // Every line is said after the signal, and a line the output cannot take
+    // costs nothing: at the window's close the output is already gone.
+    const say = (line: string): void => sayToRunOutput(activeRun.output, line);
     const count = usable.signals.length;
     const counted = activeRun.stopPresses ?? 0;
     const at = now();
     if (activeRun.lastStopPressAtMs !== undefined && at - activeRun.lastStopPressAtMs < STOP_PRESS_SPACING_MS) {
-        out.appendLine(`[wf-lang] Stop pressed again within ${STOP_PRESS_SPACING_MS} ms of the last press: ignored, as the same press.`);
+        say(`[wf-lang] Stop pressed again within ${STOP_PRESS_SPACING_MS} ms of the last press: ignored, as the same press.`);
         return {
             signal: counted >= count ? 'SIGKILL' : usable.signals[counted],
             sent: false,
@@ -286,19 +302,22 @@ export function requestWorkflowStopByStages(
     const signal: NodeJS.Signals = kill ? 'SIGKILL' : usable.signals[press - 1];
     const next = stopOfferAfter(usable, press);
 
-    out.appendLine(kill
+    // The signal first, and the press counted at once: nothing said before.
+    const sent = signalWorkflowProcess(activeRun.child, signal, platform, killProcess);
+    if (sent) {
+        // Counted only once sent: a press that signalled nothing stopped nothing.
+        activeRun.stopPresses = press;
+        activeRun.stopRequested = true;
+        activeRun.lastStopPressAtMs = at;
+        activeRun.stopSignalsSent = [...(activeRun.stopSignalsSent ?? []), signal];
+    }
+    say(kill
         ? `[wf-lang] Stop requested again. Sending SIGKILL to the run's process group...`
         : `[wf-lang] Stop requested (${press} of ${count}). Sending ${signal} to the run's process group...`);
-    const sent = signalWorkflowProcess(activeRun.child, signal, platform, killProcess);
     if (!sent) {
-        out.appendLine(`[wf-lang] Could not send ${signal} (process may have already exited).`);
+        say(`[wf-lang] Could not send ${signal} (process may have already exited).`);
         return { signal, sent, press: counted, kill, next: stopOfferAfter(usable, counted) };
     }
-    // Counted only once sent: a press that signalled nothing stopped nothing.
-    activeRun.stopPresses = press;
-    activeRun.stopRequested = true;
-    activeRun.lastStopPressAtMs = at;
-    activeRun.stopSignalsSent = [...(activeRun.stopSignalsSent ?? []), signal];
     if (kill) {
         return { signal, sent, press, kill, next };
     }
@@ -306,17 +325,21 @@ export function requestWorkflowStopByStages(
     const last = press === count;
     if (last && usable.killAfterMs !== undefined) {
         const afterMs = usable.killAfterMs;
-        out.appendLine(`[wf-lang] The run is stopping. It is killed if it still runs ${afterMs} ms from now; the next press of Stop: ${next}.`);
-        schedule(() => {
-            if (getIsStillActive() && activeRun.stopPresses === press) {
-                out.appendLine(`[wf-lang] Process still running ${afterMs} ms after ${signal}. Sending SIGKILL...`);
-                if (signalWorkflowProcess(activeRun.child, 'SIGKILL', platform, killProcess)) {
-                    activeRun.stopSignalsSent = [...(activeRun.stopSignalsSent ?? []), 'SIGKILL'];
+        try {
+            schedule(() => {
+                if (getIsStillActive() && activeRun.stopPresses === press) {
+                    if (signalWorkflowProcess(activeRun.child, 'SIGKILL', platform, killProcess)) {
+                        activeRun.stopSignalsSent = [...(activeRun.stopSignalsSent ?? []), 'SIGKILL'];
+                    }
+                    say(`[wf-lang] Process still running ${afterMs} ms after ${signal}. Sending SIGKILL...`);
                 }
-            }
-        }, afterMs);
+            }, afterMs);
+        } catch {
+            // A host that is shutting down keeps no timer: the run is not waited for.
+        }
+        say(`[wf-lang] The run is stopping. It is killed if it still runs ${afterMs} ms from now; the next press of Stop: ${next}.`);
     } else {
-        out.appendLine(`[wf-lang] The run is stopping, with no kill timer; the next press of Stop: ${next}.`);
+        say(`[wf-lang] The run is stopping, with no kill timer; the next press of Stop: ${next}.`);
     }
     return { signal, sent, press, kill, next };
 }

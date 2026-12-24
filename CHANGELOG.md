@@ -945,6 +945,19 @@ platform API version.
 
 ### Fixed
 
+- **Closing the window sends a run stopped by stages its first signal.**
+  It sent nothing: the extension host closes a run's output channel before
+  it deactivates the extension, and the stop wrote its line to that channel
+  before it sent the signal, so the write threw `Channel has been closed`
+  and the run went on to its end with no one reading it. The signal is now
+  the first thing a stop does, at the window's close and at a press of Stop
+  alike; a line, a notification, a progress report or a diagram event that
+  cannot be given afterwards is left out, and what the run driver releases
+  at its end is released apart, so that nothing that throws costs another.
+  Reloading the window, quitting VS Code, restarting the extensions and
+  removing the workspace's first folder do the same. The host does not wait
+  for the run: the tool stops by itself, with its output pipes closed. A
+  product that gives no `runStop` is sent nothing at the close, as before.
 - **The MCP tool `modify-nodes` no longer answers a rename with an error.**
   It renamed the node in the source, then the MCP SDK refused its text
   answer ("Output validation error: Tool modify-nodes has an output schema
