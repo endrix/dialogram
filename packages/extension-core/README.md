@@ -341,7 +341,9 @@ before the profile's families.
   to another machine through a local link or a mapped drive letter is reached, since its spelling does not say so. The webview's
   queue of pictures is first in, first out: pictures queued while on screen and scrolled away are made before one on screen now.
   A saved route whose end's port moved is squared at that end only: where a bend the person kept lies behind the moved port, the
-  jog goes out of the port and back to it (main drew a slanted segment there) until the next Layout Diagram.
+  jog goes out of the port and back to it (main drew a slanted segment there) until the next Layout Diagram. The bend next to
+  a moved end is carried along its own line to the port's new height where the end segment was straight, as before. The repair
+  does not look at other nodes, so a jog can cross a node that stands between the two ends, until the next Layout Diagram.
 
 ## What to mind
 

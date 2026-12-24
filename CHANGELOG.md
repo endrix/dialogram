@@ -1007,10 +1007,14 @@ platform API version.
   jog that leaves or enters the port along the side it faces (out, across
   and back in when the other end is behind it): the first segment when
   the source's port moved, the last when the target's did, and every
-  other segment and bend kept as saved, a slanted one included. A route
+  other segment and bend kept as saved, a slanted one included. The bend
+  next to a moved end is carried along its own line to the port's new
+  height where the end segment was straight, as it was before. A route
   whose ports did not move is put back as saved, byte for byte, and the
   repair is not written to the record at the opening; the next save the
-  person makes writes it.
+  person makes writes it. The repair does not look at other nodes: a jog
+  can cross one that stands between the two ends, until the next Layout
+  Diagram.
 - **Closing the window sends a run stopped by stages its first signal.**
   It sent nothing: the extension host closes a run's output channel before
   it deactivates the extension, and the stop wrote its line to that channel
