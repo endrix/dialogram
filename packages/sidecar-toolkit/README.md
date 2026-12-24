@@ -136,8 +136,15 @@ const input: SidecarProfileInput = {
     the run left a queue trace that can be resumed (`run.wf-queues.json`, its steps with their journal positions), the
     notification offers to resume it from its last step, as a failed run is resumed, and the chat's `run_workflow` tool says that
     it can be resumed. The profile handle's `onDidEndRun` hears `stopped` with the run's folder.
-- Closing the window, or the extension deactivating, sends the first signal to a run that no press has stopped, and does not wait for
-  it: the tool stops as on a first press, with no one reading its output, and its group is not killed.
+- Closing the window sends the first signal to a run that no press has stopped, and does not wait for it. So do reloading the
+  window, quitting VS Code, restarting the extensions (as disabling or updating an extension asks for), and removing the first
+  folder of the workspace, which restarts the extensions too: each ends the extension host, which deactivates the extension. The
+  signal is the first thing done there, and nothing the host can no longer do (write to the output, show a notification, tell a
+  diagram) costs it. Its group is not killed, and the host ends a moment later: the tool goes on alone, stops as on a first press,
+  and writes its records with no one reading its output. Its standard output and standard error are then closed pipes, so a tool
+  that writes to them must survive that (a write that fails, or `SIGPIPE`) to finish its stop. An extension host that is killed
+  outright, or crashes, deactivates nothing, and the run is sent nothing; nor is it when the extension's activation has not
+  finished, since the host deactivates only an extension that has finished activating.
 - On Windows, Node cannot send a console Ctrl-C to a process group (a SIGINT sent there ends the process outright, as SIGKILL
   does), so there a run is stopped as by default, `runStop` or not. The output says so at the run's first press.
 - Stages that cannot be used (no signal, or a name Node does not know) are ignored, the run is stopped as by default, and the
