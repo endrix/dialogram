@@ -758,6 +758,12 @@ platform API version.
   date: the build is `dialogramBuild` and `singleCopy` of `@dialogram/build`,
   the package has an `exports` map, the page needs one element with the
   client id, and its examples pass a strict type check.
+- **The packages are at 0.14.1** on npm. Since 0.14.0 they have a stop of a
+  run by stages of signals, for a command-line tool that stops in steps of
+  its own (`runStop` in the profile input), and arguments for one run
+  (`RUN_EXTRA_ARGS`). Both are asked for: a product that states no `runStop`
+  is stopped as before, and a run that is given no arguments of its own has
+  the command line it had. The platform API stays at 0.9.0.
 - **The packages are at 0.14.0** on npm. Since 0.13.0 they have a tree of the
   workspace's definitions in a view of the product's, with its own icons and
   those of the folders it names; the palette's header and its opening as the
