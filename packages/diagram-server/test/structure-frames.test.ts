@@ -20,12 +20,12 @@ import { GModelIndex, GNode, GPort } from '@eclipse-glsp/server';
 import { DefaultElementFilter } from '@eclipse-glsp/layout-elk';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import type { PyGraphDocument } from '../src/model/graph-gmodel-source';
-import { armPadding, frameLayoutOf, INWARD_PORT_ARG } from '../src/model/structure-frames';
+import { armPadding, frameLayoutOf, INWARD_PORT_ARG, StructureFrameRule } from '../src/model/structure-frames';
 import { WorkflowElkLayoutEngine } from '../src/server/elk-layout-engine';
 import { WorkflowLayoutConfigurator } from '../src/server/layout-configurator';
 import { collectEdgeRoutes, collectNodePositions, nodeLayoutKeyOf } from '../src/server/layout-snapshot';
-import { isArm, isControlFrame, settleStructureFrames } from '../src/server/structure-frame-geometry';
-import { absolute, build, CASES, drawing, expectWellDrawn, index, layOut, load, nodes, openThroughStorage, type Box, type Point } from './structure-frames-helpers';
+import { isArm, isControlFrame, obstaclesOf, settleStructureFrames } from '../src/server/structure-frame-geometry';
+import { absolute, boxOf, build, CASES, drawing, expectWellDrawn, index, layOut, load, nodes, openThroughStorage, type Box, type Point } from './structure-frames-helpers';
 
 process.env.WORKFLOW_DIAGRAM_LIBAVOID_DIR ??= path.resolve(__dirname, '../../../vendor/libavoid');
 
@@ -114,6 +114,11 @@ describe('the frames of an if and a loop', () => {
     describe('a node dragged inside its arm', () => {
         /** Each member of an arm, by the key its place is saved under, with what it holds. */
         const members = (root: any): GNode[] => nodes(root).filter(node => isArm(node.parent));
+        /** A node's header text: its name, and a frame's second line after it. */
+        const headerOf = (node: GNode): string => {
+            const header = (node.children ?? []).find((c: any) => c.type === WorkflowDiagramTypes.COMPARTMENT_HEADER) as any;
+            return (header?.children ?? []).map((c: any) => c.text).filter((t: unknown) => typeof t === 'string' && t !== '').join(' ');
+        };
         const keyed = (root: any): Map<string, { x: number; y: number }> =>
             new Map(nodes(root).filter(node => nodeLayoutKeyOf(node)).map(node => [nodeLayoutKeyOf(node)!, absolute(node)]));
         /** The record after a drag, as the editor saves one: the node and every node in it, moved. */
@@ -149,15 +154,54 @@ describe('the frames of an if and a loop', () => {
             });
         }
 
-        it('is pushed back out of its arm\'s band and padding, with its arm-mates', async () => {
-            const doc = load('loop-member-inside');
-            const laid = build(doc);
-            await layOut(laid);
-            const node = members(laid)[0];
-            const was = absolute(node);
-            const opened = await openThroughStorage(doc, dragged(collectNodePositions(laid), node, -6, -6), collectEdgeRoutes(laid));
-            expect(absolute(nodes(opened.root).find(n => n.id === node.id))).toEqual(was);
-        });
+        /**
+         * A drag of a node of `name` out of its arm on the left or the top:
+         * the node goes to the arm's edge alone, every other node, frame and
+         * arm stays where it was, through an opening and a rebuild; and a
+         * second drag saved on that drawing is kept as it was made.
+         */
+        const outOfTheArm: Array<[string, string, number, number]> = [
+            ['loop-two-members', 'double', -400, 0],
+            ['loop-two-members', 'double', 0, -300],
+            ['loop-two-members', 'twice', -400, 0],
+            ['loop-in-loop', 'first', -400, 0],
+            ['loop-in-loop', 'loop rows', 0, -300],
+            ['loop-member-inside', 'double', -6, -6]
+        ];
+        for (const [name, label, dx, dy] of outOfTheArm) {
+            it(`moves ${label} of ${name} dragged (${dx}, ${dy}) to its arm's edge, and no other node`, async () => {
+                const doc = load(name);
+                const laid = build(doc);
+                await layOut(laid);
+                const node = members(laid).find(n => headerOf(n) === label)!;
+                expect(node, label).toBeDefined();
+                const arm = node.parent;
+                const { padding } = frameLayoutOf(arm as any)!;
+                const armAt = absolute(arm);
+                const record = dragged(collectNodePositions(laid), node, dx, dy);
+                const key = nodeLayoutKeyOf(node)!;
+                const put = record.get(key)!;
+                // Out of the band and the padding, and no further.
+                const edge = { x: Math.max(put.x, armAt.x + padding.left), y: Math.max(put.y, armAt.y + padding.top) };
+                const wanted = new Map([...keyed(laid)].map(([k, at]) => [k, at]));
+                for (const moved of [node, ...nodes(node).filter(n => n !== node)]) {
+                    const k = nodeLayoutKeyOf(moved)!;
+                    const was = wanted.get(k)!;
+                    wanted.set(k, { x: was.x + (edge.x - absolute(node).x), y: was.y + (edge.y - absolute(node).y) });
+                }
+                const opened = await openThroughStorage(doc, record, collectEdgeRoutes(laid));
+                expect(keyed(opened.root), 'opened again').toEqual(wanted);
+                await opened.storage.rebuildFromLastDocument({ positions: collectNodePositions(opened.root), routes: collectEdgeRoutes(opened.root) });
+                expect(keyed(opened.root), 'rebuilt').toEqual(wanted);
+
+                // The next drag, saved on that drawing, is kept as made.
+                const shown = nodes(opened.root).find(n => n.id === node.id)!;
+                const second = dragged(collectNodePositions(opened.root), shown, 30, 20);
+                const again = await openThroughStorage(doc, second, collectEdgeRoutes(opened.root));
+                const secondWanted = new Map([...keyed(opened.root)].map(([k, at]) => [k, second.get(k) ?? at]));
+                expect(keyed(again.root), 'second drag').toEqual(secondWanted);
+            });
+        }
     });
 
     it('opens a node two scopes list, in the first arm alone', () => {
@@ -185,6 +229,25 @@ describe('the frames of an if and a loop', () => {
             expect(inward.position.x, name).toBe(-inward.size.width / 2);
             expect(inward.children[0].position.x + inward.children[0].size.width, name).toBeLessThan(0);
         }
+    });
+
+    it('keeps an output that a node outside the frame takes too on the right', () => {
+        const ids = index(build(load('loop-item-in-and-out')));
+        const item = [...ids.values()].find(e => e instanceof GPort && (e.args as Record<string, unknown> | undefined)?.[WorkflowDiagramMetadata.PORT_NAME] === 'item' && isControlFrame(e.parent)) as any;
+        expect(item.args[INWARD_PORT_ARG]).toBeUndefined();
+        expect(item.layoutOptions['elk.port.side']).toBe('EAST');
+        expect(item.position.x).toBe(item.parent.size.width - item.size.width / 2);
+        // And the frame keeps no lane for it.
+        expect(frameLayoutOf(item.parent)!.padding.left).toBe(StructureFrameRule.PAD_PX);
+    });
+
+    it('routes round an inward port\'s name after a layout', async () => {
+        const root = build(load('loop-member-inside'));
+        await layOut(root);
+        const port = [...index(root).values()].find(e => e instanceof GPort && (e.args as Record<string, unknown> | undefined)?.[INWARD_PORT_ARG] === true) as any;
+        const name = boxOf(port.children[0]);
+        expect(obstaclesOf(root).some(o => Math.abs(o.x - name.x) < 0.01 && Math.abs(o.y - name.y) < 0.01
+            && Math.abs(o.width - name.width) < 0.01 && Math.abs(o.height - name.height) < 0.01)).toBe(true);
     });
 
     it('keeps an arm then over else, and both as wide', async () => {

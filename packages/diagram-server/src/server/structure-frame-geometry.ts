@@ -18,9 +18,10 @@
  *   rows), and the frame is as large as they are with its padding, never under
  *   its minimum; the ports on its right side go to its right edge.
  *
- * When places are put back, what a frame holds is moved only out of its
- * band and padding, never back to its corner, so that a drag inside an arm
- * is kept.
+ * When places are put back, a node a frame holds is moved only out of its
+ * band and padding, on its own, never back to the corner with the others:
+ * a drag inside an arm is kept, and a drag out of it on the left or the top
+ * moves no other node.
  *
  * Settling a settled frame changes nothing, so a saved layout opened again is
  * drawn as the layout that saved it. A frame settled after a layout is no
@@ -132,11 +133,14 @@ function settleFrame(frame: GNode, anchored: boolean): void {
     if (held.length > 0) {
         const left = Math.min(...held.map(node => node.position?.x ?? 0));
         const top = Math.min(...held.map(node => node.position?.y ?? 0));
-        const dx = anchored ? padding.left - left : Math.max(0, padding.left - left);
-        const dy = anchored ? padding.top - top : Math.max(0, padding.top - top);
         for (const node of held) {
             const at = node.position ?? { x: 0, y: 0 };
-            node.position = { x: at.x + dx, y: at.y + dy };
+            // After a layout, all of it as a whole; when places are put back,
+            // each node on its own, and only one that lies in the band or the
+            // padding: the others stay where they were put.
+            node.position = anchored
+                ? { x: at.x + padding.left - left, y: at.y + padding.top - top }
+                : { x: Math.max(at.x, padding.left), y: Math.max(at.y, padding.top) };
             right = Math.max(right, node.position.x + (node.size?.width ?? 0));
             bottom = Math.max(bottom, node.position.y + (node.size?.height ?? 0));
         }
@@ -161,9 +165,9 @@ function settleFrame(frame: GNode, anchored: boolean): void {
  * Settle every frame of an `if` or a loop under `root`, innermost first.
  * After a layout (`anchored`, the default) what a frame holds goes to its
  * padding as a whole. When places are put back (a reopening, a rebuild, a
- * run's refresh) it stays where it was put, and is moved only out of a
- * header band or a padding it lies in: a node dragged inside an arm keeps
- * its place, and its arm-mates theirs. Returns whether there was a frame:
+ * run's refresh) each node stays where it was put, and one that lies in a
+ * header band or a padding is moved out of it alone: a node dragged inside
+ * an arm keeps its place, and its arm-mates theirs whatever it does. Returns whether there was a frame:
  * a diagram without frames is left as it was.
  */
 export function settleStructureFrames(root: GModelElement, anchored = true): boolean {
@@ -200,7 +204,7 @@ function onControlFrame(element: GModelElement | undefined): boolean {
 }
 
 /** The boxes a route through the diagram keeps clear of: every node with no node inside, and the bands of the frames. */
-function obstaclesOf(root: GModelElement): RouterObstacle[] {
+export function obstaclesOf(root: GModelElement): RouterObstacle[] {
     const out: RouterObstacle[] = [];
     const visit = (element: GModelElement): void => {
         if (element instanceof GNode && element.size && element.size.width > 0 && element.size.height > 0) {

@@ -1026,13 +1026,14 @@ platform API version.
   the saved places, and the saved routes are put back onto their ports as
   any saved route is; the drawing is the one the layout made. A node
   dragged inside its arm keeps the place it was dragged to, and its
-  arm-mates theirs: only a node in an arm's band or padding is moved, out
-  of it, with the others of its arm. The arms of an `if` have a view (they
-  were drawn as `missing "node:structure:then" view`), and a frame's own
-  line (`foreach xs`) is drawn only on a frame without a header band, from
-  its left edge. A layout saved before this draws its frames grown round
-  their members at their saved places, which can lie over a neighbour;
-  Layout Diagram lays it out again.
+  arm-mates theirs; a node dragged into an arm's band or padding, or out
+  of the arm on the left or the top, is put at the arm's edge alone, and
+  no other node moves. The arms of an `if` have a view (they were drawn as
+  `missing "node:structure:then" view`), and a frame's own line (`foreach
+  xs`) is drawn only on a frame without a header band, from its left edge.
+  A layout saved before this draws its frames grown round their members at
+  their saved places, which can lie over a neighbour; Layout Diagram lays
+  it out again.
 
 - **A saved route whose port moved is drawn square again.** A layout
   record keeps each edge's points; when a port then sat elsewhere (a port
