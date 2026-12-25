@@ -153,5 +153,7 @@
 ".property-panel .pp-fact-line .pp-icon-btn": 1,
 ".property-panel .pp-fact-line-slot": 1,
 ".property-panel .pp-read-only-value": 1,
+".property-panel .pp-read-only-value:focus-visible": 1,
+".property-panel .pp-read-only-count": 1,
 ".property-panel .pp-read-only-reason": 1
 }

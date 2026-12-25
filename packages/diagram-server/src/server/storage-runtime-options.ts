@@ -118,6 +118,9 @@ export interface StorageRuntimeOptions {
      * (`ReadOnlyParameter`). They go on the node's `READ_ONLY_PARAMETERS`
      * argument, apart from its parameters, which a paste and an edit write
      * back. Called for every node; nothing or an empty list for most.
+     * Synchronous, and given a copy of the metadata: a function that throws
+     * leaves that node without them, said in one line for the graph
+     * (`model/product-read-only-parameters.ts`); a Promise gives nothing.
      */
     readOnlyParameters?: (meta: Readonly<Record<string, unknown>>) => readonly ReadOnlyParameter[] | undefined;
 }

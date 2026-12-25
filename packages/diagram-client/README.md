@@ -263,9 +263,18 @@ argument (`ReadOnlyParameter` entries, `name`, `value`, `type`, `reason`,
 from `@dialogram/shared`) is listed in its Instance Parameters after the
 editable parameters: name, type, the value as text and the reason under it
 ("Not editable here." without one), with no field and no button. A node with
-only such parameters gets the section too. The server puts them there from
-the product's `readOnlyParameters(meta)` (its storage options); they are
-kept apart from `ENTITY_PARAMETERS`, which a paste and an edit write back.
+only such parameters gets the section too. The title keeps the editable
+count (`Instance Parameters (1/2)`) and the header says the read-only one
+beside it (`2 read-only`). The
+product's entry wins over the panel's field: a name shown read-only gets no
+field even where the node also gives it as a parameter, and it is not
+offered to add. A name is shown once, as its first entry gives it. A long
+value is bounded in height and scrolls in its row; while it does, it is a
+region the keyboard reaches (`tabindex="0"`, `role="region"`), and Ctrl+A
+in it selects the value only. A row is a `group` whose label says it is
+read-only, whatever the reason says. The server puts them there from the
+product's `readOnlyParameters(meta)` (its storage options); they are kept
+apart from `ENTITY_PARAMETERS`, which a paste and an edit write back.
 
 **Node sections.** To show more about a node than the panel's own sections,
 bind a `NodeSectionContribution`. It needs an `id`; every hook is optional:

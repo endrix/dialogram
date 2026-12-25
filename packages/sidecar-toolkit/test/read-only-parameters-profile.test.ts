@@ -72,10 +72,10 @@ function input(overrides: Partial<SidecarProfileInput> = {}): SidecarProfileInpu
 describe("a product's read-only parameters", () => {
     it('reach the storage options as the product gave them', () => {
         const readOnlyParameters: SidecarProfileInput['readOnlyParameters'] = meta =>
-            Array.isArray(meta['extras']) ? [{ name: 'first', value: '2, 3', reason: 'In the source only.' }] : undefined;
+            Array.isArray(meta['extras']) ? [{ name: 'first', value: '[2, 3]', reason: 'Set where the node is declared.' }] : undefined;
         const profile = createSidecarDiagramProfile(input({ readOnlyParameters }));
         expect(profile.storageOptions?.readOnlyParameters).toBe(readOnlyParameters);
-        expect(profile.storageOptions?.readOnlyParameters?.({ extras: [] })).toEqual([{ name: 'first', value: '2, 3', reason: 'In the source only.' }]);
+        expect(profile.storageOptions?.readOnlyParameters?.({ extras: [] })).toEqual([{ name: 'first', value: '[2, 3]', reason: 'Set where the node is declared.' }]);
     });
 
     it('are none without one', () => {

@@ -19,7 +19,21 @@ platform API version.
   parameters a paste and an edit write back, and the panel lists them in the
   node's Instance Parameters after the editable ones: name, type, the value
   as text and the reason under it, with no field and no button. A node with
-  only such parameters gets the section too. A Dialogram older than this
+  only such parameters gets the section too. The section's title gives the
+  editable count as before (`(1/2)`) and its header the read-only one
+  beside it (`2 read-only`). A name shown
+  read-only is not editable in the panel: no field is drawn for it even where
+  the node also gives it as a parameter, and it is not offered to add; a
+  name given twice is shown once, as its first entry gives it. A value that
+  is not text is shown as JSON, and one that cannot be (a cycle) as a line
+  saying so. A long value scrolls inside its row and is then a region the
+  keyboard reaches, whose Ctrl+A selects the value only; a row is a group
+  labelled read-only for a screen reader. The function is synchronous and
+  is given a copy of the node's metadata (a `structuredClone`, about 0.2 s
+  for 10,000 nodes, paid only by a product that sets the option): a function
+  that throws, or gives an entry that throws when read, leaves that node
+  without them and the graph drawn, said in one line for the graph; a
+  Promise returned gives nothing, said once. A Dialogram older than this
   ignores the option.
 - **A tree of the workspace's definitions.** A product can show, in a view
   of its own, the definitions its workspace holds (what a diagram makes

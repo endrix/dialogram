@@ -16,7 +16,8 @@
  * (`[aria-invalid]`, `.pp-field-refusal`), and the lines of a fact with their
  * buttons (`.pp-fact-lines`, `.pp-fact-line` and its text, slot and button),
  * and the value and reason of a parameter shown and not edited
- * (`.pp-read-only-value`, `.pp-read-only-reason`).
+ * (`.pp-read-only-value` and its focus, `.pp-read-only-reason`) and their
+ * count in the section's header (`.pp-read-only-count`).
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

@@ -665,6 +665,20 @@
     white-space: pre-wrap;
     overflow-wrap: anywhere;
     user-select: text;
+    /* A long value scrolls inside its row (read-only-value.ts makes it a
+       region the keyboard reaches while it does). */
+    max-height: 12em;
+    overflow: auto;
+}
+.property-panel .pp-read-only-value:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: 1px;
+}
+.property-panel .pp-read-only-count {
+    font-weight: normal;
+    text-transform: none;
+    letter-spacing: normal;
+    color: var(--vscode-descriptionForeground);
 }
 .property-panel .pp-read-only-reason {
     display: block;
