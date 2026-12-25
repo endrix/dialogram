@@ -104,7 +104,9 @@ describe('createSidecarDiagramProfile', () => {
         expect(p.storageOptions).toEqual({
             settingsNamespace: 'wfLang',
             operationPrefix: 'wfpy',
-            useAlternateEntityPalette: undefined
+            useAlternateEntityPalette: undefined,
+            // The server reads runs by the profile's own setting key.
+            runOutputDirSettingKey: 'runOutputDir'
         });
         expect(p.watch).toEqual({ globs: ['**/*.py'] });
         // The same extension reaches the platform as a declaration, so the

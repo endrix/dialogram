@@ -458,6 +458,15 @@ export interface SidecarProfileInput {
     // `liveExecutionGlow`, `agentTools`, `agentToolAuth`, `agentToolPolicy`,
     // `agentToolTimeoutMs`, `agentToolRegistry`, `agentMcpBridgeCmd`.
     runOutputDirSettingKey?: string;
+    /**
+     * The folder a relative run-output setting is read from, for a file named
+     * by its absolute path: an absolute path, found synchronously. The run's
+     * `--out-dir`, its live records, the folder a failed run is resumed from,
+     * and the viewer overlay, agent context and run history the diagram reads
+     * all follow it. Absent, or answering a path that is not absolute, the
+     * file's own folder (diagram-server `run-output-folder.ts`).
+     */
+    runOutputBase?: (file: string) => string;
     liveExecutionGlowSettingKey?: string;
     agentToolsSettingKey?: string;
     agentToolAuthSettingKey?: string;
@@ -870,6 +879,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             cliEnvironment: input.cliEnvironment,
             cliVariablesSettingKey: input.cliVariablesSettingKey,
             runOutputDirSettingKey: input.runOutputDirSettingKey,
+            runOutputBase: input.runOutputBase,
             liveExecutionGlowSettingKey: input.liveExecutionGlowSettingKey,
             agentToolsSettingKey: input.agentToolsSettingKey,
             agentToolAuthSettingKey: input.agentToolAuthSettingKey,
@@ -1023,7 +1033,9 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             defaultLayout: input.defaultLayout,
             toggleLayout: input.toggleLayout,
             headerWrap: input.headerWrap,
-            keepLayoutRecord: input.keepLayoutRecord
+            keepLayoutRecord: input.keepLayoutRecord,
+            runOutputDirSettingKey: input.runOutputDirSettingKey,
+            runOutputBase: input.runOutputBase
         },
         watch: { globs: input.watchGlobs ?? sourceExtensions.map(ext => `**/*${ext}`) },
         // No provider at all for a product that resolves nothing itself: the

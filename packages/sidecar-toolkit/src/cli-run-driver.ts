@@ -38,6 +38,7 @@ import * as readline from 'node:readline';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { RUN_STOP_EVENT_TYPE, type ExecutionOverlaySink, type RunStopEvent } from '@dialogram/shared';
+import { runOutputFolder } from '@dialogram/diagram-server/server/run-output-folder';
 import { resumeStepFor } from './resume-at-step.js';
 import { appendTail, failureHeadline, failureWhere, fixTask, type FixTask, type RunFailure } from './run-failure.js';
 import {
@@ -255,6 +256,9 @@ export interface CliRunDriverConfig {
     /** The setting naming more variables a run is given, each with its value (`resolveVariablesSetting`). */
     cliVariablesSettingKey?: string;
     runOutputDirSettingKey: string;
+    /** The folder a relative run-output setting is read from (diagram-server
+     *  `run-output-folder.ts`). Absent, the file's own folder. */
+    runOutputBase?: (file: string) => string;
     liveExecutionGlowSettingKey: string;
     agentToolsSettingKey: string;
     agentToolAuthSettingKey: string;
@@ -882,16 +886,14 @@ export class CliRunDriver {
     /**
      * The folder the runs of a file go to: the run-output setting as the file
      * has it, so that of its workspace folder wins over the workspace's. A
-     * relative one is under the folder of the file. The run writes there and
-     * the live-overlay watch reads there, so both ask here.
+     * relative one is under the folder the profile's `runOutputBase` gives,
+     * else the folder of the file (`runOutputFolder`, the server's rule too).
+     * The run writes there and the live-overlay watch reads there, so both
+     * ask here.
      */
     private runOutDirOf(forUri: vscode.Uri): string {
         const cfg = vscode.workspace.getConfiguration(this.config.settingsNamespace, forUri);
-        const raw = cfg.get<string>(this.config.runOutputDirSettingKey, 'wf-out');
-        if (path.isAbsolute(raw)) {
-            return raw;
-        }
-        return path.resolve(path.dirname(forUri.fsPath), raw);
+        return runOutputFolder(forUri.fsPath, cfg.get<string>(this.config.runOutputDirSettingKey), this.config.runOutputBase);
     }
 
     private getActiveWorkflowDiagramUri(): vscode.Uri | undefined {

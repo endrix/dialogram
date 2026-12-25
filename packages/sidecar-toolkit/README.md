@@ -157,6 +157,23 @@ Its limits:
 - Processes the tool started in a session of their own are not in the run's process group: no press reaches them, the kill
   included, and they are the tool's to end.
 
+## The folder of a run
+
+A run writes its records in the folder the run-output setting names (`runOutputDirSettingKey`, `runOutputDir` by default, its
+value `wf-out` by default). An absolute value is that folder. A relative one is read from the folder the product's
+`runOutputBase(file)` gives for the file, an absolute path found synchronously, and from the file's own folder when the product
+gives none (or gives a path that is not absolute, or fails). One rule for every place that names a run's folder: the run's
+`--out-dir`, the live records the driver watches, a run started in a terminal that it follows, the folder a failed run is resumed
+from, and on the server the viewer overlay, the agent context and the run history (diagram-server `runOutputFolder`). A product
+whose files sit in a folder of their project gives the project's root, so that its runs go to the project's folder:
+
+```ts
+createSidecarDiagramProfile({
+    // ...
+    runOutputBase: (file) => projectRootOf(file)
+});
+```
+
 ## Arguments for one run
 
 A run of the diagram takes the arguments the driver builds: the runtime's (`run <file> --out-dir <dir> --keep-intermediates`,

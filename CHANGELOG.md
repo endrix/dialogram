@@ -692,6 +692,19 @@ platform API version.
   `cliResumeArgs` took once, and a run with no queue trace to resume from
   had to be run in a terminal, where the diagram did not follow it.
 
+- **A product names the folder its runs go to.** A relative run-output
+  setting was read from the folder of the workflow file, so a product whose
+  files sit in a folder of their project (`<project>/src/flow.py`) had its
+  runs in `src/wf-out`. The profile's `runOutputBase(file)` (an absolute
+  folder, found synchronously) now names the folder a relative setting is
+  read from, and every place that names a run's folder takes it: the run's
+  `--out-dir`, the live records the driver watches, a run started in a
+  terminal that it follows, the folder a failed run is resumed from, and the
+  viewer overlay, agent context and run history the diagram reads
+  (diagram-server `runOutputFolder`, one rule for the driver and the
+  server). A product that gives none keeps the file's own folder; an
+  absolute setting is used as it is.
+
 ### Changed
 
 - **GLSP 2.9.0** (2.7.0 before). Every `@eclipse-glsp` package the
@@ -1301,6 +1314,12 @@ platform API version.
   `openColumnFor` says "here" for a group that holds the file.
   `besideColumnFor` takes another group that shows the text, then the active
   group only when the text is its active tab, and else the group beside.
+
+- **The diagram reads runs by the product's own setting key.** The server
+  read the run-output folder from the setting `runOutputDir` whatever key
+  the profile named (`runOutputDirSettingKey`), so for a product with
+  another key the run driver wrote runs to one folder and the diagram read
+  them from another. It now reads the profile's key.
 
 ### Security
 

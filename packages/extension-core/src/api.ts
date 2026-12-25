@@ -144,6 +144,15 @@ export interface DiagramStorageOptions {
    *  laid out afresh. A Dialogram older than this ignores it and keeps the
    *  record (diagram-server `storage-runtime-options.ts`). */
   keepLayoutRecord?: boolean;
+  /** The setting, under `settingsNamespace`, naming the folder the runs of a
+   *  file go to. Absent, `runOutputDir`. */
+  runOutputDirSettingKey?: string;
+  /** The folder a relative run-output setting is read from, for a file named
+   *  by its absolute path: an absolute path. Absent, or not absolute, the
+   *  file's own folder (diagram-server `run-output-folder.ts`). The server
+   *  reads a run's overlay, agent context and history from there, so it is
+   *  the folder the product's run driver writes to. */
+  runOutputBase?: (file: string) => string;
 }
 
 /**

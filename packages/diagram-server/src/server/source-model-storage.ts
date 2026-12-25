@@ -78,6 +78,7 @@ import {
 } from './graph-load-request-options';
 import { DIAGRAM_MODEL_SOURCE } from './model-source-token';
 import { asksForKeptView, buildFailed, firstBuildError, staleDocument } from './stale-graph';
+import { DEFAULT_RUN_OUTPUT_DIR_SETTING_KEY, runOutputFolder } from './run-output-folder';
 
 /** A document that built, and when it was drawn (`keptGraphFor`). */
 type SourceModelStorageBuilt = { doc: any; sourceUri: string; filePath: string; opts: Record<string, unknown>; drawnAt: number };
@@ -2850,29 +2851,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
 
     private async resolveRunOutputDir(workflowFilePath: string, vscode: typeof import('vscode')): Promise<string | undefined> {
         const config = vscode.workspace.getConfiguration(this.storageOptions?.settingsNamespace ?? '', vscode.Uri.file(workflowFilePath));
-        const configured = (config.get('runOutputDir') as string | undefined) ?? 'wf-out';
-
-        // Use dynamic import to avoid pulling in node builtins at module load time.
-        const path = await import('path');
-
-        if (path.isAbsolute(configured)) {
-            return configured;
-        }
-
-        // Prefer resolving relative to the source file path (matches run command behavior).
-        const fileDir = path.dirname(workflowFilePath);
-        if (fileDir) {
-            return path.join(fileDir, configured);
-        }
-
-        // Fallback: resolve relative to the workspace folder that contains the source file.
-        const wsFolder = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(workflowFilePath));
-        const base = wsFolder?.uri?.fsPath;
-        if (!base) {
-            return undefined;
-        }
-
-        return path.join(base, configured);
+        // The run driver's rule (`run-output-folder.ts`): the folder a run of this file was written to.
+        const key = this.storageOptions?.runOutputDirSettingKey || DEFAULT_RUN_OUTPUT_DIR_SETTING_KEY;
+        return runOutputFolder(workflowFilePath, config.get(key), this.storageOptions?.runOutputBase);
     }
 
     private async resolveRunOutputDirs(
