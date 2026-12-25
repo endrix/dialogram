@@ -48,7 +48,9 @@ export interface NodePictureSpec {
     /**
      * With `inputs`: the node keeps a room from the first drawing when the
      * type of one of its input ports, or of the output port wired to it,
-     * contains one of these strings, as its producer wrote it (`.png`).
+     * contains one of these strings, as its producer wrote it (`.png`), or
+     * the port's extension does, where the producer gives it apart from the
+     * type (`"type": "File", "ext": ".png"`).
      * Absent or matching none: see {@link growOnFirstPicture}.
      */
     portTypes?: string[];

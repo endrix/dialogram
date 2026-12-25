@@ -78,7 +78,7 @@ export interface PicturePlan {
 
 type PlanNode = {
     meta?: Record<string, unknown>;
-    ports: Array<{ id: string; name: string; direction: 'in' | 'out'; type?: string }>;
+    ports: Array<{ id: string; name: string; direction: 'in' | 'out'; type?: string; ext?: string }>;
 };
 
 /** A value as an annotation argument carries it: a string literal's quotes taken off. */
@@ -180,7 +180,8 @@ export function picturePlanOf(node: PlanNode, options: PictureOptions | undefine
 /**
  * Whether an `inputs` node keeps a room from the first drawing: with
  * `portTypes`, when the type of one of its input ports, or of an output
- * port wired to one, contains one of them; an empty list matches nothing;
+ * port wired to one, contains one of them, or the extension the producer
+ * gives such a port apart from its type (`ext`) does; an empty list matches nothing;
  * absent (a producer's `meta.picture`), always. `feeding(portId)` gives the
  * types of the ports wired to an input.
  */
@@ -194,7 +195,7 @@ export function typedForPicture(
     }
     const matches = (type: string | undefined): boolean =>
         typeof type === 'string' && portTypes.some(wanted => wanted !== '' && type.includes(wanted));
-    return node.ports.some(port => port.direction === 'in' && (matches(port.type) || feeding(port.id).some(matches)));
+    return node.ports.some(port => port.direction === 'in' && (matches(port.type) || matches(port.ext) || feeding(port.id).some(matches)));
 }
 
 /** The files the graph's nodes name for a picture, for the storage to read their headers before the transform. */

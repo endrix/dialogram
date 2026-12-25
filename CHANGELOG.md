@@ -26,7 +26,10 @@ platform API version.
   says it. A node of an `inputs` family whose port types say no picture is
   drawn as a normal node until a picture reaches its inputs at the run or
   step shown, then grows once and keeps its room for as long as the editor
-  is open (`growOnFirstPicture: false` turns that off). Such a node grows to hold the picture, never past `k`
+  is open (`growOnFirstPicture: false` turns that off). The port types
+  are read with each port's extension, where the producer gives it apart
+  from the type (`"type": "File", "ext": ".png"`), so that such a node
+  has its room from the first drawing. Such a node grows to hold the picture, never past `k`
   normal node widths (140 pixels) on either side, `k` 2 by default and 1.5
   to 3 as the product sets it (`scale`, clamped); the picture keeps its
   aspect and is never scaled up. The picture sits in the middle of the

@@ -27,6 +27,12 @@ export type PyGraphPort = {
     name: string;
     direction: 'in' | 'out';
     type?: string;
+    /**
+     * The extension of the file the port carries, as its producer says it
+     * apart from the type (`.png`, with `type` `File`). Read with the type
+     * where a picture's port types are matched (`NodePictureSpec.portTypes`).
+     */
+    ext?: string;
     role?: string;
     /**
      * `west` or `east`: the producer placing the port with its bundle rather
@@ -466,21 +472,21 @@ export class GraphGModelSource {
             }
         }
 
-        // The types of the output ports wired to each input port, for a node
-        // that shows a picture only when what it is given is one
-        // (`NodePictureSpec.portTypes`).
+        // The types of the output ports wired to each input port, and their
+        // extensions, for a node that shows a picture only when what it is
+        // given is one (`NodePictureSpec.portTypes`).
         const pictures = options?.pictures;
         const feedingTypes = new Map<string, Array<string | undefined>>();
         if (pictures) {
-            const portTypeOf = new Map<string, string | undefined>();
+            const portTypeOf = new Map<string, Array<string | undefined>>();
             for (const node of doc.graph.nodes) {
                 for (const port of node.ports ?? []) {
-                    portTypeOf.set(port.id, port.type);
+                    portTypeOf.set(port.id, [port.type, port.ext]);
                 }
             }
             for (const edge of doc.graph.edges) {
                 const types = feedingTypes.get(edge.to) ?? [];
-                types.push(portTypeOf.get(edge.from));
+                types.push(...(portTypeOf.get(edge.from) ?? []));
                 feedingTypes.set(edge.to, types);
             }
         }

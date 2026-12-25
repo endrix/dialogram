@@ -433,6 +433,31 @@ describe('the transform of a graph', () => {
         expect(nodes.get('paint').size).toEqual(plain.get('paint').size);
     });
 
+    it('reads the extension a producer gives a port apart from its type, on the input or on the output wired to it', () => {
+        const source = new GraphGModelSource({ settingsNamespace: 'x', operationPrefix: 'x', nodeFamilies: FAMILIES });
+        const room = (doc: PyGraphDocument, label: string): NodePictureRoom | undefined =>
+            nodesOf(source.transform(doc, { pictures: OPTIONS() }).graph).get(label).args[WorkflowDiagramMetadata.PICTURE_ROOM];
+        const ports = (doc: PyGraphDocument, label: string): any[] => (doc.graph.nodes as any[]).find(n => n.label === label).ports;
+        // `"type": "File", "ext": ".png"`: the output wired to the display says a picture.
+        const wired = documentOf();
+        ports(wired, 'paint')[1].type = 'File';
+        ports(wired, 'paint')[1].ext = '.png';
+        expect(room(wired, 'shown')?.inputs).toEqual(['In']);
+        // The display's own input says it.
+        const own = documentOf();
+        ports(own, 'paint')[1].type = 'File';
+        ports(own, 'shown')[0].ext = '.png';
+        expect(room(own, 'shown')?.inputs).toEqual(['In']);
+        // An extension of no picture, or none, keeps no room: drawn as a node until a picture reaches it.
+        const html = documentOf();
+        ports(html, 'paint')[1].type = 'File';
+        ports(html, 'paint')[1].ext = '.html';
+        expect(room(html, 'shown')).toBeUndefined();
+        const none = documentOf();
+        ports(none, 'paint')[1].type = 'File';
+        expect(room(none, 'shown')).toBeUndefined();
+    });
+
     it('reads the producer first: `meta.picture: false` keeps none, an object asks for one at its aspect', () => {
         const doc = documentOf();
         (doc.graph.nodes[0] as any).meta.picture = false;
