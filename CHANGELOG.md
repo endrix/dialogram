@@ -1336,9 +1336,14 @@ platform API version.
   in the chat, and the arrow keys move between the agents, scrolling the row.
   Its agents keep the order they started in, which no token changes, so a
   name never moves under the pointer, and the live summary changes when an
-  agent starts, asks a question or is done, never for a token. Where the
+  agent starts, asks a question, is done or failed, never for a token. An
+  agent whose turn ended in an error (its end event's `stopReason` is
+  `error`, or `cancelled`, a turn the agent gave up) is said failed, in the
+  strip, its live summary and the chat's run view, in the red of a failed
+  node, and stays failed when the run ends. Where the
   one-line strip holds more names than it shows, the edge that holds more
-  fades and a vertical wheel scrolls the row.
+  fades and a vertical wheel scrolls the row; the strip's title keeps its
+  one line in a narrow editor, where it wrapped in two.
 - **The floating button stack never leaves the view.** In a canvas shorter
   than its buttons (a webview under about 230 pixels, or less with the agents
   strip or a page's own docked pane) its top went above the view, and its top

@@ -352,6 +352,59 @@ describe('the places of the agents', () => {
     });
 });
 
+describe("the strip's header in a narrow editor", () => {
+    it('keeps its words on one line, and the names give up the room', () => {
+        const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'diagram-client.css'), 'utf8');
+        const rule = /\.wf-rab-title, \.wf-rab-count, \.wf-rab-live\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+        expect(rule).toMatch(/white-space:\s*nowrap/);
+        expect(rule).toMatch(/flex:\s*none/);
+        expect(/\.wf-rab-names\s*\{([^}]*)\}/.exec(css)?.[1]).toMatch(/min-width:\s*0/);
+    });
+});
+
+describe('an agent whose turn failed', () => {
+    it('is kept failed from its end event, through the run\'s end, and said failed', async () => {
+        mount(800);
+        send([
+            { type: 'run.started' },
+            { type: 'agent.message.start', instance: 'writer' },
+            { type: 'agent.message.start', instance: 'reviewer' },
+            { type: 'agent.message.start', instance: 'critic' },
+            { type: 'agent.message.end', instance: 'writer', stopReason: 'error' },
+            { type: 'agent.message.end', instance: 'reviewer', stopReason: 'end_turn' },
+            { type: 'agent.message.end', instance: 'critic', stopReason: 'cancelled' }
+        ]);
+        await frames();
+        expect(RunAgentStreamActionHandler.getAgentsInStartOrder().map(a => a.status)).toEqual(['failed', 'done', 'failed']);
+        expect(document.querySelector('[aria-live]')!.textContent).toBe('3 running agents: writer failed, reviewer done, critic failed');
+        const cards = Array.from(document.querySelectorAll<HTMLElement>('.wf-rab-card'));
+        expect(cards.map(c => c.classList.contains('failed'))).toEqual([true, false, true]);
+        expect(cards.map(c => c.querySelector('.wf-rab-status')!.textContent)).toEqual(['failed', 'done', 'failed']);
+        expect(cards[0].querySelector('.wf-rab-open')!.getAttribute('aria-label')).toBe('writer, failed: open in the chat');
+        send([{ type: 'run.finished' }]);
+        await frames();
+        expect(RunAgentStreamActionHandler.getAgentsInStartOrder().map(a => a.status)).toEqual(['failed', 'done', 'failed']);
+        // A new turn of the same agent runs again.
+        send([{ type: 'run.started' }, { type: 'agent.message.start', instance: 'writer' }]);
+        await frames();
+        expect(RunAgentStreamActionHandler.getAgentsInStartOrder().map(a => a.status)).toEqual(['running']);
+    });
+
+    it('is a failed name on the one-line strip', async () => {
+        mount(300);
+        send([{ type: 'run.started' }, { type: 'agent.message.start', instance: 'writer' }, { type: 'agent.message.end', instance: 'writer', stopReason: 'error' }]);
+        await frames();
+        expect(document.querySelector('.wf-rab-names .wf-rab-open')!.classList.contains('failed')).toBe(true);
+    });
+
+    it('is drawn in the red of a failed node', () => {
+        const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'diagram-client.css'), 'utf8');
+        expect(css).toMatch(/\.wf-rab-card\.failed\s*\{[^}]*var\(--workflow-node-error-stroke\)/);
+        expect(css).toMatch(/\.wf-rab-dot\.failed\s*\{[^}]*var\(--workflow-node-error-stroke\)/);
+        expect(css).toMatch(/\.wf-rab-name-btn\.failed\s*\{[^}]*var\(--workflow-node-error-stroke\)/);
+    });
+});
+
 describe("the stylesheet's strip", () => {
     const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'diagram-client.css'), 'utf8');
     const rule = (selector: string): string => {

@@ -680,6 +680,13 @@
 .chat-run-dot.running {
   background: var(--vscode-testing-iconPassed, #3fb950);
 }
+/* An agent whose last turn failed: the red of a failed node. */
+.chat-run-dot.failed {
+  background: var(--workflow-node-error-stroke, #f14c4c);
+}
+.chat-run-agent-head.failed .chat-run-status {
+  color: var(--vscode-errorForeground, #f14c4c);
+}
 .chat-run-name {
   font-weight: 600;
   overflow: hidden;

@@ -3421,6 +3421,8 @@ body.workflow-properties-visible .wf-running-agents-bar {
     cursor: pointer;
 }
 .wf-rab-name-btn.running { border-color: color-mix(in srgb, var(--vscode-charts-green, #3fb950) 60%, var(--vscode-panel-border)); }
+/* Failed: the red a failed node's stroke has in the diagram. */
+.wf-rab-name-btn.failed { border-color: var(--workflow-node-error-stroke); color: var(--vscode-errorForeground, #f14c4c); }
 /* Said to a screen reader, not shown (as the loading announcer). */
 .wf-rab-sr {
     position: absolute;
@@ -3437,6 +3439,8 @@ body.workflow-properties-visible .wf-running-agents-bar {
     outline: 1px solid var(--vscode-focusBorder);
     outline-offset: 1px;
 }
+/* The header's words keep their line: the names' row gives up the room, not them. */
+.wf-rab-title, .wf-rab-count, .wf-rab-live { flex: none; white-space: nowrap; }
 .wf-rab-title { font-weight: 600; }
 .wf-rab-count { opacity: 0.7; }
 .wf-rab-live {
@@ -3490,6 +3494,9 @@ body.workflow-properties-visible .wf-running-agents-bar {
     width: 8px; height: 8px; border-radius: 50%; flex: none;
     background: var(--vscode-descriptionForeground);
 }
+.wf-rab-card.failed { border-color: var(--workflow-node-error-stroke); }
+.wf-rab-card.failed .wf-rab-status { color: var(--vscode-errorForeground, #f14c4c); opacity: 1; }
+.wf-rab-dot.failed { background: var(--workflow-node-error-stroke); }
 .wf-rab-dot.running {
     background: var(--vscode-charts-green, #3fb950);
     animation: wf-rab-pulse 1.2s ease-in-out infinite;

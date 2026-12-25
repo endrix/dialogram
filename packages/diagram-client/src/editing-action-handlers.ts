@@ -641,7 +641,13 @@ export interface LiveAgentState {
     /** The current turn's text, reasoning and tool calls (the bar's summary). */
     text: string;
     reasoning: string;
-    status: 'running' | 'done';
+    /**
+     * `failed`: its last turn ended with an error (`agent.message.end` with
+     * `stopReason` `error`, or `cancelled`, a turn the agent itself gave up,
+     * which fails the firing). A failure after the turn, such as its output
+     * refused by a check, is in no event the stream carries.
+     */
+    status: 'running' | 'done' | 'failed';
     toolCalls: string[];
     lastSeq: number;
     updatedAt: number;
@@ -653,6 +659,16 @@ export interface LiveAgentState {
     pendingQuestions: number;
 }
 
+
+/**
+ * Whether an agent's turn ended in failure, by its end event's `stopReason`:
+ * `error`, or `cancelled` (the agent ended the turn before answering, which
+ * fails its firing). Other reasons (`end_turn`, `max_tokens`, `refusal`) are
+ * a turn that ended.
+ */
+export function liveAgentTurnFailed(stopReason: unknown): boolean {
+    return stopReason === 'error' || stopReason === 'cancelled';
+}
 
 /** A run event's `session`, if it names one. */
 export function liveAgentSession(raw: unknown): LiveAgentSession | undefined {
@@ -814,7 +830,10 @@ export class RunAgentStreamActionHandler implements IActionHandler {
         if (type === 'run.finished' || type === 'run.stream.closing') {
             RunAgentStreamActionHandler.runActive = false;
             for (const s of store.values()) {
-                s.status = 'done';
+                // An agent that failed stays failed.
+                if (s.status === 'running') {
+                    s.status = 'done';
+                }
             }
             return;
         }
@@ -882,7 +901,7 @@ export class RunAgentStreamActionHandler implements IActionHandler {
                 break;
             }
             case 'agent.message.end': {
-                state.status = 'done';
+                state.status = liveAgentTurnFailed(ev.stopReason) ? 'failed' : 'done';
                 // The firing's session, on its turn: it can be opened in the
                 // agent's own CLI once the firing is over.
                 const session = liveAgentSession(ev.session);

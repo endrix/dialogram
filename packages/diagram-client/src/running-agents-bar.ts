@@ -71,7 +71,7 @@ function agentState(agent: Pick<LiveAgentState, 'status' | 'pendingQuestions'>):
     if (agent.pendingQuestions > 0) {
         return 'asks a question';
     }
-    return agent.status === 'running' ? 'streaming' : 'done';
+    return agent.status === 'running' ? 'streaming' : agent.status;
 }
 
 /**
@@ -288,7 +288,7 @@ export class RunningAgentsBar implements IDiagramStartup {
                               <span class="codicon codicon-tools" aria-hidden="true"></span>${a.toolCalls.length}
                           </span>`
                         : nothing}
-                    <span class="wf-rab-status">${a.status === 'running' ? 'streaming…' : 'done'}</span>
+                    <span class="wf-rab-status">${a.status === 'running' ? 'streaming…' : a.status}</span>
                 </div>
                 ${a.reasoning
                     ? html`<details class="wf-rab-reasoning">
