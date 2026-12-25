@@ -19,7 +19,7 @@ import { RequestModelAction, SaveModelAction } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { URI } from 'vscode-uri';
 import { instanceLayoutFor, type LayoutTarget, viewKey } from './layout-target';
-import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, reloadOfRequestId, trailInstancePath, type LoadProgress } from '@dialogram/shared';
+import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, parseRunStops, reloadOfRequestId, RUN_STOPS_FILE, stoppedByThePlatform, trailInstancePath, type LoadProgress, type RunStopRecord } from '@dialogram/shared';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
 import {
@@ -2372,8 +2372,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             return typeof candidate === 'string' && wantWorkflowNames.has(candidate.trim());
         };
 
-        const formatLabel = (entry: { runId: string; running?: boolean; startedAt?: string; finishedAt?: string; errorMessage?: string }): string => {
-            const status = entry.running ? 'Live' : entry.errorMessage ? 'Failed' : 'Done';
+        const formatLabel = (entry: { runId: string; running?: boolean; startedAt?: string; finishedAt?: string; errorMessage?: string; stopped?: boolean }): string => {
+            // A run the platform stopped ends on an error of the tool's: it is told stopped, not failed.
+            const status = entry.running ? 'Live' : entry.errorMessage ? (entry.stopped ? 'Stopped' : 'Failed') : 'Done';
             const when = entry.running ? entry.startedAt : (entry.finishedAt ?? entry.startedAt);
             const timestamp = typeof when === 'string' ? when.replace('T', ' ').replace(/\.\d+Z$/, 'Z') : '';
             return [status, entry.runId, timestamp].filter(Boolean).join(' · ');
@@ -2381,7 +2382,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
 
         const seen = new Set<string>();
         const runs: Array<{ runId: string; label: string; running?: boolean }> = [];
-        const addRun = (entry: { runId?: unknown; running?: boolean; startedAt?: unknown; finishedAt?: unknown; errorMessage?: unknown }): void => {
+        const addRun = (entry: { runId?: unknown; running?: boolean; startedAt?: unknown; finishedAt?: unknown; errorMessage?: unknown; stopped?: boolean }): void => {
             if (typeof entry.runId !== 'string' || entry.runId.trim() === '' || seen.has(entry.runId)) {
                 return;
             }
@@ -2394,6 +2395,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     startedAt: typeof entry.startedAt === 'string' ? entry.startedAt : undefined,
                     finishedAt: typeof entry.finishedAt === 'string' ? entry.finishedAt : undefined,
                     errorMessage: typeof entry.errorMessage === 'string' ? entry.errorMessage : undefined,
+                    stopped: entry.stopped === true,
                 }),
                 ...(entry.running === true ? { running: true } : {})
             });
@@ -2409,6 +2411,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // terminal's, after a product named a base) is listed where its time puts it. A run id
         // found in two folders is the first folder's: the current one.
         const ofFolders: any[][] = [];
+        /** The platform's records of the folder each entry is of. */
+        const stopsOf = new Map<any, RunStopRecord[]>();
         for (const baseOutDir of baseOutDirs) {
             try {
                 const liveOverlayPath = path.join(baseOutDir, 'run.wf-viewer.live.json');
@@ -2421,18 +2425,31 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             }
 
             const historyEntries = await this.readRunLogEntries(path.join(baseOutDir, 'run-log.jsonl'));
-            ofFolders.push(historyEntries
+            // The runs the platform stopped, by its own records (`run-stops.ts`) in the same folder.
+            let stops: RunStopRecord[] = [];
+            try {
+                stops = parseRunStops(await fs.readFile(path.join(baseOutDir, RUN_STOPS_FILE), 'utf-8'));
+            } catch {
+                // None recorded.
+            }
+            const ofFolder = historyEntries
                 .filter((entry: any) => matchesWorkflowName(entry.workflowName) && matchesSourcePath(entry.sourcePath))
-                .reverse());
+                .reverse();
+            for (const entry of ofFolder) {
+                stopsOf.set(entry, stops);
+            }
+            ofFolders.push(ofFolder);
         }
         const taken = new Set(ofFolders.flatMap((entries, index) => index === 0 ? entries.map(entry => entry.runId) : []));
         const merged = mergeByTime(ofFolders.map((entries, index) => index === 0 ? entries : entries.filter(entry => !taken.has(entry.runId))));
         for (const entry of merged) {
+            const stops = stopsOf.get(entry) ?? [];
             addRun({
                 runId: entry.runId,
                 startedAt: entry.startedAt,
                 finishedAt: entry.finishedAt,
                 errorMessage: typeof entry?.error?.message === 'string' ? entry.error.message : undefined,
+                stopped: stops.length > 0 && stoppedByThePlatform(entry, stops, (a, b) => path.resolve(a) === path.resolve(b)),
             });
         }
 

@@ -118,12 +118,14 @@ const input: SidecarProfileInput = {
   so that the processes the tool started in its group hear it too. No kill timer is started. A press counts once its signal is
   sent; one that finds the process gone sends nothing and is not counted.
 - A press within 500 ms of the last press that sent a signal is ignored, and the output says so in a line: a double-click is one
-  press, from the diagram's Stop, a notification's button or the command alike. Without it, a double-click would be the second
+  press, from the diagram's Stop or the command alike. Without it, a double-click would be the second
   stage, and a triple-click would kill the run before it wrote anything.
 - The run is then stopping. The diagram's Stop names what the next press does (`offers`: the first after the first press, and so
   on; by default "Stop at once" while a signal is left, then "Kill the run") and wears the colour of a warning, also in a diagram
-  opened while the run stops, until the run has ended. The run's progress notification says it as well, and a notification of
-  each press has the next press as its button. The run's output says each press and its signal.
+  opened while the run stops, until the run has ended. The run's progress notification says it as well, and ends with the run.
+  A press opens no notification of its own, since VS Code closes none an extension has shown: one would stay after the run has
+  ended. A press that finds the run ended says so on the status bar for a moment. The run's output says each press and its
+  signal.
 - A press after the last signal kills the group. With `killAfterMs`, the group is also killed that many milliseconds after the last
   signal if the run still goes on. There is no such bound by default, since a tool's first stop may wait minutes on purpose.
 - How a run that a press signalled is told depends on how it ended and on its record (`run.wf-run.json` of its run folder):
@@ -136,6 +138,12 @@ const input: SidecarProfileInput = {
     the run left a queue trace that can be resumed (`run.wf-queues.json`, its steps with their journal positions), the
     notification offers to resume it from its last step, as a failed run is resumed, and the chat's `run_workflow` tool says that
     it can be resumed. The profile handle's `onDidEndRun` hears `stopped` with the run's folder.
+- A press that sends a signal records the run in its output folder (`dialogram-run-stops.jsonl`, `RUN_STOPS_FILE` of
+  `@dialogram/shared`), at once and by the file system alone, so that the run history says Stopped for it and not Failed, as the
+  tool's record of an error would have it. The window's close records the run as a press does. A run a press signalled that then
+  finished or failed by itself gets a second record that says so. The record names the run by its file and the time the driver
+  started it, and by its id where the run's live files (`run.wf-viewer.live.json`, `run.wf-stream.live.json`) had said it. The
+  tool reads none of it.
 - Closing the window sends the first signal to a run that no press has stopped, and does not wait for it. So do reloading the
   window, quitting VS Code, restarting the extensions (as disabling or updating an extension asks for), and removing the first
   folder of the workspace, which restarts the extensions too: each ends the extension host, which deactivates the extension. The

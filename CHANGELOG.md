@@ -643,12 +643,12 @@ platform API version.
   that waits minutes for its work in progress is not killed 1.5 s later. A
   press counts once its signal is sent, and a press within 500 ms of the last
   is ignored, with a line in the output, so that a double-click is not the
-  second stage. The run is then stopping, and three places say so and offer
+  second stage. The run is then stopping, and two places say so and name
   the next press in the product's words (`offers`, by default "Stop at once"
   and then "Kill the run"): the diagram's Stop, whose tooltip names it and
   which wears the colour of a warning, also in a diagram opened while the run
-  stops; the run's progress notification; and a notification whose button is
-  that press. The output says each press and its signal. A press after the
+  stops; and the run's progress notification, which ends with the run. The
+  output says each press and its signal. A press after the
   last signal kills the group (SIGKILL), and so does `killAfterMs` after the
   last signal, where the product gives it. A run a press signalled is told by
   how it ended and by its record: an exit with 0, or an end by the signal
@@ -985,6 +985,26 @@ platform API version.
 
 ### Fixed
 
+- **A run stopped by stages is a stopped run in the run history.** The
+  history said Failed for it, whether a press of Stop or the window's close
+  had stopped it, since a tool records a run it was asked to stop as a run
+  that ended on an error. The run driver now records each run it sent a
+  stop's signal to, at the signal, in the run output folder
+  (`dialogram-run-stops.jsonl`, `RUN_STOPS_FILE` of `@dialogram/shared`),
+  and the history says Stopped for such a run. A record names the run by its
+  file and the time the driver started it, and by its id where the run had
+  said it; a run a press signalled that then finished or failed by itself
+  gets a second record that says so, and stays Done or Failed. The record is
+  the platform's own: the tool writes and reads none of it. A stopped run's
+  steps are offered to be resumed from the history as before.
+- **A stop by stages leaves no notification behind.** Each press showed a
+  notification of its own, with the next press as its button, and VS Code
+  closes none an extension has shown: it stayed, on screen or in the
+  notification centre, after the stop was over and after the run had ended,
+  its button pressing a stage of a run that no longer existed. The run's
+  progress notification, which ends with the run, says the stop and the next
+  press, as the diagram's Stop does, and a press that finds the run ended
+  says so on the status bar for a moment.
 - **Closing the window sends a run stopped by stages its first signal.**
   It sent nothing: the extension host closes a run's output channel before
   it deactivates the extension, and the stop wrote its line to that channel

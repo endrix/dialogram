@@ -31,13 +31,13 @@ import { noCliCommandMessage, resolveCliInvocation } from './cli-invocation.js';
 import { cliProcessEnv, shownVariableValue, type CliFolderListVariable } from './server/sidecar-runtime-config.js';
 import { fileExists } from './server/source-files';
 import * as cp from 'node:child_process';
-import { unlinkSync } from 'node:fs';
+import { appendFileSync, readFileSync, unlinkSync } from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as readline from 'node:readline';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { RUN_STOP_EVENT_TYPE, type ExecutionOverlaySink, type RunStopEvent } from '@dialogram/shared';
+import { RUN_STOP_EVENT_TYPE, RUN_STOPS_FILE, runStopLine, type ExecutionOverlaySink, type RunStopEvent } from '@dialogram/shared';
 import { runOutputFolders } from '@dialogram/diagram-server/server/run-output-folder';
 import { resumeStepFor } from './resume-at-step.js';
 import { sameFile } from '@dialogram/diagram-server/server/same-file';
@@ -226,10 +226,17 @@ type RunLogEntry = {
     outDir?: string;
 };
 
+/** How long the status bar says that a press of Stop found no run to signal. */
+const STOP_STATUS_MS = 8000;
+
 type ActiveWorkflowRun = {
     sourceUri: vscode.Uri;
     workflowName?: string;
     startedAtMs: number;
+    /** Where the run writes its runs (`--out-dir`): where the platform records its stop. */
+    outDir: string;
+    /** When the platform recorded the run's stop (`RUN_STOPS_FILE`). */
+    stopRecordedAtMs?: number;
     child: cp.ChildProcessWithoutNullStreams;
     output: vscode.OutputChannel;
     stopRequested: boolean;
@@ -612,7 +619,57 @@ export class CliRunDriver {
         if (!active || !stages || !stopsByStages(stages) || (active.stopPresses ?? 0) > 0) {
             return;
         }
-        requestWorkflowStopByStages(active, stages, () => false);
+        const press = requestWorkflowStopByStages(active, stages, () => false);
+        if (press?.sent) {
+            CliRunDriver.recordRunStop(active, true);
+        }
+    }
+
+    /**
+     * Records in the run's output folder that the platform stopped the run
+     * (`stopped`), or, at its end, that it was not stopped after all, so that
+     * the run's history tells it stopped rather than failed (`RUN_STOPS_FILE`
+     * of `@dialogram/shared`). Written at once, by the file system alone: at
+     * the window's close nothing else of the host may still work. A record
+     * that cannot be written is left out.
+     */
+    private static recordRunStop(run: ActiveWorkflowRun, stopped: boolean): void {
+        if (stopped && run.stopRecordedAtMs !== undefined) {
+            return;
+        }
+        if (!stopped && run.stopRecordedAtMs === undefined) {
+            return;
+        }
+        try {
+            const stoppedAtMs = run.stopRecordedAtMs ?? Date.now();
+            const runId = CliRunDriver.liveRunIdOf(run);
+            appendFileSync(path.join(run.outDir, RUN_STOPS_FILE), runStopLine({
+                sourcePath: run.sourceUri.fsPath,
+                startedAtMs: run.startedAtMs,
+                stoppedAtMs,
+                ...(runId ? { runId } : {}),
+                stopped
+            }));
+            run.stopRecordedAtMs = stoppedAtMs;
+        } catch {
+            // No record: the history tells the run by the tool's record alone.
+        }
+    }
+
+    /** The id of the run of `run`'s file the tool says is going on, from its live files, if it has said one. */
+    private static liveRunIdOf(run: ActiveWorkflowRun): string | undefined {
+        for (const name of ['run.wf-viewer.live.json', 'run.wf-stream.live.json']) {
+            try {
+                const live = JSON.parse(readFileSync(path.join(run.outDir, name), 'utf-8')) as { runId?: unknown; sourcePath?: unknown };
+                if (typeof live?.runId === 'string' && live.runId !== ''
+                    && typeof live.sourcePath === 'string' && path.resolve(live.sourcePath) === path.resolve(run.sourceUri.fsPath)) {
+                    return live.runId;
+                }
+            } catch {
+                // Not written yet, or gone.
+            }
+        }
+        return undefined;
     }
 
     /**
@@ -1586,9 +1643,11 @@ export class CliRunDriver {
 
     /**
      * A press of Stop on a run stopped by stages: its next stage. The diagram's
-     * Stop control, the run's progress notification and a notification of its
-     * own say that the run is stopping and what the next press does; the
-     * notification's button is that press.
+     * Stop control and the run's progress notification say that the run is
+     * stopping and what the next press does. The stop opens no notification
+     * of its own: VS Code closes none it has shown, so it would stay after the
+     * stop is over and after the run has ended, a reloaded window's included,
+     * while the run's progress notification ends with the run.
      */
     private stopByStages(active: ActiveWorkflowRun, stages: WorkflowStopStages): { ok: boolean; message: string } {
         const press = requestWorkflowStopByStages(active, stages, () => this.activeRun === active);
@@ -1597,27 +1656,19 @@ export class CliRunDriver {
             return { ok: false, message: 'Ignored: Stop was pressed again at once, as the same press.' };
         }
         if (!press || !press.sent) {
+            // Said for a moment on the status bar: the run it is about may be gone.
             const message = 'The run could not be signalled: it may have ended already.';
-            void vscode.window.showInformationMessage(message);
+            CliRunDriver.whateverHappens(() => vscode.window.setStatusBarMessage(message, STOP_STATUS_MS));
             return { ok: false, message };
         }
+        CliRunDriver.recordRunStop(active, true);
         this.tellStopState(active, { type: RUN_STOP_EVENT_TYPE, state: 'stopping', next: press.next });
         if (press.kill) {
             CliRunDriver.whateverHappens(() => active.say?.('being killed'));
-            const message = 'The run is being killed (SIGKILL).';
-            void vscode.window.showInformationMessage(message);
-            return { ok: true, message };
+            return { ok: true, message: 'The run is being killed (SIGKILL).' };
         }
         CliRunDriver.whateverHappens(() => active.say?.(`stopping (Stop again: ${press.next})`));
-        const message = `The run is stopping (${press.signal} sent).`;
-        void Promise.resolve(vscode.window.showInformationMessage(message, press.next)).then(choice => {
-            // Only while the same run goes on, at the same stage: a notification
-            // outlives its run, and another press may have come first.
-            if (choice === press.next && this.activeRun === active && active.stopPresses === press.press) {
-                void this.stopWorkflow();
-            }
-        });
-        return { ok: true, message };
+        return { ok: true, message: `The run is stopping (${press.signal} sent).` };
     }
 
     /** Tells the diagram of `run` how its stop stands; one that cannot be told is left as it is. */
@@ -1975,6 +2026,7 @@ export class CliRunDriver {
                                 sourceUri,
                                 workflowName,
                                 startedAtMs: runStartedAtMs,
+                                outDir: runOutDir,
                                 child,
                                 output,
                                 stopRequested: false,
@@ -2037,6 +2089,8 @@ export class CliRunDriver {
                 void this.reportStop({ sourceUri, workflowName, runDir: resumable ? runDir : undefined, output });
                 return { ok: false, canceled: true };
             }
+            // Not stopped after all: its history says so too.
+            CliRunDriver.recordRunStop(endedRun, false);
             if (end === 'finished') {
                 output.appendLine('[wf-lang] The run had finished by itself when the stop reached it.');
                 exitCode = 0;

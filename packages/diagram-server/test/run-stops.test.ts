@@ -1,0 +1,41 @@
+/**
+ * The platform's records of the runs it stopped (`run-stops.ts` of
+ * `@dialogram/shared`), as the run history reads them: which entry of a run
+ * log a record is about, and which record of a run counts.
+ */
+import { describe, expect, it } from 'vitest';
+import { parseRunStops, runStopLine, stoppedByThePlatform, type RunStopRecord } from '@dialogram/shared';
+
+const same = (a: string, b: string) => a === b;
+const at = (ms: number) => new Date(ms).toISOString();
+const T = Date.parse('2026-12-25T10:00:00Z');
+const stop = (more: Partial<RunStopRecord> = {}): RunStopRecord =>
+    ({ sourcePath: '/p/top.py', startedAtMs: T, stoppedAtMs: T + 9_000, stopped: true, ...more });
+
+describe('the records of the runs the platform stopped', () => {
+    it('read back what was written, and pass over a line that is not one', () => {
+        const text = runStopLine(stop({ runId: 'r1' })) + '{"cut short\n' + 'null\n' + runStopLine(stop({ stopped: false }));
+        expect(parseRunStops(text)).toEqual([stop({ runId: 'r1' }), stop({ stopped: false })]);
+    });
+
+    it('match an entry by the run\'s id where the record has it, and by nothing else then', () => {
+        const records = [stop({ runId: 'r1' })];
+        expect(stoppedByThePlatform({ runId: 'r1', sourcePath: '/other.py' }, records, same)).toBe(true);
+        expect(stoppedByThePlatform({ runId: 'r2', sourcePath: '/p/top.py', startedAt: at(T + 100) }, records, same)).toBe(false);
+    });
+
+    it('match an entry with no id by its file and a start between the driver\'s start and the stop', () => {
+        const records = [stop()];
+        expect(stoppedByThePlatform({ runId: 'x', sourcePath: '/p/top.py', startedAt: at(T + 400) }, records, same)).toBe(true);
+        // A run of the same file started after the stop is another run.
+        expect(stoppedByThePlatform({ runId: 'y', sourcePath: '/p/top.py', startedAt: at(T + 20_000) }, records, same)).toBe(false);
+        expect(stoppedByThePlatform({ runId: 'x', sourcePath: '/p/other.py', startedAt: at(T + 400) }, records, same)).toBe(false);
+        expect(stoppedByThePlatform({ runId: 'x', sourcePath: '/p/top.py' }, records, same)).toBe(false);
+    });
+
+    it('take the last record of a run: one that says it was not stopped after all wins, its id kept', () => {
+        const records = [stop({ runId: 'r1' }), stop({ stopped: false })];
+        expect(stoppedByThePlatform({ runId: 'r1' }, records, same)).toBe(false);
+        expect(stoppedByThePlatform({ runId: 'r1' }, [stop({ runId: 'r1' })], same)).toBe(true);
+    });
+});
