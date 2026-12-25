@@ -1116,6 +1116,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 const meta = this.modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as Record<string, unknown> | undefined;
                 if (meta) {
                     meta['placesMoved'] = true;
+                    meta['movedNodeIds'] = cleared.map(node => String(node.id));
                     meta['unroutedEdgesUnsaved'] = layoutIsFallbacks;
                     this.modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, meta);
                 }

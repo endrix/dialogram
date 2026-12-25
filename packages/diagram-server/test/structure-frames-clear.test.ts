@@ -62,7 +62,8 @@ describe('a record that holds a node over a frame', () => {
         const openedFrame = nodes(opened.root).find(isOpenFrame)!;
         expect(boxOf(openedFrame)).toEqual(frameBox);
         const moved = nodes(opened.root).find(n => n.id === src.id)!;
-        expect(nearestBeside(boxOf(moved), frameBox)).toBeLessThanOrEqual(40);
+        // A clearance of 20 from the side it went to.
+        expect(nearestBeside(boxOf(moved), frameBox)).toBe(20);
         // Its edges routed again once the client has measured, which writes
         // the record with the new place.
         const ports = new Set(portsOf(moved));
@@ -86,16 +87,15 @@ describe('a record that holds a node over a frame', () => {
         const record = collectNodePositions(laid);
         record.set(nodeLayoutKeyOf(lone)!, { x: frameBox.x + 30, y: frameBox.y + 120 });
         for (const view of ['own', 'fallback'] as const) {
-            const opened = await openThroughStorage(doc, record, collectEdgeRoutes(laid));
+            const opened = await openThroughStorage(doc, record, collectEdgeRoutes(laid), { fallback: view === 'fallback' });
             const state = opened.storage.modelState;
             const meta = state.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY);
             expect(overFrames(opened.root), view).toEqual([]);
             expect(meta.placesMoved, view).toBe(true);
             expect(meta.unroutedEdgeIds, view).toBeUndefined();
+            // The load says, of itself, whether what it moved is saved.
+            expect([meta.layoutIsFallback, meta.unroutedEdgesUnsaved], view).toEqual(view === 'fallback' ? [true, true] : [false, false]);
             meta.hasClientBounds = true;
-            if (view === 'fallback') {
-                meta.unroutedEdgesUnsaved = true;
-            }
             const writes: Array<Map<string, Point>> = [];
             const handler: any = new WorkflowModelSubmissionHandler();
             handler.layoutEngine = { layout: async () => undefined };
@@ -170,6 +170,35 @@ describe('a frame that grows on a drop', () => {
         expect(portsOf(src).some(port => settledPorts.has(port))).toBe(true);
     });
 
+    it('keeps the place of the frame a drop grew, and moves the frame it grew over', async () => {
+        // Two `if`s at the root: the one of `branch`, and a copy of it.
+        const doc = JSON.parse(JSON.stringify(load('branch')));
+        const copy = JSON.parse(JSON.stringify({
+            nodes: doc.graph.nodes.filter((n: any) => n.id !== 'node:scope:root:src'),
+            subgraphs: doc.graph.subgraphs.filter((g: any) => g.id !== 'scope:root')
+        }).replace(/control:1/g, 'control:9').replace(/scope:2/g, 'scope:8').replace(/scope:3/g, 'scope:9'));
+        copy.subgraphs.forEach((g: any) => { g.edges = []; });
+        doc.graph.nodes.push(...copy.nodes);
+        doc.graph.subgraphs.push(...copy.subgraphs);
+        const root = doc.graph.subgraphs.find((g: any) => g.id === 'scope:root');
+        root.nodes.push('control:9');
+        root.children.push('scope:8', 'scope:9');
+        const laid = build(doc);
+        await layOut(laid);
+        const frames = (laid.children ?? []).filter((c: any) => c instanceof GNode && isOpenFrame(c)) as GNode[];
+        expect(frames.length, 'two frames at the root').toBe(2);
+        // The frame the root holds last grows; the first is put just under it.
+        const [first, grown] = frames;
+        first.position = { x: grown.position.x, y: grown.position.y + grown.size.height + 30 };
+        expect(overFrames(laid)).toEqual([]);
+        const member = nodes(grown).find(n => !isArm(n) && !isOpenFrame(n) && isArm(n.parent))!;
+        const at = { ...grown.position };
+        await drop(laid, member, 0, 300);
+        expect(overFrames(laid)).toEqual([]);
+        expect(grown.position).toEqual(at);
+        expect(first.position.y).toBeGreaterThan(at.y + 30);
+    });
+
     it('moves a member of an arm out of the way of a frame in the same arm that grows', async () => {
         // The loop's body holds an `if` and, beside it, a node of its own.
         const doc = JSON.parse(JSON.stringify(load('branch-in-loop')));
@@ -191,5 +220,56 @@ describe('a frame that grows on a drop', () => {
         expect(overFrames(laid)).toEqual([]);
         await drop(laid, member, 0, 300);
         expect(overFrames(laid)).toEqual([]);
+    });
+});
+
+describe('an undo of a drop', () => {
+    it('writes the record as the window then draws it: the node a grown frame pushed back where it was', async () => {
+        const { WorkflowChangeBoundsOperationHandler } = await import('../src/operations/change-bounds-handler');
+        const { WorkflowDiagramConfiguration } = await import('../src/server/diagram-configuration');
+        const { DefaultGModelSerializer } = await import('@eclipse-glsp/server');
+        const doc = load('branch');
+        let root = build(doc);
+        await layOut(root);
+        const frameBox = boxOf(nodes(root).find(isOpenFrame)!);
+        const src = nodes(root).find(n => n.id.includes('src'))!;
+        src.position = { x: frameBox.x + 20, y: frameBox.y + frameBox.height + 30 };
+        const before = collectNodePositions(root);
+        // The record on disk, as the persistence writes it.
+        let record = new Map(before);
+        const serializer = new DefaultGModelSerializer();
+        (serializer as any).diagramConfiguration = new WorkflowDiagramConfiguration();
+        const ids = (): GModelIndex => { const at = new GModelIndex(); at.indexRoot(root); return at; };
+        const modelState: any = {
+            get root() { return root; },
+            updateRoot: (next: any) => { root = next; },
+            index: { findByClass: (id: string, cls: any) => { const e = ids().find(id); return e instanceof cls ? e : undefined; }, find: (id: string) => ids().find(id) },
+            get: () => ({ documentUri: 'file:///w/flow.src', workflowName: 'root' }),
+            set: () => undefined
+        };
+        const handler = new WorkflowChangeBoundsOperationHandler() as any;
+        handler.modelState = modelState;
+        handler.serializer = serializer;
+        handler.diagramConfiguration = new WorkflowDiagramConfiguration();
+        handler.rerouteHandler = { runReroute: async () => undefined };
+        handler.layoutPersistence = {
+            loadLayout: async () => new Map([...record].map(([k, v]) => [k, { ...v }])),
+            saveLayout: (_f: string, _n: string, positions: Map<string, Point>) => { record = new Map(positions); },
+            saveLayoutImmediate: async (_f: string, _n: string, positions: Map<string, Point>) => { record = new Map(positions); }
+        };
+        const yes = nodes(root).find(n => n.id.includes('yes'))!;
+        const command = await handler.createCommand({ kind: 'changeBounds', newBounds: [{ elementId: yes.id, newSize: { ...yes.size }, newPosition: { x: yes.position.x, y: yes.position.y + 300 } }] });
+        await command.execute();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        // The drop grew the frame and pushed the source; the record says so.
+        expect(record.get(nodeLayoutKeyOf(src)!)).not.toEqual(before.get(nodeLayoutKeyOf(src)!));
+        await command.undo();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(collectNodePositions(root)).toEqual(before);
+        expect(record).toEqual(collectNodePositions(root));
+        await command.redo();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        expect(record).toEqual(collectNodePositions(root));
+        expect(record.get(nodeLayoutKeyOf(src)!)).not.toEqual(before.get(nodeLayoutKeyOf(src)!));
     });
 });

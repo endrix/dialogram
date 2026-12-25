@@ -172,6 +172,26 @@ describe('a drop onto the frame of an if or a loop', () => {
         expect(restrictor.validate(frame as any, { x: 300, y: 0 })).toBe(true);
     });
 
+    it('moves a node and a frame selected together as one: judged against what stays, refused whole', () => {
+        // The node 10 to the right of the frame; both selected, moved 20 to the left by the arrow keys.
+        const frame = ifFrame();
+        const node = nodeAt('node:actor', { x: FRAME.x + FRAME.width + 10, y: 150, width: 140, height: 60 });
+        const other = loopFrame();
+        other.position = { x: 0, y: 100 };
+        among({ type: 'graph' }, frame, node, other);
+        for (const each of [frame, node]) {
+            Object.assign(each, { selected: true });
+        }
+        expect(restrictor.validate(node as any, { x: node.position.x - 20, y: 150 })).toBe(true);
+        expect(restrictor.validate(frame as any, { x: FRAME.x - 20, y: FRAME.y })).toBe(true);
+        // A step that takes the frame onto the loop that stays: neither moves.
+        expect(restrictor.validate(node as any, { x: node.position.x - 150, y: 150 })).toBe(false);
+        expect(restrictor.validate(frame as any, { x: FRAME.x - 150, y: FRAME.y })).toBe(false);
+        // Not selected, the node is judged against the frame where it stands.
+        Object.assign(frame, { selected: false });
+        expect(restrictor.validate(node as any, { x: node.position.x - 20, y: 150 })).toBe(false);
+    });
+
     it('refuses a member of an arm dropped onto a frame in the same arm, and keeps the arm\'s own limit', () => {
         const inner = loopFrame();
         const member = nodeAt('node:actor', { x: 10, y: 400, width: 140, height: 60 });

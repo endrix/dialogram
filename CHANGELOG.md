@@ -1019,7 +1019,15 @@ platform API version.
   its arm could not be dragged sideways: GLSP's grid rounded its place into
   the arm's padding (32 and 8, off the 10-pixel grid) and the restrictor
   refused the whole drag; the grid now stops at a container's padding
-  (`ContainedGridSnapper`).
+  (`ContainedGridSnapper`). The routing of the edges a record does not
+  route changes no route it holds: only an edge crossing a node the load
+  moved out of a frame's way is routed again. A selection moved by the
+  arrow keys moves as one, checked against what stays: a node and a frame
+  selected together no longer separate. The record is no longer written
+  again with the same bytes at each opening of a graph that has no saved
+  route. An undo or a redo of a move, a route or a layout writes the record
+  as the diagram then draws it: before, the model went back and the record
+  kept the undone places, which the next opening drew.
 
 - **The frames of an `if` and a loop are laid out round what they hold,
   and drawn as a container is.** A member listed after its `if` or loop

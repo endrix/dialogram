@@ -36,6 +36,8 @@ export interface LayoutPersistenceMeta {
     unroutedEdgesUnsaved?: boolean;
     /** The load moved a node the record put over a frame: the record is written once the client has measured. */
     placesMoved?: boolean;
+    /** The nodes that load moved: the only ones whose new place may route an edge it does not list. */
+    movedNodeIds?: string[];
     /** The graph grows a step at a time (`graph.meta.incremental`): new nodes go beside their neighbours. */
     incremental?: boolean;
     /**

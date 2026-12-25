@@ -79,6 +79,7 @@ import {
     snapshotEdgeRoutesById,
     snapshotNodePositionsById
 } from './layout-snapshot';
+import { LayoutRecordingCommand } from './layout-recording-command';
 
 /**
  * Custom ModelSubmissionHandler - minimal logging version.
@@ -397,9 +398,11 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         // one write, or, when no edge is to be routed, a write of its own.
         const unroutedEdgeIds = layoutMeta?.unroutedEdgeIds ?? [];
         const placesMoved = layoutMeta?.placesMoved === true;
+        const movedNodeIds = layoutMeta?.movedNodeIds ?? [];
         if (layoutMeta && (unroutedEdgeIds.length > 0 || placesMoved) && layoutMeta.hasPersistedLayout && layoutMeta.hasClientBounds) {
             layoutMeta.unroutedEdgeIds = undefined;
             layoutMeta.placesMoved = undefined;
+            layoutMeta.movedNodeIds = undefined;
             modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
             const stillUnrouted = unroutedEdgeIds.filter(id => {
                 const edge: any = modelState.index.find(id);
@@ -418,6 +421,10 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
                         kind: WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND,
                         isOperation: true,
                         elementIds: stillUnrouted,
+                        // No node moved but those the load moved out of a
+                        // frame's way: a route the record holds is routed
+                        // again only where one of them now covers it.
+                        movedNodeIds,
                         source: 'changeBounds',
                         preview: layoutMeta.unroutedEdgesUnsaved === true
                     });
@@ -1746,7 +1753,7 @@ export class WorkflowLayoutOperationHandler extends OperationHandler {
             console.warn('[WorkflowLayoutOperationHandler] Could not execute layout operation. No LayoutEngine is bound!');
             return undefined;
         }
-        return new GModelRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation));
+        return new LayoutRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation), this.layoutPersistence);
     }
     
     protected async executeOperation(operation: LayoutOperation): Promise<void> {

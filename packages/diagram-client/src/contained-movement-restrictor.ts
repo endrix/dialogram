@@ -113,11 +113,24 @@ export class ContainedMovementRestrictor implements IMovementRestrictor {
             return false;
         }
         const parent = element.parent;
-        const size = (element as unknown as { size?: Size }).size ?? { width: 0, height: 0 };
-        if (parent instanceof GNode && !isInsideParent(parent.type, parent.size, size, newLocation, armPaddingOf(parent as never))) {
-            return false;
-        }
-        return !overlapsAFrame(element, { ...newLocation, ...size }, (parent as { children?: readonly unknown[] } | undefined)?.children ?? []);
+        const siblings = (parent as { children?: readonly unknown[] } | undefined)?.children ?? [];
+        // A selection moves as one (the arrow keys move each of its nodes
+        // by the same step): it is judged against what stays, each of its
+        // nodes at the place the step takes it, and refused whole.
+        const selected = (node: unknown): boolean => node instanceof GNode && (node as { selected?: boolean }).selected === true && isMoveable(node);
+        const together = selected(element) ? siblings.filter(sibling => sibling === element || selected(sibling)) as GChildElement[] : [element];
+        const stays = siblings.filter(sibling => !together.includes(sibling as GChildElement));
+        const from = (element as unknown as { position?: Point }).position ?? { x: 0, y: 0 };
+        const step = { x: newLocation.x - from.x, y: newLocation.y - from.y };
+        return together.every(node => {
+            const at = (node as unknown as { position?: Point }).position ?? { x: 0, y: 0 };
+            const to = node === element ? newLocation : { x: at.x + step.x, y: at.y + step.y };
+            const size = (node as unknown as { size?: Size }).size ?? { width: 0, height: 0 };
+            if (parent instanceof GNode && !isInsideParent(parent.type, parent.size, size, to, armPaddingOf(parent as never))) {
+                return false;
+            }
+            return !overlapsAFrame(node, { ...to, ...size }, stays);
+        });
     }
 }
 

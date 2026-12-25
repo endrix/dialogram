@@ -8,7 +8,7 @@ import 'reflect-metadata';
 
 import { GEdge, GNode, GPort } from '@eclipse-glsp/graph';
 import { ChangeBoundsOperation } from '@eclipse-glsp/protocol';
-import { DiagramConfiguration, GModelChangeBoundsOperationHandler, GModelSerializer, GModelRecordingCommand, type Command, type MaybePromise } from '@eclipse-glsp/server';
+import { DiagramConfiguration, GModelChangeBoundsOperationHandler, GModelSerializer, type Command, type MaybePromise } from '@eclipse-glsp/server';
 import { inject, injectable, optional } from 'inversify';
 import type { Dimension, Point } from '@eclipse-glsp/protocol';
 import { growGroupsToFit } from '../server/group-geometry';
@@ -23,6 +23,7 @@ import {
     WorkflowRerouteEdgesAvoidOverlapsOperationHandler
 } from './reroute-edges-avoid-overlaps-handler';
 import { layoutTargetOf } from '../server/layout-target';
+import { LayoutRecordingCommand } from '../server/layout-recording-command';
 
 @injectable()
 export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOperationHandler {
@@ -69,7 +70,7 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
     }
 
     override createCommand(operation: ChangeBoundsOperation): MaybePromise<Command | undefined> {
-        return new GModelRecordingCommand(this.modelState, this.serializer, async () => {
+        return new LayoutRecordingCommand(this.modelState, this.serializer, async () => {
             this.applyMove(operation);
 
             // Keyboard moves typically only send ChangeBounds; without an explicit reroute op,
@@ -90,7 +91,7 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
                 preview: false,
                 source: 'changeBounds'
             });
-        });
+        }, this.layoutPersistence);
     }
 
     protected override executeChangeBounds(operation: ChangeBoundsOperation): void {
