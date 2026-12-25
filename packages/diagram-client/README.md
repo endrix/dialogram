@@ -78,6 +78,17 @@ which GLSP's webview widget makes it. Without it nothing is drawn. The offscreen
 measuring layer (`${clientId}_hidden`) and the hover layer (`sprotty-popup`) are
 made when the page has none.
 
+**An agent's firing, as a run driver says it.** The Running agents strip
+and the chat's run view read a run's events: `agent.message.start` (with
+`fire`, the firing's number) starts a firing, and `agent.message.end` ends
+it. Its `outcome` decides how it is shown: `ended` done, `failed`, `stopped`;
+without it, `stopReason` `error` is failed, `cancelled` stopped, any other
+done. `error`, the first line of the firing's error, is shown as text with a
+firing that failed or was stopped. An end whose `fire` is below the firing
+running is not shown. `run.finished` with `status` `failed` or `stopped`, or
+the stream closing before the run's end, leaves a firing still running
+stopped; any other end of the run leaves it done.
+
 **The bottom of the canvas.** A strip docked under the canvas takes its room
 from it, never from the drawing. A page that docks a pane of its own sets
 `--workflow-wf-nav-height` to the pane's height and makes the canvas element

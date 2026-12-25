@@ -1336,14 +1336,36 @@ platform API version.
   in the chat, and the arrow keys move between the agents, scrolling the row.
   Its agents keep the order they started in, which no token changes, so a
   name never moves under the pointer, and the live summary changes when an
-  agent starts, asks a question, is done or failed, never for a token. An
-  agent whose turn ended in an error (its end event's `stopReason` is
-  `error`, or `cancelled`, a turn the agent gave up) is said failed, in the
-  strip, its live summary and the chat's run view, in the red of a failed
-  node, and stays failed when the run ends. Where the
+  agent starts, asks a question, is done, failed or stopped, never for a
+  token. A firing that failed or was stopped is said so (next entry). Where the
   one-line strip holds more names than it shows, the edge that holds more
   fades and a vertical wheel scrolls the row; the strip's title keeps its
   one line in a narrow editor, where it wrapped in two.
+- **A firing of an agent that failed or was stopped is no longer shown
+  done.** The end of an agent's firing (`agent.message.end`) was read as
+  done whatever it said, so the Running agents strip, its live summary and
+  the chat's run view said done for a turn that ended in an error or a
+  cancel. Its `outcome` now decides (`ended` done, `failed`, `stopped`);
+  without one, as an older run driver sends it, `stopReason` `error` is
+  failed, `cancelled` stopped, and any other reason, or none, done as
+  before. A failed firing is drawn in the red of a failed node, as the run
+  overlay draws one; a stopped one, neither a success nor a failure, in the
+  colour Stop has while a run is stopping. The first line of the error
+  (`error`) is shown as text under the agent's name in the strip and in the
+  chat, and read with the name by a screen reader, which hears the outcome
+  in words, not only in colour; each name of the one-line strip says it too.
+  The firing's number (`fire`) keeps an earlier firing's late end from
+  standing for the one running; a later firing of the node runs again and
+  then shows its own outcome, and a run that starts again clears them. The
+  chat's list of the run's agents, while it was shown, kept the label it
+  first drew (`writer (streaming…)`) whatever came after: the list reads an
+  option's label when the option's nodes change, and the label's text was
+  changed in place; it now reads each new one. A
+  firing still running when the run ends is left done after a run that
+  ended well, or whose driver says no status, as before; after a run that
+  failed or was stopped (`run.finished` with `status` `failed` or
+  `stopped`), or a stream that closed before the run said it ended, it is
+  left stopped: its own end never came, and it did not end well.
 - **The floating button stack never leaves the view.** In a canvas shorter
   than its buttons (a webview under about 230 pixels, or less with the agents
   strip or a page's own docked pane) its top went above the view, and its top

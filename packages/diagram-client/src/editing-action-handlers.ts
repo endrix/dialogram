@@ -605,6 +605,12 @@ export interface RunStreamEvent {
     delta?: string;
     name?: string;
     stopReason?: string;
+    /** On `agent.message.end`: how the firing ended (`ended`, `failed`, `stopped`); decides over `stopReason`. */
+    outcome?: string;
+    /** On `agent.message.end`: the first line of the error of a firing that failed or was stopped. */
+    error?: string;
+    /** On `agent.message.start` and `agent.message.end`: the firing's number. */
+    fire?: number;
     [key: string]: unknown;
 }
 
@@ -642,12 +648,15 @@ export interface LiveAgentState {
     text: string;
     reasoning: string;
     /**
-     * `failed`: its last turn ended with an error (`agent.message.end` with
-     * `stopReason` `error`, or `cancelled`, a turn the agent itself gave up,
-     * which fails the firing). A failure after the turn, such as its output
-     * refused by a check, is in no event the stream carries.
+     * How its last firing stands (`liveFiringOutcome`): `running`, or how it
+     * ended: `done`, `failed`, or `stopped` (by the run's stop, or by the
+     * run's end before its own end came).
      */
-    status: 'running' | 'done' | 'failed';
+    status: LiveAgentStatus;
+    /** The first line of the error of a last firing that failed or was stopped, as text. */
+    error?: string;
+    /** The number of its last firing, when the run driver gives it. */
+    fire?: number;
     toolCalls: string[];
     lastSeq: number;
     updatedAt: number;
@@ -660,14 +669,40 @@ export interface LiveAgentState {
 }
 
 
+export type LiveAgentStatus = 'running' | 'done' | 'failed' | 'stopped';
+
 /**
- * Whether an agent's turn ended in failure, by its end event's `stopReason`:
- * `error`, or `cancelled` (the agent ended the turn before answering, which
- * fails its firing). Other reasons (`end_turn`, `max_tokens`, `refusal`) are
- * a turn that ended.
+ * How a firing ended, by its `agent.message.end`: its `outcome` where the run
+ * driver gives one it knows (`ended` done, `failed`, `stopped`); otherwise,
+ * as an older driver says it, by its `stopReason`: `error` failed,
+ * `cancelled` stopped, anything else (`end_turn`, `max_tokens`, `refusal`,
+ * none) done.
  */
-export function liveAgentTurnFailed(stopReason: unknown): boolean {
-    return stopReason === 'error' || stopReason === 'cancelled';
+export function liveFiringOutcome(event: Pick<RunStreamEvent, 'outcome' | 'stopReason'>): Exclude<LiveAgentStatus, 'running'> {
+    switch (event.outcome) {
+        case 'ended': return 'done';
+        case 'failed': return 'failed';
+        case 'stopped': return 'stopped';
+        default:
+            return event.stopReason === 'error' ? 'failed' : event.stopReason === 'cancelled' ? 'stopped' : 'done';
+    }
+}
+
+/** The first line of an end event's `error`, if it gives one as text. */
+export function liveFiringError(raw: unknown): string | undefined {
+    if (typeof raw !== 'string') return undefined;
+    const line = raw.split(/\r?\n/).map(part => part.trim()).find(part => part !== '');
+    return line || undefined;
+}
+
+/** The error an end event gives, kept only for a firing that failed or was stopped. */
+function liveAgentEndedBadlyError(status: LiveAgentStatus, raw: unknown): string | undefined {
+    return liveFiringEndedBadly(status) ? liveFiringError(raw) : undefined;
+}
+
+/** Whether `status` is a firing that ended otherwise than well. */
+export function liveFiringEndedBadly(status: LiveAgentStatus): boolean {
+    return status === 'failed' || status === 'stopped';
 }
 
 /** A run event's `session`, if it names one. */
@@ -829,10 +864,16 @@ export class RunAgentStreamActionHandler implements IActionHandler {
         }
         if (type === 'run.finished' || type === 'run.stream.closing') {
             RunAgentStreamActionHandler.runActive = false;
+            // A firing still running when the run ends: its own end never came.
+            // After a run that ended well (or a driver that says no status) it
+            // is done, as before; after a run that failed or was stopped, or a
+            // stream that closed without the run's end, it did not end well and
+            // is not said done: it is stopped (the run ended it). A firing that
+            // ended keeps its outcome.
+            const endedWell = type === 'run.finished' && ev.status !== 'failed' && ev.status !== 'stopped';
             for (const s of store.values()) {
-                // An agent that failed stays failed.
                 if (s.status === 'running') {
-                    s.status = 'done';
+                    s.status = endedWell ? 'done' : 'stopped';
                 }
             }
             return;
@@ -847,8 +888,11 @@ export class RunAgentStreamActionHandler implements IActionHandler {
         const last = state.parts[state.parts.length - 1];
         switch (type) {
             case 'agent.message.start':
-                // New firing: reset the in-progress message so the view shows the current turn.
+                // New firing (or a further turn of one): reset the in-progress message so the
+                // view shows the current turn, and its last firing's outcome with it.
                 state.status = 'running';
+                state.error = undefined;
+                if (typeof ev.fire === 'number') state.fire = ev.fire;
                 state.text = '';
                 state.reasoning = '';
                 state.toolCalls = [];
@@ -901,7 +945,12 @@ export class RunAgentStreamActionHandler implements IActionHandler {
                 break;
             }
             case 'agent.message.end': {
-                state.status = liveAgentTurnFailed(ev.stopReason) ? 'failed' : 'done';
+                // The end of an earlier firing than the one running is not the node's state.
+                if (typeof ev.fire === 'number' && typeof state.fire === 'number' && ev.fire < state.fire) {
+                    break;
+                }
+                state.status = liveFiringOutcome(ev);
+                state.error = liveAgentEndedBadlyError(state.status, ev.error);
                 // The firing's session, on its turn: it can be opened in the
                 // agent's own CLI once the firing is over.
                 const session = liveAgentSession(ev.session);

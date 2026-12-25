@@ -3423,6 +3423,9 @@ body.workflow-properties-visible .wf-running-agents-bar {
 .wf-rab-name-btn.running { border-color: color-mix(in srgb, var(--vscode-charts-green, #3fb950) 60%, var(--vscode-panel-border)); }
 /* Failed: the red a failed node's stroke has in the diagram. */
 .wf-rab-name-btn.failed { border-color: var(--workflow-node-error-stroke); color: var(--vscode-errorForeground, #f14c4c); }
+/* Stopped (by the run's stop, or the run's end before its own): neither a
+   success nor a failure; the colour Stop has while a run is stopping. */
+.wf-rab-name-btn.stopped { border-color: var(--vscode-editorWarning-foreground, #cca700); color: var(--vscode-editorWarning-foreground, #cca700); }
 /* Said to a screen reader, not shown (as the loading announcer). */
 .wf-rab-sr {
     position: absolute;
@@ -3497,6 +3500,20 @@ body.workflow-properties-visible .wf-running-agents-bar {
 .wf-rab-card.failed { border-color: var(--workflow-node-error-stroke); }
 .wf-rab-card.failed .wf-rab-status { color: var(--vscode-errorForeground, #f14c4c); opacity: 1; }
 .wf-rab-dot.failed { background: var(--workflow-node-error-stroke); }
+.wf-rab-card.stopped { border-color: var(--vscode-editorWarning-foreground, #cca700); }
+.wf-rab-card.stopped .wf-rab-status { color: var(--vscode-editorWarning-foreground, #cca700); opacity: 1; }
+.wf-rab-dot.stopped { background: var(--vscode-editorWarning-foreground, #cca700); }
+/* The first line of the error of a firing that failed or was stopped, as text. */
+.wf-rab-error {
+    flex: none;
+    margin-bottom: 4px;
+    font-size: 11px;
+    color: var(--vscode-errorForeground, #f14c4c);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.wf-rab-card.stopped .wf-rab-error { color: var(--vscode-editorWarning-foreground, #cca700); }
 .wf-rab-dot.running {
     background: var(--vscode-charts-green, #3fb950);
     animation: wf-rab-pulse 1.2s ease-in-out infinite;

@@ -8,6 +8,7 @@ import { Messenger } from 'vscode-messenger-webview';
 import { DiagramWebviewChannel, getDiagramWebviewChannel } from './webview-channel';
 import { NotificationType } from 'vscode-messenger-common';
 import { html, render, nothing, TemplateResult } from 'lit';
+import { keyed } from 'lit/directives/keyed.js';
 import { repeat } from 'lit/directives/repeat.js';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { renderMarkdownSafe } from './markdown';
@@ -2107,9 +2108,6 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
 
   /** The run's agents, one selected: what the topbar shows in the agent view. */
   private agentSelectTemplate(instance: string): TemplateResult {
-    const agents = RunAgentStreamActionHandler.getAgents();
-    const label = (a: LiveAgentState): string =>
-      `${a.instance}${a.pendingQuestions > 0 ? ' (asking…)' : a.status === 'running' ? ' (streaming…)' : ` (${a.status})`}`;
     return html`
       <vscode-single-select
         class="chat-agent-select"
@@ -2119,9 +2117,25 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
           if (value && value !== instance) this.showAgent(value);
         }}
       >
-        ${agents.map((a) => html`<vscode-option value=${a.instance} ?selected=${a.instance === instance}>${label(a)}</vscode-option>`)}
+        ${this.agentOptionsTemplate(instance)}
       </vscode-single-select>
     `;
+  }
+
+  /**
+   * The list's options, each agent's name and how it stands. The list reads an
+   * option's label when the option's nodes change (its slot's `slotchange`),
+   * not when the characters of its text do, which is how lit changes a text:
+   * a label that changes is a new text node (`keyed`), or the list shows the
+   * first one (streaming) for good.
+   */
+  private agentOptionsTemplate(instance: string): TemplateResult[] {
+    const label = (a: LiveAgentState): string =>
+      `${a.instance}${a.pendingQuestions > 0 ? ' (asking…)' : a.status === 'running' ? ' (streaming…)' : ` (${a.status})`}`;
+    return RunAgentStreamActionHandler.getAgents().map((a) => {
+      const text = label(a);
+      return html`<vscode-option value=${a.instance} ?selected=${a.instance === instance}>${keyed(text, text)}</vscode-option>`;
+    });
   }
 
   /** A running agent's transcript: its turns, reasoning, text, tool calls and questions, in order. */
@@ -2141,6 +2155,7 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
           <span class="chat-run-name" title=${a.instance}>${a.instance}</span>
           <span class="chat-run-status">${a.pendingQuestions > 0 ? 'asking…' : a.status === 'running' ? 'streaming…' : a.status}</span>
         </div>
+        ${a.error ? html`<div class="chat-run-error" role="note" aria-label="${a.status}: ${a.error}">${a.error}</div>` : nothing}
         ${a.parts.length === 0 ? html`<div class="chat-run-empty">Waiting for the agent…</div>` : nothing}
         ${a.parts.map((p) => this.partTemplate(p, p === lastReasoning && a.status === 'running'))}
       </div>

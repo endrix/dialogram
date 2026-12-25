@@ -363,6 +363,7 @@ describe("the strip's header in a narrow editor", () => {
 });
 
 describe('an agent whose turn failed', () => {
+    // Without `outcome` (an older driver), `cancelled` is a firing stopped: agent-firing-outcome.test.ts.
     it('is kept failed from its end event, through the run\'s end, and said failed', async () => {
         mount(800);
         send([
@@ -375,15 +376,15 @@ describe('an agent whose turn failed', () => {
             { type: 'agent.message.end', instance: 'critic', stopReason: 'cancelled' }
         ]);
         await frames();
-        expect(RunAgentStreamActionHandler.getAgentsInStartOrder().map(a => a.status)).toEqual(['failed', 'done', 'failed']);
-        expect(document.querySelector('[aria-live]')!.textContent).toBe('3 running agents: writer failed, reviewer done, critic failed');
+        expect(RunAgentStreamActionHandler.getAgentsInStartOrder().map(a => a.status)).toEqual(['failed', 'done', 'stopped']);
+        expect(document.querySelector('[aria-live]')!.textContent).toBe('3 running agents: writer failed, reviewer done, critic stopped');
         const cards = Array.from(document.querySelectorAll<HTMLElement>('.wf-rab-card'));
-        expect(cards.map(c => c.classList.contains('failed'))).toEqual([true, false, true]);
-        expect(cards.map(c => c.querySelector('.wf-rab-status')!.textContent)).toEqual(['failed', 'done', 'failed']);
+        expect(cards.map(c => c.classList.contains('failed'))).toEqual([true, false, false]);
+        expect(cards.map(c => c.querySelector('.wf-rab-status')!.textContent)).toEqual(['failed', 'done', 'stopped']);
         expect(cards[0].querySelector('.wf-rab-open')!.getAttribute('aria-label')).toBe('writer, failed: open in the chat');
         send([{ type: 'run.finished' }]);
         await frames();
-        expect(RunAgentStreamActionHandler.getAgentsInStartOrder().map(a => a.status)).toEqual(['failed', 'done', 'failed']);
+        expect(RunAgentStreamActionHandler.getAgentsInStartOrder().map(a => a.status)).toEqual(['failed', 'done', 'stopped']);
         // A new turn of the same agent runs again.
         send([{ type: 'run.started' }, { type: 'agent.message.start', instance: 'writer' }]);
         await frames();

@@ -75,6 +75,20 @@ function agentState(agent: Pick<LiveAgentState, 'status' | 'pendingQuestions'>):
 }
 
 /**
+ * What a button that opens an agent says to a screen reader: its name, how it
+ * stands (failed and stopped in words, not only in colour) and, for a firing
+ * that failed or was stopped, its error's first line.
+ */
+export function agentButtonLabel(agent: Pick<LiveAgentState, 'instance' | 'status' | 'pendingQuestions' | 'error'>): string {
+    if (!agent.error || agent.pendingQuestions > 0) {
+        return `${agent.instance}, ${agentState(agent)}: open in the chat`;
+    }
+    // A sentence of the error that ends with its own stop takes no other.
+    const stop = /[.!?]$/.test(agent.error) ? '' : '.';
+    return `${agent.instance}, ${agentState(agent)}: ${agent.error}${stop} Open in the chat`;
+}
+
+/**
  * What the strip says to a screen reader (`aria-live`): how many agents, and
  * how each stands, in the order they started. It changes when an agent
  * starts, asks or is done, and with no token: a token changes neither.
@@ -250,6 +264,7 @@ export class RunningAgentsBar implements IDiagramStartup {
                           ${agents.map(a => html`<span role="listitem"><button
                               class="wf-rab-open wf-rab-name-btn ${a.status}"
                               title="Open ${a.instance} in the chat"
+                              aria-label=${agentButtonLabel(a)}
                               @click=${() => openInChat(a.instance)}
                               @keydown=${moveAmongAgents}
                           >${a.instance}</button></span>`)}
@@ -279,7 +294,7 @@ export class RunningAgentsBar implements IDiagramStartup {
                     <button
                         class="wf-rab-open wf-rab-name"
                         title="Open ${a.instance} in the chat"
-                        aria-label="${a.instance}, ${agentState(a)}: open in the chat"
+                        aria-label=${agentButtonLabel(a)}
                         @click=${(e: Event) => { e.stopPropagation(); openInChat(a.instance); }}
                         @keydown=${moveAmongAgents}
                     >${a.instance}</button>
@@ -290,6 +305,7 @@ export class RunningAgentsBar implements IDiagramStartup {
                         : nothing}
                     <span class="wf-rab-status">${a.status === 'running' ? 'streaming…' : a.status}</span>
                 </div>
+                ${a.error ? html`<div class="wf-rab-error" title=${a.error}>${a.error}</div>` : nothing}
                 ${a.reasoning
                     ? html`<details class="wf-rab-reasoning">
                           <summary>reasoning</summary>
