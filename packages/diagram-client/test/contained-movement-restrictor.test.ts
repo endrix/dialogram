@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { GChildElement, GNode, moveFeature } from '@eclipse-glsp/client';
 import { WorkflowDiagramConstants, WorkflowDiagramTypes } from '@dialogram/shared';
 import {
+    ContainedGridSnapper,
     ContainedMovementRestrictor,
     GROUP_MEMBER_MARGIN_PX,
     allowedArea,
@@ -189,5 +190,50 @@ describe('a drop onto the frame of an if or a loop', () => {
             among({ type: 'graph' }, other, node);
             expect(restrictor.validate(node as any, { x: 450, y: 150 }), other.type).toBe(true);
         }
+    });
+});
+
+describe('a drag snapped to the grid', () => {
+    const restrictor = new ContainedMovementRestrictor();
+    const snapper = new ContainedGridSnapper({ x: 10, y: 10 });
+    /** A member at the top-left of its arm, as a layout puts it: the arm's padding, off the grid's lines. */
+    const atTheTop = (): GNode => {
+        const arm = new GNode();
+        Object.assign(arm, { args: {}, layoutOptions: { 'elk.padding': '[top=32,left=8,bottom=6,right=4]' } });
+        arm.type = 'node:structure:then';
+        arm.size = { width: 300, height: 200 };
+        const node = new GNode();
+        Object.assign(node, { position: { x: 8, y: 32 } });
+        node.size = { width: 100, height: 60 };
+        node.features.add(moveFeature);
+        node.parent = arm;
+        return node;
+    };
+
+    it('moves a member at the top of its arm sideways: the grid does not round it up into the band', () => {
+        const node = atTheTop();
+        // What GLSP's grid alone makes of a drag of 40 to the right: a place in the band, refused.
+        expect(restrictor.validate(node as any, { x: 50, y: 30 })).toBe(false);
+        // The grid the diagram binds keeps it at the padding.
+        for (const dx of [10, 20, 40, 120]) {
+            const to = snapper.snap({ x: 8 + dx, y: 32 }, node as any);
+            expect(to.y, String(dx)).toBe(32);
+            expect(to.x % 10, String(dx)).toBe(0);
+            expect(restrictor.validate(node as any, to), String(dx)).toBe(true);
+        }
+        // Up as far as the padding, not into it; further down, on the grid.
+        expect(snapper.snap({ x: 40, y: 34 }, node as any)).toEqual({ x: 40, y: 32 });
+        expect(snapper.snap({ x: 40, y: 36 }, node as any)).toEqual({ x: 40, y: 40 });
+    });
+
+    it('leaves a drag out of the arm to the restrictor, and a node at the root on the grid', () => {
+        const node = atTheTop();
+        const out = snapper.snap({ x: -40, y: 10 }, node as any);
+        expect(out).toEqual({ x: -40, y: 10 });
+        expect(restrictor.validate(node as any, out)).toBe(false);
+        const free = new GNode();
+        free.size = { width: 100, height: 60 };
+        free.parent = { type: 'graph' };
+        expect(snapper.snap({ x: 8, y: 32 }, free as any)).toEqual({ x: 10, y: 30 });
     });
 });

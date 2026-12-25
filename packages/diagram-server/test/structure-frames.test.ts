@@ -179,7 +179,9 @@ describe('the frames of an if and a loop', () => {
             ['loop-member-inside', 0, 60, 0],
             ['loop-member-inside', 0, 30, 20],
             ['branch', 1, 40, 10],
-            ['loop-in-loop', 0, 60, 0],
+            // 30 and not 60: a drag of 60 puts `first` over the inner loop's
+            // frame, a place the editor refuses and an opening corrects.
+            ['loop-in-loop', 0, 30, 0],
             ['branch-in-loop', 0, 30, 20],
             ['loop-two-members', 1, 0, 10],
             ['loop-two-members', 0, 60, 0]

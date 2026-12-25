@@ -35,8 +35,8 @@
  * the root or an arm. An `if` or a loop drawn closed is a node like any
  * other, and nodes, groups among them, may still lie over each other.
  */
-import { injectable } from 'inversify';
-import { GChildElement, GModelElement, GNode, isMoveable, type IMovementRestrictor, type Point } from '@eclipse-glsp/client';
+import { inject, injectable, optional } from 'inversify';
+import { GChildElement, GModelElement, GNode, isMoveable, TYPES, type IMovementRestrictor, type ISnapper, type Point } from '@eclipse-glsp/client';
 import { WorkflowDiagramConstants, WorkflowDiagramTypes } from '@dialogram/shared';
 
 type Size = { width: number; height: number };
@@ -145,4 +145,47 @@ export function overlapsAFrame(element: unknown, box: Box, siblings: readonly un
         const size = sibling.size;
         return !!size && box.x < at.x + size.width && at.x < box.x + box.width && box.y < at.y + size.height && at.y < box.y + box.height;
     });
+}
+
+/**
+ * The least place a child's top-left corner may take in its parent (a
+ * group's header band and margin, an arm's padding), or nothing where the
+ * parent keeps it in nothing.
+ */
+function leastPlaceOf(element: GModelElement): Point | undefined {
+    const parent = (element as GChildElement).parent;
+    if (!(parent instanceof GNode)) {
+        return undefined;
+    }
+    const size = (element as unknown as { size?: Size }).size ?? { width: 0, height: 0 };
+    const area = allowedArea(parent.type, parent.size, size, armPaddingOf(parent as never));
+    return Number.isFinite(area.minX) && Number.isFinite(area.minY) ? { x: area.minX, y: area.minY } : undefined;
+}
+
+/**
+ * GLSP's snap to the grid, never into a parent's padding. The grid rounds a
+ * place to the nearest line, and the padding of an arm (32 at the top, 8 on
+ * the left) is not on a line: a member at the top of its arm, as a layout
+ * puts it, was rounded up into the arm's band by any drag that did not take
+ * it down by half a cell, and the restrictor refused the whole drag, so a
+ * member dragged sideways stayed where it was. A place the drag itself puts
+ * inside the area stays inside it after the snap, at the area's edge where
+ * the grid would take it out; a place the drag puts outside is left to the
+ * restrictor to refuse.
+ */
+@injectable()
+export class ContainedGridSnapper implements ISnapper {
+    constructor(@inject(TYPES.Grid) @optional() protected readonly grid: Point = { x: 10, y: 10 }) {}
+
+    snap(position: Point, element: GModelElement): Point {
+        const snapped = { x: Math.round(position.x / this.grid.x) * this.grid.x, y: Math.round(position.y / this.grid.y) * this.grid.y };
+        const least = leastPlaceOf(element);
+        if (!least) {
+            return snapped;
+        }
+        return {
+            x: position.x >= least.x && snapped.x < least.x ? least.x : snapped.x,
+            y: position.y >= least.y && snapped.y < least.y ? least.y : snapped.y
+        };
+    }
 }

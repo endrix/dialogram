@@ -13,8 +13,8 @@ import { WorkflowModelSubmissionHandler } from '../src/server/diagram-action-han
 
 type Point = { x: number; y: number };
 
-/** src -> first, laid out and saved; src -> second, added since. */
-function documentOf(): PyGraphDocument {
+/** src -> first, laid out and saved; src -> each of `added`, added since. */
+function documentOf(added: readonly string[] = ['second']): PyGraphDocument {
     const sink = (name: string) => ({
         id: `n:${name}`, kind: 'task', label: name, type: 'Sink', scope: 'root',
         ports: [{ id: `p:${name}:in`, name: 'In', direction: 'in', type: 'int' }, { id: `p:${name}:out`, name: 'Out', direction: 'out', type: 'int' }]
@@ -26,11 +26,11 @@ function documentOf(): PyGraphDocument {
             nodes: [
                 { id: 'n:src', kind: 'task', label: 'src', type: 'Source', scope: 'root', ports: [{ id: 'p:src:out', name: 'Out', direction: 'out', type: 'int' }] },
                 sink('first'),
-                sink('second')
+                ...added.map(sink)
             ],
             edges: [
                 { id: 'e:first', from: 'p:src:out', to: 'p:first:in', scope: 'root' },
-                { id: 'e:second', from: 'p:src:out', to: 'p:second:in', scope: 'root' }
+                ...added.map(name => ({ id: `e:${name}`, from: 'p:src:out', to: `p:${name}:in`, scope: 'root' }))
             ],
             subgraphs: [{ id: 'root', kind: 'workflow' }]
         }
@@ -38,12 +38,12 @@ function documentOf(): PyGraphDocument {
 }
 
 /** The record: every node placed, a route for src -> first only. */
-const PLACES: Record<string, Point> = { src: { x: 0, y: 100 }, first: { x: 260, y: 100 }, second: { x: 260, y: 240 } };
+const PLACES: Record<string, Point> = { src: { x: 0, y: 100 }, first: { x: 260, y: 100 }, second: { x: 260, y: 240 }, third: { x: 260, y: 380 } };
 
-async function opened() {
+async function opened(names: readonly string[] = ['second']) {
     const { WorkflowSourceModelStorage, WORKFLOW_LAYOUT_PERSISTENCE_KEY } = await import('../src/server/diagram-glsp-module');
     const storage: any = new (WorkflowSourceModelStorage as any)();
-    storage.injectedModelSource = { getGraph: async () => documentOf() };
+    storage.injectedModelSource = { getGraph: async () => documentOf(names) };
     storage.storageOptions = { settingsNamespace: 'x', operationPrefix: 'x' };
     const state = new Map<unknown, unknown>();
     let root: any;
@@ -105,5 +105,55 @@ describe('an edge whose record holds no route, in a graph that does not grow', (
         await handler.submitModelDirectly();
 
         expect(reroutes.map(r => [r.elementIds, r.preview])).toEqual([[[String(added.id)], false]]);
+    });
+});
+
+describe('the routing of the edges a load found without a route', () => {
+    /** The submit after the client's measuring, with the real router; each write of the record. */
+    async function submitted(view: 'own' | 'fallback') {
+        const { WorkflowRerouteEdgesAvoidOverlapsOperationHandler } = await import('../src/operations/reroute-edges-avoid-overlaps-handler');
+        const { root, index, state, metaKey } = await opened(['second', 'third']);
+        const meta = state.get(metaKey) as any;
+        meta.hasClientBounds = true;
+        // A view showing its fallback's layout, as the load notes it.
+        if (view === 'fallback') {
+            meta.unroutedEdgesUnsaved = true;
+        }
+        const writes: string[] = [];
+        const persistence = new Proxy({ loadLayout: async () => undefined } as Record<string, unknown>, {
+            get: (target, name: string) => name in target ? target[name] : async () => { writes.push(name); }
+        });
+        const modelState = {
+            root, index: { get: (id: string) => index.find(id), find: (id: string) => index.find(id), findByClass: (id: string) => index.find(id) },
+            get: (key: unknown) => state.get(key), set: (key: unknown, value: unknown) => state.set(key, value)
+        };
+        const router: any = new (WorkflowRerouteEdgesAvoidOverlapsOperationHandler as any)();
+        router.modelState = modelState;
+        router.layoutPersistence = persistence;
+        const handler: any = new WorkflowModelSubmissionHandler();
+        handler.layoutEngine = { layout: async () => undefined };
+        handler.diagramConfiguration = { layoutKind: ServerLayoutKind.MANUAL, needsClientLayout: true, animatedUpdate: false };
+        handler.modelState = modelState;
+        handler.serializer = { createSchema: () => ({}) };
+        handler.commandStack = { isDirty: false };
+        handler.requestModelAction = { requestId: 'r1' };
+        handler.layoutPersistence = persistence;
+        handler.rerouteHandler = router;
+        handler.agentEditSignal = { isPending: () => false, consumePending: () => false, markPending: () => undefined };
+        await handler.submitModelDirectly();
+        const routed = ['e:second', 'e:third'].map(id => (index.find(id) as any)?.routingPoints?.length ?? 0);
+        return { writes, routed };
+    }
+
+    it('routes them all and writes the record once, not once an edge', async () => {
+        const { writes, routed } = await submitted('own');
+        expect(routed.every(points => points >= 2)).toBe(true);
+        expect(writes).toEqual(['saveLayoutImmediate']);
+    });
+
+    it('routes them all and writes nothing in a view that shows its fallback\'s layout', async () => {
+        const { writes, routed } = await submitted('fallback');
+        expect(routed.every(points => points >= 2)).toBe(true);
+        expect(writes).toEqual([]);
     });
 });

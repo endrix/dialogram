@@ -998,6 +998,29 @@ platform API version.
 
 ### Fixed
 
+- **Nothing lies over the frame of an `if` or a loop, or over a node
+  whose picture grew it.** An edge with no saved route (a connection an
+  edit added) was drawn slanted from port to port until one of its ends
+  moved: every edge a record does not route is now routed once the client
+  has measured, in the one write of the record that load makes, and a view
+  showing its fallback's layout routes it without writing. A top-level node
+  dropped onto an open frame is refused, as a drop out of an arm is. A
+  record that already holds a node over a frame (a drop an earlier version
+  took) opens with the node at the nearest free place beside the frame,
+  its edges routed again, and the record written with it. A frame that a
+  member's drop grows moves what it would cover to the nearest free place
+  beside it, at the top level and in an arm, and the drop saves where it
+  went. A node whose picture arrives during a run grows where it stands; a
+  growth over a neighbour is now answered as a node that opens is
+  (`toggleLayout`): the view is laid out again and saved, or, making room,
+  the nodes stacked under it move down and those beside it move right by
+  what it grew, and the record is written; a later opening that grows it
+  again moves nothing and writes nothing. A member at the top or left of
+  its arm could not be dragged sideways: GLSP's grid rounded its place into
+  the arm's padding (32 and 8, off the 10-pixel grid) and the restrictor
+  refused the whole drag; the grid now stops at a container's padding
+  (`ContainedGridSnapper`).
+
 - **The frames of an `if` and a loop are laid out round what they hold,
   and drawn as a container is.** A member listed after its `if` or loop
   was left outside the frame, where the frame was then drawn over it; the

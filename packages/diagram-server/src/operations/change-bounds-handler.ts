@@ -45,6 +45,9 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
     /** The ports the frames of an `if` or a loop moved when the last change of bounds settled them. */
     private settledPorts = new Set<string>();
 
+    /** The nodes a change of bounds moved out of a frame's way, saved with the nodes it moved. */
+    private readonly clearedBy = new WeakMap<ChangeBoundsOperation, GNode[]>();
+
     /**
      * A move changes where a node is, not how big it is. GLSP's handler copies
      * the size the client sends, and a client that measured a node in its
@@ -125,6 +128,11 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
                     save(node);
                 }
             }
+            // And the nodes a frame grown by the move pushed out of its way
+            // (`applyMove`, which runs before this is reached).
+            for (const node of this.clearedBy.get(operation) ?? []) {
+                save(node);
+            }
 
             // Only persist positions. Edge routing is handled by the canonical
             // server-side reroute operation (and is skipped for drag previews).
@@ -159,6 +167,9 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
      * Settle the frames of an `if` or a loop when a node of `operation` lies
      * in one, as an opening does (`settleStructureFrames(root, false)`), and
      * return the ports that moved. Nothing when no moved node is in a frame.
+     * A node a grown frame would cover is moved out of its way, the frames
+     * that hold the moved nodes keeping their place; its ports are among
+     * those returned, and it is saved with the moved nodes.
      */
     private settleFramesOf(operation: ChangeBoundsOperation): Set<string> {
         const moved = new Set<string>();
@@ -193,7 +204,9 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
             }
         };
         visit(root);
-        settleStructureFrames(root, false);
+        const cleared: GNode[] = [];
+        settleStructureFrames(root, false, { stay: new Set(operation.newBounds.map(element => element.elementId)), moved: cleared });
+        this.clearedBy.set(operation, cleared);
         for (const [id, { port, at }] of ports) {
             const now = absolute(port);
             if (Math.abs(now.x - at.x) > 1e-6 || Math.abs(now.y - at.y) > 1e-6) {

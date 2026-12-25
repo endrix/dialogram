@@ -392,14 +392,26 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         // a bus edge on a layout saved before buses, or one a toggle drew,
         // would stay a straight line from port to port. Those still without a
         // route are routed, once.
-        const unroutedEdgeIds = layoutMeta?.unroutedEdgeIds;
-        if (layoutMeta && unroutedEdgeIds && unroutedEdgeIds.length > 0 && layoutMeta.hasPersistedLayout && layoutMeta.hasClientBounds) {
+        // A load that moved a node out of a frame's way writes the record
+        // with its place: the reroute below writes it with the routes, in
+        // one write, or, when no edge is to be routed, a write of its own.
+        const unroutedEdgeIds = layoutMeta?.unroutedEdgeIds ?? [];
+        const placesMoved = layoutMeta?.placesMoved === true;
+        if (layoutMeta && (unroutedEdgeIds.length > 0 || placesMoved) && layoutMeta.hasPersistedLayout && layoutMeta.hasClientBounds) {
             layoutMeta.unroutedEdgeIds = undefined;
+            layoutMeta.placesMoved = undefined;
             modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
             const stillUnrouted = unroutedEdgeIds.filter(id => {
                 const edge: any = modelState.index.find(id);
                 return edge && !(Array.isArray(edge.routingPoints) && edge.routingPoints.length >= 2);
             });
+            if (stillUnrouted.length === 0 && placesMoved && layoutMeta.unroutedEdgesUnsaved !== true) {
+                try {
+                    await persistLayout(modelState, this.layoutPersistence, { noteInMeta: false });
+                } catch (error) {
+                    console.warn('[WorkflowModelSubmissionHandler] Saving the places moved out of a frame failed:', error);
+                }
+            }
             if (stillUnrouted.length > 0) {
                 try {
                     await this.rerouteHandler.runReroute({

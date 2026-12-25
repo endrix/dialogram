@@ -38,6 +38,7 @@ import { controlsHolding, frameLayoutOf, INWARD_PORT_ARG, laneX, StructureFrameR
 import type { PyGraphDocument } from '../model/graph-gmodel-source';
 import { routeOrthogonal, type RouterConnector, type RouterObstacle } from '../routing/libavoid-router';
 import { routeOntoPorts } from '../routing/persisted-edge-routes';
+import { makeRoom } from '../operations/make-room';
 
 type Point = { x: number; y: number };
 
@@ -171,12 +172,204 @@ function settleFrame(frame: GNode, anchored: boolean): void {
  * an arm keeps its place, and its arm-mates theirs whatever it does. Returns whether there was a frame:
  * a diagram without frames is left as it was.
  */
-export function settleStructureFrames(root: GModelElement, anchored = true): boolean {
+export function settleStructureFrames(root: GModelElement, anchored = true, clearing?: FrameClearing): boolean {
     const frames = framesInnermostFirst(root);
     for (const frame of frames) {
+        // When places are put back, an arm's members first make way for the
+        // frames it holds, then the arm is sized round them.
+        if (!anchored && isArm(frame)) {
+            clearFramesAmong(frame, clearing);
+        }
         settleFrame(frame, anchored);
     }
+    if (!anchored) {
+        clearFramesAmong(root, clearing);
+    }
     return frames.length > 0;
+}
+
+/**
+ * What a settling with places put back is told and tells of the frames it
+ * clears: `stay`, the nodes a drop moved, whose frames keep their place
+ * when two frames meet; `moved`, filled with each node it moved out of a
+ * frame's way.
+ */
+export interface FrameClearing {
+    stay?: ReadonlySet<string>;
+    moved?: GNode[];
+}
+
+/**
+ * Take the routes off the edges with an end on `moved` (or anything inside
+ * them), to be routed again as a move routes them; returns their ids.
+ */
+export function unrouteEdgesOf(root: GModelElement, moved: readonly GNode[]): string[] {
+    if (moved.length === 0) {
+        return [];
+    }
+    const ends = new Set<string>();
+    const collect = (element: GModelElement): void => {
+        ends.add(String(element.id));
+        (element.children ?? []).forEach(collect);
+    };
+    moved.forEach(collect);
+    const ids: string[] = [];
+    const visit = (element: GModelElement): void => {
+        if (element instanceof GEdge && (ends.has(element.sourceId) || ends.has(element.targetId))) {
+            (element as any).routingPoints = [];
+            ids.push(String(element.id));
+        }
+        (element.children ?? []).forEach(visit);
+    };
+    visit(root);
+    return ids;
+}
+
+/** The gap left between a frame and a node moved out of its way. */
+export const FRAME_CLEARANCE_PX = 20;
+
+/** An `if` or a loop drawn open: a control frame that holds its arms. */
+function isOpenFrame(node: GNode): boolean {
+    return isControlFrame(node) && heldNodes(node).some(child => isArm(child));
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+const boxOf = (node: GNode): Box => ({ x: node.position?.x ?? 0, y: node.position?.y ?? 0, width: node.size?.width ?? 0, height: node.size?.height ?? 0 });
+
+const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/**
+ * Nothing that `parent` holds lies over one of the open frames it holds: a
+ * node a frame covers (a record that put a node there, a frame grown on a
+ * drop or by an edit) goes to the nearest free place beside the frame. A
+ * frame that holds a node `stay` names keeps its place; of two frames that
+ * meet, the one cleared first does. Each node moved is added to `moved`.
+ */
+function clearFramesAmong(parent: GModelElement, clearing?: FrameClearing): void {
+    const held = (parent.children ?? []).filter((child): child is GNode => child instanceof GNode);
+    const frames = held.filter(isOpenFrame);
+    if (frames.length === 0) {
+        return;
+    }
+    const holdsStay = (node: GNode): boolean => {
+        const stay = clearing?.stay;
+        if (!stay || stay.size === 0) {
+            return false;
+        }
+        const visit = (element: GModelElement): boolean => stay.has(String(element.id)) || (element.children ?? []).some(visit);
+        return visit(node);
+    };
+    frames.sort((a, b) => Number(holdsStay(b)) - Number(holdsStay(a)));
+    // Inside an arm a node stays out of its band and padding.
+    const limit = isArm(parent) ? frameLayoutOf(parent as any)?.padding : undefined;
+    const cleared = new Set<GNode>();
+    for (const frame of frames) {
+        for (const node of held) {
+            if (node === frame || !overlaps(boxOf(node), boxOf(frame))) {
+                continue;
+            }
+            // A frame already cleared keeps its place: this one goes.
+            const [moving, from] = cleared.has(node) ? [frame, node] : [node, frame];
+            moving.position = besideFrame(moving, boxOf(from), held, limit);
+            clearing?.moved?.push(moving);
+            if (moving === frame) {
+                break;
+            }
+        }
+        cleared.add(frame);
+    }
+}
+
+/**
+ * Whether `grown`, a node that took more room where it stands (a picture's
+ * room), lies over a node its parent holds.
+ */
+export function coversASibling(grown: GNode): boolean {
+    const held = ((grown.parent as GModelElement | undefined)?.children ?? []).filter((child): child is GNode => child instanceof GNode);
+    return held.some(node => node !== grown && overlaps(boxOf(node), boxOf(grown)));
+}
+
+/**
+ * Nothing its parent holds lies over `grown`, a node that took more room
+ * where it stands and was `before` in size: as a node that opens makes room
+ * (make-room.ts), the nodes stacked under it move down by what it grew in
+ * height and those beside it on the right move right by what it grew in
+ * width, each column as one; a node it covers still goes to the nearest free
+ * place beside it, as a node a frame covers does. Each node moved is added
+ * to `moved`.
+ */
+export function clearAround(grown: GNode, before: { width: number; height: number }, clearing?: FrameClearing): void {
+    const parent = grown.parent as GModelElement | undefined;
+    const held = (parent?.children ?? []).filter((child): child is GNode => child instanceof GNode);
+    const id = String(grown.id);
+    const at = boxOf(grown);
+    const boxes = held.map(node => ({ id: String(node.id), ...boxOf(node) }));
+    // Under it is what lies under the node as it was; beside it, the rest
+    // that lies to its right. Each moves one way only.
+    const under = boxes.filter(box => box.id === id || box.y >= at.y + before.height);
+    const beside = boxes.filter(box => box.id === id || (box.y < at.y + before.height && box.x >= at.x + before.width));
+    const down = makeRoom(under, id, before.height);
+    const right = makeRoom(beside.map(box => ({ id: box.id, x: box.y, y: box.x, width: box.height, height: box.width })), id, before.width);
+    for (const node of held) {
+        const dy = down.get(String(node.id)) ?? 0;
+        const dx = right.get(String(node.id)) ?? 0;
+        if (dx !== 0 || dy !== 0) {
+            node.position = { x: (node.position?.x ?? 0) + dx, y: (node.position?.y ?? 0) + dy };
+            clearing?.moved?.push(node);
+        }
+    }
+    const limit = parent && isArm(parent) ? frameLayoutOf(parent as any)?.padding : undefined;
+    for (const node of held) {
+        if (node !== grown && overlaps(boxOf(node), boxOf(grown))) {
+            node.position = besideFrame(node, boxOf(grown), held, limit);
+            if (!clearing?.moved?.includes(node)) {
+                clearing?.moved?.push(node);
+            }
+        }
+    }
+}
+
+/**
+ * The nearest place beside `frame` (to its right, under it, to its left,
+ * over it) where `node` lies over none of `held`, a gap away from what it
+ * passes; to the left and over it, never into `limit`.
+ */
+function besideFrame(node: GNode, frame: Box, held: readonly GNode[], limit?: { top: number; left: number }): Point {
+    const at = node.position ?? { x: 0, y: 0 };
+    const { width, height } = node.size ?? { width: 0, height: 0 };
+    const gap = FRAME_CLEARANCE_PX;
+    const others = held.filter(other => other !== node);
+    const ways: Array<{ start: Point; past: (hit: Box) => Point }> = [
+        { start: { x: frame.x + frame.width + gap, y: at.y }, past: hit => ({ x: hit.x + hit.width + gap, y: at.y }) },
+        { start: { x: at.x, y: frame.y + frame.height + gap }, past: hit => ({ x: at.x, y: hit.y + hit.height + gap }) },
+        { start: { x: frame.x - width - gap, y: at.y }, past: hit => ({ x: hit.x - width - gap, y: at.y }) },
+        { start: { x: at.x, y: frame.y - height - gap }, past: hit => ({ x: at.x, y: hit.y - height - gap }) }
+    ];
+    let best: Point | undefined;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const way of ways) {
+        let place: Point | undefined = way.start;
+        // Each step goes past one node it would lie over, never back.
+        for (let step = 0; place && step <= others.length; step++) {
+            const hit = others.find(other => overlaps({ ...place!, width, height }, boxOf(other)));
+            if (!hit) {
+                break;
+            }
+            place = step < others.length ? way.past(boxOf(hit)) : undefined;
+        }
+        if (!place || (limit && (place.x < limit.left || place.y < limit.top))) {
+            continue;
+        }
+        const distance = Math.abs(place.x - at.x) + Math.abs(place.y - at.y);
+        if (distance < bestDistance) {
+            best = place;
+            bestDistance = distance;
+        }
+    }
+    // Right of the frame there is always a free place (the first way never
+    // turns back), so `best` is found.
+    return best ?? ways[0].start;
 }
 
 function absolute(element: GModelElement | undefined): Point {
