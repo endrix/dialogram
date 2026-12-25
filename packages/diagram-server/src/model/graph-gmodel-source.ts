@@ -3,7 +3,7 @@ import { parseBadgesMeta, parseBodyMeta, parseFactsMeta, parseLinesMeta, parseVi
 import { BoundaryPortGeometry, estimatePinLabelSize, estimateTextSize, headerHeight, headerLines, headerTextWidth, isBoundaryNodeType, summaryHeight, summaryLines, summaryWidth, portLabelSlot, SymbolGeometry, textColumns, WorkflowDiagramCss, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, normalizePortSide, portSide, portColumnCentres, portColumnsWidth, portLabelX, portLabelY, portRowOffset, stateSize, ToggleNodeOpenOperation, transitionLabelWidth, transitionLabelsOf, viewCreatesOf, viewEditsOf, type NodeBody, type PortSide, type StateStep, type SelectionLink, type SymbolKind } from '@dialogram/shared';
 import { normalizeViewOptionGroups, VIEW_OPTIONS_ARG } from '@dialogram/shared';
 import { nodeFamilyName, resolveNodeFamily } from '@dialogram/shared';
-import { isBoundaryNodeKind } from '@dialogram/shared';
+import { isBoundaryNodeKind, readOnlyParameters } from '@dialogram/shared';
 import * as path from 'node:path';
 import { findLoopEdges } from './feedback-edges';
 import { arrangeGroupRows, framePin, groupLayoutOptions, isGroupRow, rootRankOptions, settleFrames, splitEdgesAtGroups } from './group-edges';
@@ -929,6 +929,14 @@ export class GraphGModelSource {
                     gnode.args = {
                         ...(gnode.args ?? {}),
                         [WorkflowDiagramMetadata.ENTITY_DEFINITION_PARAMETERS]: node.meta['definitionParams']
+                    };
+                }
+                // What the product shows of the node's parameters and keeps out of the panel's edits.
+                const shownOnly = readOnlyParameters(this.storageOptions?.readOnlyParameters?.(node.meta));
+                if (shownOnly.length > 0) {
+                    gnode.args = {
+                        ...(gnode.args ?? {}),
+                        [WorkflowDiagramMetadata.READ_ONLY_PARAMETERS]: shownOnly
                     };
                 }
                 if (node.meta['definitionAnnotations']) {

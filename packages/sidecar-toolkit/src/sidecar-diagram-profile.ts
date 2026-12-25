@@ -11,7 +11,7 @@
  * needs no `@dialogram/extension-core` dependency; the shell annotates the
  * result as `DiagramProfile` at the assignment site.
  */
-import type { DiagramClientAssets, DiagramCommandIds, EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, ProductClientBehavior } from '@dialogram/shared';
+import type { DiagramClientAssets, DiagramCommandIds, EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, ProductClientBehavior, ReadOnlyParameter } from '@dialogram/shared';
 import * as vscode from 'vscode';
 import { DEFAULT_EXPORT_OP, invokeSidecarOp } from './sidecar-graph-export.js';
 import { createSourceReferenceContext } from './chat-source-reference.js';
@@ -351,6 +351,14 @@ export interface SidecarProfileInput {
      * keep the wrap off for some nodes only.
      */
     headerWrap?: boolean;
+    /**
+     * The parameters of a node the property panel shows and does not let a
+     * person edit, read from the node's metadata as the sidecar gave it,
+     * each with the reason (where to change it instead). They are listed in
+     * the node's Instance Parameters after the editable ones, without a
+     * field. Called for every node; nothing for most.
+     */
+    readOnlyParameters?: (meta: Readonly<Record<string, unknown>>) => readonly ReadOnlyParameter[] | undefined;
     /**
      * Whether a layout record is kept beside each source
      * (`.layout/<file>.layout.json`). Default `true`; `false` keeps none and
@@ -1023,7 +1031,8 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             defaultLayout: input.defaultLayout,
             toggleLayout: input.toggleLayout,
             headerWrap: input.headerWrap,
-            keepLayoutRecord: input.keepLayoutRecord
+            keepLayoutRecord: input.keepLayoutRecord,
+            readOnlyParameters: input.readOnlyParameters
         },
         watch: { globs: input.watchGlobs ?? sourceExtensions.map(ext => `**/*${ext}`) },
         // No provider at all for a product that resolves nothing itself: the

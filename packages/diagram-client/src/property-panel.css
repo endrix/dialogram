@@ -653,6 +653,25 @@
 .property-panel .pp-aval .pp-input {
     flex: 1;
 }
+/* A parameter the product shows and keeps out of the edits: its value as
+   text, the product's reason under it (read-only-parameters.ts). Plain
+   text, without the fill a webview gives `code`, so that it does not read
+   as a field. */
+.property-panel .pp-read-only-value {
+    display: block;
+    background: none;
+    padding: 0;
+    font-family: var(--vscode-editor-font-family, monospace);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+.property-panel .pp-read-only-reason {
+    display: block;
+    font-size: 10.5px;
+    line-height: 1.4;
+    color: var(--vscode-descriptionForeground);
+}
 .property-panel .pp-akey-select {
     width: 100%;
 }

@@ -8,6 +8,19 @@ platform API version.
 
 ### Added
 
+- **Parameters a person sees and cannot edit.** A product can give, for a
+  node, parameters the property panel shows and does not let a person edit,
+  each with the reason (where to change it instead): a function of the
+  node's metadata, `readOnlyParameters` on the sidecar profile's input (and
+  on `storageOptions`, the server's runtime options), giving
+  `ReadOnlyParameter` entries (`name`, `value`, `type`, `reason`, in
+  `@dialogram/shared`). They travel on the node's own argument
+  (`WorkflowDiagramMetadata.READ_ONLY_PARAMETERS`), apart from the
+  parameters a paste and an edit write back, and the panel lists them in the
+  node's Instance Parameters after the editable ones: name, type, the value
+  as text and the reason under it, with no field and no button. A node with
+  only such parameters gets the section too. A Dialogram older than this
+  ignores the option.
 - **A tree of the workspace's definitions.** A product can show, in a view
   of its own, the definitions its workspace holds (what a diagram makes
   nodes of), grouped by kind in the order the product gives, or by project

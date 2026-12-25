@@ -7,7 +7,7 @@ import { createRef, ref } from 'lit/directives/ref.js';
 import { repeat } from 'lit/directives/repeat.js';
 import type { GModelRoot } from '@eclipse-glsp/sprotty';
 import { CenterAction, DeleteElementOperation, SelectAction } from '@eclipse-glsp/protocol';
-import { FactLineEditOperation, WorkflowDiagramMetadata, WorkflowDiagramTypes, factLinesOf, portTypesUsed, type EditOutcome, type FactLine } from '@dialogram/shared';
+import { FactLineEditOperation, WorkflowDiagramMetadata, WorkflowDiagramTypes, factLinesOf, portTypesUsed, readOnlyParameters, type EditOutcome, type FactLine, type ReadOnlyParameter } from '@dialogram/shared';
 import {
     WorkflowCreateBoundaryPortOperation,
     WorkflowPromptLabelEditAction,
@@ -994,9 +994,11 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             }
         }
 
-        // Instance Parameters Section
-        if (!usesNetworkModel && defParams.length > 0) {
-            content.appendChild(this.buildInstanceParametersSection(node, entityParams, defParams));
+        // Instance Parameters Section: the editable ones, then those the
+        // product shows and keeps out of the edits (read-only-parameters.ts).
+        const shownOnly = readOnlyParameters(args[WorkflowDiagramMetadata.READ_ONLY_PARAMETERS]);
+        if (!usesNetworkModel && (defParams.length > 0 || shownOnly.length > 0)) {
+            content.appendChild(this.buildInstanceParametersSection(node, entityParams, defParams, shownOnly));
         }
 
         // Input / Output port sections.
@@ -2836,9 +2838,14 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         return this.litSection('Basic Info', { body });
     }
 
-    /** Instance Parameters: clean cards (name + type, full-width value, update). */
+    /**
+     * Instance Parameters: clean cards (name + type, full-width value, update),
+     * then the parameters the product marked read-only (`shownOnly`): the
+     * same card with the value as text, no field and no button, and the
+     * product's reason under it.
+     */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    protected buildInstanceParametersSection(node: any, entityParams: any[], defParams: any[]): HTMLElement {
+    protected buildInstanceParametersSection(node: any, entityParams: any[], defParams: any[], shownOnly: readonly ReadOnlyParameter[] = []): HTMLElement {
         const assigned = defParams.filter((def) => entityParams.some((p) => p.name === def.name));
         const missing = defParams.filter((def) => !assigned.includes(def));
 
@@ -2913,7 +2920,20 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
               `
             : nothing;
 
-        const body = html`${assigned.map((def) => paramRow(def))}${addRow}`;
+        const readOnlyRow = (param: ReadOnlyParameter) => html`
+            <div class="pp-arow pp-arow-read-only" data-parameter=${param.name}>
+                <span class="pp-akey">
+                    <span class="pp-akey-name" title=${param.name}>${param.name}</span>
+                    ${param.type ? html`<span class="pp-akey-type">${param.type}</span>` : nothing}
+                </span>
+                <span class="pp-aval pp-aval-wrap">
+                    <code class="pp-read-only-value">${param.value}</code>
+                    <span class="pp-read-only-reason">${param.reason ?? 'Not editable here.'}</span>
+                </span>
+            </div>
+        `;
+
+        const body = html`${assigned.map((def) => paramRow(def))}${addRow}${shownOnly.map(readOnlyRow)}`;
         return this.litSection(`Instance Parameters (${entityParams.length}/${defParams.length})`, { body });
     }
 

@@ -14,7 +14,9 @@
  * hover and focus states), its note and "and N more" lines (`.pp-surface-note`,
  * `.pp-surface-more`), and a field of it whose value was refused, with the reason
  * (`[aria-invalid]`, `.pp-field-refusal`), and the lines of a fact with their
- * buttons (`.pp-fact-lines`, `.pp-fact-line` and its text, slot and button).
+ * buttons (`.pp-fact-lines`, `.pp-fact-line` and its text, slot and button),
+ * and the value and reason of a parameter shown and not edited
+ * (`.pp-read-only-value`, `.pp-read-only-reason`).
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

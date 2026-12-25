@@ -28,6 +28,7 @@ import type {
   EntityPaletteItemSpec,
   NodeFamilySpec,
   NodeListSpec,
+  ReadOnlyParameter,
   ExecutionNodeState,
   ExecutionOverlaySink,
   LoadPhaseWords,
@@ -144,6 +145,11 @@ export interface DiagramStorageOptions {
    *  laid out afresh. A Dialogram older than this ignores it and keeps the
    *  record (diagram-server `storage-runtime-options.ts`). */
   keepLayoutRecord?: boolean;
+  /** The parameters of a node the property panel shows and does not let a
+   *  person edit, read from the node's metadata, each with the reason
+   *  (`ReadOnlyParameter`, shared `read-only-parameters.ts`). Listed in the
+   *  node's Instance Parameters after the editable ones, without a field. */
+  readOnlyParameters?: (meta: Readonly<Record<string, unknown>>) => readonly ReadOnlyParameter[] | undefined;
 }
 
 /**

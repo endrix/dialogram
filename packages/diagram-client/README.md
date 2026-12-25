@@ -258,6 +258,15 @@ person is told by both. There is one editor per
 name: a later binding replaces an earlier one, so a module loaded later can
 replace an editor an earlier one bound.
 
+**Parameters shown and not edited.** A node's `READ_ONLY_PARAMETERS`
+argument (`ReadOnlyParameter` entries, `name`, `value`, `type`, `reason`,
+from `@dialogram/shared`) is listed in its Instance Parameters after the
+editable parameters: name, type, the value as text and the reason under it
+("Not editable here." without one), with no field and no button. A node with
+only such parameters gets the section too. The server puts them there from
+the product's `readOnlyParameters(meta)` (its storage options); they are
+kept apart from `ENTITY_PARAMETERS`, which a paste and an edit write back.
+
 **Node sections.** To show more about a node than the panel's own sections,
 bind a `NodeSectionContribution`. It needs an `id`; every hook is optional:
 

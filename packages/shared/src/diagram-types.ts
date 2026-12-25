@@ -504,6 +504,12 @@ export namespace WorkflowDiagramMetadata {
     // Entity parameter metadata
     export const ENTITY_PARAMETERS = 'cal:entityParameters';
     export const ENTITY_DEFINITION_PARAMETERS = 'cal:entityDefParams';
+    /**
+     * Parameters of a node a person sees and cannot edit in the panel, each
+     * with the reason (`read-only-parameters.ts`). Kept apart from
+     * `ENTITY_PARAMETERS`, which a paste and an edit write back.
+     */
+    export const READ_ONLY_PARAMETERS = 'cal:readOnlyParameters';
 
     // Entity definition annotations (from referenced task/workflow definition)
     // Array of: { name: string, text?: string, arguments?: Array<{ name: string, value: string }> }

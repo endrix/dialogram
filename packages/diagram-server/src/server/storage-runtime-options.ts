@@ -1,4 +1,4 @@
-import type { EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec } from '@dialogram/shared';
+import type { EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, ReadOnlyParameter } from '@dialogram/shared';
 /**
  * Neutral runtime options the source-model storage (and tool palette) need.
  *
@@ -111,6 +111,15 @@ export interface StorageRuntimeOptions {
      * process.
      */
     keepLayoutRecord?: boolean;
+    /**
+     * The parameters of a node a person is to see and not edit in the
+     * property panel, read from the node's metadata as the producer gave it
+     * (its `meta`), each with the reason it cannot be edited there
+     * (`ReadOnlyParameter`). They go on the node's `READ_ONLY_PARAMETERS`
+     * argument, apart from its parameters, which a paste and an edit write
+     * back. Called for every node; nothing or an empty list for most.
+     */
+    readOnlyParameters?: (meta: Readonly<Record<string, unknown>>) => readonly ReadOnlyParameter[] | undefined;
 }
 
 /** What a bus or node toggle does to the rest of the view. */

@@ -98,6 +98,9 @@ a product that loads the platform late) and `@dialogram/sidecar-toolkit/python-t
 ## What to mind
 
 - The setting `<settingsNamespace>.sidecarCommand` is read before `sidecarCommandDefault`. Declare it in your `package.json`.
+- `readOnlyParameters(meta)` gives, from a node's metadata as the sidecar or the CLI gave it, the parameters the property
+  panel is to show and not let a person edit, each with a `reason` (where to change it instead). They are listed in the
+  node's Instance Parameters, without a field. Called for every node: give nothing for a node that has none.
 - A product with no sidecar sets `readOnly: true`, `graphAcquisition: 'cli-plan'` and `cliGraphArgs`: the tool named in
   `cliCommandDefault` prints the graph, and the diagram takes no edits.
 
