@@ -19,8 +19,11 @@ import * as vscode from 'vscode';
 import { resetRegisteredCommands } from './vscode-mock';
 
 const started = vi.hoisted(() => [] as Array<{ args: string[]; child: any; outDir: string; runId: string; file: string; startedAt: string }>);
-/** Whether the next run says its id in a live overlay while it runs, and whether it makes its output folder at its start. */
-const says = vi.hoisted(() => ({ runId: true, folderAtStart: true }));
+/**
+ * Whether the next run says its id in a live overlay while it runs, whether it makes its output folder at its
+ * start, and whether its tool writes an id of its own in place of the one it was given.
+ */
+const says = vi.hoisted(() => ({ runId: true, folderAtStart: true, ignoresId: false }));
 
 vi.mock('../src/process-control.js', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../src/process-control.js')>();
@@ -37,8 +40,16 @@ vi.mock('../src/process-control.js', async (importOriginal) => {
             const file = args.find(arg => arg.endsWith('.py'))!;
             // A product's own arguments may name no output folder: its runs go to the default one.
             const outDir = args.includes('--out-dir') ? args[args.indexOf('--out-dir') + 1] : path.join(path.dirname(file), 'wf-out');
-            // The id the run was given (the runtime's `--run-id`), else one of its own.
-            const runId = args.includes('--run-id') ? args[args.indexOf('--run-id') + 1] : `run-${started.length + 1}`;
+            // The id the run was given (the last `--run-id`, as a parser takes it), else one of its own.
+            let given: string | undefined;
+            args.forEach((arg, i) => {
+                if (arg === '--run-id') {
+                    given = args[i + 1];
+                } else if (arg.startsWith('--run-id=')) {
+                    given = arg.slice('--run-id='.length);
+                }
+            });
+            const runId = given !== undefined && !says.ignoresId ? given : says.ignoresId ? `tool-${started.length + 1}` : `run-${started.length + 1}`;
             // The tool's start, on the clock the driver reads.
             const startedAt = new Date(Date.now()).toISOString();
             if (says.folderAtStart) {
@@ -67,7 +78,7 @@ vi.mock('../src/run-event-stream-client.js', () => ({
 }));
 
 import { WorkflowSourceModelStorage } from '@dialogram/diagram-server/server/diagram-glsp-module';
-import { CliRunDriver, type CliRunDriverConfig } from '../src/cli-run-driver';
+import { CliRunDriver, RUN_EXTRA_ARGS, type CliRunDriverConfig } from '../src/cli-run-driver';
 import { parseRunStops, type RunStopRecord } from '@dialogram/shared';
 import type { WorkflowStopStages } from '../src/process-control';
 
@@ -156,6 +167,7 @@ beforeEach(() => {
     started.length = 0;
     says.runId = true;
     says.folderAtStart = true;
+    says.ignoresId = false;
     skew = 0;
     const realNow = Date.now.bind(Date);
     vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
@@ -634,7 +646,8 @@ describe('the run the driver names, its id given to its command line', () => {
         await learned();
         await press();
         await vi.waitFor(() => expect(records(a.run)).toHaveLength(1));
-        expect(records(a.run)[0].runId).toBe('run-1');
+        // No file has carried A's id yet: the record names none, and never B's.
+        expect(records(a.run)[0].runId).toBeUndefined();
 
         // A writes its live file now, over B's; then it is killed, with no entry of its own.
         writeLive(a.run);
@@ -642,6 +655,8 @@ describe('the run the driver names, its id given to its command line', () => {
         await press();
         a.run.child.emit('close', null, 'SIGKILL');
         await a.running;
+        expect(records(a.run).map(record => record.runId)).not.toContain('B');
+        expect(records(a.run).at(-1)?.runId).toBe('run-1');
         expect([fs.existsSync(liveFile), fs.existsSync(streamOfB)]).toEqual([false, true]);
 
         // B fails by itself: Failed, and A Stopped.
@@ -663,6 +678,100 @@ describe('the run the driver names, its id given to its command line', () => {
         await endRun(a, { message: 'ValueError: its own' }, 1, null);
 
         expect((driver as any).failedRuns.get(a.run.file)?.runDir).toBe(path.join(a.run.outDir, 'run-1'));
+    });
+});
+
+describe('the id a person gives one run of their own', () => {
+    /** Starts a run of a new file with `oneRun` as the arguments for this run only. */
+    async function startRunWith(oneRun: string[]): Promise<{ running: Thenable<unknown>; run: (typeof started)[number] }> {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-history-'));
+        tempDirs.push(dir);
+        const file = path.join(dir, 'top.py');
+        fs.writeFileSync(file, '# top\n');
+        const before = started.length;
+        const running = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', [RUN_EXTRA_ARGS]: oneRun });
+        await vi.waitFor(() => expect(started.length).toBe(before + 1));
+        return { running, run: started[before] };
+    }
+
+    /** The ids a command line gives by `--run-id`, in order. */
+    const idsOn = (args: string[]): string[] => args.flatMap((arg, i) => arg === '--run-id' ? [args[i + 1]] : arg.startsWith('--run-id=') ? [arg.slice(9)] : []);
+
+    const products: Array<[string, Partial<CliRunDriverConfig>]> = [
+        ['the runtime\'s own arguments', {}],
+        ['a product\'s arguments that give the id after its flag', { cliRunArgs: run => ['run', run.file, '--out-dir', run.outDir, '--run-id', run.runId] }],
+        ['a product\'s arguments that give the id after an =', { cliRunArgs: run => ['run', run.file, '--out-dir', run.outDir, `--run-id=${run.runId}`] }]
+    ];
+    for (const [product, more] of products) {
+        for (const oneRun of [['--run-id', 'mine'], ['--run-id=mine']]) {
+            it(`is the run's, alone on the line, with ${product} and ${oneRun.join(' ')}: a stopped run Stopped, its live file taken away`, async () => {
+                makeDriver({ runStop: { signals: ['SIGINT'] }, ...more });
+                const run = await startRunWith(oneRun);
+                expect(idsOn(run.run.args)).toEqual(['mine']);
+                await press();
+                await vi.waitFor(() => expect(records(run.run)).toHaveLength(1));
+                expect(records(run.run)[0].runId).toBe('mine');
+                await press();
+                run.run.child.emit('close', null, 'SIGKILL');
+                await run.running;
+
+                expect(fs.existsSync(path.join(run.run.outDir, 'run.wf-viewer.live.json'))).toBe(false);
+                expect(await history(run.run)).toEqual(['Stopped · mine']);
+            });
+        }
+    }
+});
+
+describe('a run whose tool writes an id of its own in place of the one it was given', () => {
+    it('is recorded by the id its tool wrote, once the run has ended: Stopped, and no run under the id given', async () => {
+        says.ignoresId = true;
+        makeDriver({ runStop: TWICE });
+        const run = await startRun();
+        await press();
+        await endRun(run, STOPPED, null, 'SIGINT');
+
+        expect(await history(run.run)).toEqual(['Stopped · tool-1']);
+    });
+
+    it('has its live file taken away when it is killed, and is listed by its record under the id its tool wrote', async () => {
+        says.ignoresId = true;
+        makeDriver({ runStop: { signals: ['SIGINT'] } });
+        const run = await startRun();
+        await press();
+        await press();
+        run.run.child.emit('close', null, 'SIGKILL');
+        await run.running;
+
+        expect(fs.existsSync(path.join(run.run.outDir, 'run.wf-viewer.live.json'))).toBe(false);
+        expect(await history(run.run)).toEqual(['Stopped · tool-1']);
+    });
+
+    it('is not listed under the id given where no file of the run ever carried it', async () => {
+        says.runId = false;
+        makeDriver({ runStop: { signals: ['SIGINT'] } });
+        const run = await startRun();
+        await press();
+        await press();
+        run.run.child.emit('close', null, 'SIGKILL');
+        await run.running;
+
+        expect(records(run.run).length).toBeGreaterThan(0);
+        expect(records(run.run).every(record => record.runId === undefined)).toBe(true);
+        expect(await history(run.run)).toEqual([]);
+    });
+});
+
+describe('a run stopped once, then killed by something other than the driver, with no entry of its own', () => {
+    it('is listed by its records as Failed: it ran, under its id and workflow, and did not end by the stop', async () => {
+        makeDriver({ runStop: TWICE });
+        const run = await startRun();
+        await press();
+        await vi.waitFor(() => expect(records(run.run)).toHaveLength(1));
+        run.run.child.emit('close', null, 'SIGKILL');
+        await run.running;
+
+        expect(records(run.run).map(record => [record.runId, record.stopped])).toEqual([['run-1', true], ['run-1', false]]);
+        expect(await history(run.run)).toEqual(['Failed · run-1']);
     });
 });
 

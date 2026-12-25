@@ -2401,8 +2401,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
 
         const formatLabel = (entry: { runId: string; running?: boolean; startedAt?: string; finishedAt?: string; errorMessage?: string; stopped?: boolean; byRecord?: boolean }): string => {
             // A run the platform stopped ends on an error of the tool's: it is told stopped, not failed.
-            // A run known by the platform's record alone (the tool wrote no entry) is stopped too.
-            const status = entry.running ? 'Live' : entry.errorMessage ? (entry.stopped ? 'Stopped' : 'Failed') : entry.byRecord ? 'Stopped' : 'Done';
+            // A run known by the platform's records alone (the tool wrote no entry) is stopped, or failed where
+            // the last record says it was not stopped after all.
+            const status = entry.running ? 'Live' : entry.errorMessage ? (entry.stopped ? 'Stopped' : 'Failed') : entry.byRecord ? (entry.stopped ? 'Stopped' : 'Failed') : 'Done';
             const when = entry.running ? entry.startedAt : (entry.finishedAt ?? entry.startedAt);
             const timestamp = typeof when === 'string' ? when.replace('T', ' ').replace(/\.\d+Z$/, 'Z') : '';
             return [status, entry.runId, timestamp].filter(Boolean).join(' · ');
@@ -2495,15 +2496,15 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             }
         }
         // A run the platform stopped of which the tool wrote no entry (killed, or ended by a signal it does
-        // not catch): listed by the record of its folder, among the others by when it was stopped, under its
-        // workflow.
+        // not catch): listed by the records of its folder, among the others by when it was stopped, under its
+        // workflow; Stopped, or Failed where it was not stopped after all.
         for (const record of stopsOfFolders.flatMap(stops => stops.listedByRecord)) {
             if (seen.has(record.runId) || !matchesSourcePath(record.sourcePath) || !matchesWorkflowName(record.workflowName)) {
                 continue;
             }
             const at = record.stoppedAtMs;
             const before = runs.length;
-            addRun({ runId: record.runId, finishedAt: new Date(at).toISOString(), stopped: true, byRecord: true });
+            addRun({ runId: record.runId, finishedAt: new Date(at).toISOString(), stopped: record.stopped, byRecord: true });
             const [listed] = runs.splice(before, 1);
             const later = (run: { runId: string }) => (endedAt.get(run.runId) ?? Number.NaN) > at;
             const index = runs.findIndex(run => !run.running && !later(run));

@@ -137,6 +137,36 @@ function describeValue(value: unknown): string {
     return value === null ? 'null' : `a ${typeof value}`;
 }
 
+/**
+ * Where `args` give the id `id`: the flag before it (`--run-id <id>`, two
+ * arguments) or the flag it follows after an `=` (`--run-id=<id>`, one).
+ */
+function idFlagIn(args: readonly string[], id: string): { flag: string; index: number; count: number } | undefined {
+    for (let i = 0; i < args.length; i++) {
+        if (args[i] === id && i > 0) {
+            return { flag: args[i - 1], index: i - 1, count: 2 };
+        }
+        if (args[i].endsWith(`=${id}`) && args[i].length > id.length + 1) {
+            return { flag: args[i].slice(0, -(id.length + 1)), index: i, count: 1 };
+        }
+    }
+    return undefined;
+}
+
+/** The id `args` give by `flag`, as `<flag> <id>` or `<flag>=<id>`: the last, as a command line's parser takes it. */
+function idGivenBy(args: readonly string[], flag: string): string | undefined {
+    let id: string | undefined;
+    for (let i = 0; i < args.length; i++) {
+        if (args[i] === flag && i + 1 < args.length) {
+            id = args[i + 1];
+            i++;
+        } else if (args[i].startsWith(`${flag}=`)) {
+            id = args[i].slice(flag.length + 1);
+        }
+    }
+    return id !== undefined && id !== '' ? id : undefined;
+}
+
 /** What a run of a file needs to know before it starts, from the plan the diagram is drawn from. */
 export interface PlannedRun {
     /** The workflow the plan shows for the file: what a run of the diagram runs. */
@@ -161,11 +191,13 @@ export interface CliRunRequest {
     /**
      * The id the run is to take (`run-id.ts`), new for each run, a resumed
      * one included. A command line that names it, as an argument of its own or
-     * after an `=`, tells the driver the run's id from the start: the tool is
-     * then to write it as the `runId` of its live files and of the run's entry
-     * in its run log. A command line that does not name it leaves the driver
-     * to learn the id from the run's live files, where another run of the same
-     * file started just after can be taken for it.
+     * after an `=`, gives the run that id: the tool is then to write it as the
+     * `runId` of its live files and of the run's entry in its run log. Where
+     * the person's arguments for this run give an id by the same flag, theirs
+     * is the run's and this one is taken off the line. A command line that
+     * does not name it leaves the driver to learn the id from the run's live
+     * files, where another run of the same file started just after can be
+     * taken for it.
      */
     runId: string;
 }
@@ -261,14 +293,23 @@ type ActiveWorkflowRun = {
     /** When the platform recorded the run's stop (`RUN_STOPS_FILE`). */
     stopRecordedAtMs?: number;
     /**
-     * The run's id: the one the driver gave the run where its command line
-     * names it (`named`), otherwise learned once (`learnRunId`) from the live
-     * file of a run of this file that started at or after the driver started
-     * this one. Only the files that name this id are the run's.
+     * The run's id, once a file of the run has carried it (`learnRunId`): the
+     * id its command line gave it (`givenRunId`), read in its live file or
+     * its run log's entry; for a command line that gives none, or a tool that
+     * wrote another in place of the one given, the id of the live file of a
+     * run of this file that started at or after the driver started this one.
+     * The records name it; only the files that name it are the run's.
      */
     runId?: string;
-    /** The run's command line names the id the driver made for it: `runId` is known from the start. */
-    named?: boolean;
+    /** The id the run's command line gives it (`CliRunRequest.runId`, or the person's own for this run). */
+    givenRunId?: string;
+    /**
+     * For a run given an id: the id of the first live file of a run of this
+     * file that started at or after the driver started this one and named
+     * another id. The run's own id, where its tool never wrote the one given,
+     * once the run has ended with no file that names that one.
+     */
+    otherRunId?: { runId: string; workflowName?: string };
     /** The workflow the run's live file names. */
     liveWorkflowName?: string;
     /** The id the run's records have named. */
@@ -578,9 +619,9 @@ export class CliRunDriver {
      *  start (a run of the CLI in a terminal writing to the same out dir), forwarded to
      *  the diagram as the IDE's own run's is: keyed by the diagram's source URI. */
     private readonly followedRuns = new Map<string, FollowedRun>();
-    /** Per watched diagram, the run whose stream was refused: a killed run leaves
+    /** Per watched diagram, the runs whose stream was refused: a killed run leaves
      *  its discovery file behind, and it is not tried again until the file goes. */
-    private readonly goneRuns = new Map<string, string>();
+    private readonly goneRuns = new Map<string, Set<string>>();
     /** The diagrams whose run the IDE started, from the start of its stream to the
      *  run's end (`activeRun` is set only once the process is spawned). */
     private readonly ideRunKeys = new Set<string>();
@@ -826,17 +867,19 @@ export class CliRunDriver {
      * that started at or after the driver started this run: a file of a run
      * left behind by an earlier one, which started before, is not taken. Once
      * learned it is kept, whatever run writes the live file after. A run whose
-     * command line names the id the driver gave it learns no id: only the
-     * workflow, from the live file that names that id.
+     * command line gives it an id takes that id from the live file that names
+     * it, and from no other until its end (`settleRunId`).
      */
     private static async learnRunId(run: ActiveWorkflowRun): Promise<void> {
-        if (!CliRunDriver.learns(run)) {
+        if (run.runId !== undefined) {
             return;
         }
         try {
             const live = JSON.parse(await fs.readFile(path.join(run.outDir, LIVE_START_FILE), 'utf-8'));
-            if (run.named ? live?.runId === run.runId : CliRunDriver.startedWithOrAfter(run, live) && await sameFile(live.sourcePath, run.sourceUri.fsPath)) {
+            if (CliRunDriver.isTheGivenId(run, live)) {
                 CliRunDriver.takeRunId(run, live);
+            } else if (CliRunDriver.startedWithOrAfter(run, live) && await sameFile(live.sourcePath, run.sourceUri.fsPath)) {
+                CliRunDriver.takeRunIdOrOther(run, live);
             }
         } catch {
             // Not written yet, or gone.
@@ -845,13 +888,15 @@ export class CliRunDriver {
 
     /** {@link learnRunId} by the synchronous calls, at the window's close. */
     private static learnRunIdAtOnce(run: ActiveWorkflowRun): void {
-        if (!CliRunDriver.learns(run)) {
+        if (run.runId !== undefined) {
             return;
         }
         try {
             const live = JSON.parse(readFileSync(path.join(run.outDir, LIVE_START_FILE), 'utf-8'));
-            if (run.named ? live?.runId === run.runId : CliRunDriver.startedWithOrAfter(run, live) && sameFileSync(live.sourcePath, run.sourceUri.fsPath)) {
+            if (CliRunDriver.isTheGivenId(run, live)) {
                 CliRunDriver.takeRunId(run, live);
+            } else if (CliRunDriver.startedWithOrAfter(run, live) && sameFileSync(live.sourcePath, run.sourceUri.fsPath)) {
+                CliRunDriver.takeRunIdOrOther(run, live);
             }
         } catch {
             // Not written yet, or gone.
@@ -865,20 +910,68 @@ export class CliRunDriver {
     }
 
     private static takeRunId(run: ActiveWorkflowRun, live: { runId: string; workflowName?: unknown }): void {
-        if (run.runId === undefined || (run.named && live.runId === run.runId && run.liveWorkflowName === undefined)) {
+        if (run.runId === undefined) {
             run.runId = live.runId;
             run.liveWorkflowName = typeof live.workflowName === 'string' && live.workflowName !== '' ? live.workflowName : undefined;
         }
     }
 
+    /** The live file names the id the run's command line gave it. */
+    private static isTheGivenId(run: ActiveWorkflowRun, live: any): boolean {
+        return run.givenRunId !== undefined && live?.runId === run.givenRunId;
+    }
+
     /**
-     * Whether the driver still reads its run's live file: for the run's id
-     * where the command line does not name it, and for the workflow where
-     * neither the caller nor the plan named one (a record names it, so that
-     * a run listed by its record alone is listed under its workflow).
+     * A live file of a run of the file that started at or after the driver's
+     * start of this one: its id is the run's where the command line gave none;
+     * where it gave one, the file is another run's (a terminal's started just
+     * after, written first) or this run's under an id its tool wrote in place
+     * of the one given, which only the run's end tells (`settleRunId`).
      */
-    private static learns(run: ActiveWorkflowRun): boolean {
-        return run.runId === undefined || (run.named === true && run.workflowName === undefined && run.liveWorkflowName === undefined);
+    private static takeRunIdOrOther(run: ActiveWorkflowRun, live: { runId: string; workflowName?: unknown }): void {
+        if (run.givenRunId === undefined) {
+            CliRunDriver.takeRunId(run, live);
+        } else if (run.otherRunId === undefined) {
+            run.otherRunId = {
+                runId: live.runId,
+                ...(typeof live.workflowName === 'string' && live.workflowName !== '' ? { workflowName: live.workflowName } : {})
+            };
+        }
+    }
+
+    /**
+     * The run's id, at its end, for a run given one whose live file never
+     * named it: the given one where the run's entry in the run log names it;
+     * otherwise the id of the live file of a run of the file that started at
+     * or after this one (`otherRunId`), the run's own where its tool did not
+     * write the id given. Where neither is found, the run keeps no id, and its
+     * records none: a run is never listed by its records under an id that no
+     * file of a run ever carried.
+     */
+    private static async settleRunId(run: ActiveWorkflowRun): Promise<void> {
+        await CliRunDriver.learnRunId(run);
+        if (run.runId !== undefined || run.givenRunId === undefined) {
+            return;
+        }
+        try {
+            const log = await fs.readFile(path.join(run.outDir, 'run-log.jsonl'), 'utf-8');
+            for (const line of log.split('\n')) {
+                try {
+                    const entry = JSON.parse(line) as { runId?: unknown; workflowName?: unknown };
+                    if (entry?.runId === run.givenRunId) {
+                        CliRunDriver.takeRunId(run, { runId: run.givenRunId, workflowName: entry.workflowName });
+                        return;
+                    }
+                } catch {
+                    // A line cut short.
+                }
+            }
+        } catch {
+            // No log.
+        }
+        if (run.otherRunId !== undefined) {
+            CliRunDriver.takeRunId(run, run.otherRunId);
+        }
     }
 
     /**
@@ -890,14 +983,15 @@ export class CliRunDriver {
      * driver never learned.
      */
     private static async removeLiveFilesOf(run: ActiveWorkflowRun): Promise<void> {
-        if (run.runId === undefined) {
+        const ids = [run.runId, run.givenRunId].filter((id): id is string => id !== undefined);
+        if (ids.length === 0) {
             return;
         }
         for (const name of LIVE_FILES) {
             const file = path.join(run.outDir, name);
             try {
                 const live = JSON.parse(await fs.readFile(file, 'utf-8')) as { runId?: unknown };
-                if (live?.runId === run.runId) {
+                if (typeof live?.runId === 'string' && ids.includes(live.runId)) {
                     await fs.unlink(file);
                 }
             } catch {
@@ -1045,26 +1139,35 @@ export class CliRunDriver {
      * its own.
      */
     private async followExternalRun(key: string, uri: vscode.Uri): Promise<void> {
-        // In each folder the file's runs may go to, the discovery written last of a run of this file.
-        const { newest } = await this.newestLiveFile<Partial<StreamDiscovery>>(uri, 'run.wf-stream.live.json', async json => {
+        // In each folder the file's runs may go to, the discovery of a run of this file, the one written last first.
+        const { files } = await this.liveFilesOf<Partial<StreamDiscovery>>(uri, 'run.wf-stream.live.json', async json => {
             const said = streamDiscoveryOf(json);
             return said?.runId !== undefined && await sameFile(said.sourcePath, uri.fsPath);
         });
-        const discovery = streamDiscoveryOf(newest?.json);
-        const discoveryFilePath = newest?.filePath ?? path.join(this.runOutDirOf(uri), 'run.wf-stream.live.json');
-        if (!discovery) {
-            this.goneRuns.delete(key); // the file a killed run left is gone: nothing left to skip
+        const candidates = files.flatMap(file => {
+            const discovery = streamDiscoveryOf(file.json);
+            return discovery?.runId !== undefined ? [{ discovery, runId: discovery.runId, filePath: file.filePath }] : [];
+        });
+        // A run whose file has gone is tried again if its file comes back: only the files there now are skipped.
+        const gone = this.goneRuns.get(key);
+        if (gone) {
+            for (const runId of [...gone]) {
+                if (!candidates.some(candidate => candidate.runId === runId)) {
+                    gone.delete(runId);
+                }
+            }
+            if (gone.size === 0) {
+                this.goneRuns.delete(key);
+            }
         }
-        const runId = discovery?.runId;
         const ideRun = (): boolean => this.ideRunKeys.has(key)
             || (this.activeRun !== undefined && this.activeRun.sourceUri.toString() === key);
-        const ofThisFile = discovery !== undefined && runId !== undefined;
 
         const followed = this.followedRuns.get(key);
         if (followed) {
             if (ideRun()) {
                 this.stopFollowedRun(key, 'a run started from the IDE');
-            } else if (ofThisFile && followed.runId === runId) {
+            } else if (candidates.some(candidate => candidate.runId === followed.runId)) {
                 followed.leavingSince = undefined;
             } else {
                 // The run is ending: let what it still sends arrive, then let go. The
@@ -1077,19 +1180,36 @@ export class CliRunDriver {
             }
             return;
         }
-        if (!ofThisFile || runId === undefined || ideRun() || this.goneRuns.get(key) === runId) {
+        if (ideRun()) {
             return;
         }
+        // Of the runs whose stream answers, the one whose file was written last: a file a killed run left in
+        // one folder, however recent, never hides a run going on in the other.
+        let chosen: (typeof candidates)[number] | undefined;
+        for (const candidate of candidates) {
+            if (this.goneRuns.get(key)?.has(candidate.runId)) {
+                continue;
+            }
+            const state = await probeStream(candidate.discovery.host ?? '127.0.0.1', candidate.discovery.port);
+            if (state === 'refused') {
+                const set = this.goneRuns.get(key) ?? new Set<string>();
+                set.add(candidate.runId);
+                this.goneRuns.set(key, set);
+                continue;
+            }
+            // No answer in time says nothing about the run (a busy host): ask again next poll, and follow no
+            // run written before it meanwhile.
+            if (state !== 'open') {
+                return;
+            }
+            chosen = candidate;
+            break;
+        }
+        if (chosen === undefined) {
+            return;
+        }
+        const { discovery, runId, filePath: discoveryFilePath } = chosen;
         const host = discovery.host ?? '127.0.0.1';
-        const state = await probeStream(host, discovery.port);
-        if (state === 'refused') {
-            this.goneRuns.set(key, runId);
-            return;
-        }
-        // No answer in time says nothing about the run (a busy host): ask again next poll.
-        if (state !== 'open') {
-            return;
-        }
         // Things may have moved while the stream was asked.
         if (!this.watchedLiveOverlayUris.has(key) || this.followedRuns.has(key) || ideRun()) {
             return;
@@ -1118,7 +1238,9 @@ export class CliRunDriver {
         followed.checking = true;
         try {
             if (await probeStream(host, port) === 'refused') {
-                this.goneRuns.set(key, runId);
+                const set = this.goneRuns.get(key) ?? new Set<string>();
+                set.add(runId);
+                this.goneRuns.set(key, set);
                 if (this.followedRuns.get(key) === followed) {
                     this.stopFollowedRun(key);
                 }
@@ -1167,8 +1289,11 @@ export class CliRunDriver {
         // signature, so its firings do not reload it. Of this file's, the
         // live file written last, in the folder its runs go to or in the
         // file's own folder (a run a terminal started there).
-        const { newest, unreadable } = await this.newestLiveFile<LiveOverlay>(sourceUri, 'run.wf-viewer.live.json', async overlay =>
+        // A file of a run whose stream was refused (a killed run's, `goneRuns`) is taken only where no other is.
+        const { files, unreadable } = await this.liveFilesOf<LiveOverlay>(sourceUri, 'run.wf-viewer.live.json', async overlay =>
             typeof overlay?.sourcePath !== 'string' || await sameFile(overlay.sourcePath, sourceUri.fsPath));
+        const gone = this.goneRuns.get(sourceUri.toString());
+        const newest = files.find(file => typeof file.json?.runId !== 'string' || !gone?.has(file.json.runId)) ?? files[0];
         if (!newest) {
             return unreadable ? 'unreadable' : undefined;
         }
@@ -1214,32 +1339,35 @@ export class CliRunDriver {
     }
 
     /**
-     * Of the live file `name` in each folder the file's runs may be writing to,
-     * the one written last that is of this file (`isOfFile`, given its JSON),
-     * with its path and JSON: the run a terminal started in the file's own
-     * folder is seen as the IDE's own is.
+     * The live file `name` in each folder the file's runs may be writing to
+     * that is of this file (`isOfFile`, given its JSON), with its path and
+     * JSON, the one written last first: the run a terminal started in the
+     * file's own folder is seen as the IDE's own is. The two folders' files
+     * are ordered by their modification times as their file systems stamp
+     * them.
      */
-    private async newestLiveFile<T>(
+    private async liveFilesOf<T>(
         forUri: vscode.Uri,
         name: string,
         isOfFile: (json: T) => Promise<boolean>
-    ): Promise<{ newest?: { filePath: string; json: T; mtimeMs: number; size: number }; unreadable: boolean }> {
-        let newest: { filePath: string; json: T; mtimeMs: number; size: number } | undefined;
+    ): Promise<{ files: Array<{ filePath: string; json: T; mtimeMs: number; size: number }>; unreadable: boolean }> {
+        const files: Array<{ filePath: string; json: T; mtimeMs: number; size: number }> = [];
         let unreadable = false;
         for (const dir of this.runOutDirsOf(forUri)) {
             const filePath = path.join(dir, name);
             try {
                 const [text, stat] = await Promise.all([fs.readFile(filePath, 'utf-8'), fs.stat(filePath)]);
                 const json = JSON.parse(text) as T;
-                if ((newest === undefined || stat.mtimeMs > newest.mtimeMs) && await isOfFile(json)) {
-                    newest = { filePath, json, mtimeMs: stat.mtimeMs, size: stat.size };
+                if (await isOfFile(json)) {
+                    files.push({ filePath, json, mtimeMs: stat.mtimeMs, size: stat.size });
                 }
             } catch (error) {
                 // None there; or one being written, or out of reach.
                 unreadable ||= !(error && typeof error === 'object' && (error as NodeJS.ErrnoException).code === 'ENOENT');
             }
         }
-        return { newest, unreadable };
+        files.sort((a, b) => b.mtimeMs - a.mtimeMs);
+        return { files, unreadable };
     }
 
     private getActiveWorkflowDiagramUri(): vscode.Uri | undefined {
@@ -2073,8 +2201,9 @@ export class CliRunDriver {
         }
 
         const runOutDir = this.runOutDirOf(sourceUri);
-        // The run's id, made before its start and given to its command line (`run-id.ts`).
-        const runId = newRunId();
+        // The run's id, made before its start and given to its command line (`run-id.ts`), unless the
+        // person's arguments for this run give one of their own (below).
+        let runId = newRunId();
 
         const isPython = sourceUri.fsPath.endsWith('.py');
         // The run root and the CLI by the rules `runCli` starts a product's CLI by too (`cli-invocation.ts`).
@@ -2100,16 +2229,29 @@ export class CliRunDriver {
         const ownRunArgs = this.config.cliRunArgs;
         const cliArgs: string[] = [...cli.argsPrefix];
         if (ownRunArgs) {
-            cliArgs.push(...ownRunArgs({
+            const productArgs = [...ownRunArgs({
                 file: sourceUri.fsPath,
                 outDir: runOutDir,
                 ...(workflowName ? { workflowName } : {}),
                 ...(namespaceName ? { namespaceName } : {}),
                 inputs: givenInputs,
                 runId
-            }));
+            })];
+            // The person's own id for this run, in the flag the product gives the id by: the run's, and the
+            // driver's left off the line.
+            const flag = idFlagIn(productArgs, runId);
+            const persons = flag !== undefined ? idGivenBy(oneRun.args, flag.flag) : undefined;
+            if (flag !== undefined && persons !== undefined) {
+                productArgs.splice(flag.index, flag.count);
+                runId = persons;
+            }
+            cliArgs.push(...productArgs);
         } else {
-            cliArgs.push('run', sourceUri.fsPath, '--out-dir', runOutDir, '--keep-intermediates', '--run-id', runId);
+            const persons = idGivenBy(oneRun.args, '--run-id');
+            if (persons !== undefined) {
+                runId = persons;
+            }
+            cliArgs.push('run', sourceUri.fsPath, '--out-dir', runOutDir, '--keep-intermediates', ...(persons === undefined ? ['--run-id', runId] : []));
             if (workflowName && namespaceName) {
                 cliArgs.push('--workflow', `${namespaceName}.${workflowName}`);
             } else if (workflowName) {
@@ -2148,8 +2290,6 @@ export class CliRunDriver {
         if (!ownRunArgs) {
             this.pushRuntimeAgentArgs(cliArgs, sourceUri);
         }
-        // The command line names the run's id: the driver knows its run from the start, and learns no id.
-        const namesRunId = cliArgs.some(arg => arg === runId || arg.endsWith(`=${runId}`));
 
         // The human port: the run's questions come in on a Unix socket this
         // driver listens on, and go to the host's `askUser` or a VS Code prompt.
@@ -2164,6 +2304,8 @@ export class CliRunDriver {
             cliArgs.push(...oneRun.args);
             output.appendLine(`[wf-lang] For this run only: ${oneRun.args.map(arg => JSON.stringify(arg)).join(' ')}`);
         }
+        // The whole command line, as it is spawned, gives the run its id: the driver knows its run from the start.
+        const namesRunId = cliArgs.some(arg => arg === runId || arg.endsWith(`=${runId}`));
 
         const title = workflowName ? `Running workflow ${workflowName}` : 'Running workflow';
         const liveGlowEnabled = vscode.workspace
@@ -2329,7 +2471,7 @@ export class CliRunDriver {
                                 startedAtMs: runStartedAtMs,
                                 outDir: runOutDir,
                                 namesOutDir: cliArgs.some(arg => arg === runOutDir || arg.endsWith(`=${runOutDir}`)),
-                                ...(namesRunId ? { runId, named: true } : {}),
+                                ...(namesRunId ? { givenRunId: runId } : {}),
                                 child,
                                 output,
                                 stopRequested: false,
@@ -2337,7 +2479,7 @@ export class CliRunDriver {
                             };
                             const run = this.activeRun;
                             const learn = (): void => {
-                                if (!CliRunDriver.learns(run) || this.activeRun !== run) {
+                                if (run.runId !== undefined || this.activeRun !== run) {
                                     clearInterval(run.idTimer);
                                     return;
                                 }
@@ -2382,7 +2524,7 @@ export class CliRunDriver {
         if (endedRun) {
             clearInterval(endedRun.idTimer);
             // The id, if it is learned only now, before the files that say it are taken away; then its record.
-            await CliRunDriver.learnRunId(endedRun);
+            await CliRunDriver.settleRunId(endedRun);
             await CliRunDriver.recordRunStop(endedRun, 'id');
             await CliRunDriver.removeLiveFilesOf(endedRun);
         }
@@ -2395,7 +2537,7 @@ export class CliRunDriver {
                 sourcePath: sourceUri.fsPath,
                 startedAfterMs: runStartedAtMs,
                 workflowName,
-                ...(endedRun?.named ? { runId: endedRun.runId } : {})
+                ...(endedRun?.givenRunId !== undefined ? { runId: endedRun.runId ?? endedRun.givenRunId } : {})
             });
             const record = runDir ? await this.readRunRecordError(runDir) : 'none';
             const end = endOfASignalledRun(closed, endedRun.stopSignalsSent ?? [], record);
@@ -2435,7 +2577,7 @@ export class CliRunDriver {
                 sourcePath: sourceUri.fsPath,
                 startedAfterMs: runStartedAtMs,
                 workflowName,
-                ...(endedRun?.named ? { runId: endedRun.runId } : {})
+                ...(endedRun?.givenRunId !== undefined ? { runId: endedRun.runId ?? endedRun.givenRunId } : {})
             });
             const failure = runDir ? await this.readRunFailure(runDir) : undefined;
             if (runDir) {
@@ -2459,7 +2601,7 @@ export class CliRunDriver {
             sourcePath: sourceUri.fsPath,
             startedAfterMs: runStartedAtMs,
             workflowName,
-            ...(endedRun?.named ? { runId: endedRun.runId } : {})
+            ...(endedRun?.givenRunId !== undefined ? { runId: endedRun.runId ?? endedRun.givenRunId } : {})
         });
         const queueTracePath = await queueTraceIn(runDir);
         this.tellRunEnd({ kind: 'clean', runDir }, { sourceUri, workflowName });

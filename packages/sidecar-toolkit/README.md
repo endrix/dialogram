@@ -158,18 +158,26 @@ const input: SidecarProfileInput = {
   own, after a line end where the last one was cut short. The record names the run by its file and the time the driver started
   it, by its workflow (the one the driver ran, or the one the run's live file names), and by its id. The tool reads none of it.
 - The driver names its run: before the run starts it makes the run's id (`run-id.ts`) and gives it to the run's command line,
-  the runtime's as `--run-id <id>`, a product's as `run.runId` of what `cliRunArgs` receives. A command line that names it, as an
-  argument of its own or after an `=`, makes the run's id known from the start: the records name it, the live files taken away are
-  those that name it, and the run's folder after its end is that of its entry in the run log, never another run's of the same
-  file. The tool is to write that id as the `runId` of its live files (`run.wf-viewer.live.json` and the others below) and of
-  the run's entry in its run log (`run-log.jsonl`), and to name nothing else by it. The id is the time the run started, in UTC,
+  the runtime's as `--run-id <id>`, a product's as `run.runId` of what `cliRunArgs` receives. Where the person's arguments for
+  this run (`RUN_EXTRA_ARGS`) give an id of their own, by the same flag (`--run-id <id>` or `--run-id=<id>` for the runtime; for a
+  product, the flag its `cliRunArgs` put before the driver's id or before its `=`), that id is the run's, and the driver's is left
+  off the line: one id on it. The whole command line, as it is spawned, says whether the run has an id given (an argument that is
+  the id, or ends with `=` and the id). The tool is to write that id as the `runId` of its live files (`run.wf-viewer.live.json`
+  and the others below) and of the run's entry in its run log (`run-log.jsonl`), and to name nothing else by it. The run is then
+  the one whose live file or entry names that id, never another run's of the same file: the records name the id once a file of
+  the run has carried it, the live files taken away are those that name it, and the run's folder after its end is that of its
+  entry in the run log. A record written before any file carried the id names none, and is followed by one that names it. Where
+  the tool wrote another id in place of the one given (it ignores the flag, or changes the id), the run's end settles it: with no
+  file that names the id given, and a live file of a run of the same file that started at or after the driver's start of this one
+  seen while it ran, that file's id is the run's. Where neither is found the run keeps no id: it is never listed by its records
+  under an id that no file of a run carried. The id is the time the run started, in UTC,
   then 16 hex digits, 64 random bits (`2026-12-25T17-46-43-460Z_9f2c4e1a0b7d3c58`): an id a tool makes for itself in that form
   has 8, so no id a tool makes is ever the driver's, and two windows that start a run of one file in the same millisecond draw
   two of 2^64 values. It holds only letters, digits, `-` and `_`, so a tool that names a folder by it keeps it as it is. A
   resumed run is a new run of the tool, and gets a new id; the tool says which run it resumed (the runtime's `resumedFrom`).
 - A product whose command line does not name the id leaves the driver to learn it once: from the live file
-  (`run.wf-viewer.live.json`) of a run of the same file (the same file where the file system says so: through a symlinked folder,
-  and without case on Windows and macOS) that says it started at or after the driver started this run. A file left by an earlier
+  (`run.wf-viewer.live.json`) of a run of the same file (the same file by its real path: through a symlinked folder, and without
+  case on Windows and macOS) that says it started at or after the driver started this run. A file left by an earlier
   run, which started before, is not taken, and an id once learned is kept whatever run of the file writes there next. A run of
   the same file that a terminal or another window starts after the driver's, and that writes its live file first, is taken for
   the driver's run: such a product names the id to be rid of that. The driver looks for it as the run starts and every 250 ms
@@ -183,7 +191,8 @@ const input: SidecarProfileInput = {
   no history there; it gets no record and no folder.
 - A stopped run of which the tool wrote no entry in its run log (a run killed, or ended by a signal the tool does not catch) is
   listed by its record, as Stopped, among the other runs by when it was stopped, where the records name its id and its workflow,
-  and in that workflow's history only. One whose workflow no record names is not listed, since its file may hold several; its
+  and in that workflow's history only. One whose last record says it was not stopped after all (a press, then the run killed by
+  something other than the driver) is listed the same way as Failed. One whose workflow no record names is not listed, since its file may hold several; its
   run folder is there all the same.
 - The records file is read once for each read of the history. It grows by one or two lines (about 250 bytes each) for each
   stopped run, and once past 512 KiB it is made small again at the next write of a press or a run's end: one record a run, for
@@ -231,7 +240,10 @@ whose files sit in a folder of their project gives the project's root, so that i
 written in the file's own folder before the product gave a base are still read (listed among the new ones by their own times, shown
 and resumed from where they are); new runs go to the base's folder only. A run started in a terminal from the file's own folder,
 by a tool whose default folder is that of where it starts, writes there still: the driver follows it, and the diagram shows it,
-as a run of the base's folder, the live record written last of the two winning. A run id found in both folders is the run of the
+as a run of the base's folder, the live record written last of the two winning, of the runs not known to be over: a run whose
+stream is refused (a run killed, its files left behind) is followed in neither folder, and its file, however recent, never hides
+a run going on in the other. The two folders' files are ordered by their modification times as their file systems stamp them: two
+file systems whose clocks or stamps differ order them by those. A run id found in both folders is the run of the
 base's folder: the other run of that id is neither listed nor shown, since a run is chosen by its id alone. The base is called on every poll of an open diagram and for each file of
 every model load, so it must be cheap and pure: a product that searches the disk keeps its answers and drops them when what it
 searched for changes. A base that throws or answers a relative path is warned of once. A live record of another file in the

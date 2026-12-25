@@ -711,8 +711,11 @@ platform API version.
   from the file's own folder after a base was given, by a tool whose default
   folder is that of where it starts, still writes there: the driver follows
   it and the diagram shows it, live and once ended, as a run of the base's
-  folder (the live record written last of the two folders wins, and the
-  latest run is the latest by its time). A run id found in both folders is
+  folder (the live record written last of the two folders wins, of the
+  runs whose stream answers: a file a killed run left in one folder never
+  hides a run going on in the other; the two folders' times are compared as
+  their file systems stamp them; and the latest run is the latest by its
+  time). A run id found in both folders is
   the base folder's run. A run-output setting that is not a string (a number,
   an object) made the run and the diagram's reading of runs throw; it now
   means the default, `wf-out`. The base is called often (every poll of an
@@ -998,18 +1001,25 @@ platform API version.
   record that says so, and stays Done or Failed. The driver names its run:
   it makes the run's id before the run starts and gives it to the command
   line (the runtime's `--run-id`, `runId` of what a product's `cliRunArgs`
-  receives), so that the run is known from its start and no other run of
-  the same file (from a terminal, or another window) is ever taken for it,
-  in a record, in the live files taken away, or as the run whose folder a
-  failure or a stop names. The id is the start time in UTC and 64 random
-  bits, twice the random digits of a tool's own ids, so it is never one a
-  tool makes and two windows never draw the same; a resumed run gets a new
-  one. A product whose command line names no id leaves the driver to learn
+  receives), so that the run is the one whose files carry that id and no
+  other run of the same file (from a terminal, or another window) is ever
+  taken for it, in a record, in the live files taken away, or as the run
+  whose folder a failure or a stop names. An id the person gives one run
+  among the arguments for that run, by the same flag, is the run's, and the
+  driver's is left off the line. A tool that writes another id in place of
+  the one given is followed by the id its live file wrote, settled at the
+  run's end; a run is never listed under an id no file of a run carried. A
+  run stopped once and then killed by something other than the driver,
+  with no entry of its own, is listed by its records as Failed. The id is
+  the start time in UTC and 64 random bits, twice the random digits of a
+  tool's own ids, so it is never one a tool makes and two windows never
+  draw the same; a resumed run gets a new one. A product whose command line
+  names no id leaves the driver to learn
   it once, from the live file of a run of the same file that started at or
   after the driver started it; a record written before the id was known is
   followed by one that names it. The driver and the history tell a file
-  where the file system says it is one, through a symlinked folder and
-  without case on Windows and macOS. A record with no id matches by the
+  by its real path, through a symlinked folder and without case on Windows
+  and macOS. A record with no id matches by the
   run's start between the driver's start of it and the stop, with no time
   before. The history reads the records once a read, and the file is made
   small again past 512 KiB (one record a run, the 1000 runs stopped last);

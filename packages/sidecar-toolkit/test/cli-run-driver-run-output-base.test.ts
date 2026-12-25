@@ -226,6 +226,53 @@ describe('the run folder a product names (runOutputBase)', () => {
         }
     });
 
+    it("follows the run going on in one folder, not the file a killed run left later in the other", async () => {
+        const { root, file } = project();
+        const driver = driverWith(() => root);
+        const server = http.createServer((_req, res) => {
+            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+            res.write(`data: ${JSON.stringify({ seq: 1, type: 'run.started', runId: 'r8' })}\n\n`);
+        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+        // A port nothing listens on: the killed run's.
+        const dead = net.createServer();
+        await new Promise<void>(resolve => dead.listen(0, '127.0.0.1', () => resolve()));
+        const deadPort = (dead.address() as net.AddressInfo).port;
+        await new Promise(resolve => dead.close(resolve));
+        try {
+            // The run going on, a terminal's in the file's own folder, written a minute ago.
+            const former = path.join(root, 'src', 'wf-out');
+            fs.mkdirSync(former);
+            const minuteAgo = new Date(Date.now() - 60_000);
+            for (const [name, json] of [
+                ['run.wf-stream.live.json', { version: 1, host: '127.0.0.1', port: (server.address() as net.AddressInfo).port, token: 'tok', runId: 'r8', sourcePath: file }],
+                ['run.wf-viewer.live.json', { runId: 'r8', running: true, sourcePath: file }]
+            ] as const) {
+                fs.writeFileSync(path.join(former, name), JSON.stringify(json));
+                fs.utimesSync(path.join(former, name), minuteAgo, minuteAgo);
+            }
+            // The files a killed run left in the base's folder, written after.
+            const current = path.join(root, 'wf-out');
+            fs.mkdirSync(current);
+            fs.writeFileSync(path.join(current, 'run.wf-stream.live.json'), JSON.stringify({
+                version: 1, host: '127.0.0.1', port: deadPort, token: 'tok', runId: 'r9', sourcePath: file
+            }));
+            fs.writeFileSync(path.join(current, 'run.wf-viewer.live.json'), JSON.stringify({ runId: 'r9', running: true, sourcePath: file }));
+            const signatures: Array<string | undefined> = [];
+            driver.onLiveOverlaySignature((_uri, signature) => signatures.push(signature));
+            const uri = vscode.Uri.file(file);
+            const watch = driver.watchLiveOverlay(uri);
+            await (driver as any).pollWatchedLiveOverlays();
+            await (driver as any).pollWatchedLiveOverlays();
+            await vi.waitFor(() => expect((driver as any).followedRuns.get(uri.toString())?.runId).toBe('r8'));
+            expect(signatures.at(-1)).toMatch(/^r8\|1\|/);
+            watch.dispose();
+        } finally {
+            server.closeAllConnections();
+            await new Promise(resolve => server.close(resolve));
+        }
+    });
+
     it('watches the live file of this file written last, of the two folders', async () => {
         const { root, file } = project();
         const driver = driverWith(() => root);

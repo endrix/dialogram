@@ -27,7 +27,7 @@ export interface RunStopRecord {
     startedAtMs: number;
     /** When the stop's signal was sent (ms since the epoch). */
     stoppedAtMs: number;
-    /** The run's id, where the run had said it before the stop. */
+    /** The run's id, where a file of the run (its live file, or its entry in the run log) had carried it. */
     runId?: string;
     /** The workflow the driver ran, where it named one. */
     workflowName?: string;
@@ -100,11 +100,14 @@ export interface RunStopsIndex {
      */
     stopped(entry: { runId?: string; sourcePath?: string; startedAt?: string }, samePath: (a: string, b: string) => boolean): boolean;
     /**
-     * The runs the platform stopped that the history can list by their records
-     * alone: the last record says stopped, and the records named the run's id
-     * and its workflow. A tool killed, or ended by a signal it does not catch,
-     * writes no entry of its own for such a run. A run whose workflow no record
-     * named is not listed: its file may hold several workflows.
+     * The runs the history can list by their records alone, where the tool
+     * wrote no entry of its own: the records named the run's id and its
+     * workflow, and the last says whether the platform stopped it. A tool
+     * killed, or ended by a signal it does not catch, writes no entry; a run
+     * whose last record says it was not stopped after all (a stop pressed,
+     * then the run killed from outside) is one that failed. A run whose
+     * workflow no record named is not listed: its file may hold several
+     * workflows. A record names an id only once a file of the run carried it.
      */
     readonly listedByRecord: ReadonlyArray<RunStopRecord & { runId: string; workflowName: string }>;
 }
@@ -121,7 +124,7 @@ export function indexRunStops(records: readonly RunStopRecord[]): RunStopsIndex 
             continue;
         }
         byId.set(runId, last.stopped);
-        if (last.stopped && workflowName !== undefined) {
+        if (workflowName !== undefined) {
             listedByRecord.push({ ...last, runId, workflowName });
         }
     }

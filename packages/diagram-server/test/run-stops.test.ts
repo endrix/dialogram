@@ -53,13 +53,18 @@ describe('the records of the runs the platform stopped', () => {
 });
 
 describe('the runs known by the records alone', () => {
-    it('are the runs whose last record says stopped and that have an id, with the workflow a record named', () => {
+    it('are the runs whose records have an id, with the workflow a record named', () => {
         const records = [
             stop({ runId: 'r1', workflowName: 'top' }),
             stop({ startedAtMs: T + 1, runId: 'r2' }), stop({ startedAtMs: T + 1, stopped: false }),
             stop({ startedAtMs: T + 2 })
         ];
         expect(indexRunStops(records).listedByRecord).toEqual([stop({ runId: 'r1', workflowName: 'top' })]);
+    });
+
+    it('are a run whose last record says it was not stopped after all too, as not stopped: one killed from outside after a press', () => {
+        const records = [stop({ runId: 'r1', workflowName: 'top' }), stop({ runId: 'r1', workflowName: 'top', stopped: false })];
+        expect(indexRunStops(records).listedByRecord).toEqual([stop({ runId: 'r1', workflowName: 'top', stopped: false })]);
     });
 
     it('are not a run whose workflow no record named: its file may hold several', () => {
