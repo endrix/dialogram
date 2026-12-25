@@ -31,16 +31,16 @@ import { noCliCommandMessage, resolveCliInvocation } from './cli-invocation.js';
 import { cliProcessEnv, shownVariableValue, type CliFolderListVariable } from './server/sidecar-runtime-config.js';
 import { fileExists } from './server/source-files';
 import * as cp from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
+import { appendFileSync, closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, unlinkSync } from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as readline from 'node:readline';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { RUN_STOP_EVENT_TYPE, RUN_STOPS_FILE, runStopLine, type ExecutionOverlaySink, type RunStopEvent } from '@dialogram/shared';
+import { compactRunStops, parseRunStops, RUN_STOP_EVENT_TYPE, RUN_STOPS_FILE, RUN_STOPS_MAX_BYTES, runStopLine, type ExecutionOverlaySink, type RunStopEvent, type RunStopRecord } from '@dialogram/shared';
 import { runOutputFolders } from '@dialogram/diagram-server/server/run-output-folder';
+import { sameFile, sameFileSync } from '@dialogram/diagram-server/server/same-file';
 import { resumeStepFor } from './resume-at-step.js';
-import { sameFile } from '@dialogram/diagram-server/server/same-file';
 import { appendTail, failureHeadline, failureWhere, fixTask, type FixTask, type RunFailure } from './run-failure.js';
 import {
     endOfASignalledRun,
@@ -226,13 +226,18 @@ type RunLogEntry = {
     outDir?: string;
 };
 
-/** The files a run keeps while it runs, which the platform reads: gone once the run has ended. */
-const LIVE_FILES = ['run.wf-viewer.live.json', 'run.wf-agent-context.live.json', 'run.wf-stream.live.json'];
-/** How long before the driver's start of a run the run's own start may say it began (clocks read apart). */
-const LIVE_START_SLACK_MS = 5_000;
+/** The files a run keeps while it runs, each naming the run's id: gone once the run has ended. */
+const LIVE_FILES = ['run.wf-viewer.live.json', 'run.wf-agent-context.live.json', 'run.wf-stream.live.json', 'run.wf-context.live.json'];
+/** The live file that says when the run started, from which the driver learns its run's id. */
+const LIVE_START_FILE = 'run.wf-viewer.live.json';
+/** How often the driver looks for its run's id while it does not have it. */
+const RUN_ID_POLL_MS = 250;
 
-/** How long the status bar says what a press of Stop, or a start, found about a run that is over, absent or soon over. */
-const STOP_STATUS_MS = 8000;
+/** How long an answer to a press of Stop, or to a start, stays on screen: a notification that then closes. */
+const ANSWER_MS = 6000;
+
+/** What a record of a run's stop says: a stop, the id of a stop recorded before it, or that the run was not stopped after all. */
+type RecordKind = 'stop' | 'id' | 'notStopped';
 
 type ActiveWorkflowRun = {
     sourceUri: vscode.Uri;
@@ -244,6 +249,19 @@ type ActiveWorkflowRun = {
     namesOutDir: boolean;
     /** When the platform recorded the run's stop (`RUN_STOPS_FILE`). */
     stopRecordedAtMs?: number;
+    /**
+     * The run's id, learned once (`learnRunId`) from the live file of a run of
+     * this file that started at or after the driver started this one, and the
+     * workflow that file names. Only the files that name this id are the run's.
+     */
+    runId?: string;
+    liveWorkflowName?: string;
+    /** The id the run's records have named. */
+    recordedRunId?: string;
+    /** The writes of the run's records, one after the other. */
+    records?: Promise<void>;
+    /** Looks for the run's id until it has it. */
+    idTimer?: ReturnType<typeof setInterval>;
     child: cp.ChildProcessWithoutNullStreams;
     output: vscode.OutputChannel;
     stopRequested: boolean;
@@ -442,6 +460,61 @@ function streamDiscoveryOf(parsed: Partial<StreamDiscovery> | undefined): Stream
     };
 }
 
+/**
+ * Appends a record to a run output folder's `RUN_STOPS_FILE`, on a line of
+ * its own: after a line end where the file's last record was cut short (a
+ * window closed in its write), so that the cut line costs no other. A file
+ * grown past `RUN_STOPS_MAX_BYTES` is then made small again
+ * (`compactRunStops`), written beside it and renamed over it.
+ */
+async function appendRunStop(file: string, record: RunStopRecord): Promise<void> {
+    let lead = '';
+    try {
+        const handle = await fs.open(file, 'r');
+        try {
+            const { size } = await handle.stat();
+            if (size > 0) {
+                const last = Buffer.alloc(1);
+                await handle.read(last, 0, 1, size - 1);
+                lead = last[0] === 0x0a ? '' : '\n';
+            }
+        } finally {
+            await handle.close();
+        }
+    } catch {
+        // No file yet.
+    }
+    await fs.appendFile(file, lead + runStopLine(record));
+    const { size } = await fs.stat(file);
+    if (size > RUN_STOPS_MAX_BYTES) {
+        const kept = compactRunStops(parseRunStops(await fs.readFile(file, 'utf-8')));
+        const next = `${file}.${process.pid}.next`;
+        await fs.writeFile(next, kept.map(runStopLine).join(''));
+        await fs.rename(next, file);
+    }
+}
+
+/** {@link appendRunStop} by the synchronous calls, at the window's close: the file is made small at a later write. */
+function appendRunStopAtOnce(file: string, record: RunStopRecord): void {
+    let lead = '';
+    try {
+        const fd = openSync(file, 'r');
+        try {
+            const { size } = fstatSync(fd);
+            if (size > 0) {
+                const last = Buffer.alloc(1);
+                readSync(fd, last, 0, 1, size - 1);
+                lead = last[0] === 0x0a ? '' : '\n';
+            }
+        } finally {
+            closeSync(fd);
+        }
+    } catch {
+        // No file yet.
+    }
+    appendFileSync(file, lead + runStopLine(record));
+}
+
 /** A run of a watched diagram's file that the IDE did not start, followed. */
 interface FollowedRun {
     runId: string;
@@ -628,7 +701,7 @@ export class CliRunDriver {
         }
         const press = requestWorkflowStopByStages(active, stages, () => false);
         if (press?.sent) {
-            CliRunDriver.recordRunStop(active, true);
+            CliRunDriver.recordRunStopAtOnce(active);
         }
     }
 
@@ -636,62 +709,165 @@ export class CliRunDriver {
      * Records in the run's output folder that the platform stopped the run
      * (`stopped`), or, at its end, that it was not stopped after all, so that
      * the run's history tells it stopped rather than failed (`RUN_STOPS_FILE`
-     * of `@dialogram/shared`). Written at once, by the file system alone: at
-     * the window's close nothing else of the host may still work, and there is
-     * no later moment to write it. A stop that comes before the run has made
-     * its output folder makes it, where the run's command line names that
-     * folder: the run is to make it, and keeps its runs there beside others.
-     * A run not told the folder writes no history there: it gets no record,
-     * and no folder. A record that cannot be written is left out.
+     * of `@dialogram/shared`). A run's first record names its id where the
+     * driver has learned it; one learned later is recorded then, at a press or
+     * at the run's end. A stop that comes before the run has made its output
+     * folder makes it, where the run's command line names that folder: the run
+     * is to make it, and keeps its runs there beside others. A run not told the
+     * folder writes no history there: it gets no record, and no folder. A
+     * record that cannot be written is left out. The records of a run are
+     * written one after the other, by the file system's asynchronous calls;
+     * the window's close writes by {@link recordRunStopAtOnce}.
      */
-    private static recordRunStop(run: ActiveWorkflowRun, stopped: boolean): void {
-        if (stopped && run.stopRecordedAtMs !== undefined) {
-            return;
-        }
-        if (!stopped && run.stopRecordedAtMs === undefined) {
-            return;
-        }
+    private static recordRunStop(run: ActiveWorkflowRun, kind: RecordKind): Promise<void> {
+        const atMs = Date.now();
+        const write = async (): Promise<void> => {
+            try {
+                await CliRunDriver.learnRunId(run);
+                const record = CliRunDriver.nextRecord(run, kind, atMs);
+                if (!record) {
+                    return;
+                }
+                try {
+                    await fs.stat(run.outDir);
+                } catch {
+                    if (!run.namesOutDir) {
+                        return;
+                    }
+                    await fs.mkdir(run.outDir, { recursive: true });
+                }
+                await appendRunStop(path.join(run.outDir, RUN_STOPS_FILE), record);
+                CliRunDriver.recorded(run, record);
+            } catch {
+                // No record: the history tells the run by the tool's record alone.
+            }
+        };
+        run.records = (run.records ?? Promise.resolve()).then(write);
+        return run.records;
+    }
+
+    /**
+     * {@link recordRunStop} of a stop, by the file system's synchronous calls,
+     * at the window's close: nothing else of the host may still work then, and
+     * there is no later moment to write it.
+     */
+    private static recordRunStopAtOnce(run: ActiveWorkflowRun): void {
         try {
-            const stoppedAtMs = run.stopRecordedAtMs ?? Date.now();
-            const runId = CliRunDriver.liveRunIdOf(run);
+            CliRunDriver.learnRunIdAtOnce(run);
+            const record = CliRunDriver.nextRecord(run, 'stop', Date.now());
+            if (!record) {
+                return;
+            }
             if (!existsSync(run.outDir)) {
                 if (!run.namesOutDir) {
                     return;
                 }
                 mkdirSync(run.outDir, { recursive: true });
             }
-            appendFileSync(path.join(run.outDir, RUN_STOPS_FILE), runStopLine({
-                sourcePath: run.sourceUri.fsPath,
-                startedAtMs: run.startedAtMs,
-                stoppedAtMs,
-                ...(runId ? { runId } : {}),
-                ...(run.workflowName ? { workflowName: run.workflowName } : {}),
-                stopped
-            }));
-            run.stopRecordedAtMs = stoppedAtMs;
+            appendRunStopAtOnce(path.join(run.outDir, RUN_STOPS_FILE), record);
+            CliRunDriver.recorded(run, record);
         } catch {
             // No record: the history tells the run by the tool's record alone.
         }
     }
 
     /**
-     * The live files a run left behind once its process has ended, taken
-     * away: a run killed outright, or one that died, never takes away its
-     * own, and they would go on saying that it runs (the history's Live, the
-     * diagram's glow). Only a file of this run's: of its file, and started
-     * (or, where it does not say, written) no earlier than the driver started
-     * the run. One that cannot be read is left.
+     * The record of `kind` to write now, if any: a stop's (its first, or again
+     * once its id is known and not yet recorded); the id of a recorded stop,
+     * once known; or that a run with a stop recorded was not stopped after all.
      */
-    private static removeLiveFilesLeftBy(run: ActiveWorkflowRun): void {
+    private static nextRecord(run: ActiveWorkflowRun, kind: RecordKind, atMs: number): RunStopRecord | undefined {
+        const recorded = run.stopRecordedAtMs !== undefined;
+        const idNew = run.runId !== undefined && run.recordedRunId !== run.runId;
+        const writes = kind === 'stop' ? !recorded || idNew : kind === 'id' ? recorded && idNew : recorded;
+        if (!writes) {
+            return undefined;
+        }
+        const stopped = kind !== 'notStopped';
+        const workflowName = run.workflowName ?? run.liveWorkflowName;
+        return {
+            sourcePath: run.sourceUri.fsPath,
+            startedAtMs: run.startedAtMs,
+            stoppedAtMs: run.stopRecordedAtMs ?? atMs,
+            ...(run.runId ? { runId: run.runId } : {}),
+            ...(workflowName ? { workflowName } : {}),
+            stopped
+        };
+    }
+
+    private static recorded(run: ActiveWorkflowRun, record: RunStopRecord): void {
+        run.stopRecordedAtMs = record.stoppedAtMs;
+        if (record.runId !== undefined) {
+            run.recordedRunId = record.runId;
+        }
+    }
+
+    /**
+     * Learns the run's id, once, from the live file of a run of the same file
+     * that started at or after the driver started this run: a file of a run
+     * left behind by an earlier one, which started before, is not taken. Once
+     * learned it is kept, whatever run writes the live file after.
+     */
+    private static async learnRunId(run: ActiveWorkflowRun): Promise<void> {
+        if (run.runId !== undefined) {
+            return;
+        }
+        try {
+            const live = JSON.parse(await fs.readFile(path.join(run.outDir, LIVE_START_FILE), 'utf-8'));
+            if (CliRunDriver.startedWithOrAfter(run, live) && await sameFile(live.sourcePath, run.sourceUri.fsPath)) {
+                CliRunDriver.takeRunId(run, live);
+            }
+        } catch {
+            // Not written yet, or gone.
+        }
+    }
+
+    /** {@link learnRunId} by the synchronous calls, at the window's close. */
+    private static learnRunIdAtOnce(run: ActiveWorkflowRun): void {
+        if (run.runId !== undefined) {
+            return;
+        }
+        try {
+            const live = JSON.parse(readFileSync(path.join(run.outDir, LIVE_START_FILE), 'utf-8'));
+            if (CliRunDriver.startedWithOrAfter(run, live) && sameFileSync(live.sourcePath, run.sourceUri.fsPath)) {
+                CliRunDriver.takeRunId(run, live);
+            }
+        } catch {
+            // Not written yet, or gone.
+        }
+    }
+
+    private static startedWithOrAfter(run: ActiveWorkflowRun, live: any): boolean {
+        const startedAt = typeof live?.startedAt === 'string' ? Date.parse(live.startedAt) : NaN;
+        return typeof live?.runId === 'string' && live.runId !== '' && typeof live.sourcePath === 'string'
+            && Number.isFinite(startedAt) && startedAt >= run.startedAtMs;
+    }
+
+    private static takeRunId(run: ActiveWorkflowRun, live: { runId: string; workflowName?: unknown }): void {
+        if (run.runId === undefined) {
+            run.runId = live.runId;
+            run.liveWorkflowName = typeof live.workflowName === 'string' && live.workflowName !== '' ? live.workflowName : undefined;
+        }
+    }
+
+    /**
+     * The live files the run left behind once its process has ended, taken
+     * away: a run killed outright, or one that died, never takes away its own,
+     * and they would go on saying that it runs (the history's Live, the
+     * diagram's glow). Only a file that names the run's id: a file that names
+     * another run, or none, is left, and so is every file of a run whose id the
+     * driver never learned.
+     */
+    private static async removeLiveFilesOf(run: ActiveWorkflowRun): Promise<void> {
+        if (run.runId === undefined) {
+            return;
+        }
         for (const name of LIVE_FILES) {
             const file = path.join(run.outDir, name);
             try {
-                const live = JSON.parse(readFileSync(file, 'utf-8')) as { sourcePath?: unknown; startedAt?: unknown };
-                // When the run says it started, or, in a file that says not, when the file was written.
-                const startedAt = typeof live?.startedAt === 'string' ? Date.parse(live.startedAt) : statSync(file).mtimeMs;
-                if (typeof live?.sourcePath === 'string' && path.resolve(live.sourcePath) === path.resolve(run.sourceUri.fsPath)
-                    && Number.isFinite(startedAt) && startedAt >= run.startedAtMs - LIVE_START_SLACK_MS) {
-                    unlinkSync(file);
+                const live = JSON.parse(await fs.readFile(file, 'utf-8')) as { runId?: unknown };
+                if (live?.runId === run.runId) {
+                    await fs.unlink(file);
                 }
             } catch {
                 // None left, or not one this driver can tell is its run's.
@@ -699,18 +875,35 @@ export class CliRunDriver {
         }
     }
 
-    /** The id of the run of `run`'s file the tool says is going on, from its live files, if it has said one. */
-    private static liveRunIdOf(run: ActiveWorkflowRun): string | undefined {
-        for (const name of ['run.wf-viewer.live.json', 'run.wf-stream.live.json']) {
-            try {
-                const live = JSON.parse(readFileSync(path.join(run.outDir, name), 'utf-8')) as { runId?: unknown; sourcePath?: unknown };
-                if (typeof live?.runId === 'string' && live.runId !== ''
-                    && typeof live.sourcePath === 'string' && path.resolve(live.sourcePath) === path.resolve(run.sourceUri.fsPath)) {
-                    return live.runId;
-                }
-            } catch {
-                // Not written yet, or gone.
+    /** Shows an answer to what the person just did, on a notification that closes by itself. */
+    private static sayForAMoment(message: string): void {
+        CliRunDriver.whateverHappens(() => {
+            void vscode.window.withProgress(
+                { location: vscode.ProgressLocation.Notification, title: message, cancellable: false },
+                () => new Promise<void>(resolve => setTimeout(resolve, ANSWER_MS))
+            );
+        });
+    }
+
+    /**
+     * The title the command palette shows for the stop command, where an
+     * extension contributes it to the palette: the second press is there when
+     * the diagram is not.
+     */
+    private stopCommandTitle(): string | undefined {
+        const id = this.config.stopWorkflowCommandId;
+        for (const extension of vscode.extensions.all ?? []) {
+            const contributes = (extension.packageJSON as { contributes?: any } | undefined)?.contributes;
+            const commands: any[] = Array.isArray(contributes?.commands) ? contributes.commands : [];
+            const command = commands.find(entry => entry?.command === id && typeof entry.title === 'string');
+            if (!command) {
+                continue;
             }
+            const palette: any[] = Array.isArray(contributes?.menus?.commandPalette) ? contributes.menus.commandPalette : [];
+            if (palette.some(entry => entry?.command === id && entry.when === 'false')) {
+                return undefined;
+            }
+            return typeof command.category === 'string' && command.category !== '' ? `${command.category}: ${command.title}` : command.title;
         }
         return undefined;
     }
@@ -1656,9 +1849,9 @@ export class CliRunDriver {
     private async stopWorkflow(): Promise<{ ok: boolean; message: string }> {
         const active = this.activeRun;
         if (!active) {
-            // Said for a moment on the status bar: a notification would outlive the moment it is true.
+            // Said for a moment: a notification that stayed would outlive the moment it is true.
             const message = 'No workflow run is currently active.';
-            CliRunDriver.whateverHappens(() => vscode.window.setStatusBarMessage(message, STOP_STATUS_MS));
+            CliRunDriver.sayForAMoment(message);
             return { ok: false, message };
         }
 
@@ -1668,9 +1861,10 @@ export class CliRunDriver {
         }
         const saysWhy = Boolean(stages) && !active.stagesFallbackSaid;
 
-        if (requestWorkflowStop(active, () => this.activeRun === active)) {
+        const signalled = requestWorkflowStop(active, () => this.activeRun === active);
+        if (signalled) {
             // A run Stop ended is a stopped run in its history too.
-            CliRunDriver.recordRunStop(active, true);
+            void CliRunDriver.recordRunStop(active, 'stop');
             CliRunDriver.whateverHappens(() => active.say?.('stopping (SIGTERM sent)'));
         }
 
@@ -1684,6 +1878,11 @@ export class CliRunDriver {
                 : '[wf-lang] On Windows a run is not stopped by stages: Node cannot send a console Ctrl-C to its process group. It is stopped as any other run is.');
         }
 
+        if (!signalled) {
+            const message = 'The run could not be signalled: it may have ended already.';
+            CliRunDriver.sayForAMoment(message);
+            return { ok: false, message };
+        }
         // Said on the run's progress, which ends with the run: no notification of its own.
         return { ok: true, message: 'Stop requested for workflow run.' };
     }
@@ -1703,18 +1902,22 @@ export class CliRunDriver {
             return { ok: false, message: 'Ignored: Stop was pressed again at once, as the same press.' };
         }
         if (!press || !press.sent) {
-            // Said for a moment on the status bar: the run it is about may be gone.
+            // Said for a moment: the run it is about may be gone.
             const message = 'The run could not be signalled: it may have ended already.';
-            CliRunDriver.whateverHappens(() => vscode.window.setStatusBarMessage(message, STOP_STATUS_MS));
+            CliRunDriver.sayForAMoment(message);
             return { ok: false, message };
         }
-        CliRunDriver.recordRunStop(active, true);
+        void CliRunDriver.recordRunStop(active, 'stop');
         this.tellStopState(active, { type: RUN_STOP_EVENT_TYPE, state: 'stopping', next: press.next });
         if (press.kill) {
             CliRunDriver.whateverHappens(() => active.say?.('being killed'));
             return { ok: true, message: 'The run is being killed (SIGKILL).' };
         }
-        CliRunDriver.whateverHappens(() => active.say?.(`stopping (Stop again: ${press.next})`));
+        // Where the next press is when the diagram is closed: the stop command, by its title in the palette.
+        const title = this.stopCommandTitle();
+        CliRunDriver.whateverHappens(() => active.say?.(title
+            ? `stopping (Stop again, or "${title}": ${press.next})`
+            : `stopping (Stop again: ${press.next})`));
         return { ok: true, message: `The run is stopping (${press.signal} sent).` };
     }
 
@@ -1741,9 +1944,10 @@ export class CliRunDriver {
     private async runWorkflow(args?: RunWorkflowArgs): Promise<unknown> {
         if (this.activeRun) {
             const runningLabel = this.activeRun.workflowName?.trim() || path.basename(this.activeRun.sourceUri.fsPath);
-            const message = `A workflow run is already active (${runningLabel}). Stop it before starting another run.`;
-            // On the status bar for a moment: that run will end, and a notification would outlive it.
-            CliRunDriver.whateverHappens(() => vscode.window.setStatusBarMessage(message, STOP_STATUS_MS));
+            // Short enough for the one line of a notification that closes by itself.
+            const message = `A workflow run is already active (${runningLabel}): stop it first.`;
+            // For a moment: that run will end, and a notification that stayed would outlive it.
+            CliRunDriver.sayForAMoment(message);
             return { error: message };
         }
 
@@ -1772,8 +1976,8 @@ export class CliRunDriver {
         const plans = !namespaceOnly && (!resuming || resumesAfresh) && Boolean(this.config.planRun);
         if (plans && this.askingForInputs) {
             const message = 'A run is waiting for its inputs: answer or cancel it first.';
-            // On the status bar for a moment: the wait will end, and a notification would outlive it.
-            CliRunDriver.whateverHappens(() => vscode.window.setStatusBarMessage(message, STOP_STATUS_MS));
+            // For a moment: the wait will end, and a notification that stayed would outlive it.
+            CliRunDriver.sayForAMoment(message);
             return { error: message };
         }
         if (plans && !resuming) {
@@ -2082,6 +2286,16 @@ export class CliRunDriver {
                                 stopRequested: false,
                                 say: (message) => progress.report({ message })
                             };
+                            const run = this.activeRun;
+                            const learn = (): void => {
+                                if (run.runId !== undefined || this.activeRun !== run) {
+                                    clearInterval(run.idTimer);
+                                    return;
+                                }
+                                void CliRunDriver.learnRunId(run);
+                            };
+                            run.idTimer = setInterval(learn, RUN_ID_POLL_MS);
+                            learn();
                             for (const listener of [...this.runStartListeners]) {
                                 listener();
                             }
@@ -2099,6 +2313,7 @@ export class CliRunDriver {
             );
         } catch (error) {
             // The run could not start (a spawn that throws): let go of what it held.
+            clearInterval(this.activeRun?.idTimer);
             this.activeRun = undefined;
             if (refreshTimer) {
                 clearInterval(refreshTimer);
@@ -2116,7 +2331,11 @@ export class CliRunDriver {
         }
         stopStream();
         if (endedRun) {
-            CliRunDriver.removeLiveFilesLeftBy(endedRun);
+            clearInterval(endedRun.idTimer);
+            // The id, if it is learned only now, before the files that say it are taken away; then its record.
+            await CliRunDriver.learnRunId(endedRun);
+            await CliRunDriver.recordRunStop(endedRun, 'id');
+            await CliRunDriver.removeLiveFilesOf(endedRun);
         }
 
         if (endedRun && (endedRun.stopPresses ?? 0) > 0) {
@@ -2143,7 +2362,7 @@ export class CliRunDriver {
                 return { ok: false, canceled: true };
             }
             // Not stopped after all: its history says so too.
-            CliRunDriver.recordRunStop(endedRun, false);
+            await CliRunDriver.recordRunStop(endedRun, 'notStopped');
             if (end === 'finished') {
                 output.appendLine('[wf-lang] The run had finished by itself when the stop reached it.');
                 exitCode = 0;

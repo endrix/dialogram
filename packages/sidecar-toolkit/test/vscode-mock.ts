@@ -330,5 +330,7 @@ export enum ConfigurationTarget {
 
 export const extensions = {
     // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    getExtension: (_id: string): undefined => undefined
+    getExtension: (_id: string): undefined => undefined,
+    // Added for cli-run-driver-stop-notifications.test.ts: the extensions whose manifests the driver reads for the stop command's title.
+    all: [] as Array<{ packageJSON: unknown }>
 };

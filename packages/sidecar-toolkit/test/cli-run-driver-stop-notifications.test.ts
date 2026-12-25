@@ -86,8 +86,20 @@ async function press(): Promise<void> {
     await vscode.commands.executeCommand(STOP_CMD);
 }
 
-/** What the status bar said for a moment, in order. */
+/** What the status bar said, in order: a bar a person may hide, so no answer goes there. */
 let statusSaid: string[];
+
+/**
+ * The answers shown for a moment: notifications that are not the run's
+ * progress, each checked to close by itself, with nothing left open.
+ */
+async function saidForAMoment(): Promise<string[]> {
+    const answers = shown.filter(note => note.kind === 'progress' && !/^Running workflow/.test(note.text));
+    expect(answers.every(note => note.open)).toBe(true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(answers.filter(note => note.open)).toEqual([]);
+    return answers.map(note => note.text);
+}
 
 /** A notification about the stop: one that says the run is stopping, or is being killed. */
 const ofTheStop = (text: string): boolean => /stopping|being killed|Stop again/i.test(text);
@@ -125,6 +137,7 @@ beforeEach(() => {
     };
 });
 afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
     for (const [kind, original] of Object.entries(originals)) {
         (vscode.window as any)[kind] = original;
@@ -176,23 +189,46 @@ describe('the notifications of a stop by stages', () => {
             throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
         });
         run.child.kill.mockImplementation(() => false);
+        vi.useFakeTimers({ toFake: ['setTimeout'] });
         await press();
 
         expect(shown.filter(note => note.kind === 'message')).toEqual([]);
-        expect(statusSaid).toEqual(['The run could not be signalled: it may have ended already.']);
+        expect(statusSaid).toEqual([]);
+        expect(await saidForAMoment()).toEqual(['The run could not be signalled: it may have ended already.']);
+        vi.useRealTimers();
         run.child.emit('close', 0, null);
         await run.running;
     });
 });
 
 describe('what a press of Stop, or a start, says about a run that is over, absent, or soon over', () => {
-    it('says on the status bar that there is no run to stop', async () => {
+    it('says for a moment that there is no run to stop, where a hidden status bar does not hide it', async () => {
         makeDriver();
+        vi.useFakeTimers({ toFake: ['setTimeout'] });
 
         await press();
 
-        expect(shown).toEqual([]);
-        expect(statusSaid).toEqual(['No workflow run is currently active.']);
+        expect(shown.filter(note => note.kind === 'message')).toEqual([]);
+        expect(statusSaid).toEqual([]);
+        expect(await saidForAMoment()).toEqual(['No workflow run is currently active.']);
+    });
+
+    it('says for a moment that a stop with no stages found the run gone, and does not answer that it was asked', async () => {
+        makeDriver({ runStop: undefined });
+        const run = await startRun();
+        (process.kill as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => {
+            throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
+        });
+        run.child.kill.mockImplementation(() => false);
+        vi.useFakeTimers({ toFake: ['setTimeout'] });
+
+        const answer = await vscode.commands.executeCommand(STOP_CMD);
+
+        expect(answer).toEqual({ ok: false, message: 'The run could not be signalled: it may have ended already.' });
+        expect(await saidForAMoment()).toEqual(['The run could not be signalled: it may have ended already.']);
+        vi.useRealTimers();
+        run.child.emit('close', 0, null);
+        await run.running;
     });
 
     it('says the stop of a product with no stages on the run\'s progress, which ends with the run', async () => {
@@ -209,20 +245,23 @@ describe('what a press of Stop, or a start, says about a run that is over, absen
         expect(progress.open).toBe(false);
     });
 
-    it('says on the status bar that a run is already active, since that run will end', async () => {
+    it('says for a moment that a run is already active, since that run will end', async () => {
         makeDriver();
         const run = await startRun();
+        vi.useFakeTimers({ toFake: ['setTimeout'] });
 
         const refused = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: 'file:///elsewhere/other.py', workflowName: 'other' });
 
-        expect(refused).toEqual({ error: 'A workflow run is already active (top). Stop it before starting another run.' });
+        expect(refused).toEqual({ error: 'A workflow run is already active (top): stop it first.' });
         expect(shown.filter(note => note.kind === 'message')).toEqual([]);
-        expect(statusSaid).toEqual(['A workflow run is already active (top). Stop it before starting another run.']);
+        expect(statusSaid).toEqual([]);
+        expect(await saidForAMoment()).toEqual(['A workflow run is already active (top): stop it first.']);
+        vi.useRealTimers();
         run.child.emit('close', 0, null);
         await run.running;
     });
 
-    it('says on the status bar that a run waits for its inputs, since that wait will end', async () => {
+    it('says for a moment that a run waits for its inputs, since that wait will end', async () => {
         makeDriver({ planRun: async () => ({ workflowName: 'top', inputs: [{ name: 'text' }] }) });
         originals.showInputBox = (vscode.window as any).showInputBox;
         let answer!: (value: string | undefined) => void;
@@ -233,14 +272,59 @@ describe('what a press of Stop, or a start, says about a run that is over, absen
         fs.writeFileSync(file, '# top\n');
         const waiting = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}` });
         await vi.waitFor(() => expect(answer).toBeDefined());
+        vi.useFakeTimers({ toFake: ['setTimeout'] });
 
         const refused = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}` });
 
         expect(refused).toEqual({ error: 'A run is waiting for its inputs: answer or cancel it first.' });
         expect(shown.filter(note => note.kind === 'message')).toEqual([]);
-        expect(statusSaid).toEqual(['A run is waiting for its inputs: answer or cancel it first.']);
+        expect(statusSaid).toEqual([]);
+        expect(await saidForAMoment()).toEqual(['A run is waiting for its inputs: answer or cancel it first.']);
+        vi.useRealTimers();
         answer(undefined);
         await waiting;
+    });
+});
+
+describe('where the next press of a stop by stages is', () => {
+    const manifest = (more: object = {}) => ({
+        packageJSON: { contributes: { commands: [{ command: STOP_CMD, title: 'Stop the Run', category: 'Workflow' }], ...more } }
+    });
+
+    it('is said on the run\'s progress by the stop command\'s title in the palette, for a window with the diagram closed', async () => {
+        (vscode.extensions as any).all = [{ packageJSON: {} }, manifest()];
+        try {
+            makeDriver();
+            const run = await startRun();
+            await press();
+            await press();
+
+            const progress = shown.find(note => note.kind === 'progress')!;
+            expect(progress.reports.filter(ofTheStop)).toEqual([
+                'stopping (Stop again, or "Workflow: Stop the Run": Stop at once)',
+                'stopping (Stop again, or "Workflow: Stop the Run": Kill the run)'
+            ]);
+            run.child.emit('close', null, 'SIGINT');
+            await run.running;
+        } finally {
+            (vscode.extensions as any).all = [];
+        }
+    });
+
+    it('is not said by a title the palette hides', async () => {
+        (vscode.extensions as any).all = [manifest({ menus: { commandPalette: [{ command: STOP_CMD, when: 'false' }] } })];
+        try {
+            makeDriver();
+            const run = await startRun();
+            await press();
+
+            const progress = shown.find(note => note.kind === 'progress')!;
+            expect(progress.reports.filter(ofTheStop)).toEqual(['stopping (Stop again: Stop at once)']);
+            run.child.emit('close', null, 'SIGINT');
+            await run.running;
+        } finally {
+            (vscode.extensions as any).all = [];
+        }
     });
 });
 

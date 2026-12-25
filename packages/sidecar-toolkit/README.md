@@ -105,8 +105,9 @@ a product that loads the platform late) and `@dialogram/sidecar-toolkit/python-t
 
 By default, Stop sends SIGTERM to the run's process group and kills the group (SIGKILL) 1.5 s later, on every press. That suits a
 tool that ends on SIGTERM. The run's progress notification says that it is stopping, and the run is recorded as stopped (below),
-so that the run history says Stopped for it. The window's close leaves such a run as it is. A tool that stops in steps of its own on a signal, as on a terminal's Ctrl-C pressed once to stop when its
-work in progress has ended and again to stop at once, is stopped by stages instead. The product says so in its input:
+so that the run history says Stopped for it. A press that finds the process gone says so in a notification that closes by itself.
+The window's close leaves such a run as it is. A tool that stops in steps of its own on a signal, as on a terminal's Ctrl-C pressed
+once to stop when its work in progress has ended and again to stop at once, is stopped by stages instead. The product says so in its input:
 
 ```ts
 const input: SidecarProfileInput = {
@@ -125,8 +126,18 @@ const input: SidecarProfileInput = {
   on; by default "Stop at once" while a signal is left, then "Kill the run") and wears the colour of a warning, also in a diagram
   opened while the run stops, until the run has ended. The run's progress notification says it as well, and ends with the run.
   A press opens no notification of its own, since VS Code closes none an extension has shown: one would stay after the run has
-  ended. A press that finds the run ended says so on the status bar for a moment. The run's output says each press and its
-  signal.
+  ended. A press that finds the run ended says so in a notification that closes by itself after a few seconds (a progress
+  notification), and so do a Stop with no run, a start while a run is active, and a start while a run waits for its inputs: an
+  answer to what the person just did is seen, also by one who hides the status bar, and nothing stale is left in the notification
+  centre. The run's output says each press and its signal.
+- The next press is wherever the first is: the diagram's Stop, and the product's stop command (`commands.stopWorkflow` of the
+  profile) in the command palette, which is there when the diagram is closed. The run's progress notification names the command
+  by its title in the palette (`stopping (Stop again, or "Workflow: Stop": Stop at once)`). For that, the product contributes
+  the command in its manifest (`contributes.commands`, with a `title`, and a `category` where it has one), does not hide it from
+  the palette (`menus.commandPalette` with `when: "false"`), and may give it a key (`contributes.keybindings`). A command the
+  palette does not show is not named, and with the diagram closed the next press is then out of reach. The progress
+  notification's own Cancel button is not used for it: its label is VS Code's "Cancel" whatever the next press does, and a press
+  of it closes the run's progress notification for the rest of the run.
 - A press after the last signal kills the group. With `killAfterMs`, the group is also killed that many milliseconds after the last
   signal if the run still goes on. There is no such bound by default, since a tool's first stop may wait minutes on purpose.
 - How a run that a press signalled is told depends on how it ended and on its record (`run.wf-run.json` of its run folder):
@@ -140,20 +151,36 @@ const input: SidecarProfileInput = {
     notification offers to resume it from its last step, as a failed run is resumed, and the chat's `run_workflow` tool says that
     it can be resumed. The profile handle's `onDidEndRun` hears `stopped` with the run's folder.
 - A press that sends a signal records the run in its output folder (`dialogram-run-stops.jsonl`, `RUN_STOPS_FILE` of
-  `@dialogram/shared`), at once and by the file system alone, so that the run history says Stopped for it and not Failed, as the
-  tool's record of an error would have it. The window's close records the run as a press does, and so does a stop with no stages.
-  A run a press signalled that then finished or failed by itself gets a second record that says so. A stop that comes before the
-  run has made its output folder makes the folder for the record, where the run's command line names that folder (the runtime's
-  `--out-dir`, or an argument of the product's `cliRunArgs` that is the folder or ends with `=` and the folder): the run is to make
-  it, and keeps all its runs there. A run whose command line does not name the folder writes no history there; it gets no record
-  and no folder. A stopped run of which the tool wrote no entry in its run log (a run killed, or ended by a signal the tool does
-  not catch) is listed by its record, as Stopped, where the record has the run's id, among the other runs by when it was stopped.
+  `@dialogram/shared`), so that the run history says Stopped for it and not Failed, as the tool's record of an error would have
+  it. The window's close records the run as a press does, and so does a stop with no stages. A run a press signalled that then
+  finished or failed by itself gets a second record that says so. A press and a run's end write by the file system's
+  asynchronous calls; the window's close by its synchronous ones, since it has no later moment. A record goes on a line of its
+  own, after a line end where the last one was cut short. The record names the run by its file and the time the driver started
+  it, by its workflow (the one the driver ran, or the one the run's live file names), and by its id. The tool reads none of it.
+- The run's id is learned once: from the live file (`run.wf-viewer.live.json`) of a run of the same file (the same file where
+  the file system says so: through a symlinked folder, and without case on Windows and macOS) that says it started at or after the
+  driver started this run. A file left by an earlier run, which started before, is not taken, and an id once learned is kept
+  whatever run of the file writes there next (one from a terminal, or from another window). The driver looks for it as the run
+  starts and every 250 ms after until it has it, and again at each press and at the run's end; a record written before the id was
+  known is followed by one that names it. A record with no id (a run stopped before it said one) is matched to the tool's entry by
+  the entry's start, between the driver's start of the run and the stop; a record with an id, by the id alone.
+- A stop that comes before the run has made its output folder makes the folder for the record, where the run's command line
+  names that folder (the runtime's `--out-dir`, or an argument of the product's `cliRunArgs` that is the folder or ends with `=`
+  and the folder): the run is to make it, and keeps all its runs there. A run whose command line does not name the folder writes
+  no history there; it gets no record and no folder.
+- A stopped run of which the tool wrote no entry in its run log (a run killed, or ended by a signal the tool does not catch) is
+  listed by its record, as Stopped, among the other runs by when it was stopped, where the records name its id and its workflow,
+  and in that workflow's history only. One whose workflow no record names is not listed, since its file may hold several; its
+  run folder is there all the same.
+- The records file is read once for each read of the history. It grows by one or two lines (about 250 bytes each) for each
+  stopped run, and once past 512 KiB it is made small again at the next write of a press or a run's end: one record a run, for
+  the 1000 runs stopped last, about 250 KiB. A stopped run older than those is told by the tool's own record again (Failed, or
+  absent if the tool wrote none).
 - Once a run's process has ended, the driver takes away the live files it left (`run.wf-viewer.live.json`,
-  `run.wf-agent-context.live.json`, `run.wf-stream.live.json`), which a run killed outright, or one that died, never takes away:
-  they would go on saying that it runs, as Live in the run history and as a glow on the diagram. Only a file of that run's is
-  taken: of its file, and started (or, where the file says no start, written) no earlier than the driver started the run. The record names the run by its file and the time the driver
-  started it, and by its id where the run's live files (`run.wf-viewer.live.json`, `run.wf-stream.live.json`) had said it. The
-  tool reads none of it.
+  `run.wf-agent-context.live.json`, `run.wf-stream.live.json`, `run.wf-context.live.json`), which a run killed outright, or one
+  that died, never takes away: they would go on saying that it runs, as Live in the run history and as a glow on the diagram.
+  Only a file that names the run's id is taken. A file that names another run, or none, is left, and so is every file of a run
+  whose id the driver never learned.
 - Closing the window sends the first signal to a run that no press has stopped, and does not wait for it. So do reloading the
   window, quitting VS Code, restarting the extensions (as disabling or updating an extension asks for), and removing the first
   folder of the workspace, which restarts the extensions too: each ends the extension host, which deactivates the extension. The
@@ -162,7 +189,9 @@ const input: SidecarProfileInput = {
   and writes its records with no one reading its output. Its standard output and standard error are then closed pipes, so a tool
   that writes to them must survive that (a write that fails, or `SIGPIPE`) to finish its stop. An extension host that is killed
   outright, or crashes, deactivates nothing, and the run is sent nothing; nor is it when the extension's activation has not
-  finished, since the host deactivates only an extension that has finished activating.
+  finished, since the host deactivates only an extension that has finished activating. A run the close signalled that then
+  failed by itself is listed Stopped all the same: no one hears how it ended, and the tool's own text of its error is not the
+  platform's to read. It is the one case the platform cannot tell (one that finished is Done, since its entry has no error).
 - On Windows, Node cannot send a console Ctrl-C to a process group (a SIGINT sent there ends the process outright, as SIGKILL
   does), so there a run is stopped as by default, `runStop` or not. The output says so at the run's first press.
 - Stages that cannot be used (no signal, or a name Node does not know) are ignored, the run is stopped as by default, and the

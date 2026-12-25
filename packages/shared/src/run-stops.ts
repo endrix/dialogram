@@ -7,9 +7,10 @@
  * nothing of it is read from the tool, and the tool reads none of it.
  *
  * A record is written by the run driver once a press of Stop (or the
- * window's close) has sent a stop by stages its signal; it names the run by
- * its file and the time the driver started it, and by the run's id where the
- * run had said it. When the run ends while the driver still hears it, and
+ * window's close) has sent a stop its signal; it names the run by its file
+ * and the time the driver started it, and by the run's id and workflow where
+ * the run had said them. A record that names no id is followed by one that
+ * does once the driver learns it. When the run ends while the driver still hears it, and
  * the driver finds it was not stopped (it finished, or failed by itself), a
  * second record for the same run says so, and the last record of a run is
  * the one that counts.
@@ -66,59 +67,104 @@ export function runStopLine(record: RunStopRecord): string {
     return JSON.stringify(record) + '\n';
 }
 
-/** How long before the driver's start of a run the run's own start may say it began (clocks read apart). */
-const START_SLACK_MS = 5_000;
-
-/**
- * Whether the platform stopped the run of a history entry: the last record of
- * the run that matches it says stopped. A record matches by the run's id
- * where it has one; otherwise by the run's file (`samePath`) and by the run's
- * own start (`entry.startedAt`), which falls between the driver's start of it
- * and the stop.
- */
-export function stoppedByThePlatform(
-    entry: { runId?: string; sourcePath?: string; startedAt?: string },
-    records: readonly RunStopRecord[],
-    samePath: (a: string, b: string) => boolean
-): boolean {
-    const runs = new Map<string, { last: RunStopRecord; runId?: string }>();
-    for (const record of records) {
-        const key = `${record.startedAtMs}|${record.sourcePath}`;
-        const known = runs.get(key);
-        runs.set(key, { last: record, runId: record.runId ?? known?.runId });
-    }
-    const started = typeof entry.startedAt === 'string' ? Date.parse(entry.startedAt) : NaN;
-    for (const { last, runId } of runs.values()) {
-        const matches = runId !== undefined
-            ? runId === entry.runId
-            : typeof entry.sourcePath === 'string' && samePath(last.sourcePath, entry.sourcePath)
-                && Number.isFinite(started) && started >= last.startedAtMs - START_SLACK_MS && started <= last.stoppedAtMs;
-        if (matches) {
-            return last.stopped;
-        }
-    }
-    return false;
+/** A run of the records: the last of its records, and the id and workflow any of them named. */
+interface RecordedRun {
+    last: RunStopRecord;
+    runId?: string;
+    workflowName?: string;
 }
 
-/**
- * The runs the platform stopped by their records alone, the last record of
- * each run first seen: those whose last record says stopped and that have an
- * id. The history lists such a run as stopped though the tool wrote no entry
- * for it, as a tool killed, or ended by a signal it does not catch, writes
- * none. A run with no id is not listed: the tool had shown nothing of it.
- */
-export function stoppedRunsOfRecords(records: readonly RunStopRecord[]): Array<RunStopRecord & { runId: string }> {
-    const runs = new Map<string, { last: RunStopRecord; runId?: string; workflowName?: string }>();
+/** The records grouped by run (its file and the driver's start of it), in the order each run was first recorded. */
+function recordedRuns(records: readonly RunStopRecord[]): RecordedRun[] {
+    const runs = new Map<string, RecordedRun>();
     for (const record of records) {
         const key = `${record.startedAtMs}|${record.sourcePath}`;
         const known = runs.get(key);
-        runs.set(key, { last: record, runId: record.runId ?? known?.runId, workflowName: record.workflowName ?? known?.workflowName });
+        runs.set(key, {
+            last: record,
+            runId: record.runId ?? known?.runId,
+            workflowName: record.workflowName ?? known?.workflowName
+        });
     }
-    const stopped: Array<RunStopRecord & { runId: string }> = [];
-    for (const { last, runId, workflowName } of runs.values()) {
-        if (last.stopped && runId !== undefined) {
-            stopped.push({ ...last, runId, ...(workflowName ? { workflowName } : {}) });
+    return [...runs.values()];
+}
+
+/** The records of one {@link RUN_STOPS_FILE}, read once for the history of a read. */
+export interface RunStopsIndex {
+    /**
+     * Whether the platform stopped the run of a history entry: the last record
+     * of the run says stopped. A run whose records named an id is matched by
+     * that id alone. Only a run none of whose records ever named one is matched
+     * otherwise: by its file (`samePath`) and by the entry's own start, which
+     * falls between the driver's start of the run and the stop.
+     */
+    stopped(entry: { runId?: string; sourcePath?: string; startedAt?: string }, samePath: (a: string, b: string) => boolean): boolean;
+    /**
+     * The runs the platform stopped that the history can list by their records
+     * alone: the last record says stopped, and the records named the run's id
+     * and its workflow. A tool killed, or ended by a signal it does not catch,
+     * writes no entry of its own for such a run. A run whose workflow no record
+     * named is not listed: its file may hold several workflows.
+     */
+    readonly listedByRecord: ReadonlyArray<RunStopRecord & { runId: string; workflowName: string }>;
+}
+
+/** The index of the records of a {@link RUN_STOPS_FILE}, built once for a read of the history. */
+export function indexRunStops(records: readonly RunStopRecord[]): RunStopsIndex {
+    const runs = recordedRuns(records);
+    const byId = new Map<string, boolean>();
+    const withoutId: RunStopRecord[] = [];
+    const listedByRecord: Array<RunStopRecord & { runId: string; workflowName: string }> = [];
+    for (const { last, runId, workflowName } of runs) {
+        if (runId === undefined) {
+            withoutId.push(last);
+            continue;
+        }
+        byId.set(runId, last.stopped);
+        if (last.stopped && workflowName !== undefined) {
+            listedByRecord.push({ ...last, runId, workflowName });
         }
     }
-    return stopped;
+    return {
+        listedByRecord,
+        stopped(entry, samePath) {
+            if (typeof entry.runId === 'string' && byId.has(entry.runId)) {
+                return byId.get(entry.runId)!;
+            }
+            const started = typeof entry.startedAt === 'string' ? Date.parse(entry.startedAt) : NaN;
+            if (!Number.isFinite(started) || typeof entry.sourcePath !== 'string') {
+                return false;
+            }
+            for (const last of withoutId) {
+                if (started >= last.startedAtMs && started <= last.stoppedAtMs && samePath(last.sourcePath, entry.sourcePath)) {
+                    return last.stopped;
+                }
+            }
+            return false;
+        }
+    };
+}
+
+/** How large a {@link RUN_STOPS_FILE} may grow before it is made small again ({@link compactRunStops}). */
+export const RUN_STOPS_MAX_BYTES = 512 * 1024;
+
+/** How many runs {@link compactRunStops} keeps: the latest. */
+export const RUN_STOPS_KEPT_RUNS = 1000;
+
+/**
+ * The records of a {@link RUN_STOPS_FILE} made small again: one record a run
+ * (its last, with the id and workflow any of its records named), for the
+ * {@link RUN_STOPS_KEPT_RUNS} runs recorded last. Each run of a history reads
+ * the same from them as from the records they replace. A run older than those
+ * is told by the tool's own record alone again.
+ */
+export function compactRunStops(records: readonly RunStopRecord[]): RunStopRecord[] {
+    return recordedRuns(records)
+        .sort((a, b) => a.last.stoppedAtMs - b.last.stoppedAtMs)
+        .slice(-RUN_STOPS_KEPT_RUNS)
+        .map(({ last, runId, workflowName }) => ({
+            ...last,
+            ...(runId !== undefined ? { runId } : {}),
+            ...(workflowName !== undefined ? { workflowName } : {})
+        }));
 }

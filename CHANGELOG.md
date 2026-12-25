@@ -993,34 +993,51 @@ platform API version.
   signal, in the run output folder
   (`dialogram-run-stops.jsonl`, `RUN_STOPS_FILE` of `@dialogram/shared`),
   and the history says Stopped for such a run. A record names the run by its
-  file and the time the driver started it, and by its id where the run had
-  said it; a run a press signalled that then finished or failed by itself
-  gets a second record that says so, and stays Done or Failed. The record is
+  file, the time the driver started it, its workflow and its id; a run a
+  press signalled that then finished or failed by itself gets a second
+  record that says so, and stays Done or Failed. The driver learns its run's
+  id once, from the live file of a run of the same file that started at or
+  after the driver started it, so that neither a run left behind by an
+  earlier one nor a later run of the file (from a terminal, or another
+  window) is taken for it; a record written before the id was known is
+  followed by one that names it. The driver and the history tell a file
+  where the file system says it is one, through a symlinked folder and
+  without case on Windows and macOS. A record with no id matches by the
+  run's start between the driver's start of it and the stop, with no time
+  before. The history reads the records once a read, and the file is made
+  small again past 512 KiB (one record a run, the 1000 runs stopped last);
+  a record goes on a line of its own after one cut short. The record is
   the platform's own: the tool writes and reads none of it. A stop that
   comes before the run has made its output folder makes the folder for the
   record, where the run's command line names it; a run not told the folder
   writes no history there, and gets neither. A stopped run of which the
   tool wrote no entry (killed, or ended by a signal it does not catch) is
-  listed by its record, as Stopped. A stopped run's steps are offered to be
+  listed by its record, as Stopped, under the workflow its records name and
+  no other. A press and a run's end write by asynchronous calls, the window's
+  close alone by synchronous ones. A stopped run's steps are offered to be
   resumed from the history as before.
 - **A run that ended without taking away its live files is not listed as
   Live.** A run killed (the last press of a stop by stages, or a stop with
   no stages that the tool does not catch) never takes away its live files,
   and the history listed it as Live, and the diagram glowed, for as long as
   the files stayed. The driver takes them away once the run's process has
-  ended, where they are that run's.
+  ended (the tool's context file among them), only those that name the
+  run's id.
 - **A stop by stages leaves no notification behind.** Each press showed a
   notification of its own, with the next press as its button, and VS Code
   closes none an extension has shown: it stayed, on screen or in the
   notification centre, after the stop was over and after the run had ended,
   its button pressing a stage of a run that no longer existed. The run's
   progress notification, which ends with the run, says the stop and the next
-  press, as the diagram's Stop does, and a press that finds the run ended
-  says so on the status bar for a moment. So do the other words a press of
-  Stop or a start said in a notification about a run that is over, absent
-  or soon over: "No workflow run is currently active.", "Stop requested for
-  workflow run." (now the run's progress: `stopping (SIGTERM sent)`), "A
-  workflow run is already active" and "A run is waiting for its inputs".
+  press, as the diagram's Stop does, and names the stop command by its title
+  in the palette, where the next press is when the diagram is closed. A
+  press that finds the run ended says so in a notification that closes by
+  itself after a few seconds, with no stage of the stop or without. So do
+  the other words a press of Stop or a start said in a notification that
+  stayed, about a run that is over, absent or soon over: "No workflow run is
+  currently active.", "A workflow run is already active" and "A run is
+  waiting for its inputs". "Stop requested for workflow run." is now the
+  run's progress (`stopping (SIGTERM sent)`).
 - **Closing the window sends a run stopped by stages its first signal.**
   It sent nothing: the extension host closes a run's output channel before
   it deactivates the extension, and the stop wrote its line to that channel
