@@ -103,8 +103,13 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
     protected layoutPersistence!: LayoutPersistenceService;
 
     override createCommand(operation: WorkflowRerouteEdgesAvoidOverlapsOperation): MaybePromise<Command | undefined> {
+        // The routes the diagram asks for once a drop has landed are one
+        // edit with the drop (command-stack.ts, `CommandThatMayJoin`).
+        const role = operation.trigger === 'finished' && !operation.preview ? 'routesAfterADrop' as const : undefined;
         if (!this.timeReroute) {
-            return new LayoutRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation), this.layoutPersistence);
+            const command = new LayoutRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation), this.layoutPersistence);
+            command.role = role;
+            return command;
         }
         // GModelRecordingCommand deep-clones and JSON-diffs the WHOLE model around
         // doExecute, so the gap between `inner` and `command` below is pure
@@ -118,6 +123,7 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
             await this.executeOperation(operation, timing);
             innerMs = Date.now() - t;
         }, this.layoutPersistence);
+        cmd.role = role;
         const originalExecute = cmd.execute.bind(cmd);
         (cmd as any).execute = async () => {
             const t = Date.now();

@@ -11,7 +11,7 @@ import { describe, expect, it } from 'vitest';
 import { ServerLayoutKind } from '@eclipse-glsp/server';
 import { WORKFLOW_LAYOUT_PERSISTENCE_KEY } from '@dialogram/shared';
 import { collectEdgeRoutes, collectNodePositions } from '../src/server/layout-snapshot';
-import { CASES, build, layOut, load, openThroughStorage, type Point } from './structure-frames-helpers';
+import { CASES, boxOf, build, crosses, layOut, load, nodes, openThroughStorage, type Point } from './structure-frames-helpers';
 
 process.env.WORKFLOW_DIAGRAM_LIBAVOID_DIR ??= path.resolve(__dirname, '../../../vendor/libavoid');
 
@@ -37,7 +37,7 @@ async function openedAndMeasured(doc: any, positions: Map<string, Point>, routes
     handler.rerouteHandler = router;
     handler.agentEditSignal = { isPending: () => false, consumePending: () => false, markPending: () => undefined, noteSourceReloaded: () => undefined };
     await handler.submitModelDirectly();
-    return { routes: collectEdgeRoutes(opened.root), listed: meta };
+    return { routes: collectEdgeRoutes(opened.root), listed: meta, root: opened.root };
 }
 
 /** A route bent by hand: out of its start, down or up a channel at `x`, into its end. */
@@ -69,7 +69,7 @@ describe('the routing of an edge a record has no route for', () => {
     it('changes no route the record holds, over every frame fixture with every third route taken out', async () => {
         const changed: string[] = [];
         let kept = 0;
-        for (const name of [...CASES, 'left-neighbours']) {
+        for (const name of [...CASES, 'left-neighbours', 'group-pin-loop', 'group-if-block', 'group-geometry']) {
             const doc = load(name);
             const laid = build(doc);
             await layOut(laid);
@@ -86,4 +86,31 @@ describe('the routing of an edge a record has no route for', () => {
         expect(kept).toBeGreaterThan(10);
         expect(changed).toEqual([]);
     });
+
+    it('routes again the edges a node the load moved out of a frame\'s way now covers, and forgets which it moved', async () => {
+        const doc = load('left-neighbours');
+        const laid = build(doc);
+        await layOut(laid);
+        const loop = nodes(laid).find(node => node.id === 'loop')!;
+        const l2 = nodes(laid).find(node => node.id === 'l2')!;
+        const frame = boxOf(loop);
+        const positions = collectNodePositions(laid);
+        // The record has `l2` across the loop's left edge (a drop an earlier version took).
+        positions.set('l2', { x: frame.x - l2.size.width / 2, y: frame.y + frame.height / 2 });
+        const opened = await openedAndMeasured(doc, positions, collectEdgeRoutes(laid));
+        const moved = boxOf(nodes(opened.root).find(node => node.id === 'l2')!);
+        const through: string[] = [];
+        for (const [key, route] of opened.routes) {
+            const ends = key.split('|');
+            if (ends[0] === 'l2' || ends[2] === 'l2') {
+                continue;
+            }
+            if (route.some((point, k) => k > 0 && crosses(route[k - 1], point, moved))) {
+                through.push(key);
+            }
+        }
+        expect(through).toEqual([]);
+        expect(opened.listed.movedNodeIds).toBeUndefined();
+    });
 });
+

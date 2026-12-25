@@ -458,6 +458,32 @@ describe('the transform of a graph', () => {
         expect(room(none, 'shown')).toBeUndefined();
     });
 
+    it('reads an extension without case and with or without its leading dot, and a type as it is written', () => {
+        const source = new GraphGModelSource({ settingsNamespace: 'x', operationPrefix: 'x', nodeFamilies: FAMILIES });
+        const room = (doc: PyGraphDocument, label: string): NodePictureRoom | undefined =>
+            nodesOf(source.transform(doc, { pictures: OPTIONS() }).graph).get(label).args[WorkflowDiagramMetadata.PICTURE_ROOM];
+        const ports = (doc: PyGraphDocument, label: string): any[] => (doc.graph.nodes as any[]).find(n => n.label === label).ports;
+        for (const ext of ['.PNG', 'png', 'PNG', '.Png']) {
+            const wired = documentOf();
+            ports(wired, 'paint')[1].type = 'File';
+            ports(wired, 'paint')[1].ext = ext;
+            expect(room(wired, 'shown')?.inputs, `wired ${ext}`).toEqual(['In']);
+            const own = documentOf();
+            ports(own, 'paint')[1].type = 'File';
+            ports(own, 'shown')[0].ext = ext;
+            expect(room(own, 'shown')?.inputs, `own ${ext}`).toEqual(['In']);
+        }
+        // An extension that only begins as one does is no match.
+        const longer = documentOf();
+        ports(longer, 'paint')[1].type = 'File';
+        ports(longer, 'paint')[1].ext = '.pngx';
+        expect(room(longer, 'shown')).toBeUndefined();
+        // A type keeps its own rule: `.PNG` in a type is not `.png`.
+        const typed = documentOf();
+        ports(typed, 'paint')[1].type = 'File[.PNG]';
+        expect(room(typed, 'shown')).toBeUndefined();
+    });
+
     it('reads the producer first: `meta.picture: false` keeps none, an object asks for one at its aspect', () => {
         const doc = documentOf();
         (doc.graph.nodes[0] as any).meta.picture = false;

@@ -30,6 +30,15 @@ export function changedNothing(command: Command): boolean {
 }
 
 /**
+ * A command that can say, once executed, that it is one edit with the
+ * command just before it on the stack (the routes asked for once a drop has
+ * landed, with the drop): the two are undone and redone as one.
+ */
+export interface CommandThatMayJoin extends Command {
+    joins(previous: Command): boolean;
+}
+
+/**
  * A command that can say, once undone or redone, that it did nothing: the
  * document had changed outside the diagram, which it said, or the edit was
  * refused. It is then still the edit to undo (or redo).
@@ -57,6 +66,18 @@ export function refused(command: Command | undefined): boolean {
         return wrote.length > 0 && wrote.every(refused);
     }
     return false;
+}
+
+/** Why `command`, undone or redone, did nothing, where it says (a layout change made in another view); one that says it itself (a refused edit of the source tells VS Code) says none. */
+function refusalOf(command: Command): string | undefined {
+    const parts = command instanceof CompoundCommand ? leavesOf(command) : [command];
+    for (const part of parts) {
+        const said = (part as { refusal?: () => string | undefined }).refusal?.();
+        if (said) {
+            return said;
+        }
+    }
+    return undefined;
 }
 
 /** A command that edits a file in the editor, where VS Code's own undo (Edit > Undo) can take the edit back behind the stack. */
@@ -222,6 +243,15 @@ export class WorkflowCommandStack extends DefaultCommandStack {
     /** The command being executed, and whether VS Code took it back meanwhile. */
     private executing: Command | undefined;
     private takenBack = false;
+    /** Why the last undo or redo did nothing, where its command says (`refusal`); taken once. */
+    private saidNo: string | undefined;
+
+    /** Why the last undo or redo did nothing, once, for the person who asked; none when it did what it was asked, or its command said why itself. */
+    takeRefusal(): string | undefined {
+        const said = this.saidNo;
+        this.saidNo = undefined;
+        return said;
+    }
 
     override async execute(command: Command): Promise<void> {
         for (const part of leavesOf(command) as Array<Partial<CommandInTheEditor>>) {
@@ -253,6 +283,17 @@ export class WorkflowCommandStack extends DefaultCommandStack {
         }
         if (this.takenBack) {
             --this.top;
+            return;
+        }
+        // One edit with the one before it (the routes a drop asks for once
+        // it has landed): one undo takes both back.
+        const previous = this.commands[this.top - 1];
+        if (previous && (command as Partial<CommandThatMayJoin>).joins?.(previous) === true) {
+            this.commands.splice(this.top - 1, 2, new CompoundCommandThatMayChangeNothing(previous, command));
+            --this.top;
+            if (this.saveIndex >= this.top) {
+                this.saveIndex = -2;
+            }
         }
     }
 
@@ -306,12 +347,14 @@ export class WorkflowCommandStack extends DefaultCommandStack {
      */
     override async undo(): Promise<void> {
         const at = this.top;
+        this.saidNo = undefined;
         await super.undo();
         if (this.top !== at - 1) {
             return;
         }
         if (refused(this.commands[at])) {
             this.top = at;
+            this.saidNo = refusalOf(this.commands[at]);
         } else {
             this.tellOutOfBandWrites(this.commands[at], true);
         }
@@ -320,12 +363,14 @@ export class WorkflowCommandStack extends DefaultCommandStack {
     /** As `undo`: a redo refused stays the edit to redo. */
     override async redo(): Promise<void> {
         const at = this.top;
+        this.saidNo = undefined;
         await super.redo();
         if (this.top !== at + 1) {
             return;
         }
         if (refused(this.commands[at + 1])) {
             this.top = at;
+            this.saidNo = refusalOf(this.commands[at + 1]);
         } else {
             this.tellOutOfBandWrites(this.commands[at + 1]);
         }

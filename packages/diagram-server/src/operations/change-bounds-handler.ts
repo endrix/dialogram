@@ -11,10 +11,10 @@ import { ChangeBoundsOperation } from '@eclipse-glsp/protocol';
 import { DiagramConfiguration, GModelChangeBoundsOperationHandler, GModelSerializer, type Command, type MaybePromise } from '@eclipse-glsp/server';
 import { inject, injectable, optional } from 'inversify';
 import type { Dimension, Point } from '@eclipse-glsp/protocol';
-import { growGroupsToFit } from '../server/group-geometry';
+import { growGroupsToFit, restoreGroupGeometry } from '../server/group-geometry';
 import { isStructureFrame, settleStructureFrames } from '../server/structure-frame-geometry';
 
-import { WorkflowDiagramMetadata } from '@dialogram/shared';
+import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { LayoutPersistenceService } from '../services/layout-persistence-service';
 import { WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import type { WorkflowDiagramModel } from '@dialogram/shared';
@@ -24,6 +24,7 @@ import {
 } from './reroute-edges-avoid-overlaps-handler';
 import { layoutTargetOf } from '../server/layout-target';
 import { LayoutRecordingCommand } from '../server/layout-recording-command';
+import { collectEdgeRoutes, collectNodePositions } from '../server/layout-snapshot';
 
 @injectable()
 export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOperationHandler {
@@ -70,7 +71,7 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
     }
 
     override createCommand(operation: ChangeBoundsOperation): MaybePromise<Command | undefined> {
-        return new LayoutRecordingCommand(this.modelState, this.serializer, async () => {
+        const drop = new LayoutRecordingCommand(this.modelState, this.serializer, async () => {
             this.applyMove(operation);
 
             // Keyboard moves typically only send ChangeBounds; without an explicit reroute op,
@@ -81,17 +82,26 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
             // The client's reroute after a drag routes the dragged nodes'
             // edges, not the edges of the pins and members a frame moved.
             const incidentEdgeIds = this.collectIncidentEdgeIds(operation, recent);
-            if (incidentEdgeIds.length === 0) {
-                return;
+            if (incidentEdgeIds.length > 0) {
+                await this.rerouteHandler.runReroute({
+                    isOperation: true,
+                    kind: WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND,
+                    elementIds: incidentEdgeIds,
+                    preview: false,
+                    source: 'changeBounds'
+                });
             }
-            await this.rerouteHandler.runReroute({
-                isOperation: true,
-                kind: WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND,
-                elementIds: incidentEdgeIds,
-                preview: false,
-                source: 'changeBounds'
-            });
+            // The groups that hold a moved node are drawn as the next
+            // opening draws them, from their members' places and the routes
+            // just made (`restoreGroupGeometry`): the record keeps no group's
+            // size, and a frame grown by the drop alone would open otherwise.
+            const holding = this.groupsHolding(operation);
+            if (holding.size > 0) {
+                restoreGroupGeometry(this.modelState.root, collectEdgeRoutes(this.modelState.root), holding);
+            }
         }, this.layoutPersistence);
+        drop.role = 'drop';
+        return drop;
     }
 
     protected override executeChangeBounds(operation: ChangeBoundsOperation): void {
@@ -105,7 +115,10 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
         const { filePath: workflowFilePath, networkId } = layoutTargetOf(diagramModel as any);
 
         void (async () => {
-            const positions = (await this.layoutPersistence.loadLayout(workflowFilePath, networkId)) ?? new Map();
+            // A view shown on its fallback's layout has no record of its own:
+            // the one it takes now is the drawing whole, not the moved node
+            // alone (a reopening would find the others without a place).
+            const positions = (await this.layoutPersistence.loadLayout(workflowFilePath, networkId)) ?? collectNodePositions(this.modelState.root);
 
             // The layout file holds absolute positions, so a container that
             // moves (a group) moves everything inside it too: their saved
@@ -162,6 +175,19 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
         // pins on its edge), so the drop draws, and saves, what the next
         // opening will.
         this.settledPorts = this.settleFramesOf(operation);
+    }
+
+    /** The groups that hold a node `operation` moves, at any depth. */
+    private groupsHolding(operation: ChangeBoundsOperation): Set<GNode> {
+        const holding = new Set<GNode>();
+        for (const element of operation.newBounds) {
+            for (let current: any = this.modelState.index.findByClass(element.elementId, GNode)?.parent; current; current = current.parent) {
+                if (current instanceof GNode && current.type === WorkflowDiagramTypes.NODE_GROUP) {
+                    holding.add(current);
+                }
+            }
+        }
+        return holding;
     }
 
     /**

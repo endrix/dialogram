@@ -1,0 +1,125 @@
+{
+ "version": "1",
+ "graph": {
+  "id": "root",
+  "nodes": [
+   {
+    "id": "node:a1",
+    "kind": "actor",
+    "label": "a1",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "port:node:a1:in",
+      "name": "in",
+      "direction": "in"
+     },
+     {
+      "id": "port:node:a1:out",
+      "name": "out",
+      "direction": "out"
+     }
+    ]
+   },
+   {
+    "id": "node:a2",
+    "kind": "actor",
+    "label": "a2",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "port:node:a2:in",
+      "name": "in",
+      "direction": "in"
+     },
+     {
+      "id": "port:node:a2:out",
+      "name": "out",
+      "direction": "out"
+     }
+    ]
+   },
+   {
+    "id": "node:b1",
+    "kind": "actor",
+    "label": "b1",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "port:node:b1:in",
+      "name": "in",
+      "direction": "in"
+     },
+     {
+      "id": "port:node:b1:out",
+      "name": "out",
+      "direction": "out"
+     }
+    ]
+   },
+   {
+    "id": "node:x",
+    "kind": "actor",
+    "label": "x",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "port:node:x:in",
+      "name": "in",
+      "direction": "in"
+     },
+     {
+      "id": "port:node:x:out",
+      "name": "out",
+      "direction": "out"
+     }
+    ]
+   }
+  ],
+  "edges": [
+   {
+    "id": "e:a1->a2",
+    "from": "port:node:a1:out",
+    "to": "port:node:a2:in",
+    "scope": "scope:root"
+   },
+   {
+    "id": "e:a1->b1",
+    "from": "port:node:a1:out",
+    "to": "port:node:b1:in",
+    "scope": "scope:root"
+   },
+   {
+    "id": "e:a2->b1",
+    "from": "port:node:a2:out",
+    "to": "port:node:b1:in",
+    "scope": "scope:root"
+   },
+   {
+    "id": "e:x->a1",
+    "from": "port:node:x:out",
+    "to": "port:node:a1:in",
+    "scope": "scope:root"
+   }
+  ],
+  "subgraphs": [
+   {
+    "id": "scope:A",
+    "kind": "group",
+    "label": "A",
+    "nodes": [
+     "node:a1",
+     "node:a2"
+    ]
+   },
+   {
+    "id": "scope:B",
+    "kind": "group",
+    "label": "B",
+    "nodes": [
+     "node:b1"
+    ]
+   }
+  ]
+ }
+}

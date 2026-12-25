@@ -112,17 +112,30 @@ export class ContainedMovementRestrictor implements IMovementRestrictor {
         if (!newLocation || !(element instanceof GChildElement) || !isMoveable(element)) {
             return false;
         }
-        const parent = element.parent;
-        const siblings = (parent as { children?: readonly unknown[] } | undefined)?.children ?? [];
         // A selection moves as one (the arrow keys move each of its nodes
         // by the same step): it is judged against what stays, each of its
-        // nodes at the place the step takes it, and refused whole.
+        // nodes at the place the step takes it in its own parent, and
+        // refused whole, across arms too. A node whose container is
+        // selected moves with it and keeps its place inside it: GLSP moves
+        // the node itself back (the drag leaves it out).
         const selected = (node: unknown): boolean => node instanceof GNode && (node as { selected?: boolean }).selected === true && isMoveable(node);
-        const together = selected(element) ? siblings.filter(sibling => sibling === element || selected(sibling)) as GChildElement[] : [element];
-        const stays = siblings.filter(sibling => !together.includes(sibling as GChildElement));
+        const inSelected = (node: GChildElement): boolean => {
+            for (let up: unknown = node.parent; up; up = (up as { parent?: unknown }).parent) {
+                if (selected(up)) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        if (selected(element) && inSelected(element)) {
+            return false;
+        }
+        const together = selected(element) ? selection(element).filter(node => !inSelected(node)) : [element];
         const from = (element as unknown as { position?: Point }).position ?? { x: 0, y: 0 };
         const step = { x: newLocation.x - from.x, y: newLocation.y - from.y };
         return together.every(node => {
+            const parent = node.parent;
+            const stays = ((parent as { children?: readonly unknown[] } | undefined)?.children ?? []).filter(sibling => !together.includes(sibling as GChildElement));
             const at = (node as unknown as { position?: Point }).position ?? { x: 0, y: 0 };
             const to = node === element ? newLocation : { x: at.x + step.x, y: at.y + step.y };
             const size = (node as unknown as { size?: Size }).size ?? { width: 0, height: 0 };
@@ -132,6 +145,25 @@ export class ContainedMovementRestrictor implements IMovementRestrictor {
             return !overlapsAFrame(node, { ...to, ...size }, stays);
         });
     }
+}
+
+/** Every selected node that can move, in the drawing `element` is in. */
+function selection(element: GChildElement): GChildElement[] {
+    let top: unknown = element;
+    while ((top as { parent?: unknown }).parent) {
+        top = (top as { parent?: unknown }).parent;
+    }
+    const found: GChildElement[] = [];
+    const visit = (node: unknown): void => {
+        if (node instanceof GNode && (node as { selected?: boolean }).selected === true && isMoveable(node)) {
+            found.push(node);
+        }
+        for (const child of (node as { children?: readonly unknown[] }).children ?? []) {
+            visit(child);
+        }
+    };
+    visit(top);
+    return found.includes(element) ? found : [element, ...found];
 }
 
 type Box = { x: number; y: number; width: number; height: number };

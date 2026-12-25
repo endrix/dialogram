@@ -124,13 +124,19 @@ function simplifyRoutePoints(points: NodePosition[]): NodePosition[] {
         Math.abs(a.x - b.x) <= eps && Math.abs(a.y - b.y) <= eps;
 
     // 1) Quantize and remove consecutive near-duplicates.
+    // The last point is where the route meets its target's port: one within
+    // half a pixel of the point before it takes that point's place, so that
+    // the route still ends where it ends (the port of a group's frame is put
+    // back from it).
     const deduped: NodePosition[] = [];
-    for (const raw of points) {
+    points.forEach((raw, index) => {
         const p = q(raw);
         if (deduped.length === 0 || !eq(deduped[deduped.length - 1], p)) {
             deduped.push(p);
+        } else if (index === points.length - 1 && deduped.length > 1) {
+            deduped[deduped.length - 1] = p;
         }
-    }
+    });
     if (deduped.length <= 2) {
         return deduped;
     }

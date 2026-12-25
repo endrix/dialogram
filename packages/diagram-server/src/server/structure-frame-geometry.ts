@@ -135,6 +135,14 @@ function settleFrame(frame: GNode, anchored: boolean): void {
     if (held.length > 0) {
         const left = Math.min(...held.map(node => node.position?.x ?? 0));
         const top = Math.min(...held.map(node => node.position?.y ?? 0));
+        // A node moved out of the padding never lands on the very place of
+        // another: two nodes at one point are what a record never placed
+        // reads as (`countCoincidentNodes`), and its next opening would lay
+        // the diagram out again.
+        const placeOf = (point: { x: number; y: number }): string => `${point.x},${point.y}`;
+        const taken = new Set(anchored ? [] : held
+            .filter(node => (node.position?.x ?? 0) >= padding.left && (node.position?.y ?? 0) >= padding.top)
+            .map(node => placeOf(node.position ?? { x: 0, y: 0 })));
         for (const node of held) {
             const at = node.position ?? { x: 0, y: 0 };
             // After a layout, all of it as a whole; when places are put back,
@@ -143,6 +151,12 @@ function settleFrame(frame: GNode, anchored: boolean): void {
             node.position = anchored
                 ? { x: at.x + padding.left - left, y: at.y + padding.top - top }
                 : { x: Math.max(at.x, padding.left), y: Math.max(at.y, padding.top) };
+            if (!anchored && (node.position.x !== at.x || node.position.y !== at.y)) {
+                while (taken.has(placeOf(node.position))) {
+                    node.position = { x: node.position.x + 1, y: node.position.y + 1 };
+                }
+                taken.add(placeOf(node.position));
+            }
             right = Math.max(right, node.position.x + (node.size?.width ?? 0));
             bottom = Math.max(bottom, node.position.y + (node.size?.height ?? 0));
         }

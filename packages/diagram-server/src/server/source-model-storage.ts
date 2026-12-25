@@ -848,7 +848,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // layout, an untangle applied), drawn once the model is built (below):
         // the routes saved with them end on those rows. A view drawn from its
         // fallback's layout takes the fallback's; a rebuild keeps the order
-        // drawn now, as it keeps the positions (an undo is not saved).
+        // drawn now, as it keeps the positions: what is drawn is newer than
+        // the file until its save lands (a move's is debounced).
         let portOrders = await this.layoutPersistence.loadPortOrders(
             layoutIsFallbacks && fallbackLayout ? fallbackLayout.filePath : workflowFilePath);
         if (fromCurrent && this.modelState?.root) {

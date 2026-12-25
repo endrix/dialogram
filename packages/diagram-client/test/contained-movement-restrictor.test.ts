@@ -192,6 +192,49 @@ describe('a drop onto the frame of an if or a loop', () => {
         expect(restrictor.validate(node as any, { x: node.position.x - 20, y: 150 })).toBe(false);
     });
 
+    it('leaves a member where it is in its frame when both are selected: it moves with the frame, refused or not', () => {
+        const frame = ifFrame();
+        const then = (frame.children as GNode[])[0];
+        Object.assign(then, { layoutOptions: { 'elk.padding': '[top=32,left=8,bottom=6,right=4]' } });
+        const member = nodeAt('node:actor', { x: 60, y: 40, width: 100, height: 50 });
+        among(then as never, member);
+        then.parent = frame as never;
+        const node = nodeAt('node:actor', { x: 100, y: 100, width: 140, height: 60 });
+        among({ type: 'graph' }, frame, node);
+        for (const each of [frame, member]) {
+            Object.assign(each, { selected: true });
+        }
+        // The arrow keys move both by 10: the frame goes, the member keeps its place inside it.
+        expect(restrictor.validate(frame as any, { x: FRAME.x + 10, y: FRAME.y })).toBe(true);
+        expect(restrictor.validate(member as any, { x: 70, y: 40 })).toBe(false);
+        // The frame refused (onto the node): the member does not go alone.
+        expect(restrictor.validate(frame as any, { x: 200, y: FRAME.y })).toBe(false);
+        expect(restrictor.validate(member as any, { x: 60 - 200, y: 40 })).toBe(false);
+    });
+
+    it('refuses a selection across two arms whole, when one of its nodes would leave its arm', () => {
+        const frame = ifFrame();
+        const [then, otherwise] = frame.children as GNode[];
+        for (const arm of [then, otherwise]) {
+            Object.assign(arm, { layoutOptions: { 'elk.padding': '[top=32,left=8,bottom=6,right=4]' } });
+            arm.parent = frame as never;
+        }
+        const atTheEdge = nodeAt('node:actor', { x: 8, y: 40, width: 100, height: 50 });
+        const clear = nodeAt('node:actor', { x: 60, y: 40, width: 100, height: 50 });
+        among(then as never, atTheEdge);
+        among(otherwise as never, clear);
+        among({ type: 'graph' }, frame);
+        for (const each of [atTheEdge, clear]) {
+            Object.assign(each, { selected: true });
+        }
+        // 10 to the left: the first would cross its arm's padding, so neither moves.
+        expect(restrictor.validate(clear as any, { x: 50, y: 40 })).toBe(false);
+        expect(restrictor.validate(atTheEdge as any, { x: -2, y: 40 })).toBe(false);
+        // 10 to the right: both go.
+        expect(restrictor.validate(clear as any, { x: 70, y: 40 })).toBe(true);
+        expect(restrictor.validate(atTheEdge as any, { x: 18, y: 40 })).toBe(true);
+    });
+
     it('refuses a member of an arm dropped onto a frame in the same arm, and keeps the arm\'s own limit', () => {
         const inner = loopFrame();
         const member = nodeAt('node:actor', { x: 10, y: 400, width: 140, height: 60 });
