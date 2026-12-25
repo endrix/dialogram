@@ -6,7 +6,9 @@
  * than its buttons it is as high as the room between its bottom and the
  * palette's button, one button at the least, and scrolls inside, as an
  * outline does in a short view. The stylesheet's own bound is evaluated here
- * for every height, from the strip's one-line form up.
+ * for every height, from the strip's one-line form up. It shows no
+ * scrollbar (a bar would move its buttons); while it scrolls it takes the
+ * wheel over its own column and fades the edge that holds more.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -40,13 +42,42 @@ function pixels(expression: string, height: number, nav: number, agents: number)
 const PALETTE_BOTTOM = 35 + 23;
 /** The stack's five buttons: 32px each, 8px between, and its 2px padding on each side. */
 const STACK_FULL = 5 * 32 + 4 * 8 + 4;
+/** One button and its padding: the least the stack shows. */
+const ONE_BUTTON = 32 + 4;
+/** The room the stack keeps above it: the palette's button and the stack's gap. */
+const TOP_ROOM = PALETTE_BOTTOM + 8;
+
+/** Where the stack's box starts, in a view `height` high with the given docked heights. */
+function stackTop(height: number, nav: number, agents: number): number {
+    const bottom = height - pixels(declared('bottom'), height, nav, agents) + 2; // the box reaches 2px under its buttons
+    return bottom - Math.min(STACK_FULL, pixels(declared('max-height'), height, nav, agents));
+}
 
 describe('the floating button stack', () => {
     it('is bounded by the room above its bottom, one button at the least, and scrolls inside', () => {
         expect(declared('overflow-y')).toBe('auto');
         expect(declared('max-height')).toContain('var(--workflow-wf-nav-height, 0px)');
         expect(declared('max-height')).toContain('var(--workflow-agents-room, 0px)');
-        expect(declared('max-height')).toMatch(/^max\(40px,/);
+        expect(declared('max-height')).toMatch(/^max\(36px,/);
+    });
+
+    it('shows no scrollbar, and takes the wheel over its own column while it scrolls', () => {
+        expect(declared('scrollbar-width')).toBe('none');
+        const scrolling = /\.workflow-fab-stack\.wf-scrolls\s*\{([^}]*)\}/.exec(buttons)?.[1] ?? '';
+        expect(scrolling).toMatch(/pointer-events:\s*auto/);
+        expect(buttons).toMatch(/\.workflow-fab-stack\.wf-more-far\s*\{[^}]*mask-image/);
+        expect(buttons).toMatch(/\.workflow-fab-stack\.wf-more-near\s*\{[^}]*mask-image/);
+    });
+
+    it('is clear of the palette\'s button from a canvas of 116 pixels, the least where one button and it both fit', () => {
+        // The floor: one button under the room kept above it, and the 14px from the canvas's bottom to the box's.
+        expect(TOP_ROOM + ONE_BUTTON + 14).toBe(116);
+        expect(stackTop(116, 0, 0)).toBe(TOP_ROOM);
+        expect(stackTop(115, 0, 0)).toBeLessThan(TOP_ROOM);
+        // Over the palette's button itself under 108 pixels, one button still in sight.
+        expect(stackTop(108, 0, 0)).toBeGreaterThanOrEqual(PALETTE_BOTTOM);
+        expect(stackTop(107, 0, 0)).toBeLessThan(PALETTE_BOTTOM);
+        expect(stackTop(60, 0, 0)).toBeGreaterThanOrEqual(0);
     });
 
     for (const pane of [0, 120]) {
@@ -61,12 +92,12 @@ describe('the floating button stack', () => {
                     const top = bottom - box;
                     // Stands on both strips, and never above the top of the view where a button fits.
                     expect(bottom - 2, `${height}`).toBeLessThanOrEqual(canvasLeft);
-                    if (canvasLeft - 16 >= 40) {
+                    if (canvasLeft - 14 >= ONE_BUTTON) {
                         expect(top, `${height} px, pane ${pane}, strip ${strip}`).toBeGreaterThanOrEqual(0);
                     }
                     // Clear of the palette's button wherever one button and the palette's both fit.
-                    if (canvasLeft - 16 >= 40 + PALETTE_BOTTOM + 8) {
-                        expect(top, `${height}`).toBeGreaterThanOrEqual(PALETTE_BOTTOM + 8);
+                    if (canvasLeft - 14 - ONE_BUTTON >= TOP_ROOM) {
+                        expect(top, `${height}`).toBeGreaterThanOrEqual(TOP_ROOM);
                     }
                 }
             });
@@ -85,7 +116,7 @@ describe('the floating button stack', () => {
         document.body.appendChild(stack);
         expect(getComputedStyle(stack).bottom).toBe('calc(120px + 30px + 16px)');
         // happy-dom writes the view's height for 100vh.
-        expect(getComputedStyle(stack).maxHeight).toBe(`max(40px, calc(${window.innerHeight}px - 120px - 30px - 16px - 66px))`);
+        expect(getComputedStyle(stack).maxHeight).toBe(`max(36px, calc(${window.innerHeight}px - 120px - 30px - 14px - 66px))`);
         expect(getComputedStyle(stack).overflowY).toBe('auto');
         style.remove();
         stack.remove();

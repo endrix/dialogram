@@ -165,7 +165,8 @@ describe('the single line of a short webview', () => {
         expect(room()).toBe('30px');
         expect(host.querySelector('.wf-rab-card')).toBeNull();
         const names = Array.from(host.querySelectorAll<HTMLButtonElement>('button.wf-rab-open'));
-        expect(names.map(b => b.textContent?.trim())).toEqual(RunAgentStreamActionHandler.getAgents().map(a => a.instance));
+        // In the order they started.
+        expect(names.map(b => b.textContent?.trim())).toEqual(['writer', 'reviewer']);
         expect(names.length).toBe(2);
         const opened = vi.fn();
         window.addEventListener('dialogram.chat.showAgent', opened);
@@ -284,6 +285,70 @@ describe('the strip, to a screen reader and the keyboard', () => {
         expect(row.scrollLeft).toBe(570);
         open[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
         expect(document.activeElement).toBe(open[0]);
+    });
+});
+
+describe('the places of the agents', () => {
+    /** Two agents streaming in turn: `tokens` deltas, the strip drawn after each. */
+    async function interleaved(height: number, tokens: number, each?: () => void): Promise<void> {
+        mount(height);
+        send([{ type: 'run.started' }, { type: 'agent.message.start', instance: 'writer' }, { type: 'agent.message.start', instance: 'reviewer' }]);
+        await frames();
+        for (let i = 0; i < tokens; i++) {
+            send([{ type: 'agent.message.delta', instance: i % 2 === 0 ? 'reviewer' : 'writer', delta: `t${i} ` }]);
+            await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
+            await new Promise(resolve => requestAnimationFrame(() => resolve(undefined)));
+            each?.();
+        }
+    }
+    const names = (selector: string): string[] =>
+        Array.from(document.querySelectorAll<HTMLElement>(selector)).map(b => b.textContent?.trim() ?? '');
+
+    it('are the order the agents started in, through interleaved tokens, in the cards and the summary', async () => {
+        const seen = new Set<string>();
+        await interleaved(800, 40, () => {
+            seen.add(JSON.stringify({ cards: names('.wf-rab-card .wf-rab-open'), summary: document.querySelector('[aria-live]')!.textContent }));
+        });
+        expect([...seen]).toEqual([JSON.stringify({ cards: ['writer', 'reviewer'], summary: '2 running agents: writer streaming, reviewer streaming' })]);
+    });
+
+    it('are the same on the one-line strip: a name never changes place under the pointer', async () => {
+        const seen = new Set<string>();
+        await interleaved(300, 40, () => seen.add(names('.wf-rab-names .wf-rab-open').join(',')));
+        expect([...seen]).toEqual(['writer,reviewer']);
+    });
+
+    it('hold for the arrow keys: Right from the first agent reaches the second, whoever spoke last', async () => {
+        await interleaved(800, 7);
+        const open = Array.from(document.querySelectorAll<HTMLElement>('.wf-rab-card .wf-rab-open'));
+        open[0].focus({ preventScroll: true });
+        open[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        expect(document.activeElement?.textContent?.trim()).toBe('reviewer');
+    });
+
+    it('make no announcement for a token: the live region changes when an agent starts, asks or is done', async () => {
+        const changes: string[] = [];
+        let observer: MutationObserver | undefined;
+        await interleaved(800, 0);
+        const live = document.querySelector('[aria-live]')!;
+        observer = new MutationObserver(() => changes.push(live.textContent ?? ''));
+        observer.observe(live, { childList: true, characterData: true, subtree: true });
+        for (let i = 0; i < 40; i++) {
+            send([{ type: 'agent.message.delta', instance: i % 2 === 0 ? 'reviewer' : 'writer', delta: `t${i} ` }]);
+            await frames();
+        }
+        expect(changes).toEqual([]);
+        RunAgentStreamActionHandler.addQuestion('writer', { id: 1, agent: 'writer', question: 'Which size?', choices: [] });
+        await frames();
+        send([{ type: 'agent.message.end', instance: 'reviewer' }]);
+        await frames();
+        send([{ type: 'agent.message.delta', instance: 'writer', delta: 'more' }]);
+        await frames();
+        observer.disconnect();
+        expect(new Set(changes)).toEqual(new Set([
+            '2 running agents: writer asks a question, reviewer streaming',
+            '2 running agents: writer asks a question, reviewer done'
+        ]));
     });
 });
 

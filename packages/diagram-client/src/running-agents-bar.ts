@@ -18,8 +18,13 @@
  * run ends (its agents are in the chat) and while the chat shows the run.
  * It stands on what a page has already docked at the bottom
  * (`--workflow-wf-nav-height`), and the canvas loses both heights; the
- * bottom panels stand on both (`--workflow-bottom-room`). Under 400 pixels of
- * webview it is a single line, the agents' names.
+ * panels at the bottom of the canvas stand on the sum of the two. Under 400
+ * pixels of webview it is a single line, the agents' names.
+ *
+ * Its agents keep their places: in the order each started, which no token
+ * changes, so that nothing moves under the pointer or the arrow keys. Its
+ * live region says a change of state (an agent starts, asks, is done),
+ * never a token.
  */
 import { IDiagramStartup } from '@eclipse-glsp/client';
 import { injectable } from 'inversify';
@@ -27,6 +32,7 @@ import { html, render, nothing, type TemplateResult } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { formatAgentOutputs } from './agent-outputs';
 import { focusInSight } from './in-sight';
+import { watchOverflow } from './overflow-cues';
 import { renderMarkdownSafe } from './markdown';
 import { RunAgentStreamActionHandler, type LiveAgentState } from './editing-action-handlers';
 
@@ -60,9 +66,21 @@ export function agentsStripIsLine(viewportHeight: number): boolean {
     return viewportHeight < AGENTS_LINE_BELOW_PX;
 }
 
-/** What the strip says to a screen reader: how many agents, and how each stands (`aria-live`). */
-export function agentsSummary(agents: ReadonlyArray<Pick<LiveAgentState, 'instance' | 'status'>>): string {
-    const each = agents.map(a => `${a.instance} ${a.status === 'running' ? 'streaming' : 'done'}`);
+/** How an agent stands, in a word or three: what the live region says of it. */
+function agentState(agent: Pick<LiveAgentState, 'status' | 'pendingQuestions'>): string {
+    if (agent.pendingQuestions > 0) {
+        return 'asks a question';
+    }
+    return agent.status === 'running' ? 'streaming' : 'done';
+}
+
+/**
+ * What the strip says to a screen reader (`aria-live`): how many agents, and
+ * how each stands, in the order they started. It changes when an agent
+ * starts, asks or is done, and with no token: a token changes neither.
+ */
+export function agentsSummary(agents: ReadonlyArray<Pick<LiveAgentState, 'instance' | 'status' | 'pendingQuestions'>>): string {
+    const each = agents.map(a => `${a.instance} ${agentState(a)}`);
     return `${agents.length} running agent${agents.length === 1 ? '' : 's'}: ${each.join(', ')}`;
 }
 
@@ -151,7 +169,8 @@ export class RunningAgentsBar implements IDiagramStartup {
         if (!this.host) {
             return;
         }
-        const agents = RunAgentStreamActionHandler.getAgents();
+        // In the order they started: a token moves no agent (getAgents puts the latest first).
+        const agents = RunAgentStreamActionHandler.getAgentsInStartOrder();
         const active = RunAgentStreamActionHandler.isRunActive();
         // A run's agents, while it runs: once it ends they are read in the chat.
         const visible = !this.behindChat && active && agents.length > 0
@@ -173,6 +192,11 @@ export class RunningAgentsBar implements IDiagramStartup {
         const line = agentsStripIsLine(window.innerHeight);
         this.host.classList.toggle('line', line);
         render(this.template(agents, active, line), this.host);
+        // The line's names, wider than the strip: a fade at the edge that holds more, and a vertical wheel scrolls them.
+        const names = this.host.querySelector<HTMLElement>('.wf-rab-names');
+        if (names) {
+            watchOverflow(names, 'x');
+        }
         // Keep each streaming card pinned to the latest text.
         for (const box of Array.from(this.host.querySelectorAll<HTMLElement>('.wf-rab-text.stream'))) {
             box.scrollTop = box.scrollHeight;
@@ -255,7 +279,7 @@ export class RunningAgentsBar implements IDiagramStartup {
                     <button
                         class="wf-rab-open wf-rab-name"
                         title="Open ${a.instance} in the chat"
-                        aria-label="${a.instance}, ${a.status === 'running' ? 'streaming' : 'done'}: open in the chat"
+                        aria-label="${a.instance}, ${agentState(a)}: open in the chat"
                         @click=${(e: Event) => { e.stopPropagation(); openInChat(a.instance); }}
                         @keydown=${moveAmongAgents}
                     >${a.instance}</button>

@@ -59,7 +59,7 @@ const NOT_EXPORTED: Record<string, string> = {
     // The palette's agent icon is a masked pseudo-element: chrome, and a
     // pseudo-element does not clone anyway. The run ring's band is masked
     // too; the export draws it as a stroke instead (`exportedRunRing`).
-    'mask-image': 'palette icon chrome',
+    'mask-image': 'palette icon chrome, and the faded edges of the button stack and the agents strip, both panel chrome',
     'mask-size': 'palette icon chrome',
     'mask-position': 'palette icon chrome',
     'mask-repeat': 'palette icon chrome',

@@ -3403,8 +3403,13 @@ body.workflow-properties-visible .wf-running-agents-bar {
     display: flex;
     gap: 4px;
     overflow-x: auto;
+    /* No bar in a line 30 pixels high: the edge that holds more names fades,
+       and a vertical wheel scrolls them (overflow-cues.ts). */
     scrollbar-width: none;
 }
+.wf-rab-names.wf-more-far { mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+.wf-rab-names.wf-more-near { mask-image: linear-gradient(to left, #000 calc(100% - 24px), transparent); }
+.wf-rab-names.wf-more-far.wf-more-near { mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
 .wf-rab-name-btn {
     flex: none;
     border: 1px solid var(--vscode-panel-border);

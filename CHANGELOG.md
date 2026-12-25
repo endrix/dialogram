@@ -1334,12 +1334,21 @@ platform API version.
   rest of the run). The strip is a region named "Running agents" with a live
   summary for a screen reader; each agent's name is a button that opens it
   in the chat, and the arrow keys move between the agents, scrolling the row.
+  Its agents keep the order they started in, which no token changes, so a
+  name never moves under the pointer, and the live summary changes when an
+  agent starts, asks a question or is done, never for a token. Where the
+  one-line strip holds more names than it shows, the edge that holds more
+  fades and a vertical wheel scrolls the row.
 - **The floating button stack never leaves the view.** In a canvas shorter
   than its buttons (a webview under about 230 pixels, or less with the agents
   strip or a page's own docked pane) its top went above the view, and its top
   button over the palette's. It is now as high as the room between its bottom
   and the palette's button, one button at the least, and scrolls inside, as
-  an outline does in a short view; its lowest buttons show first.
+  an outline does in a short view; its lowest buttons show first. It is
+  clear of the palette's button in a canvas of 116 pixels and more, the
+  least where one button and the palette's button both fit. It shows no
+  scrollbar, which would move its buttons; while it scrolls, the edge that
+  holds more fades and a wheel over its column scrolls it.
 - **A diagram opened after a long run is not told the run still runs.** The
   replay window a webview is given when it opens keeps a run's oldest events,
   and a run that streamed more than it holds (256 events) lost its end: the

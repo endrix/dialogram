@@ -95,7 +95,11 @@ back when the run ends, while the chat shows the run, and when Hide hides it
 until the next run. A page never sets `--workflow-agents-room` itself. The
 button stack, in a canvas shorter than its buttons, is as high as the room
 between its bottom and the palette's button (one button at the least) and
-scrolls inside.
+scrolls inside, clear of the palette's button in a canvas of 116 pixels and
+more. Neither it nor the one-line strip's row of names shows a scrollbar:
+while either holds more than it shows, the edge that holds more fades
+(`wf-more-far`, `wf-more-near`) and a wheel over it scrolls it
+(`overflow-cues.ts`).
 
 **Parser-blocking script timing.** Load the client bundle with a **classic**
 `<script nonce="…" src="…">` tag — parser-blocking on purpose. It runs (and

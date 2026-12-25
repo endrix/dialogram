@@ -683,6 +683,15 @@ export class RunAgentStreamActionHandler implements IActionHandler {
             .sort((a, b) => b.updatedAt - a.updatedAt);
     }
 
+    /**
+     * The run's agents in the order each started, which no token changes:
+     * for a view whose places must hold still (the Running agents strip),
+     * where `getAgents` puts the latest to speak first.
+     */
+    static getAgentsInStartOrder(): LiveAgentState[] {
+        return Array.from(RunAgentStreamActionHandler.agents.values());
+    }
+
     static isRunActive(): boolean {
         return RunAgentStreamActionHandler.runActive;
     }
