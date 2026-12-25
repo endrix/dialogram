@@ -29,7 +29,7 @@ vi.mock('../src/process-control.js', () => ({
             fs.mkdirSync(runDir, { recursive: true });
             const now = new Date().toISOString();
             fs.writeFileSync(path.join(outDir, 'run-log.jsonl'), JSON.stringify({
-                runId: 'r1', workflowName: 'top', sourcePath: invocation.args[invocation.args.indexOf('run') + 1],
+                runId: invocation.args.includes('--run-id') ? invocation.args[invocation.args.indexOf('--run-id') + 1] : 'r1', workflowName: 'top', sourcePath: invocation.args[invocation.args.indexOf('run') + 1],
                 startedAt: now, finishedAt: now, outDir: runDir
             }) + '\n');
             fs.writeFileSync(path.join(runDir, 'run.wf-run.json'), JSON.stringify({ error: { message: 'ValueError: no' } }));
@@ -258,6 +258,19 @@ describe('the run folder a product names (runOutputBase)', () => {
         await vi.waitFor(() => expect(spawns).toHaveLength(2), { timeout: 4000 });
         const resumed = spawns[1];
         expect(resumed[resumed.indexOf('--resume-from') + 1]).toBe(path.join(root, 'wf-out', 'r1'));
+        await vi.waitFor(() => expect(asked).toContain('Workflow run finished.'), { timeout: 4000 });
+    });
+
+    it('gives a resumed run an id of its own, as the tool gives each run, the resumed one included', async () => {
+        const { root, file } = project();
+        driverWith(() => root);
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+        await vscode.commands.executeCommand<string>(resumeFailedRunCommandId(RUN_CMD), { file });
+        await vi.waitFor(() => expect(spawns).toHaveLength(2), { timeout: 4000 });
+        const idOf = (args: string[]): string => args[args.indexOf('--run-id') + 1];
+        const form = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z_[0-9a-f]{16}$/;
+        expect([idOf(spawns[0]), idOf(spawns[1])]).toEqual([expect.stringMatching(form), expect.stringMatching(form)]);
+        expect(idOf(spawns[1])).not.toBe(idOf(spawns[0]));
         await vi.waitFor(() => expect(asked).toContain('Workflow run finished.'), { timeout: 4000 });
     });
 

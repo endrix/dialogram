@@ -995,11 +995,18 @@ platform API version.
   and the history says Stopped for such a run. A record names the run by its
   file, the time the driver started it, its workflow and its id; a run a
   press signalled that then finished or failed by itself gets a second
-  record that says so, and stays Done or Failed. The driver learns its run's
-  id once, from the live file of a run of the same file that started at or
-  after the driver started it, so that neither a run left behind by an
-  earlier one nor a later run of the file (from a terminal, or another
-  window) is taken for it; a record written before the id was known is
+  record that says so, and stays Done or Failed. The driver names its run:
+  it makes the run's id before the run starts and gives it to the command
+  line (the runtime's `--run-id`, `runId` of what a product's `cliRunArgs`
+  receives), so that the run is known from its start and no other run of
+  the same file (from a terminal, or another window) is ever taken for it,
+  in a record, in the live files taken away, or as the run whose folder a
+  failure or a stop names. The id is the start time in UTC and 64 random
+  bits, twice the random digits of a tool's own ids, so it is never one a
+  tool makes and two windows never draw the same; a resumed run gets a new
+  one. A product whose command line names no id leaves the driver to learn
+  it once, from the live file of a run of the same file that started at or
+  after the driver started it; a record written before the id was known is
   followed by one that names it. The driver and the history tell a file
   where the file system says it is one, through a symlinked folder and
   without case on Windows and macOS. A record with no id matches by the
@@ -1014,8 +1021,11 @@ platform API version.
   tool wrote no entry (killed, or ended by a signal it does not catch) is
   listed by its record, as Stopped, under the workflow its records name and
   no other. A press and a run's end write by asynchronous calls, the window's
-  close alone by synchronous ones. A stopped run's steps are offered to be
-  resumed from the history as before.
+  close alone by synchronous ones. The records are kept in the folder the
+  run writes to, a product's base (`runOutputBase`) included, and the
+  history reads each run by the records of its own folder when it lists the
+  runs of the base's folder and of the file's own. A stopped run's steps
+  are offered to be resumed from the history as before.
 - **A run that ended without taking away its live files is not listed as
   Live.** A run killed (the last press of a stop by stages, or a stop with
   no stages that the tool does not catch) never takes away its live files,

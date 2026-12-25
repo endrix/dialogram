@@ -41,6 +41,7 @@ import { compactRunStops, parseRunStops, RUN_STOP_EVENT_TYPE, RUN_STOPS_FILE, RU
 import { runOutputFolders } from '@dialogram/diagram-server/server/run-output-folder';
 import { sameFile, sameFileSync } from '@dialogram/diagram-server/server/same-file';
 import { resumeStepFor } from './resume-at-step.js';
+import { newRunId } from './run-id.js';
 import { appendTail, failureHeadline, failureWhere, fixTask, type FixTask, type RunFailure } from './run-failure.js';
 import {
     endOfASignalledRun,
@@ -157,6 +158,16 @@ export interface CliRunRequest {
     namespaceName?: string;
     /** Each input given a value, as typed, with the type the plan gives it. */
     inputs: Array<{ name: string; value: string; type?: string }>;
+    /**
+     * The id the run is to take (`run-id.ts`), new for each run, a resumed
+     * one included. A command line that names it, as an argument of its own or
+     * after an `=`, tells the driver the run's id from the start: the tool is
+     * then to write it as the `runId` of its live files and of the run's entry
+     * in its run log. A command line that does not name it leaves the driver
+     * to learn the id from the run's live files, where another run of the same
+     * file started just after can be taken for it.
+     */
+    runId: string;
 }
 
 /** The plan's run of a file: its workflow (the graph's id, `wf:<name>`) and its root inputs. */
@@ -250,11 +261,15 @@ type ActiveWorkflowRun = {
     /** When the platform recorded the run's stop (`RUN_STOPS_FILE`). */
     stopRecordedAtMs?: number;
     /**
-     * The run's id, learned once (`learnRunId`) from the live file of a run of
-     * this file that started at or after the driver started this one, and the
-     * workflow that file names. Only the files that name this id are the run's.
+     * The run's id: the one the driver gave the run where its command line
+     * names it (`named`), otherwise learned once (`learnRunId`) from the live
+     * file of a run of this file that started at or after the driver started
+     * this one. Only the files that name this id are the run's.
      */
     runId?: string;
+    /** The run's command line names the id the driver made for it: `runId` is known from the start. */
+    named?: boolean;
+    /** The workflow the run's live file names. */
     liveWorkflowName?: string;
     /** The id the run's records have named. */
     recordedRunId?: string;
@@ -315,7 +330,7 @@ export interface CliRunDriverConfig {
     /** The arguments of a new run, after the CLI's own prefix and in the
      *  product's syntax, for a CLI whose `run` is not the workflow runtime's.
      *  Without it a run is the runtime's: `run <file> --out-dir <dir>
-     *  --keep-intermediates`, `--workflow` or `--namespace`, an `--input
+     *  --keep-intermediates --run-id <id>`, `--workflow` or `--namespace`, an `--input
      *  <name>=<value>` per input given a value, then the agent-tool and ACP
      *  flags the settings give and `--elicit-socket`. With it a run takes
      *  these arguments alone: no flag of the runtime's is added, and no
@@ -324,7 +339,11 @@ export interface CliRunDriverConfig {
      *  plan names one, and `run.inputs` is empty for a namespace's run.
      *  `run.outDir` is where the driver reads the runtime's live records
      *  (the run overlay, the stream, the run folder a failed run is resumed
-     *  from): a CLI that writes none of them simply gets none of that. */
+     *  from): a CLI that writes none of them simply gets none of that.
+     *  `run.runId` is the id the run is to take: named on the command line
+     *  (`--run-id <id>`, or `--run-id=<id>`, in whatever flag the CLI
+     *  takes), it is the run's from its start, and the CLI is to write it as
+     *  the `runId` of its live files and of its run log's entry. */
     cliRunArgs?: (run: CliRunRequest) => string[];
     /** The run arguments that resume the run in `runDir` at `step` (the
      *  product's syntax). Without it a run cannot be resumed at a step. */
@@ -806,15 +825,17 @@ export class CliRunDriver {
      * Learns the run's id, once, from the live file of a run of the same file
      * that started at or after the driver started this run: a file of a run
      * left behind by an earlier one, which started before, is not taken. Once
-     * learned it is kept, whatever run writes the live file after.
+     * learned it is kept, whatever run writes the live file after. A run whose
+     * command line names the id the driver gave it learns no id: only the
+     * workflow, from the live file that names that id.
      */
     private static async learnRunId(run: ActiveWorkflowRun): Promise<void> {
-        if (run.runId !== undefined) {
+        if (!CliRunDriver.learns(run)) {
             return;
         }
         try {
             const live = JSON.parse(await fs.readFile(path.join(run.outDir, LIVE_START_FILE), 'utf-8'));
-            if (CliRunDriver.startedWithOrAfter(run, live) && await sameFile(live.sourcePath, run.sourceUri.fsPath)) {
+            if (run.named ? live?.runId === run.runId : CliRunDriver.startedWithOrAfter(run, live) && await sameFile(live.sourcePath, run.sourceUri.fsPath)) {
                 CliRunDriver.takeRunId(run, live);
             }
         } catch {
@@ -824,12 +845,12 @@ export class CliRunDriver {
 
     /** {@link learnRunId} by the synchronous calls, at the window's close. */
     private static learnRunIdAtOnce(run: ActiveWorkflowRun): void {
-        if (run.runId !== undefined) {
+        if (!CliRunDriver.learns(run)) {
             return;
         }
         try {
             const live = JSON.parse(readFileSync(path.join(run.outDir, LIVE_START_FILE), 'utf-8'));
-            if (CliRunDriver.startedWithOrAfter(run, live) && sameFileSync(live.sourcePath, run.sourceUri.fsPath)) {
+            if (run.named ? live?.runId === run.runId : CliRunDriver.startedWithOrAfter(run, live) && sameFileSync(live.sourcePath, run.sourceUri.fsPath)) {
                 CliRunDriver.takeRunId(run, live);
             }
         } catch {
@@ -844,10 +865,20 @@ export class CliRunDriver {
     }
 
     private static takeRunId(run: ActiveWorkflowRun, live: { runId: string; workflowName?: unknown }): void {
-        if (run.runId === undefined) {
+        if (run.runId === undefined || (run.named && live.runId === run.runId && run.liveWorkflowName === undefined)) {
             run.runId = live.runId;
             run.liveWorkflowName = typeof live.workflowName === 'string' && live.workflowName !== '' ? live.workflowName : undefined;
         }
+    }
+
+    /**
+     * Whether the driver still reads its run's live file: for the run's id
+     * where the command line does not name it, and for the workflow where
+     * neither the caller nor the plan named one (a record names it, so that
+     * a run listed by its record alone is listed under its workflow).
+     */
+    private static learns(run: ActiveWorkflowRun): boolean {
+        return run.runId === undefined || (run.named === true && run.workflowName === undefined && run.liveWorkflowName === undefined);
     }
 
     /**
@@ -1393,12 +1424,17 @@ export class CliRunDriver {
         return answer;
     }
 
-    /** The directory of the latest run of this workflow that started after `startedAfterMs`. */
+    /**
+     * The directory of the latest run of this workflow that started after
+     * `startedAfterMs`; with `runId`, of the run of that id alone: a run of the
+     * same file that another started after the driver's is never taken for it.
+     */
     private async findLatestRunDir(opts: {
         baseOutDir: string;
         sourcePath: string;
         startedAfterMs: number;
         workflowName?: string;
+        runId?: string;
     }): Promise<string | undefined> {
         const runLogPath = path.join(opts.baseOutDir, 'run-log.jsonl');
         let content: string;
@@ -1424,7 +1460,14 @@ export class CliRunDriver {
                 continue;
             }
 
-            if (entry.sourcePath !== opts.sourcePath) {
+            if (opts.runId !== undefined) {
+                if (entry.runId === opts.runId) {
+                    latest = entry;
+                }
+                continue;
+            }
+            // The same file where the file system says so: a tool writes the path it read, a link's target.
+            if (typeof entry.sourcePath !== 'string' || !(await sameFile(entry.sourcePath, opts.sourcePath))) {
                 continue;
             }
             if (opts.workflowName && entry.workflowName !== opts.workflowName) {
@@ -2030,6 +2073,8 @@ export class CliRunDriver {
         }
 
         const runOutDir = this.runOutDirOf(sourceUri);
+        // The run's id, made before its start and given to its command line (`run-id.ts`).
+        const runId = newRunId();
 
         const isPython = sourceUri.fsPath.endsWith('.py');
         // The run root and the CLI by the rules `runCli` starts a product's CLI by too (`cli-invocation.ts`).
@@ -2060,10 +2105,11 @@ export class CliRunDriver {
                 outDir: runOutDir,
                 ...(workflowName ? { workflowName } : {}),
                 ...(namespaceName ? { namespaceName } : {}),
-                inputs: givenInputs
+                inputs: givenInputs,
+                runId
             }));
         } else {
-            cliArgs.push('run', sourceUri.fsPath, '--out-dir', runOutDir, '--keep-intermediates');
+            cliArgs.push('run', sourceUri.fsPath, '--out-dir', runOutDir, '--keep-intermediates', '--run-id', runId);
             if (workflowName && namespaceName) {
                 cliArgs.push('--workflow', `${namespaceName}.${workflowName}`);
             } else if (workflowName) {
@@ -2102,6 +2148,8 @@ export class CliRunDriver {
         if (!ownRunArgs) {
             this.pushRuntimeAgentArgs(cliArgs, sourceUri);
         }
+        // The command line names the run's id: the driver knows its run from the start, and learns no id.
+        const namesRunId = cliArgs.some(arg => arg === runId || arg.endsWith(`=${runId}`));
 
         // The human port: the run's questions come in on a Unix socket this
         // driver listens on, and go to the host's `askUser` or a VS Code prompt.
@@ -2281,6 +2329,7 @@ export class CliRunDriver {
                                 startedAtMs: runStartedAtMs,
                                 outDir: runOutDir,
                                 namesOutDir: cliArgs.some(arg => arg === runOutDir || arg.endsWith(`=${runOutDir}`)),
+                                ...(namesRunId ? { runId, named: true } : {}),
                                 child,
                                 output,
                                 stopRequested: false,
@@ -2288,7 +2337,7 @@ export class CliRunDriver {
                             };
                             const run = this.activeRun;
                             const learn = (): void => {
-                                if (run.runId !== undefined || this.activeRun !== run) {
+                                if (!CliRunDriver.learns(run) || this.activeRun !== run) {
                                     clearInterval(run.idTimer);
                                     return;
                                 }
@@ -2345,7 +2394,8 @@ export class CliRunDriver {
                 baseOutDir: runOutDir,
                 sourcePath: sourceUri.fsPath,
                 startedAfterMs: runStartedAtMs,
-                workflowName
+                workflowName,
+                ...(endedRun?.named ? { runId: endedRun.runId } : {})
             });
             const record = runDir ? await this.readRunRecordError(runDir) : 'none';
             const end = endOfASignalledRun(closed, endedRun.stopSignalsSent ?? [], record);
@@ -2384,7 +2434,8 @@ export class CliRunDriver {
                 baseOutDir: runOutDir,
                 sourcePath: sourceUri.fsPath,
                 startedAfterMs: runStartedAtMs,
-                workflowName
+                workflowName,
+                ...(endedRun?.named ? { runId: endedRun.runId } : {})
             });
             const failure = runDir ? await this.readRunFailure(runDir) : undefined;
             if (runDir) {
@@ -2407,7 +2458,8 @@ export class CliRunDriver {
             baseOutDir: runOutDir,
             sourcePath: sourceUri.fsPath,
             startedAfterMs: runStartedAtMs,
-            workflowName
+            workflowName,
+            ...(endedRun?.named ? { runId: endedRun.runId } : {})
         });
         const queueTracePath = await queueTraceIn(runDir);
         this.tellRunEnd({ kind: 'clean', runDir }, { sourceUri, workflowName });

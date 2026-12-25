@@ -37,7 +37,8 @@ vi.mock('../src/process-control.js', async (importOriginal) => {
             const file = args.find(arg => arg.endsWith('.py'))!;
             // A product's own arguments may name no output folder: its runs go to the default one.
             const outDir = args.includes('--out-dir') ? args[args.indexOf('--out-dir') + 1] : path.join(path.dirname(file), 'wf-out');
-            const runId = `run-${started.length + 1}`;
+            // The id the run was given (the runtime's `--run-id`), else one of its own.
+            const runId = args.includes('--run-id') ? args[args.indexOf('--run-id') + 1] : `run-${started.length + 1}`;
             // The tool's start, on the clock the driver reads.
             const startedAt = new Date(Date.now()).toISOString();
             if (says.folderAtStart) {
@@ -53,6 +54,8 @@ vi.mock('../src/process-control.js', async (importOriginal) => {
         }
     };
 });
+// The id the driver gives its next run: the harness's own, so that each run reads the same named or not.
+vi.mock('../src/run-id.js', () => ({ newRunId: () => `run-${started.length + 1}` }));
 // The driver's synchronous writes, counted: a press and a run's end write by the asynchronous calls.
 vi.mock('node:fs', async (importOriginal) => {
     const actual = await importOriginal<typeof import('node:fs')>();
@@ -145,6 +148,8 @@ async function press(): Promise<void> {
 }
 
 const STOPPED = { message: 'Interrupted: the run was asked to stop' };
+/** A product whose command line names no run id: the driver learns its run's id from the run's live file. */
+const UNNAMED: Partial<CliRunDriverConfig> = { cliRunArgs: run => ['run', run.file, '--out-dir', run.outDir] };
 
 beforeEach(() => {
     resetRegisteredCommands();
@@ -376,7 +381,7 @@ describe('the live files of a run that ended without taking them away', () => {
 
     it('are none of a run whose id the driver never learned, a stale file of an earlier run of the same file included', async () => {
         says.runId = false;
-        makeDriver();
+        makeDriver(UNNAMED);
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-history-'));
         tempDirs.push(dir);
         const file = path.join(dir, 'top.py');
@@ -395,9 +400,9 @@ describe('the live files of a run that ended without taking them away', () => {
     });
 });
 
-describe('the run of the driver, told from another run of the same file', () => {
+describe('the run of the driver, for a product that names no id, told from another run of the same file', () => {
     it('is the run whose live file the driver read first, its id kept when a later run of the file writes there (a terminal\'s, another window\'s)', async () => {
-        makeDriver({ runStop: TWICE });
+        makeDriver({ runStop: TWICE, ...UNNAMED });
         const a = await startRun();
         await learned();
         // B, a run of the same file started 2 s after A, in the same folder: its live files replace A's.
@@ -430,7 +435,7 @@ describe('the run of the driver, told from another run of the same file', () => 
 
     it('is not a run that started before the driver started this one: a stale live file of a killed run names no id of it', async () => {
         says.runId = false;
-        makeDriver({ runStop: TWICE });
+        makeDriver({ runStop: TWICE, ...UNNAMED });
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-history-'));
         tempDirs.push(dir);
         const file = path.join(dir, 'top.py');
@@ -452,7 +457,7 @@ describe('the run of the driver, told from another run of the same file', () => 
 
     it('is recorded by its id once it is learned after the first press, at a later press or at the run\'s end', async () => {
         says.runId = false;
-        makeDriver({ runStop: TWICE });
+        makeDriver({ runStop: TWICE, ...UNNAMED });
         const pressedAgain = await startRun();
         await press();
         writeLive(pressedAgain.run);
@@ -493,7 +498,7 @@ describe('the file of a run, as the driver and the history tell it', () => {
 
     it('is the same through a symlinked folder: the run\'s id recorded, its live file taken away after a kill, the run Stopped', async () => {
         says.runId = false;
-        makeDriver({ runStop: TWICE });
+        makeDriver({ runStop: TWICE, ...UNNAMED });
         const { running, run, linked } = await runThroughALink();
         await press();
         await vi.waitFor(() => expect(records(run)).toHaveLength(1));
@@ -509,12 +514,20 @@ describe('the file of a run, as the driver and the history tell it', () => {
 
     it('is the same through a symlinked folder for a run the tool recorded with its real path', async () => {
         says.runId = false;
-        makeDriver({ runStop: TWICE });
+        makeDriver({ runStop: TWICE, ...UNNAMED });
         const { running, run, linked, real } = await runThroughALink();
         await press();
         await endRun({ running, run: { ...run, file: real } }, STOPPED, null, 'SIGINT');
 
         expect(await history({ ...run, file: linked })).toEqual(['Stopped · run-1']);
+    });
+    it('is the same through a symlinked folder for the run whose folder a failure names, where the product names no id', async () => {
+        says.runId = false;
+        const driver = makeDriver(UNNAMED);
+        const { running, run, linked, real } = await runThroughALink();
+        await endRun({ running, run: { ...run, file: real } }, { message: 'ValueError: its own' }, 1, null);
+
+        expect((driver as any).failedRuns.get(linked)?.runDir).toBe(path.join(run.outDir, 'run-1'));
     });
 });
 
@@ -603,6 +616,134 @@ describe('a run listed by its record alone', () => {
         for (const workflow of ['top', 'other']) {
             expect((await storage.discoverWorkflowRunHistory(run.run.file, workflow)).map((entry: { runId: string }) => entry.runId)).toEqual([]);
         }
+    });
+});
+
+describe('the run the driver names, its id given to its command line', () => {
+    it('is its own from the start: a run of the same file started just after it, and seen first, is never taken for it', async () => {
+        says.runId = false;
+        makeDriver({ runStop: TWICE });
+        const a = await startRun();
+        expect(a.run.args.slice(a.run.args.indexOf('--run-id'), a.run.args.indexOf('--run-id') + 2)).toEqual(['--run-id', 'run-1']);
+        // B, a terminal's run of the same file in the same folder, started after A and writing its live files before A does.
+        skew += 10;
+        const liveFile = path.join(a.run.outDir, 'run.wf-viewer.live.json');
+        const streamOfB = path.join(a.run.outDir, 'run.wf-stream.live.json');
+        fs.writeFileSync(liveFile, JSON.stringify({ version: 1, running: true, runId: 'B', workflowName: 'top', sourcePath: a.run.file, startedAt: new Date(Date.now()).toISOString() }));
+        fs.writeFileSync(streamOfB, JSON.stringify({ version: 1, runId: 'B', sourcePath: a.run.file, port: 1 }));
+        await learned();
+        await press();
+        await vi.waitFor(() => expect(records(a.run)).toHaveLength(1));
+        expect(records(a.run)[0].runId).toBe('run-1');
+
+        // A writes its live file now, over B's; then it is killed, with no entry of its own.
+        writeLive(a.run);
+        await press();
+        await press();
+        a.run.child.emit('close', null, 'SIGKILL');
+        await a.running;
+        expect([fs.existsSync(liveFile), fs.existsSync(streamOfB)]).toEqual([false, true]);
+
+        // B fails by itself: Failed, and A Stopped.
+        fs.appendFileSync(path.join(a.run.outDir, 'run-log.jsonl'), JSON.stringify({
+            runId: 'B', workflowName: 'top', sourcePath: a.run.file, outDir: path.join(a.run.outDir, 'B'),
+            startedAt: new Date(Date.now() - 1000).toISOString(), finishedAt: new Date(Date.now() + 5000).toISOString(), error: { message: 'ValueError: its own' }
+        }) + '\n');
+        expect(await history(a.run)).toEqual(['Failed · B', 'Stopped · run-1']);
+    });
+
+    it('is the run whose folder its failure names, not a run of the same file that ended after it', async () => {
+        const driver = makeDriver();
+        const a = await startRun();
+        skew += 10;
+        fs.appendFileSync(path.join(a.run.outDir, 'run-log.jsonl'), JSON.stringify({
+            runId: 'B', workflowName: 'top', sourcePath: a.run.file, outDir: path.join(a.run.outDir, 'B'),
+            startedAt: new Date(Date.now()).toISOString(), finishedAt: new Date(Date.now() + 5000).toISOString(), error: null
+        }) + '\n');
+        await endRun(a, { message: 'ValueError: its own' }, 1, null);
+
+        expect((driver as any).failedRuns.get(a.run.file)?.runDir).toBe(path.join(a.run.outDir, 'run-1'));
+    });
+});
+
+describe('a run in the folder a product names (runOutputBase)', () => {
+    /** `<root>/src/top.py`, whose runs go to `<root>/wf-out` by the product's base. */
+    function baseProject(): { root: string; file: string } {
+        const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'stop-history-base-')));
+        tempDirs.push(root);
+        fs.mkdirSync(path.join(root, 'src'));
+        const file = path.join(root, 'src', 'top.py');
+        fs.writeFileSync(file, '# top\n');
+        return { root, file };
+    }
+
+    async function startRunOf(file: string): Promise<{ running: Thenable<unknown>; run: (typeof started)[number] }> {
+        const before = started.length;
+        const running = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+        await vi.waitFor(() => expect(started.length).toBe(before + 1));
+        return { running, run: started[before] };
+    }
+
+    /** The history as the server of a product that names `root` reads it, from both folders. */
+    async function historyUnder(root: string, file: string): Promise<string[]> {
+        const storage: any = new (WorkflowSourceModelStorage as any)();
+        storage.storageOptions = { settingsNamespace: 'historyTest', operationPrefix: 'history', runOutputBase: () => root };
+        const runs = await storage.discoverWorkflowRunHistory(file, 'top');
+        return runs.map((entry: { label: string }) => entry.label.split(' · ').slice(0, 2).join(' · '));
+    }
+
+    it('records a press and takes the live files away in the folder the run writes to, nothing in the file\'s own', async () => {
+        const { root, file } = baseProject();
+        makeDriver({ runStop: { signals: ['SIGINT'] }, runOutputBase: () => root });
+        const { running, run } = await startRunOf(file);
+        expect(run.outDir).toBe(path.join(root, 'wf-out'));
+        await press();
+        await vi.waitFor(() => expect(records(run)).toHaveLength(1));
+        expect(records(run)[0].runId).toBe('run-1');
+        await press();
+        run.child.emit('close', null, 'SIGKILL');
+        await running;
+
+        expect(fs.existsSync(path.join(run.outDir, 'run.wf-viewer.live.json'))).toBe(false);
+        expect(fs.existsSync(path.join(root, 'src', 'wf-out'))).toBe(false);
+        expect(await historyUnder(root, file)).toEqual(['Stopped · run-1']);
+    });
+
+    it('records the window\'s close in the folder the run writes to', async () => {
+        const { root, file } = baseProject();
+        const driver = makeDriver({ runStop: TWICE, runOutputBase: () => root });
+        const run = await startRunOf(file);
+        driver.dispose();
+
+        expect(run.run.outDir).toBe(path.join(root, 'wf-out'));
+        expect(records(run.run).map(record => record.runId)).toEqual(['run-1']);
+        expect(fs.existsSync(path.join(root, 'src', 'wf-out'))).toBe(false);
+        await endRun(run, STOPPED, null, 'SIGINT');
+        expect(await historyUnder(root, file)).toEqual(['Stopped · run-1']);
+    });
+
+    it('reads each run by the records of its own folder when the runs of both folders are listed', async () => {
+        const { root, file } = baseProject();
+        const former = path.join(root, 'src', 'wf-out');
+        const current = path.join(root, 'wf-out');
+        fs.mkdirSync(former);
+        fs.mkdirSync(current);
+        const at = (seconds: number) => Date.parse('2026-12-01T10:00:00Z') + seconds * 1000;
+        const entry = (runId: string, from: number, to: number, error: { message: string } | null) => JSON.stringify({
+            runId, workflowName: 'top', sourcePath: file, outDir: runId,
+            startedAt: new Date(at(from)).toISOString(), finishedAt: new Date(at(to)).toISOString(), error
+        }) + '\n';
+        const record = (runId: string, from: number, to: number) => JSON.stringify({
+            sourcePath: file, startedAtMs: at(from), stoppedAtMs: at(to), runId, workflowName: 'top', stopped: true
+        }) + '\n';
+        // Before the product named its base: a run stopped by the platform, and one killed that left no entry.
+        fs.writeFileSync(path.join(former, 'run-log.jsonl'), entry('old-stopped', 0, 1, STOPPED));
+        fs.writeFileSync(path.join(former, 'dialogram-run-stops.jsonl'), record('old-stopped', 0, 1) + record('old-killed', 3, 5));
+        // After: a run that failed by itself, and one stopped by the platform.
+        fs.writeFileSync(path.join(current, 'run-log.jsonl'), entry('new-failed', 8, 10, { message: 'ValueError: its own' }) + entry('new-stopped', 11, 12, STOPPED));
+        fs.writeFileSync(path.join(current, 'dialogram-run-stops.jsonl'), record('new-stopped', 11, 12));
+
+        expect(await historyUnder(root, file)).toEqual(['Stopped · new-stopped', 'Failed · new-failed', 'Stopped · old-killed', 'Stopped · old-stopped']);
     });
 });
 

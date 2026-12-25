@@ -157,13 +157,26 @@ const input: SidecarProfileInput = {
   asynchronous calls; the window's close by its synchronous ones, since it has no later moment. A record goes on a line of its
   own, after a line end where the last one was cut short. The record names the run by its file and the time the driver started
   it, by its workflow (the one the driver ran, or the one the run's live file names), and by its id. The tool reads none of it.
-- The run's id is learned once: from the live file (`run.wf-viewer.live.json`) of a run of the same file (the same file where
-  the file system says so: through a symlinked folder, and without case on Windows and macOS) that says it started at or after the
-  driver started this run. A file left by an earlier run, which started before, is not taken, and an id once learned is kept
-  whatever run of the file writes there next (one from a terminal, or from another window). The driver looks for it as the run
-  starts and every 250 ms after until it has it, and again at each press and at the run's end; a record written before the id was
-  known is followed by one that names it. A record with no id (a run stopped before it said one) is matched to the tool's entry by
-  the entry's start, between the driver's start of the run and the stop; a record with an id, by the id alone.
+- The driver names its run: before the run starts it makes the run's id (`run-id.ts`) and gives it to the run's command line,
+  the runtime's as `--run-id <id>`, a product's as `run.runId` of what `cliRunArgs` receives. A command line that names it, as an
+  argument of its own or after an `=`, makes the run's id known from the start: the records name it, the live files taken away are
+  those that name it, and the run's folder after its end is that of its entry in the run log, never another run's of the same
+  file. The tool is to write that id as the `runId` of its live files (`run.wf-viewer.live.json` and the others below) and of
+  the run's entry in its run log (`run-log.jsonl`), and to name nothing else by it. The id is the time the run started, in UTC,
+  then 16 hex digits, 64 random bits (`2026-12-25T17-46-43-460Z_9f2c4e1a0b7d3c58`): an id a tool makes for itself in that form
+  has 8, so no id a tool makes is ever the driver's, and two windows that start a run of one file in the same millisecond draw
+  two of 2^64 values. It holds only letters, digits, `-` and `_`, so a tool that names a folder by it keeps it as it is. A
+  resumed run is a new run of the tool, and gets a new id; the tool says which run it resumed (the runtime's `resumedFrom`).
+- A product whose command line does not name the id leaves the driver to learn it once: from the live file
+  (`run.wf-viewer.live.json`) of a run of the same file (the same file where the file system says so: through a symlinked folder,
+  and without case on Windows and macOS) that says it started at or after the driver started this run. A file left by an earlier
+  run, which started before, is not taken, and an id once learned is kept whatever run of the file writes there next. A run of
+  the same file that a terminal or another window starts after the driver's, and that writes its live file first, is taken for
+  the driver's run: such a product names the id to be rid of that. The driver looks for it as the run starts and every 250 ms
+  after until it has it, and again at each press and at the run's end; a record written before the id was known is followed by
+  one that names it. For a run whose id it gave, the driver reads the live file that names that id only for the workflow, where
+  neither the caller nor the plan named one. A record with no id (a run stopped before it said one) is matched to the tool's
+  entry by the entry's start, between the driver's start of the run and the stop; a record with an id, by the id alone.
 - A stop that comes before the run has made its output folder makes the folder for the record, where the run's command line
   names that folder (the runtime's `--out-dir`, or an argument of the product's `cliRunArgs` that is the folder or ends with `=`
   and the folder): the run is to make it, and keeps all its runs there. A run whose command line does not name the folder writes
@@ -180,7 +193,9 @@ const input: SidecarProfileInput = {
   `run.wf-agent-context.live.json`, `run.wf-stream.live.json`, `run.wf-context.live.json`), which a run killed outright, or one
   that died, never takes away: they would go on saying that it runs, as Live in the run history and as a glow on the diagram.
   Only a file that names the run's id is taken. A file that names another run, or none, is left, and so is every file of a run
-  whose id the driver never learned.
+  whose id the driver never learned. The records and the live files are those of the folder the run writes to: with a product's
+  base (`runOutputBase`), the base's folder. The history reads each run by the records of the folder it is listed from, the
+  folder the base moved runs away from included, and lists a run of either folder known by its record alone.
 - Closing the window sends the first signal to a run that no press has stopped, and does not wait for it. So do reloading the
   window, quitting VS Code, restarting the extensions (as disabling or updating an extension asks for), and removing the first
   folder of the workspace, which restarts the extensions too: each ends the extension host, which deactivates the extension. The
