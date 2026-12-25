@@ -40,6 +40,7 @@ import * as path from 'node:path';
 import { RUN_STOP_EVENT_TYPE, type ExecutionOverlaySink, type RunStopEvent } from '@dialogram/shared';
 import { runOutputFolder } from '@dialogram/diagram-server/server/run-output-folder';
 import { resumeStepFor } from './resume-at-step.js';
+import { sameFile } from './same-file.js';
 import { appendTail, failureHeadline, failureWhere, fixTask, type FixTask, type RunFailure } from './run-failure.js';
 import {
     endOfASignalledRun,
@@ -429,25 +430,6 @@ async function readStreamDiscovery(filePath: string): Promise<StreamDiscovery | 
     } catch {
         return undefined; // not written yet, removed at the run's end, or half-written
     }
-}
-
-/** Whether a run's `sourcePath` is this file (a symlinked folder included). */
-async function sameFile(sourcePath: string | undefined, fsPath: string): Promise<boolean> {
-    if (!sourcePath) {
-        return false;
-    }
-    if (path.resolve(sourcePath) === path.resolve(fsPath)) {
-        return true;
-    }
-    const real = async (p: string): Promise<string> => {
-        try {
-            return await fs.realpath(p);
-        } catch {
-            return path.resolve(p);
-        }
-    };
-    const [a, b] = await Promise.all([real(sourcePath), real(fsPath)]);
-    return a === b;
 }
 
 /** A run of a watched diagram's file that the IDE did not start, followed. */
@@ -858,10 +840,17 @@ export class CliRunDriver {
             ]);
             const overlay = JSON.parse(overlayText) as {
                 runId?: string;
+                sourcePath?: unknown;
                 running?: boolean;
                 active?: Array<{ entityInstanceName?: string; entityInstancePath?: string[]; fireCount?: number }> | { entityInstanceName?: string; entityInstancePath?: string[]; fireCount?: number };
                 error?: { entityInstanceName?: string };
             };
+            // A run of another file that writes to the same folder (a
+            // product's base puts a project's runs in one) is not this
+            // diagram's: no signature, so its firings do not reload it.
+            if (typeof overlay?.sourcePath === 'string' && !(await sameFile(overlay.sourcePath, sourceUri.fsPath))) {
+                return undefined;
+            }
             const activeEntries = Array.isArray(overlay?.active)
                 ? overlay.active
                 : (overlay?.active ? [overlay.active] : []);

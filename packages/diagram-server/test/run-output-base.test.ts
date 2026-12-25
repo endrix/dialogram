@@ -10,7 +10,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { WorkflowSourceModelStorage } from '../src/server/source-model-storage';
-import { runOutputFolder } from '../src/server/run-output-folder';
+import { runOutputFolder, runOutputFolders } from '../src/server/run-output-folder';
 
 const tempDirs: string[] = [];
 const originalConfiguration = vscode.workspace.getConfiguration;
@@ -114,10 +114,78 @@ describe('runOutputFolder', () => {
     it('reads wf-out when the setting is not a string', () => {
         expect(runOutputFolder(file, undefined)).toBe(path.join(path.sep, 'p', 'src', 'wf-out'));
     });
-    it("keeps the file's folder when the product's answer is relative or it fails", () => {
+    it("keeps the file's folder when the product's answer is relative or it fails, and says so once a base", () => {
         const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-        expect(runOutputFolder(file, 'wf-out', () => 'p')).toBe(path.join(path.sep, 'p', 'src', 'wf-out'));
-        expect(runOutputFolder(file, 'wf-out', () => { throw new Error('no project'); })).toBe(path.join(path.sep, 'p', 'src', 'wf-out'));
-        expect(warn).toHaveBeenCalledTimes(1);
+        const relative = (): string => 'p';
+        const failing = (): string => { throw new Error('no project'); };
+        for (let tick = 0; tick < 3; tick++) {
+            expect(runOutputFolder(file, 'wf-out', relative)).toBe(path.join(path.sep, 'p', 'src', 'wf-out'));
+            expect(runOutputFolder(file, 'wf-out', failing)).toBe(path.join(path.sep, 'p', 'src', 'wf-out'));
+        }
+        expect(warn).toHaveBeenCalledTimes(2);
+        expect(String(warn.mock.calls[0])).toContain('"p" is not an absolute path');
+        expect(String(warn.mock.calls[1])).toContain('no project');
+    });
+    it('names the folder a base moved the runs away from, and none where it moved nothing', () => {
+        const base = (): string => path.join(path.sep, 'p');
+        expect(runOutputFolders(file, 'wf-out', base)).toEqual({ current: path.join(path.sep, 'p', 'wf-out'), former: path.join(path.sep, 'p', 'src', 'wf-out') });
+        expect(runOutputFolders(file, 'wf-out')).toEqual({ current: path.join(path.sep, 'p', 'src', 'wf-out') });
+        expect(runOutputFolders(file, 'wf-out', () => path.join(path.sep, 'p', 'src'))).toEqual({ current: path.join(path.sep, 'p', 'src', 'wf-out') });
+        expect(runOutputFolders(file, path.join(path.sep, 'runs'), base)).toEqual({ current: path.join(path.sep, 'runs') });
+    });
+});
+
+/** One run of `file` in the run-output folder `outDir`: its overlay, queue trace and log line. */
+async function writeRun(outDir: string, file: string, runId: string, finishedAt: string): Promise<void> {
+    const runDir = path.join(outDir, runId);
+    await writeJson(path.join(runDir, 'run.wf-viewer.json'), {
+        version: 1, runId, outDir: runDir, workflowName: 'wf', sourcePath: file, running: false, edges: {}
+    });
+    await fs.appendFile(path.join(outDir, 'run-log.jsonl'), JSON.stringify({
+        runId, workflowName: 'wf', sourcePath: file, outDir: runDir, startedAt: finishedAt, finishedAt
+    }) + '\n', 'utf-8');
+}
+
+describe('the runs written before a product named a base', () => {
+    it('stay listed, after the new ones', async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        const { root, file } = await project('src/wf-out');
+        await writeRun(path.join(root, 'wf-out'), file, 'r2', '2026-07-21T00:00:01Z');
+        const history = await storageWith({ runOutputBase: () => root }).discoverWorkflowRunHistory(file, 'wf', ['wf'], [file]);
+        expect(history.map((run: { runId: string }) => run.runId)).toEqual(['r2', 'r1']);
+    });
+
+    it('are listed alone while no run has gone to the new folder, and the latest is shown', async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        const { root, file } = await project('src/wf-out');
+        const storage = storageWith({ runOutputBase: () => root });
+        expect((await storage.discoverWorkflowRunHistory(file, 'wf', ['wf'], [file])).map((run: { runId: string }) => run.runId)).toEqual(['r1']);
+        expect((await storage.tryLoadLatestViewerOverlay(file, 'wf', [file], ['wf']))?.runId).toBe('r1');
+    });
+
+    it('are shown, and resumed, from where they are when chosen from the history', async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        const { root, file } = await project('src/wf-out');
+        await writeRun(path.join(root, 'wf-out'), file, 'r2', '2026-07-21T00:00:01Z');
+        const overlay = await storageWith({ runOutputBase: () => root }).tryLoadLatestViewerOverlay(file, 'wf', [file], ['wf'], 'r1');
+        expect(overlay?.runId).toBe('r1');
+        // The folder the stepper resumes from (`queueTrace.runDir` is the overlay's).
+        expect(overlay?.outDir).toBe(path.join(root, 'src', 'wf-out', 'r1'));
+    });
+
+    it("give their agents' context", async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        const { root, file } = await project('src/wf-out');
+        const context = await storageWith({ runOutputBase: () => root }).tryLoadAgentContext(file, 'wf', ['wf'], [file]);
+        expect(context?.agents.map((agent: { instanceName: string }) => agent.instanceName)).toEqual(['writer']);
+    });
+
+    it('are not looked for in a folder that holds no run log, nor where the base moved nothing', async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        const { root, file } = await project();
+        await fs.mkdir(path.join(root, 'src', 'wf-out'), { recursive: true });
+        expect(await storageWith({ runOutputBase: () => root }).resolveRunOutputDirs(file, [file], vscode)).toEqual([path.join(root, 'wf-out')]);
+        expect(await storageWith({ runOutputBase: () => path.dirname(file) }).resolveRunOutputDirs(file, [file], vscode)).toEqual([path.join(root, 'src', 'wf-out')]);
+        expect(await storageWith().resolveRunOutputDirs(file, [file], vscode)).toEqual([path.join(root, 'src', 'wf-out')]);
     });
 });

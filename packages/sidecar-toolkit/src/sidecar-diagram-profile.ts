@@ -463,8 +463,17 @@ export interface SidecarProfileInput {
      * by its absolute path: an absolute path, found synchronously. The run's
      * `--out-dir`, its live records, the folder a failed run is resumed from,
      * and the viewer overlay, agent context and run history the diagram reads
-     * all follow it. Absent, or answering a path that is not absolute, the
-     * file's own folder (diagram-server `run-output-folder.ts`).
+     * all follow it; runs written in the file's own folder before are still
+     * read, after the new ones. Absent, or answering a path that is not
+     * absolute, the file's own folder (diagram-server `run-output-folder.ts`).
+     * Called on every poll of an open diagram (about once a second) and for
+     * each file of every model load: it must be cheap and pure, the same
+     * folder for the same file until what it depends on changes. The file is
+     * the editor's path (`Uri.fsPath`: on Windows with a lowercase drive
+     * letter), and on the server also the paths the graph names (the CLI's
+     * spelling). On a Dialogram platform older than this option the server
+     * ignores it and the diagram shows none of the runs the driver writes
+     * under the base (extension-core `DiagramStorageOptions.runOutputBase`).
      */
     runOutputBase?: (file: string) => string;
     liveExecutionGlowSettingKey?: string;

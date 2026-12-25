@@ -205,4 +205,51 @@ describe('the run folder a product names (runOutputBase)', () => {
         expect(resumed[resumed.indexOf('--resume-from') + 1]).toBe(path.join(root, 'wf-out', 'r1'));
         await vi.waitFor(() => expect(asked).toContain('Workflow run finished.'), { timeout: 4000 });
     });
+
+    it("gives no live signature to a run of another file that writes to the same folder", async () => {
+        const { root, file } = project();
+        const other = path.join(root, 'src', 'other.py');
+        fs.writeFileSync(other, '# other\n', 'utf8');
+        const driver = driverWith(() => root);
+        fs.mkdirSync(path.join(root, 'wf-out'));
+        fs.writeFileSync(path.join(root, 'wf-out', 'run.wf-viewer.live.json'), JSON.stringify({ runId: 'r9', running: true, sourcePath: other }));
+        const signatures = new Map<string, string | undefined>();
+        driver.onLiveOverlaySignature((uri, signature) => signatures.set(uri, signature));
+        const watches = [driver.watchLiveOverlay(vscode.Uri.file(file)), driver.watchLiveOverlay(vscode.Uri.file(other))];
+        await (driver as any).pollWatchedLiveOverlays();
+        watches.forEach(watch => watch.dispose());
+        expect(signatures.get(vscode.Uri.file(file).toString())).toBeUndefined();
+        expect(signatures.get(vscode.Uri.file(other).toString())).toMatch(/^r9\|1\|/);
+    });
+
+    it('gives the signature to the same file named through a link to its folder', async () => {
+        const { root, file } = project();
+        const linked = path.join(root, 'linked-src');
+        fs.symlinkSync(path.join(root, 'src'), linked);
+        const driver = driverWith(() => root);
+        fs.mkdirSync(path.join(root, 'wf-out'));
+        fs.writeFileSync(path.join(root, 'wf-out', 'run.wf-viewer.live.json'), JSON.stringify({ runId: 'r9', running: true, sourcePath: path.join(linked, 'flow.py') }));
+        const signatures: Array<string | undefined> = [];
+        driver.onLiveOverlaySignature((_uri, signature) => signatures.push(signature));
+        const watch = driver.watchLiveOverlay(vscode.Uri.file(file));
+        await (driver as any).pollWatchedLiveOverlays();
+        watch.dispose();
+        expect(signatures.at(-1)).toMatch(/^r9\|1\|/);
+    });
+
+    it("resumes a run written before the product named a base where it is, and writes the new run to the base's folder", async () => {
+        const { root, file } = project();
+        const former = path.join(root, 'src', 'wf-out', 'r0');
+        fs.mkdirSync(former, { recursive: true });
+        fs.writeFileSync(path.join(former, 'run.wf-queues.json'), JSON.stringify({
+            version: 1,
+            steps: [1, 2, 3].map(step => ({ step, actorInstanceName: 'a', journalSeq: step }))
+        }));
+        driverWith(() => root);
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', resumeFrom: former, resumeAtLastStep: true });
+        const resumed = spawns[0];
+        expect(resumed[resumed.indexOf('--resume-from') + 1]).toBe(former);
+        expect(outDirOf(resumed)).toBe(path.join(root, 'wf-out'));
+        expect(fs.readdirSync(path.join(root, 'src', 'wf-out'))).toEqual(['r0']);
+    });
 });

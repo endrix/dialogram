@@ -78,7 +78,7 @@ import {
 } from './graph-load-request-options';
 import { DIAGRAM_MODEL_SOURCE } from './model-source-token';
 import { asksForKeptView, buildFailed, firstBuildError, staleDocument } from './stale-graph';
-import { DEFAULT_RUN_OUTPUT_DIR_SETTING_KEY, runOutputFolder } from './run-output-folder';
+import { DEFAULT_RUN_OUTPUT_DIR_SETTING_KEY, runOutputFolders } from './run-output-folder';
 
 /** A document that built, and when it was drawn (`keptGraphFor`). */
 type SourceModelStorageBuilt = { doc: any; sourceUri: string; filePath: string; opts: Record<string, unknown>; drawnAt: number };
@@ -2850,18 +2850,30 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
     }
 
     private async resolveRunOutputDir(workflowFilePath: string, vscode: typeof import('vscode')): Promise<string | undefined> {
-        const config = vscode.workspace.getConfiguration(this.storageOptions?.settingsNamespace ?? '', vscode.Uri.file(workflowFilePath));
-        // The run driver's rule (`run-output-folder.ts`): the folder a run of this file was written to.
-        const key = this.storageOptions?.runOutputDirSettingKey || DEFAULT_RUN_OUTPUT_DIR_SETTING_KEY;
-        return runOutputFolder(workflowFilePath, config.get(key), this.storageOptions?.runOutputBase);
+        return this.resolveRunOutputFolders(workflowFilePath, vscode).current;
     }
 
+    /** The folder a run of this file goes to, and the one it went to before the product named a base (`run-output-folder.ts`). */
+    private resolveRunOutputFolders(workflowFilePath: string, vscode: typeof import('vscode')): { current: string; former?: string } {
+        const config = vscode.workspace.getConfiguration(this.storageOptions?.settingsNamespace ?? '', vscode.Uri.file(workflowFilePath));
+        // The run driver's rule: the folder a run of this file was written to.
+        const key = this.storageOptions?.runOutputDirSettingKey || DEFAULT_RUN_OUTPUT_DIR_SETTING_KEY;
+        return runOutputFolders(workflowFilePath, config.get(key), this.storageOptions?.runOutputBase);
+    }
+
+    /**
+     * The folders the runs of the file and of the hints are read from: the
+     * folder each goes to, then each folder a product's base moved them away
+     * from, where that one holds runs (a `run-log.jsonl`), so that the runs
+     * written before stay listed, after the new ones. Nothing is moved.
+     */
     private async resolveRunOutputDirs(
         workflowFilePath: string,
         sourcePathHints: string[],
         vscode: typeof import('vscode')
     ): Promise<string[]> {
         const path = await import('path');
+        const fs = await import('fs/promises');
         const candidateFiles = new Set<string>([path.resolve(workflowFilePath)]);
         for (const hint of sourcePathHints) {
             if (typeof hint === 'string' && hint.trim() !== '') {
@@ -2870,10 +2882,24 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         }
 
         const outDirs = new Set<string>();
+        const formerDirs = new Set<string>();
         for (const candidateFile of candidateFiles) {
-            const outDir = await this.resolveRunOutputDir(candidateFile, vscode);
-            if (typeof outDir === 'string' && outDir.trim() !== '') {
-                outDirs.add(outDir);
+            const { current, former } = this.resolveRunOutputFolders(candidateFile, vscode);
+            outDirs.add(current);
+            if (former !== undefined) {
+                formerDirs.add(former);
+            }
+        }
+        for (const former of formerDirs) {
+            if (outDirs.has(former)) {
+                continue;
+            }
+            try {
+                if ((await fs.stat(path.join(former, 'run-log.jsonl'))).isFile()) {
+                    outDirs.add(former);
+                }
+            } catch {
+                // No runs there.
             }
         }
 
