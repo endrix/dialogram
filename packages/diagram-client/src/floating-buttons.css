@@ -15,9 +15,22 @@
   align-items: flex-end;
   gap: 8px;
   pointer-events: none; /* let children own pointer events; gaps stay click-through */
+  /* Never out of the view: in a canvas shorter than its buttons it is as
+     high as the room between its bottom and the palette's button (top 35px,
+     23px high, and the stack's gap), one button at the least, and scrolls
+     inside, as an outline does in a short view. The lowest buttons show
+     first (a reversed column scrolls from its start). */
+  box-sizing: border-box;
+  max-height: max(40px, calc(100vh - var(--workflow-wf-nav-height, 0px) - var(--workflow-agents-room, 0px) - 16px - 66px));
+  overflow-y: auto;
+  scrollbar-width: thin;
+  /* Room for a focused button's outline, which the scroller would cut. */
+  padding: 2px;
+  margin: 0 -2px -2px 0;
 }
 .workflow-fab-stack > * {
   pointer-events: auto;
+  flex: none;
 }
 /* The chat button is reparented into the stack; drop its own fixed anchoring so
    it flows as the top item of the flex column. */

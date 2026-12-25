@@ -92,7 +92,10 @@ crumbs, the status line, the chat) stands on the sum of the two. The strip
 takes three tenths of the webview at most, and 260 pixels at most; under 400
 pixels of webview it is a single line, the agents' names. It gives the room
 back when the run ends, while the chat shows the run, and when Hide hides it
-until the next run. A page never sets `--workflow-agents-room` itself.
+until the next run. A page never sets `--workflow-agents-room` itself. The
+button stack, in a canvas shorter than its buttons, is as high as the room
+between its bottom and the palette's button (one button at the least) and
+scrolls inside.
 
 **Parser-blocking script timing.** Load the client bundle with a **classic**
 `<script nonce="…" src="…">` tag — parser-blocking on purpose. It runs (and
