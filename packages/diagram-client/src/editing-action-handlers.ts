@@ -671,6 +671,12 @@ export function liveAgentSession(raw: unknown): LiveAgentSession | undefined {
 export class RunAgentStreamActionHandler implements IActionHandler {
     private static readonly agents = new Map<string, LiveAgentState>();
     private static runActive = false;
+    /** How many runs have started (`run.started`), so that a view can tell one run from the next. */
+    private static runStarts = 0;
+
+    static runStartCount(): number {
+        return RunAgentStreamActionHandler.runStarts;
+    }
 
     static getAgents(): LiveAgentState[] {
         return Array.from(RunAgentStreamActionHandler.agents.values())
@@ -793,6 +799,7 @@ export class RunAgentStreamActionHandler implements IActionHandler {
         if (type === 'run.started') {
             store.clear(); // fresh state for a new run
             RunAgentStreamActionHandler.runActive = true;
+            RunAgentStreamActionHandler.runStarts += 1;
             return;
         }
         if (type === 'run.finished' || type === 'run.stream.closing') {

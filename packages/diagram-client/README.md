@@ -79,14 +79,20 @@ measuring layer (`${clientId}_hidden`) and the hover layer (`sprotty-popup`) are
 made when the page has none.
 
 **The bottom of the canvas.** A strip docked under the canvas takes its room
-from it, never from the drawing: the canvas element (`.sprotty-container`) is
-shorter by the strip's height, and `--workflow-wf-nav-height` is that height,
-which every panel at the bottom of the canvas stands on (the button stack, the
-outlines, the tables, the crumbs, the status line). The Running agents strip
-does so while a run has agents (`body.workflow-agents-docked`, its height in
-`--workflow-agents-room`), and gives the room back when the run ends or the chat
-shows the run; a page with a strip of its own sets the two the same way, and
-dispatches a `resize` so that the canvas is measured again.
+from it, never from the drawing. A page that docks a pane of its own sets
+`--workflow-wf-nav-height` to the pane's height and makes the canvas element
+(`.sprotty-container`) shorter by it, then dispatches a `resize` so that the
+canvas is measured again. The Running agents strip, while a run has agents,
+stands on that pane (`bottom: var(--workflow-wf-nav-height)`), sets its own
+height in `--workflow-agents-room` with the body class
+`workflow-agents-docked`, and bounds the canvas by both heights
+(`max-height`), so the page's own height for the canvas stays. Every panel at
+the bottom of the canvas (the button stack, the outlines, the tables, the
+crumbs, the status line, the chat) stands on the sum of the two. The strip
+takes three tenths of the webview at most, and 260 pixels at most; under 400
+pixels of webview it is a single line, the agents' names. It gives the room
+back when the run ends, while the chat shows the run, and when Hide hides it
+until the next run. A page never sets `--workflow-agents-room` itself.
 
 **Parser-blocking script timing.** Load the client bundle with a **classic**
 `<script nonce="…" src="…">` tag — parser-blocking on purpose. It runs (and

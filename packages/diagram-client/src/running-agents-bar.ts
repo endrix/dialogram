@@ -16,12 +16,17 @@
  * bottom of the canvas stands on it, as on the former bottom bar
  * (`--workflow-wf-nav-height`). It goes, and gives the room back, when the
  * run ends (its agents are in the chat) and while the chat shows the run.
+ * It stands on what a page has already docked at the bottom
+ * (`--workflow-wf-nav-height`), and the canvas loses both heights; the
+ * bottom panels stand on both (`--workflow-bottom-room`). Under 400 pixels of
+ * webview it is a single line, the agents' names.
  */
 import { IDiagramStartup } from '@eclipse-glsp/client';
 import { injectable } from 'inversify';
 import { html, render, nothing, type TemplateResult } from 'lit';
 import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { formatAgentOutputs } from './agent-outputs';
+import { focusInSight } from './in-sight';
 import { renderMarkdownSafe } from './markdown';
 import { RunAgentStreamActionHandler, type LiveAgentState } from './editing-action-handlers';
 
@@ -30,9 +35,53 @@ export const AGENTS_DOCKED_CLASS = 'workflow-agents-docked';
 /** The strip's height, set on the body while it is docked. */
 export const AGENTS_ROOM_VAR = '--workflow-agents-room';
 
-/** The strip's height in a webview `viewportHeight` pixels high: three tenths of it, from 140 to 260 pixels. */
+/** Under this webview height the strip is a single line: the header, with each agent's name; the agents are read in the chat. */
+export const AGENTS_LINE_BELOW_PX = 400;
+/** The single line's height. */
+export const AGENTS_LINE_PX = 30;
+/** The most of the webview's height the strip takes. */
+export const AGENTS_ROOM_SHARE = 0.3;
+/** The most the strip takes, however high the webview. */
+export const AGENTS_ROOM_MAX_PX = 260;
+
+/**
+ * The strip's height in a webview `viewportHeight` pixels high: three tenths
+ * of it, 260 pixels at most; under 400 pixels a single line of 30. It never
+ * takes more than three tenths of the webview above 100 pixels.
+ */
 export function agentsRoomHeight(viewportHeight: number): number {
-    return Math.max(140, Math.min(260, Math.round(viewportHeight * 0.3)));
+    return agentsStripIsLine(viewportHeight)
+        ? AGENTS_LINE_PX
+        : Math.min(AGENTS_ROOM_MAX_PX, Math.round(viewportHeight * AGENTS_ROOM_SHARE));
+}
+
+/** Whether the strip of a webview `viewportHeight` pixels high is a single line. */
+export function agentsStripIsLine(viewportHeight: number): boolean {
+    return viewportHeight < AGENTS_LINE_BELOW_PX;
+}
+
+/** What the strip says to a screen reader: how many agents, and how each stands (`aria-live`). */
+export function agentsSummary(agents: ReadonlyArray<Pick<LiveAgentState, 'instance' | 'status'>>): string {
+    const each = agents.map(a => `${a.instance} ${a.status === 'running' ? 'streaming' : 'done'}`);
+    return `${agents.length} running agent${agents.length === 1 ? '' : 's'}: ${each.join(', ')}`;
+}
+
+function openInChat(instance: string): void {
+    window.dispatchEvent(new CustomEvent('dialogram.chat.showAgent', { detail: { instance } }));
+}
+
+/** Arrow keys move between the agents of the strip, whose row scrolls to the one reached (`focusInSight`: the page itself stays). */
+function moveAmongAgents(event: KeyboardEvent): void {
+    if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') {
+        return;
+    }
+    const target = event.currentTarget as HTMLElement;
+    const all = Array.from(target.closest('.wf-running-agents-bar')?.querySelectorAll<HTMLElement>('.wf-rab-open') ?? []);
+    const next = all[all.indexOf(target) + (event.key === 'ArrowRight' ? 1 : -1)];
+    if (next) {
+        event.preventDefault();
+        focusInSight(next);
+    }
 }
 
 /** Whether `text` is an outputs object with no port in it: `{"outputs": {}}`. */
@@ -52,6 +101,8 @@ export class RunningAgentsBar implements IDiagramStartup {
     private scheduled = false;
     /** The chat panel shows a running agent: one place for the run, not two. */
     private behindChat = false;
+    /** The run whose strip was hidden (its `runStartCount`): hidden until the next run starts. */
+    private hiddenRun: number | undefined;
 
     postModelInitialization(): void {
         this.ensureHost();
@@ -60,7 +111,13 @@ export class RunningAgentsBar implements IDiagramStartup {
             this.behindChat = Boolean((e as CustomEvent<{ visible?: boolean }>).detail?.visible);
             this.scheduleRender();
         });
-        window.addEventListener('resize', () => this.dock(this.docked));
+        // The room, and whether the strip is a single line, follow the webview's height.
+        window.addEventListener('resize', () => {
+            if (this.docked && (agentsStripIsLine(window.innerHeight) !== this.host?.classList.contains('line'))) {
+                this.scheduleRender();
+            }
+            this.dock(this.docked);
+        });
         this.scheduleRender();
         // eslint-disable-next-line no-console
         console.log('[wf-lang overlay] RunningAgentsBar mounted; listening for dialogram.runAgents.updated');
@@ -72,6 +129,8 @@ export class RunningAgentsBar implements IDiagramStartup {
             el = document.createElement('div');
             el.id = 'wf-running-agents-bar';
             el.className = 'wf-running-agents-bar hidden';
+            el.setAttribute('role', 'region');
+            el.setAttribute('aria-label', 'Running agents');
             document.body.appendChild(el);
         }
         this.host = el;
@@ -95,7 +154,8 @@ export class RunningAgentsBar implements IDiagramStartup {
         const agents = RunAgentStreamActionHandler.getAgents();
         const active = RunAgentStreamActionHandler.isRunActive();
         // A run's agents, while it runs: once it ends they are read in the chat.
-        const visible = !this.behindChat && active && agents.length > 0;
+        const visible = !this.behindChat && active && agents.length > 0
+            && this.hiddenRun !== RunAgentStreamActionHandler.runStartCount();
         // eslint-disable-next-line no-console
         console.log(`[wf-lang overlay] RunningAgentsBar render: agents=${agents.length} active=${active} visible=${visible}`);
         this.host.classList.toggle('hidden', !visible);
@@ -110,7 +170,9 @@ export class RunningAgentsBar implements IDiagramStartup {
                 this.outputsHtml.delete(instance);
             }
         }
-        render(this.template(agents, active), this.host);
+        const line = agentsStripIsLine(window.innerHeight);
+        this.host.classList.toggle('line', line);
+        render(this.template(agents, active, line), this.host);
         // Keep each streaming card pinned to the latest text.
         for (const box of Array.from(this.host.querySelectorAll<HTMLElement>('.wf-rab-text.stream'))) {
             box.scrollTop = box.scrollHeight;
@@ -142,43 +204,64 @@ export class RunningAgentsBar implements IDiagramStartup {
         window.dispatchEvent(new Event('resize'));
     }
 
-    private template(agents: LiveAgentState[], active: boolean): TemplateResult {
+    /**
+     * Hide the strip and give its room back, until the next run starts.
+     * Nothing of the run changes: its agents, their questions and whether it
+     * runs are the chat's to read as before.
+     */
+    private hide(): void {
+        this.hiddenRun = RunAgentStreamActionHandler.runStartCount();
+        this.scheduleRender();
+    }
+
+    private template(agents: LiveAgentState[], active: boolean, line: boolean): TemplateResult {
         return html`
             <div class="wf-rab-head">
-                <span class="codicon codicon-broadcast"></span>
+                <span class="codicon codicon-broadcast" aria-hidden="true"></span>
                 <span class="wf-rab-title">Running agents</span>
-                <span class="wf-rab-count">${agents.length || ''}</span>
-                ${active ? html`<span class="wf-rab-live">live</span>` : nothing}
+                <span class="wf-rab-count" aria-hidden="true">${agents.length || ''}</span>
+                ${active ? html`<span class="wf-rab-live" aria-hidden="true">live</span>` : nothing}
+                ${line
+                    ? html`<span class="wf-rab-names" role="list" aria-label="Agents">
+                          ${agents.map(a => html`<span role="listitem"><button
+                              class="wf-rab-open wf-rab-name-btn ${a.status}"
+                              title="Open ${a.instance} in the chat"
+                              @click=${() => openInChat(a.instance)}
+                              @keydown=${moveAmongAgents}
+                          >${a.instance}</button></span>`)}
+                      </span>`
+                    : nothing}
                 <button
                     class="wf-rab-close"
-                    title="Hide (read-only view; clears when a new run starts)"
-                    aria-label="Hide running agents"
-                    @click=${() => RunAgentStreamActionHandler.reset()}
+                    title="Hide until the next run (the agents stay in the chat)"
+                    aria-label="Hide running agents until the next run"
+                    @click=${() => this.hide()}
                 >
-                    <span class="codicon codicon-close"></span>
+                    <span class="codicon codicon-close" aria-hidden="true"></span>
                 </button>
             </div>
-            <div class="wf-rab-body">
-                ${agents.length === 0
-                    ? html`<div class="wf-rab-empty">Waiting for agents…</div>`
-                    : agents.map(a => this.card(a))}
-            </div>
+            <span class="wf-rab-sr" role="status" aria-live="polite">${agentsSummary(agents)}</span>
+            ${line
+                ? nothing
+                : html`<div class="wf-rab-body" role="list" aria-label="Agents">${agents.map(a => this.card(a))}</div>`}
         `;
     }
 
     private card(a: LiveAgentState): TemplateResult {
         return html`
-            <div
-                class="wf-rab-card ${a.status}"
-                title="Open in the chat"
-                @click=${() => window.dispatchEvent(new CustomEvent('dialogram.chat.showAgent', { detail: { instance: a.instance } }))}
-            >
+            <div class="wf-rab-card ${a.status}" role="listitem" @click=${() => openInChat(a.instance)}>
                 <div class="wf-rab-card-head">
-                    <span class="wf-rab-dot ${a.status}"></span>
-                    <span class="wf-rab-name" title=${a.instance}>${a.instance}</span>
+                    <span class="wf-rab-dot ${a.status}" aria-hidden="true"></span>
+                    <button
+                        class="wf-rab-open wf-rab-name"
+                        title="Open ${a.instance} in the chat"
+                        aria-label="${a.instance}, ${a.status === 'running' ? 'streaming' : 'done'}: open in the chat"
+                        @click=${(e: Event) => { e.stopPropagation(); openInChat(a.instance); }}
+                        @keydown=${moveAmongAgents}
+                    >${a.instance}</button>
                     ${a.toolCalls.length
                         ? html`<span class="wf-rab-tools" title=${a.toolCalls.join(', ')}>
-                              <span class="codicon codicon-tools"></span>${a.toolCalls.length}
+                              <span class="codicon codicon-tools" aria-hidden="true"></span>${a.toolCalls.length}
                           </span>`
                         : nothing}
                     <span class="wf-rab-status">${a.status === 'running' ? 'streaming…' : 'done'}</span>

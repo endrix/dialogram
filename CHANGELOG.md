@@ -943,6 +943,16 @@ platform API version.
   to 9.9 MB, and the VSIX from 7.58 MB to 3.00 MB (39.7 MB to 15.5 MB
   unpacked, 18 files to 16).
 
+### Removed
+
+- **`agentsBarPlacement`** (`@dialogram/diagram-client/running-agents-bar`,
+  published from 0.11.0 to 0.14.1), which placed the floating Running agents
+  bar beside the outlines. The bar no longer floats, so there is nothing to
+  place. A product that imports it fails to build where its bundler checks
+  the export (TypeScript and esbuild say the module has no such export), and
+  where nothing checks it the import is `undefined` and its first call throws
+  a `TypeError`; the call has no replacement and is removed with the import.
+
 ### Fixed
 
 - **Closing the window sends a run stopped by stages its first signal.**
@@ -1308,11 +1318,22 @@ platform API version.
   strip docked under the canvas while a run has agents: the canvas is shorter
   by its height (a fit lays the drawing in the room left), and what stands at
   the bottom of the canvas (the button stack, the outlines, the tables, the
-  crumbs, the status line) stands on it. It goes, and gives the room back,
-  when the run ends (the agents are in the chat) and while the chat shows the
-  run, and is not shown for a run with no agent yet. `agentsBarPlacement`
-  (`@dialogram/diagram-client/running-agents-bar`), which placed the floating
-  bar beside the outlines, is removed.
+  crumbs, the status line, the chat) stands on it. It stands on a pane a
+  page has docked at the bottom itself (`--workflow-wf-nav-height`), and the
+  canvas loses both heights. It takes three tenths of the webview at most,
+  and 260 pixels at most; under 400 pixels of webview it is a single line,
+  the header and each agent's name, which opens the agent in the chat. Each
+  card is a column whose text takes the room left and, while it streams,
+  shows its end: the text had a cap of 160 pixels of its own, and in a
+  webview under about 800 pixels its newest lines were below the card's
+  fold. It goes, and gives the room back, when the run ends (the agents are
+  in the chat), while the chat shows the run, and when it is hidden, and is
+  not shown for a run with no agent yet. Hide hides it until the next run
+  and changes nothing else: it cleared the run the chat reads (its agents,
+  their questions, and whether the run runs, which then stayed off for the
+  rest of the run). The strip is a region named "Running agents" with a live
+  summary for a screen reader; each agent's name is a button that opens it
+  in the chat, and the arrow keys move between the agents, scrolling the row.
 - **A diagram opened after a long run is not told the run still runs.** The
   replay window a webview is given when it opens keeps a run's oldest events,
   and a run that streamed more than it holds (256 events) lost its end: the

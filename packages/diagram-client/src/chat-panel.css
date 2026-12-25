@@ -16,7 +16,7 @@
   position: fixed;
   left: 50%;
   right: auto;
-  bottom: calc(var(--workflow-wf-nav-height, 28px) + 16px);
+  bottom: calc(var(--workflow-wf-nav-height, 28px) + var(--workflow-agents-room, 0px) + 16px);
   /* Set by dragging a side (chat-resize.ts keeps its limits in step with these);
      border in, so the width a drag measures is the one it sets. */
   box-sizing: border-box;
@@ -31,7 +31,7 @@
   border-radius: 10px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
   /* Slide fully off the bottom of the viewport (height + bottom offset). */
-  transform: translate(-50%, calc(100% + var(--workflow-wf-nav-height, 28px) + 24px));
+  transform: translate(-50%, calc(100% + var(--workflow-wf-nav-height, 28px) + var(--workflow-agents-room, 0px) + 24px));
   transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1);
   z-index: 1001; /* above the bottom nav bar (1000) */
   font-size: var(--chat-font-size);
@@ -1043,7 +1043,7 @@
 /* ── Toggle button (square, toolbar-style) ── */
 .workflow-chat-toggle-btn {
   position: fixed;
-  bottom: calc(var(--workflow-wf-nav-height, 28px) + 16px);
+  bottom: calc(var(--workflow-wf-nav-height, 28px) + var(--workflow-agents-room, 0px) + 16px);
   right: 14px;
   width: 32px;
   height: 32px;
