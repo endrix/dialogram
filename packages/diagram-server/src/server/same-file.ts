@@ -3,12 +3,14 @@
  * it of a path a run wrote (`sourcePath` in its records, the tool's own
  * spelling) and the path the editor has (`Uri.fsPath`).
  *
- * The two are one file where they are written alike (resolved, and without
- * case where the file system has none by default: Windows, whose editor
- * writes the drive letter in lowercase and whose tool does not, and macOS);
- * else where the file system says they are one (the same device and node,
- * a link to the file or to a folder of it included); else, for a file that is
- * gone, where their real paths are.
+ * The two are one file where they are written alike, or where their real
+ * paths are (a link to the file or to a folder of it resolved; a file that is
+ * gone, or out of reach, by its path as written): each resolved, and without
+ * case where the file system has none by default (Windows, whose editor
+ * writes the drive letter in lowercase and whose tool does not, and macOS).
+ * That is what the rule is for: a folder opened through a link, and case.
+ * The file system's device and node are not asked: two names of one node
+ * (hard links) are two files, each with its own runs, as two copies are.
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -24,54 +26,36 @@ export function comparablePath(p: string, platform: NodeJS.Platform = process.pl
     return pathsIgnoreCase(platform) ? resolved.toLowerCase() : resolved;
 }
 
-/** What tells a file from another: its device and node where it exists, and its real path as compared. */
+/** What tells a file from another: its real path, as compared. */
 export interface FileIdentity {
-    node?: string;
     path: string;
-}
-
-function nodeKey(stats: fs.BigIntStats): string | undefined {
-    // A file system that gives no node numbers says 0 for each.
-    return stats.ino !== 0n ? `${stats.dev}:${stats.ino}` : undefined;
 }
 
 /** The identity of the file at `filePath`. */
 export async function fileIdentity(filePath: string, platform: NodeJS.Platform = process.platform): Promise<FileIdentity> {
     let real = filePath;
-    let node: string | undefined;
     try {
         real = await fs.promises.realpath(filePath);
     } catch {
         // Gone, or out of reach: its path as written.
     }
-    try {
-        node = nodeKey(await fs.promises.stat(filePath, { bigint: true }));
-    } catch {
-        // Gone: told by its path alone.
-    }
-    return { ...(node ? { node } : {}), path: comparablePath(real, platform) };
+    return { path: comparablePath(real, platform) };
 }
 
 /** {@link fileIdentity} by the file system's synchronous calls, for a moment that has no later one. */
 export function fileIdentitySync(filePath: string, platform: NodeJS.Platform = process.platform): FileIdentity {
     let real = filePath;
-    let node: string | undefined;
     try {
         real = fs.realpathSync(filePath);
     } catch {
         // Gone, or out of reach: its path as written.
     }
-    try {
-        node = nodeKey(fs.statSync(filePath, { bigint: true }));
-    } catch {
-        // Gone: told by its path alone.
-    }
-    return { ...(node ? { node } : {}), path: comparablePath(real, platform) };
+    return { path: comparablePath(real, platform) };
 }
 
-/** Whether two identities are one file: by device and node where both have them, by real path otherwise. */
+/** Whether two identities are one file: by their real paths. */
 export function sameIdentity(a: FileIdentity, b: FileIdentity): boolean {
-    return a.node !== undefined && b.node !== undefined ? a.node === b.node : a.path === b.path;
+    return a.path === b.path;
 }
 
 /** Whether `a` and `b` name one file. */

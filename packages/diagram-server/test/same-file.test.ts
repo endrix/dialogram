@@ -1,8 +1,8 @@
 // Whether a path a run wrote names the file a diagram shows: as written,
-// through links, and without case where the file system has none (Windows,
-// whose editor writes the drive letter in lowercase and whose tool does not;
-// macOS). The file system's own word (device and node) where both exist,
-// the real path where a file is gone.
+// through links (by the real path), and without case where the file system
+// has none (Windows, whose editor writes the drive letter in lowercase and
+// whose tool does not; macOS). Two names of one node (hard links) are two
+// files, each with its own history.
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -42,7 +42,7 @@ describe('sameFile', () => {
     });
 });
 
-describe('sameFile by what the file system says', () => {
+describe('sameFile by the real path', () => {
     it('is one file through a link to its folder by either call, and two files are two', async () => {
         const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'same-file-')));
         temps.push(root);
@@ -55,12 +55,13 @@ describe('sameFile by what the file system says', () => {
         expect(sameFileSync(path.join(root, 'link', 'flow.py'), path.join(root, 'src', 'other.py'))).toBe(false);
     });
 
-    it('is one file under two names of one node (a hard link), where the paths differ', async () => {
+    it('is two files under two names of one node (a hard link): two workflow files, two histories', async () => {
         const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'same-file-')));
         temps.push(root);
         fs.writeFileSync(path.join(root, 'flow.py'), '');
         fs.linkSync(path.join(root, 'flow.py'), path.join(root, 'again.py'));
-        expect(await sameFile(path.join(root, 'flow.py'), path.join(root, 'again.py'))).toBe(true);
+        expect(await sameFile(path.join(root, 'flow.py'), path.join(root, 'again.py'))).toBe(false);
+        expect(sameFileSync(path.join(root, 'flow.py'), path.join(root, 'again.py'))).toBe(false);
     });
 
     it('is told by its path once the file is gone', async () => {

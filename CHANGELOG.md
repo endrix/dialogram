@@ -726,11 +726,11 @@ platform API version.
   open diagram whose folder held a changing record was reloaded at each
   firing. With a base that puts a project's runs in one folder, that was every
   open diagram of the project. A record that names another file
-  (`sourcePath`: one file where the file system says so, by device and node,
-  else by its real path, and without case on Windows and macOS, where the
-  editor's drive letter is lowercase and the tool's is not; diagram-server
-  `same-file`, one module for the driver and the server) no longer reloads
-  it.
+  (`sourcePath`: one file by its real path, a folder opened through a link
+  resolved and two hard links two files, without case on Windows and macOS,
+  where the editor's drive letter is lowercase and the tool's is not;
+  diagram-server `same-file`, one module for the driver and the server) no
+  longer reloads it.
 
 ### Changed
 
