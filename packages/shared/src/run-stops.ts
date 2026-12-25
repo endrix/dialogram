@@ -28,6 +28,8 @@ export interface RunStopRecord {
     stoppedAtMs: number;
     /** The run's id, where the run had said it before the stop. */
     runId?: string;
+    /** The workflow the driver ran, where it named one. */
+    workflowName?: string;
     /** False in a later record of a run the driver found was not stopped after all. */
     stopped: boolean;
 }
@@ -48,7 +50,8 @@ export function parseRunStops(text: string): RunStopRecord[] {
                     startedAtMs: value.startedAtMs,
                     stoppedAtMs: value.stoppedAtMs,
                     stopped: value.stopped,
-                    ...(typeof value.runId === 'string' && value.runId !== '' ? { runId: value.runId } : {})
+                    ...(typeof value.runId === 'string' && value.runId !== '' ? { runId: value.runId } : {}),
+                    ...(typeof value.workflowName === 'string' && value.workflowName !== '' ? { workflowName: value.workflowName } : {})
                 });
             }
         } catch {
@@ -95,4 +98,27 @@ export function stoppedByThePlatform(
         }
     }
     return false;
+}
+
+/**
+ * The runs the platform stopped by their records alone, the last record of
+ * each run first seen: those whose last record says stopped and that have an
+ * id. The history lists such a run as stopped though the tool wrote no entry
+ * for it, as a tool killed, or ended by a signal it does not catch, writes
+ * none. A run with no id is not listed: the tool had shown nothing of it.
+ */
+export function stoppedRunsOfRecords(records: readonly RunStopRecord[]): Array<RunStopRecord & { runId: string }> {
+    const runs = new Map<string, { last: RunStopRecord; runId?: string; workflowName?: string }>();
+    for (const record of records) {
+        const key = `${record.startedAtMs}|${record.sourcePath}`;
+        const known = runs.get(key);
+        runs.set(key, { last: record, runId: record.runId ?? known?.runId, workflowName: record.workflowName ?? known?.workflowName });
+    }
+    const stopped: Array<RunStopRecord & { runId: string }> = [];
+    for (const { last, runId, workflowName } of runs.values()) {
+        if (last.stopped && runId !== undefined) {
+            stopped.push({ ...last, runId, ...(workflowName ? { workflowName } : {}) });
+        }
+    }
+    return stopped;
 }

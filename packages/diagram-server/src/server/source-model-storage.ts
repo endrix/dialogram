@@ -19,7 +19,7 @@ import { RequestModelAction, SaveModelAction } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { URI } from 'vscode-uri';
 import { instanceLayoutFor, type LayoutTarget, viewKey } from './layout-target';
-import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, parseRunStops, reloadOfRequestId, RUN_STOPS_FILE, stoppedByThePlatform, trailInstancePath, type LoadProgress, type RunStopRecord } from '@dialogram/shared';
+import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, parseRunStops, reloadOfRequestId, RUN_STOPS_FILE, stoppedByThePlatform, stoppedRunsOfRecords, trailInstancePath, type LoadProgress, type RunStopRecord } from '@dialogram/shared';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
 import {
@@ -2372,9 +2372,10 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             return typeof candidate === 'string' && wantWorkflowNames.has(candidate.trim());
         };
 
-        const formatLabel = (entry: { runId: string; running?: boolean; startedAt?: string; finishedAt?: string; errorMessage?: string; stopped?: boolean }): string => {
+        const formatLabel = (entry: { runId: string; running?: boolean; startedAt?: string; finishedAt?: string; errorMessage?: string; stopped?: boolean; byRecord?: boolean }): string => {
             // A run the platform stopped ends on an error of the tool's: it is told stopped, not failed.
-            const status = entry.running ? 'Live' : entry.errorMessage ? (entry.stopped ? 'Stopped' : 'Failed') : 'Done';
+            // A run known by the platform's record alone (the tool wrote no entry) is stopped too.
+            const status = entry.running ? 'Live' : entry.errorMessage ? (entry.stopped ? 'Stopped' : 'Failed') : entry.byRecord ? 'Stopped' : 'Done';
             const when = entry.running ? entry.startedAt : (entry.finishedAt ?? entry.startedAt);
             const timestamp = typeof when === 'string' ? when.replace('T', ' ').replace(/\.\d+Z$/, 'Z') : '';
             return [status, entry.runId, timestamp].filter(Boolean).join(' · ');
@@ -2382,7 +2383,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
 
         const seen = new Set<string>();
         const runs: Array<{ runId: string; label: string; running?: boolean }> = [];
-        const addRun = (entry: { runId?: unknown; running?: boolean; startedAt?: unknown; finishedAt?: unknown; errorMessage?: unknown; stopped?: boolean }): void => {
+        /** When each run of the log ended, to list a run known by a record alone among them. */
+        const endedAt = new Map<string, number>();
+        const addRun = (entry: { runId?: unknown; running?: boolean; startedAt?: unknown; finishedAt?: unknown; errorMessage?: unknown; stopped?: boolean; byRecord?: boolean }): void => {
             if (typeof entry.runId !== 'string' || entry.runId.trim() === '' || seen.has(entry.runId)) {
                 return;
             }
@@ -2396,6 +2399,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     finishedAt: typeof entry.finishedAt === 'string' ? entry.finishedAt : undefined,
                     errorMessage: typeof entry.errorMessage === 'string' ? entry.errorMessage : undefined,
                     stopped: entry.stopped === true,
+                    byRecord: entry.byRecord === true,
                 }),
                 ...(entry.running === true ? { running: true } : {})
             });
@@ -2413,6 +2417,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         const ofFolders: any[][] = [];
         /** The platform's records of the folder each entry is of. */
         const stopsOf = new Map<any, RunStopRecord[]>();
+        /** The records of each folder. */
+        const stopsOfFolders: RunStopRecord[][] = [];
         for (const baseOutDir of baseOutDirs) {
             try {
                 const liveOverlayPath = path.join(baseOutDir, 'run.wf-viewer.live.json');
@@ -2438,6 +2444,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             for (const entry of ofFolder) {
                 stopsOf.set(entry, stops);
             }
+            stopsOfFolders.push(stops);
             ofFolders.push(ofFolder);
         }
         const taken = new Set(ofFolders.flatMap((entries, index) => index === 0 ? entries.map(entry => entry.runId) : []));
@@ -2451,6 +2458,25 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 errorMessage: typeof entry?.error?.message === 'string' ? entry.error.message : undefined,
                 stopped: stops.length > 0 && stoppedByThePlatform(entry, stops, (a, b) => path.resolve(a) === path.resolve(b)),
             });
+            if (typeof entry.runId === 'string') {
+                endedAt.set(entry.runId, Date.parse(entry.finishedAt ?? entry.startedAt ?? ''));
+            }
+        }
+        // A run the platform stopped of which the tool wrote no entry (killed, or ended by a signal it does
+        // not catch): listed by the record of its folder, among the others by when it was stopped.
+        for (const record of stopsOfFolders.flatMap(stops => stoppedRunsOfRecords(stops))) {
+            if (seen.has(record.runId) || !matchesSourcePath(record.sourcePath)
+                || (record.workflowName !== undefined && !matchesWorkflowName(record.workflowName))) {
+                continue;
+            }
+            const at = record.stoppedAtMs;
+            const before = runs.length;
+            addRun({ runId: record.runId, finishedAt: new Date(at).toISOString(), stopped: true, byRecord: true });
+            const [listed] = runs.splice(before, 1);
+            const later = (run: { runId: string }) => (endedAt.get(run.runId) ?? Number.NaN) > at;
+            const index = runs.findIndex(run => !run.running && !later(run));
+            runs.splice(index < 0 ? runs.length : index, 0, listed);
+            endedAt.set(record.runId, at);
         }
 
         return runs;

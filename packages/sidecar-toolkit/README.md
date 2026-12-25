@@ -104,7 +104,8 @@ a product that loads the platform late) and `@dialogram/sidecar-toolkit/python-t
 ## How a run is stopped
 
 By default, Stop sends SIGTERM to the run's process group and kills the group (SIGKILL) 1.5 s later, on every press. That suits a
-tool that ends on SIGTERM. A tool that stops in steps of its own on a signal, as on a terminal's Ctrl-C pressed once to stop when its
+tool that ends on SIGTERM. The run's progress notification says that it is stopping, and the run is recorded as stopped (below),
+so that the run history says Stopped for it. The window's close leaves such a run as it is. A tool that stops in steps of its own on a signal, as on a terminal's Ctrl-C pressed once to stop when its
 work in progress has ended and again to stop at once, is stopped by stages instead. The product says so in its input:
 
 ```ts
@@ -140,8 +141,17 @@ const input: SidecarProfileInput = {
     it can be resumed. The profile handle's `onDidEndRun` hears `stopped` with the run's folder.
 - A press that sends a signal records the run in its output folder (`dialogram-run-stops.jsonl`, `RUN_STOPS_FILE` of
   `@dialogram/shared`), at once and by the file system alone, so that the run history says Stopped for it and not Failed, as the
-  tool's record of an error would have it. The window's close records the run as a press does. A run a press signalled that then
-  finished or failed by itself gets a second record that says so. The record names the run by its file and the time the driver
+  tool's record of an error would have it. The window's close records the run as a press does, and so does a stop with no stages.
+  A run a press signalled that then finished or failed by itself gets a second record that says so. A stop that comes before the
+  run has made its output folder makes the folder for the record, where the run's command line names that folder (the runtime's
+  `--out-dir`, or an argument of the product's `cliRunArgs` that is the folder or ends with `=` and the folder): the run is to make
+  it, and keeps all its runs there. A run whose command line does not name the folder writes no history there; it gets no record
+  and no folder. A stopped run of which the tool wrote no entry in its run log (a run killed, or ended by a signal the tool does
+  not catch) is listed by its record, as Stopped, where the record has the run's id, among the other runs by when it was stopped.
+- Once a run's process has ended, the driver takes away the live files it left (`run.wf-viewer.live.json`,
+  `run.wf-agent-context.live.json`, `run.wf-stream.live.json`), which a run killed outright, or one that died, never takes away:
+  they would go on saying that it runs, as Live in the run history and as a glow on the diagram. Only a file of that run's is
+  taken: of its file, and started (or, where the file says no start, written) no earlier than the driver started the run. The record names the run by its file and the time the driver
   started it, and by its id where the run's live files (`run.wf-viewer.live.json`, `run.wf-stream.live.json`) had said it. The
   tool reads none of it.
 - Closing the window sends the first signal to a run that no press has stopped, and does not wait for it. So do reloading the

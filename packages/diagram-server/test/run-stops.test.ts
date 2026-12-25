@@ -4,7 +4,7 @@
  * log a record is about, and which record of a run counts.
  */
 import { describe, expect, it } from 'vitest';
-import { parseRunStops, runStopLine, stoppedByThePlatform, type RunStopRecord } from '@dialogram/shared';
+import { parseRunStops, runStopLine, stoppedByThePlatform, stoppedRunsOfRecords, type RunStopRecord } from '@dialogram/shared';
 
 const same = (a: string, b: string) => a === b;
 const at = (ms: number) => new Date(ms).toISOString();
@@ -37,5 +37,16 @@ describe('the records of the runs the platform stopped', () => {
         const records = [stop({ runId: 'r1' }), stop({ stopped: false })];
         expect(stoppedByThePlatform({ runId: 'r1' }, records, same)).toBe(false);
         expect(stoppedByThePlatform({ runId: 'r1' }, [stop({ runId: 'r1' })], same)).toBe(true);
+    });
+});
+
+describe('the runs known by the records alone', () => {
+    it('are the runs whose last record says stopped and that have an id, with the workflow a record named', () => {
+        const records = [
+            stop({ runId: 'r1', workflowName: 'top' }),
+            stop({ startedAtMs: T + 1, runId: 'r2' }), stop({ startedAtMs: T + 1, stopped: false }),
+            stop({ startedAtMs: T + 2 })
+        ];
+        expect(stoppedRunsOfRecords(records)).toEqual([stop({ runId: 'r1', workflowName: 'top' })]);
     });
 });

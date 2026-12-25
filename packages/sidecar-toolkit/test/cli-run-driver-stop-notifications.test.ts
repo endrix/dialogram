@@ -46,7 +46,7 @@ let skew: number;
 const originals: Record<string, any> = {};
 const tempDirs: string[] = [];
 
-function makeDriver(): CliRunDriver {
+function makeDriver(more: Partial<CliRunDriverConfig> = {}): CliRunDriver {
     const config: CliRunDriverConfig = {
         settingsNamespace: 'notesTest', customEditorViewType: 'notes.diagram',
         cliCommandSettingKey: 'cliCommand', cliCommandDefault: 'fake-cli', cliPythonModule: undefined,
@@ -58,7 +58,8 @@ function makeDriver(): CliRunDriver {
         agentToolConfigCommands: { set: 'test.notes.set', get: 'test.notes.get' },
         overrideState: { get: () => undefined, update: () => Promise.resolve() },
         elicitSocket: false,
-        runStop: { signals: ['SIGINT', 'SIGINT'] }
+        runStop: { signals: ['SIGINT', 'SIGINT'] },
+        ...more
     };
     const driver = new CliRunDriver(config, {
         overlay: { publish: () => {}, emitEvents: () => {} },
@@ -85,6 +86,9 @@ async function press(): Promise<void> {
     await vscode.commands.executeCommand(STOP_CMD);
 }
 
+/** What the status bar said for a moment, in order. */
+let statusSaid: string[];
+
 /** A notification about the stop: one that says the run is stopping, or is being killed. */
 const ofTheStop = (text: string): boolean => /stopping|being killed|Stop again/i.test(text);
 
@@ -92,6 +96,7 @@ beforeEach(() => {
     resetRegisteredCommands();
     started.length = 0;
     shown = [];
+    statusSaid = [];
     skew = 0;
     const realNow = Date.now.bind(Date);
     vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
@@ -103,6 +108,11 @@ beforeEach(() => {
             return Promise.resolve(undefined);
         };
     }
+    originals.setStatusBarMessage = (vscode.window as any).setStatusBarMessage;
+    (vscode.window as any).setStatusBarMessage = (text: string) => {
+        statusSaid.push(text);
+        return { dispose: () => {} };
+    };
     originals.withProgress = (vscode.window as any).withProgress;
     (vscode.window as any).withProgress = async (options: { title?: string }, task: (progress: { report(value: { message?: string }): void }) => Promise<unknown>) => {
         const note = { kind: 'progress' as const, text: options.title ?? '', open: true, reports: [] as string[] };
@@ -166,15 +176,106 @@ describe('the notifications of a stop by stages', () => {
             throw Object.assign(new Error('kill ESRCH'), { code: 'ESRCH' });
         });
         run.child.kill.mockImplementation(() => false);
-        const status = vi.fn();
-        originals.setStatusBarMessage = (vscode.window as any).setStatusBarMessage;
-        (vscode.window as any).setStatusBarMessage = status;
-
         await press();
 
         expect(shown.filter(note => note.kind === 'message')).toEqual([]);
-        expect(status).toHaveBeenCalledWith('The run could not be signalled: it may have ended already.', expect.any(Number));
+        expect(statusSaid).toEqual(['The run could not be signalled: it may have ended already.']);
         run.child.emit('close', 0, null);
         await run.running;
+    });
+});
+
+describe('what a press of Stop, or a start, says about a run that is over, absent, or soon over', () => {
+    it('says on the status bar that there is no run to stop', async () => {
+        makeDriver();
+
+        await press();
+
+        expect(shown).toEqual([]);
+        expect(statusSaid).toEqual(['No workflow run is currently active.']);
+    });
+
+    it('says the stop of a product with no stages on the run\'s progress, which ends with the run', async () => {
+        makeDriver({ runStop: undefined });
+        const run = await startRun();
+
+        await press();
+        const progress = shown.find(note => note.kind === 'progress')!;
+        expect(progress.reports.at(-1)).toBe('stopping (SIGTERM sent)');
+        expect(shown.filter(note => note.kind === 'message' && /Stop requested/.test(note.text))).toEqual([]);
+
+        run.child.emit('close', null, 'SIGTERM');
+        await run.running;
+        expect(progress.open).toBe(false);
+    });
+
+    it('says on the status bar that a run is already active, since that run will end', async () => {
+        makeDriver();
+        const run = await startRun();
+
+        const refused = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: 'file:///elsewhere/other.py', workflowName: 'other' });
+
+        expect(refused).toEqual({ error: 'A workflow run is already active (top). Stop it before starting another run.' });
+        expect(shown.filter(note => note.kind === 'message')).toEqual([]);
+        expect(statusSaid).toEqual(['A workflow run is already active (top). Stop it before starting another run.']);
+        run.child.emit('close', 0, null);
+        await run.running;
+    });
+
+    it('says on the status bar that a run waits for its inputs, since that wait will end', async () => {
+        makeDriver({ planRun: async () => ({ workflowName: 'top', inputs: [{ name: 'text' }] }) });
+        originals.showInputBox = (vscode.window as any).showInputBox;
+        let answer!: (value: string | undefined) => void;
+        (vscode.window as any).showInputBox = () => new Promise<string | undefined>(resolve => { answer = resolve; });
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-notes-'));
+        tempDirs.push(dir);
+        const file = path.join(dir, 'top.py');
+        fs.writeFileSync(file, '# top\n');
+        const waiting = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}` });
+        await vi.waitFor(() => expect(answer).toBeDefined());
+
+        const refused = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}` });
+
+        expect(refused).toEqual({ error: 'A run is waiting for its inputs: answer or cancel it first.' });
+        expect(shown.filter(note => note.kind === 'message')).toEqual([]);
+        expect(statusSaid).toEqual(['A run is waiting for its inputs: answer or cancel it first.']);
+        answer(undefined);
+        await waiting;
+    });
+});
+
+describe('one stop, one notice', () => {
+    const stoppedNotices = () => shown.filter(note => note.kind === 'message' && /was stopped/.test(note.text));
+
+    it('for a press, then the extensions restarted and started again: the new driver tells nothing of it', async () => {
+        const first = makeDriver();
+        const run = await startRun();
+        await press();
+        run.child.emit('close', null, 'SIGINT');
+        await run.running;
+        first.dispose();
+        resetRegisteredCommands();
+        makeDriver();
+        await press();
+
+        expect(stoppedNotices()).toHaveLength(1);
+    });
+
+    it('for a stop by the window\'s close, and for a press followed by the close, whenever the run ends after', async () => {
+        const driver = makeDriver();
+        const closed = await startRun();
+        driver.dispose();
+        closed.child.emit('close', null, 'SIGINT');
+        await closed.running;
+        expect(stoppedNotices()).toHaveLength(1);
+
+        resetRegisteredCommands();
+        const again = makeDriver();
+        const pressed = await startRun();
+        await press();
+        again.dispose();
+        pressed.child.emit('close', null, 'SIGINT');
+        await pressed.running;
+        expect(stoppedNotices()).toHaveLength(2);
     });
 });

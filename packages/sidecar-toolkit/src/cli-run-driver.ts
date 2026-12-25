@@ -31,7 +31,7 @@ import { noCliCommandMessage, resolveCliInvocation } from './cli-invocation.js';
 import { cliProcessEnv, shownVariableValue, type CliFolderListVariable } from './server/sidecar-runtime-config.js';
 import { fileExists } from './server/source-files';
 import * as cp from 'node:child_process';
-import { appendFileSync, readFileSync, unlinkSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as readline from 'node:readline';
@@ -226,7 +226,12 @@ type RunLogEntry = {
     outDir?: string;
 };
 
-/** How long the status bar says that a press of Stop found no run to signal. */
+/** The files a run keeps while it runs, which the platform reads: gone once the run has ended. */
+const LIVE_FILES = ['run.wf-viewer.live.json', 'run.wf-agent-context.live.json', 'run.wf-stream.live.json'];
+/** How long before the driver's start of a run the run's own start may say it began (clocks read apart). */
+const LIVE_START_SLACK_MS = 5_000;
+
+/** How long the status bar says what a press of Stop, or a start, found about a run that is over, absent or soon over. */
 const STOP_STATUS_MS = 8000;
 
 type ActiveWorkflowRun = {
@@ -235,6 +240,8 @@ type ActiveWorkflowRun = {
     startedAtMs: number;
     /** Where the run writes its runs (`--out-dir`): where the platform records its stop. */
     outDir: string;
+    /** The run's command line names `outDir`: the folder is the run's to make, and the record may make it first. */
+    namesOutDir: boolean;
     /** When the platform recorded the run's stop (`RUN_STOPS_FILE`). */
     stopRecordedAtMs?: number;
     child: cp.ChildProcessWithoutNullStreams;
@@ -630,8 +637,12 @@ export class CliRunDriver {
      * (`stopped`), or, at its end, that it was not stopped after all, so that
      * the run's history tells it stopped rather than failed (`RUN_STOPS_FILE`
      * of `@dialogram/shared`). Written at once, by the file system alone: at
-     * the window's close nothing else of the host may still work. A record
-     * that cannot be written is left out.
+     * the window's close nothing else of the host may still work, and there is
+     * no later moment to write it. A stop that comes before the run has made
+     * its output folder makes it, where the run's command line names that
+     * folder: the run is to make it, and keeps its runs there beside others.
+     * A run not told the folder writes no history there: it gets no record,
+     * and no folder. A record that cannot be written is left out.
      */
     private static recordRunStop(run: ActiveWorkflowRun, stopped: boolean): void {
         if (stopped && run.stopRecordedAtMs !== undefined) {
@@ -643,16 +654,48 @@ export class CliRunDriver {
         try {
             const stoppedAtMs = run.stopRecordedAtMs ?? Date.now();
             const runId = CliRunDriver.liveRunIdOf(run);
+            if (!existsSync(run.outDir)) {
+                if (!run.namesOutDir) {
+                    return;
+                }
+                mkdirSync(run.outDir, { recursive: true });
+            }
             appendFileSync(path.join(run.outDir, RUN_STOPS_FILE), runStopLine({
                 sourcePath: run.sourceUri.fsPath,
                 startedAtMs: run.startedAtMs,
                 stoppedAtMs,
                 ...(runId ? { runId } : {}),
+                ...(run.workflowName ? { workflowName: run.workflowName } : {}),
                 stopped
             }));
             run.stopRecordedAtMs = stoppedAtMs;
         } catch {
             // No record: the history tells the run by the tool's record alone.
+        }
+    }
+
+    /**
+     * The live files a run left behind once its process has ended, taken
+     * away: a run killed outright, or one that died, never takes away its
+     * own, and they would go on saying that it runs (the history's Live, the
+     * diagram's glow). Only a file of this run's: of its file, and started
+     * (or, where it does not say, written) no earlier than the driver started
+     * the run. One that cannot be read is left.
+     */
+    private static removeLiveFilesLeftBy(run: ActiveWorkflowRun): void {
+        for (const name of LIVE_FILES) {
+            const file = path.join(run.outDir, name);
+            try {
+                const live = JSON.parse(readFileSync(file, 'utf-8')) as { sourcePath?: unknown; startedAt?: unknown };
+                // When the run says it started, or, in a file that says not, when the file was written.
+                const startedAt = typeof live?.startedAt === 'string' ? Date.parse(live.startedAt) : statSync(file).mtimeMs;
+                if (typeof live?.sourcePath === 'string' && path.resolve(live.sourcePath) === path.resolve(run.sourceUri.fsPath)
+                    && Number.isFinite(startedAt) && startedAt >= run.startedAtMs - LIVE_START_SLACK_MS) {
+                    unlinkSync(file);
+                }
+            } catch {
+                // None left, or not one this driver can tell is its run's.
+            }
         }
     }
 
@@ -1613,8 +1656,9 @@ export class CliRunDriver {
     private async stopWorkflow(): Promise<{ ok: boolean; message: string }> {
         const active = this.activeRun;
         if (!active) {
+            // Said for a moment on the status bar: a notification would outlive the moment it is true.
             const message = 'No workflow run is currently active.';
-            void vscode.window.showInformationMessage(message);
+            CliRunDriver.whateverHappens(() => vscode.window.setStatusBarMessage(message, STOP_STATUS_MS));
             return { ok: false, message };
         }
 
@@ -1624,7 +1668,11 @@ export class CliRunDriver {
         }
         const saysWhy = Boolean(stages) && !active.stagesFallbackSaid;
 
-        requestWorkflowStop(active, () => this.activeRun === active);
+        if (requestWorkflowStop(active, () => this.activeRun === active)) {
+            // A run Stop ended is a stopped run in its history too.
+            CliRunDriver.recordRunStop(active, true);
+            CliRunDriver.whateverHappens(() => active.say?.('stopping (SIGTERM sent)'));
+        }
 
         if (stages && saysWhy) {
             // Said once a run, where whoever pressed Stop reads it: after the
@@ -1636,9 +1684,8 @@ export class CliRunDriver {
                 : '[wf-lang] On Windows a run is not stopped by stages: Node cannot send a console Ctrl-C to its process group. It is stopped as any other run is.');
         }
 
-        const message = 'Stop requested for workflow run.';
-        void vscode.window.showInformationMessage(message);
-        return { ok: true, message };
+        // Said on the run's progress, which ends with the run: no notification of its own.
+        return { ok: true, message: 'Stop requested for workflow run.' };
     }
 
     /**
@@ -1695,7 +1742,8 @@ export class CliRunDriver {
         if (this.activeRun) {
             const runningLabel = this.activeRun.workflowName?.trim() || path.basename(this.activeRun.sourceUri.fsPath);
             const message = `A workflow run is already active (${runningLabel}). Stop it before starting another run.`;
-            vscode.window.showWarningMessage(message);
+            // On the status bar for a moment: that run will end, and a notification would outlive it.
+            CliRunDriver.whateverHappens(() => vscode.window.setStatusBarMessage(message, STOP_STATUS_MS));
             return { error: message };
         }
 
@@ -1724,7 +1772,8 @@ export class CliRunDriver {
         const plans = !namespaceOnly && (!resuming || resumesAfresh) && Boolean(this.config.planRun);
         if (plans && this.askingForInputs) {
             const message = 'A run is waiting for its inputs: answer or cancel it first.';
-            void vscode.window.showWarningMessage(message);
+            // On the status bar for a moment: the wait will end, and a notification would outlive it.
+            CliRunDriver.whateverHappens(() => vscode.window.setStatusBarMessage(message, STOP_STATUS_MS));
             return { error: message };
         }
         if (plans && !resuming) {
@@ -2027,6 +2076,7 @@ export class CliRunDriver {
                                 workflowName,
                                 startedAtMs: runStartedAtMs,
                                 outDir: runOutDir,
+                                namesOutDir: cliArgs.some(arg => arg === runOutDir || arg.endsWith(`=${runOutDir}`)),
                                 child,
                                 output,
                                 stopRequested: false,
@@ -2065,6 +2115,9 @@ export class CliRunDriver {
             clearInterval(refreshTimer);
         }
         stopStream();
+        if (endedRun) {
+            CliRunDriver.removeLiveFilesLeftBy(endedRun);
+        }
 
         if (endedRun && (endedRun.stopPresses ?? 0) > 0) {
             // A press sent a signal: told by how the run ended, and what it wrote.

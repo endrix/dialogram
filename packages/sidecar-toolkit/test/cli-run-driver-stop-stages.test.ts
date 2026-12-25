@@ -376,7 +376,7 @@ describe('a run of a product that says nothing of its stop', () => {
 
         expect(stopEvents()).toEqual([]);
         expect(ends).toEqual([{ sourceUri: vscode.Uri.file(run.file).toString(), scope: 'top', outcome: 'stopped' }]);
-        expect(told.map(t => t.message)).toEqual(['Stop requested for workflow run.', 'Workflow run canceled.']);
+        expect(told.map(t => t.message)).toEqual(['Workflow run canceled.']);
     });
 
     it('is left as it is when the window closes', async () => {

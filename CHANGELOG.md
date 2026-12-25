@@ -985,18 +985,30 @@ platform API version.
 
 ### Fixed
 
-- **A run stopped by stages is a stopped run in the run history.** The
-  history said Failed for it, whether a press of Stop or the window's close
-  had stopped it, since a tool records a run it was asked to stop as a run
-  that ended on an error. The run driver now records each run it sent a
-  stop's signal to, at the signal, in the run output folder
+- **A run stopped at a person's request is a stopped run in the run
+  history.** The history said Failed for it, whether a press of Stop (with
+  stages or without) or the window's close had stopped it, since a tool
+  records a run it was asked to stop as a run that ended on an error. The
+  run driver now records each run it sent a stop's signal to, at the
+  signal, in the run output folder
   (`dialogram-run-stops.jsonl`, `RUN_STOPS_FILE` of `@dialogram/shared`),
   and the history says Stopped for such a run. A record names the run by its
   file and the time the driver started it, and by its id where the run had
   said it; a run a press signalled that then finished or failed by itself
   gets a second record that says so, and stays Done or Failed. The record is
-  the platform's own: the tool writes and reads none of it. A stopped run's
-  steps are offered to be resumed from the history as before.
+  the platform's own: the tool writes and reads none of it. A stop that
+  comes before the run has made its output folder makes the folder for the
+  record, where the run's command line names it; a run not told the folder
+  writes no history there, and gets neither. A stopped run of which the
+  tool wrote no entry (killed, or ended by a signal it does not catch) is
+  listed by its record, as Stopped. A stopped run's steps are offered to be
+  resumed from the history as before.
+- **A run that ended without taking away its live files is not listed as
+  Live.** A run killed (the last press of a stop by stages, or a stop with
+  no stages that the tool does not catch) never takes away its live files,
+  and the history listed it as Live, and the diagram glowed, for as long as
+  the files stayed. The driver takes them away once the run's process has
+  ended, where they are that run's.
 - **A stop by stages leaves no notification behind.** Each press showed a
   notification of its own, with the next press as its button, and VS Code
   closes none an extension has shown: it stayed, on screen or in the
@@ -1004,7 +1016,11 @@ platform API version.
   its button pressing a stage of a run that no longer existed. The run's
   progress notification, which ends with the run, says the stop and the next
   press, as the diagram's Stop does, and a press that finds the run ended
-  says so on the status bar for a moment.
+  says so on the status bar for a moment. So do the other words a press of
+  Stop or a start said in a notification about a run that is over, absent
+  or soon over: "No workflow run is currently active.", "Stop requested for
+  workflow run." (now the run's progress: `stopping (SIGTERM sent)`), "A
+  workflow run is already active" and "A run is waiting for its inputs".
 - **Closing the window sends a run stopped by stages its first signal.**
   It sent nothing: the extension host closes a run's output channel before
   it deactivates the extension, and the stop wrote its line to that channel
