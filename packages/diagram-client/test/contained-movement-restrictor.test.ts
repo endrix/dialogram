@@ -104,7 +104,7 @@ describe('the restrictor', () => {
         expect(restrictor.validate(node as any, { x: -40, y: -40 })).toBe(true);
     });
 
-    it('never restricts a node at the root', () => {
+    it('keeps a node at the root inside nothing: the canvas has no edge', () => {
         const node = new GNode();
         node.size = { width: 100, height: 60 };
         node.features.add(moveFeature);
@@ -118,5 +118,76 @@ describe('the restrictor', () => {
         expect(restrictor.validate(fixed as any, { x: 20, y: 40 })).toBe(false);
         expect(restrictor.validate(member(GROUP) as any, undefined)).toBe(false);
         expect(restrictor.validate(new GChildElement() as any, { x: 0, y: 0 })).toBe(false);
+    });
+});
+
+describe('a drop onto the frame of an if or a loop', () => {
+    const restrictor = new ContainedMovementRestrictor();
+    type Box = { x: number; y: number; width: number; height: number };
+    const nodeAt = (type: string, box: Box, extra: Record<string, unknown> = {}): GNode => {
+        const node = new GNode();
+        Object.assign(node, { position: { x: box.x, y: box.y }, children: [] }, extra);
+        node.type = type;
+        node.size = { width: box.width, height: box.height };
+        node.features.add(moveFeature);
+        return node;
+    };
+    const arm = (type: string, scopeId: string): GNode => nodeAt(type, { x: 10, y: 106, width: 240, height: 110 }, { args: { 'wf:scopeId': scopeId } });
+    /** Nodes side by side in one parent: the root, or an arm. */
+    const among = (parent: Record<string, unknown>, ...children: GNode[]): void => {
+        Object.assign(parent, { children });
+        for (const child of children) {
+            child.parent = parent;
+        }
+    };
+    const IF = WorkflowDiagramTypes.NODE_STRUCTURE_IF;
+    const FOREACH = WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH;
+    const FRAME: Box = { x: 400, y: 100, width: 260, height: 340 };
+    const ifFrame = (): GNode => nodeAt(IF, FRAME, { children: [arm(WorkflowDiagramTypes.NODE_STRUCTURE_THEN, 'scope:1'), arm(WorkflowDiagramTypes.NODE_STRUCTURE_ELSE, 'scope:2')] });
+    const loopFrame = (): GNode => nodeAt(FOREACH, FRAME, { children: [arm(FOREACH, 'scope:1')] });
+
+    it('refuses a node at the root dropped onto an if\'s or a loop\'s frame, as a member dropped outside its group: it goes back', () => {
+        for (const frame of [ifFrame(), loopFrame()]) {
+            const node = nodeAt('node:actor', { x: 100, y: 400, width: 140, height: 60 });
+            among({ type: 'graph' }, frame, node);
+            // Onto the arms, onto the pins' band, half over its left edge.
+            expect(restrictor.validate(node as any, { x: 450, y: 150 }), frame.type).toBe(false);
+            expect(restrictor.validate(node as any, { x: 420, y: 110 }), frame.type).toBe(false);
+            expect(restrictor.validate(node as any, { x: 300, y: 300 }), frame.type).toBe(false);
+            // Beside it, above it, under it, and where it was: free, as any node at the root.
+            expect(restrictor.validate(node as any, { x: 100, y: 400 }), frame.type).toBe(true);
+            expect(restrictor.validate(node as any, { x: 660, y: 150 }), frame.type).toBe(true);
+            expect(restrictor.validate(node as any, { x: 450, y: 40 }), frame.type).toBe(true);
+            expect(restrictor.validate(node as any, { x: 450, y: 440 }), frame.type).toBe(true);
+            expect(restrictor.validate(node as any, { x: 259, y: 300 }), frame.type).toBe(true);
+        }
+    });
+
+    it('refuses a frame dropped onto a node at the root, and lets it go anywhere clear of the others', () => {
+        const frame = ifFrame();
+        const node = nodeAt('node:actor', { x: 100, y: 400, width: 140, height: 60 });
+        among({ type: 'graph' }, frame, node);
+        expect(restrictor.validate(frame as any, { x: 50, y: 300 })).toBe(false);
+        expect(restrictor.validate(frame as any, { x: 300, y: 0 })).toBe(true);
+    });
+
+    it('refuses a member of an arm dropped onto a frame in the same arm, and keeps the arm\'s own limit', () => {
+        const inner = loopFrame();
+        const member = nodeAt('node:actor', { x: 10, y: 400, width: 140, height: 60 });
+        const outer = nodeAt(WorkflowDiagramTypes.NODE_STRUCTURE_THEN, { x: 10, y: 106, width: 800, height: 600 }, {
+            args: { 'wf:scopeId': 'scope:9' }, layoutOptions: { 'elk.padding': '[top=32,left=8,bottom=6,right=4]' }
+        });
+        among(outer as any, inner, member);
+        expect(restrictor.validate(member as any, { x: 450, y: 150 })).toBe(false);
+        expect(restrictor.validate(member as any, { x: 700, y: 150 })).toBe(true);
+        expect(restrictor.validate(member as any, { x: 7, y: 450 })).toBe(false);
+    });
+
+    it('leaves an if or a loop drawn closed, a group, and two plain nodes as they were: they may lie over each other', () => {
+        for (const other of [nodeAt(IF, FRAME), nodeAt(FOREACH, FRAME), nodeAt(GROUP, FRAME), nodeAt('node:actor', FRAME)]) {
+            const node = nodeAt('node:actor', { x: 100, y: 400, width: 140, height: 60 });
+            among({ type: 'graph' }, other, node);
+            expect(restrictor.validate(node as any, { x: 450, y: 150 }), other.type).toBe(true);
+        }
     });
 });

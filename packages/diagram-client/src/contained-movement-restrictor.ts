@@ -12,7 +12,7 @@
  * passes through. A position outside the parent is refused: the node is drawn
  * with `movement-not-allowed` while it is there, and a drop there is not
  * committed, so the node goes back to where it was. A node at the root is
- * never restricted; the canvas has no edge.
+ * not kept in anything; the canvas has no edge.
  *
  * "Inside" excludes the header band the group's label is drawn in, and keeps
  * a small margin from the left frame line, so a member cannot cover the label
@@ -26,6 +26,14 @@
  * clamp it, never 8 pixels short of it. They too are open to the right and
  * downwards, where the server grows them on the drop. An arm whose padding
  * the server does not give (an older server) is not restricted.
+ *
+ * A node is not dropped onto the frame of an `if` or a loop it is not a
+ * member of, nor a frame onto a node: drawn there, the node would read as a
+ * member of an arm while the source keeps it outside. A position where the
+ * two would overlap is refused as a place outside a member's group is: the
+ * node goes back to where it was. It holds between the nodes of one parent,
+ * the root or an arm. An `if` or a loop drawn closed is a node like any
+ * other, and nodes, groups among them, may still lie over each other.
  */
 import { injectable } from 'inversify';
 import { GChildElement, GModelElement, GNode, isMoveable, type IMovementRestrictor, type Point } from '@eclipse-glsp/client';
@@ -105,10 +113,36 @@ export class ContainedMovementRestrictor implements IMovementRestrictor {
             return false;
         }
         const parent = element.parent;
-        if (!(parent instanceof GNode)) {
-            return true;
-        }
         const size = (element as unknown as { size?: Size }).size ?? { width: 0, height: 0 };
-        return isInsideParent(parent.type, parent.size, size, newLocation, armPaddingOf(parent as never));
+        if (parent instanceof GNode && !isInsideParent(parent.type, parent.size, size, newLocation, armPaddingOf(parent as never))) {
+            return false;
+        }
+        return !overlapsAFrame(element, { ...newLocation, ...size }, (parent as { children?: readonly unknown[] } | undefined)?.children ?? []);
     }
+}
+
+type Box = { x: number; y: number; width: number; height: number };
+
+/** Whether `node` is the frame of an `if` or a loop drawn open: one that holds its arms. */
+export function isOpenFrame(node: { type?: string; args?: Record<string, unknown>; children?: readonly unknown[] } | undefined): boolean {
+    const isArm = (element: unknown): boolean => typeof (element as { args?: Record<string, unknown> } | undefined)?.args?.['wf:scopeId'] === 'string';
+    return (node?.type === WorkflowDiagramTypes.NODE_STRUCTURE_IF || node?.type === WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH)
+        && !isArm(node) && (node.children ?? []).some(isArm);
+}
+
+/**
+ * Whether `element`, at `box` (relative to its parent), would overlap one of
+ * its `siblings` where one of the two is an open frame. Boxes that only touch
+ * do not overlap.
+ */
+export function overlapsAFrame(element: unknown, box: Box, siblings: readonly unknown[]): boolean {
+    const moved = isOpenFrame(element as never);
+    return siblings.some(sibling => {
+        if (sibling === element || !(sibling instanceof GNode) || !(moved || isOpenFrame(sibling as never))) {
+            return false;
+        }
+        const at = (sibling as unknown as { position?: Point }).position ?? { x: 0, y: 0 };
+        const size = sibling.size;
+        return !!size && box.x < at.x + size.width && at.x < box.x + box.width && box.y < at.y + size.height && at.y < box.y + box.height;
+    });
 }

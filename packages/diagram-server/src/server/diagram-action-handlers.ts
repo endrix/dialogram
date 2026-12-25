@@ -386,11 +386,12 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
             }
         }
 
-        // 1d) Route the bus edges a saved layout had no route for
+        // 1d) Route the edges a saved layout had no route for
         // (`unroutedEdgeIds`, noted on load). The bootstrap above runs only
-        // when NO route was saved; with some saved, a bus edge on a layout
-        // saved before buses, or one a toggle drew, would stay a straight line
-        // from port to port. Those still without a route are routed, once.
+        // when NO route was saved; with some saved, a connection added since,
+        // a bus edge on a layout saved before buses, or one a toggle drew,
+        // would stay a straight line from port to port. Those still without a
+        // route are routed, once.
         const unroutedEdgeIds = layoutMeta?.unroutedEdgeIds;
         if (layoutMeta && unroutedEdgeIds && unroutedEdgeIds.length > 0 && layoutMeta.hasPersistedLayout && layoutMeta.hasClientBounds) {
             layoutMeta.unroutedEdgeIds = undefined;

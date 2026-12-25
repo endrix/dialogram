@@ -12,7 +12,6 @@ import {
     GModelRoot,
     GNode,
     GEdge,
-    GModelIndex,
     ModelState,
     SourceModelStorage
 } from '@eclipse-glsp/server';
@@ -1094,22 +1093,14 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             if (framed && squared.size > 0) {
                 unstairFrameRoutes(gmodelRoot as any, squared);
             }
-            // A bus edge the saved routes do not cover would be drawn straight,
-            // port to port: a layout saved before buses has routes for the
-            // members only, and a toggle draws other edges than were saved.
-            // Routed once the client has measured; see the submission handler.
-            // Only edges at a bus: any other edge without a route was added
-            // since, or cleared on purpose, and is left as it was.
-            const index = new GModelIndex();
-            index.indexRoot(gmodelRoot);
-            const atBus = (id: string): boolean => {
-                const edge: any = index.find(id);
-                return [edge?.sourceId, edge?.targetId].some(end =>
-                    typeof (index.find(end) as any)?.args?.[WorkflowDiagramMetadata.PORT_BUS_GROUP] === 'string');
-            };
-            // In a graph that grows every edge without a route is a new one:
-            // the wires of the nodes it gained.
-            const unroutedEdgeIds = grows ? unrouted : unrouted.filter(atBus);
+            // An edge the saved routes do not cover would be drawn straight,
+            // port to port, slanted wherever its ports are not level, until
+            // one of its ends is moved: a connection added by an edit of the
+            // source, the wires of the nodes a graph gained, a bus edge on a
+            // layout saved before buses or drawn by a toggle. Each is routed
+            // once the client has measured, as the layout routes an edge;
+            // see the submission handler.
+            const unroutedEdgeIds = unrouted;
             const meta = this.modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as Record<string, unknown> | undefined;
             if (meta && unroutedEdgeIds.length > 0) {
                 meta['unroutedEdgeIds'] = unroutedEdgeIds;
