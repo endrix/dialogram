@@ -195,6 +195,61 @@ describe('the run folder a product names (runOutputBase)', () => {
         }
     });
 
+    it("follows a run started in a terminal from the file's own folder after the product named a base", async () => {
+        const { root, file } = project();
+        const driver = driverWith(() => root);
+        const server = http.createServer((_req, res) => {
+            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+            res.write(`data: ${JSON.stringify({ seq: 1, type: 'run.started', runId: 'r8' })}\n\n`);
+        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+        try {
+            const former = path.join(root, 'src', 'wf-out');
+            fs.mkdirSync(former);
+            fs.writeFileSync(path.join(former, 'run.wf-stream.live.json'), JSON.stringify({
+                version: 1, host: '127.0.0.1', port: (server.address() as net.AddressInfo).port,
+                token: 'tok', runId: 'r8', sourcePath: file
+            }));
+            fs.writeFileSync(path.join(former, 'run.wf-viewer.live.json'), JSON.stringify({ runId: 'r8', running: true, sourcePath: file }));
+            const signatures: Array<string | undefined> = [];
+            driver.onLiveOverlaySignature((_uri, signature) => signatures.push(signature));
+            const uri = vscode.Uri.file(file);
+            const watch = driver.watchLiveOverlay(uri);
+            await (driver as any).pollWatchedLiveOverlays();
+            expect(signatures.at(-1)).toMatch(/^r8\|1\|/);
+            await vi.waitFor(() => expect(emitted.flatMap(e => e.events).some(e => e.type === 'run.started')).toBe(true));
+            expect((driver as any).followedRuns.get(uri.toString())?.runId).toBe('r8');
+            watch.dispose();
+        } finally {
+            server.closeAllConnections();
+            await new Promise(resolve => server.close(resolve));
+        }
+    });
+
+    it('watches the live file of this file written last, of the two folders', async () => {
+        const { root, file } = project();
+        const driver = driverWith(() => root);
+        const current = path.join(root, 'wf-out');
+        const former = path.join(root, 'src', 'wf-out');
+        fs.mkdirSync(current);
+        fs.mkdirSync(former);
+        fs.writeFileSync(path.join(current, 'run.wf-viewer.live.json'), JSON.stringify({ runId: 'older', running: true, sourcePath: file }));
+        const anHourAgo = new Date(Date.now() - 3_600_000);
+        fs.utimesSync(path.join(current, 'run.wf-viewer.live.json'), anHourAgo, anHourAgo);
+        fs.writeFileSync(path.join(former, 'run.wf-viewer.live.json'), JSON.stringify({ runId: 'newer', running: true, sourcePath: file }));
+        // A newer live file of another file is not this diagram's.
+        const other = path.join(root, 'src', 'other.py');
+        const signatures: Array<string | undefined> = [];
+        driver.onLiveOverlaySignature((_uri, signature) => signatures.push(signature));
+        const watch = driver.watchLiveOverlay(vscode.Uri.file(file));
+        await (driver as any).pollWatchedLiveOverlays();
+        expect(signatures.at(-1)).toMatch(/^newer\|1\|/);
+        fs.writeFileSync(path.join(former, 'run.wf-viewer.live.json'), JSON.stringify({ runId: 'theirs', running: true, sourcePath: other }));
+        await (driver as any).pollWatchedLiveOverlays();
+        expect(signatures.at(-1)).toMatch(/^older\|1\|/);
+        watch.dispose();
+    });
+
     it("resumes a failed run from its folder under the product's folder", async () => {
         const { root, file } = project();
         driverWith(() => root);

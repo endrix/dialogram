@@ -180,6 +180,42 @@ describe('the runs written before a product named a base', () => {
         expect(context?.agents.map((agent: { instanceName: string }) => agent.instanceName)).toEqual(['writer']);
     });
 
+    it("are listed by the runs' own times among the new ones: a run a terminal started in the file's own folder after the base among them", async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        const { root, file } = await project('src/wf-out');
+        await writeRun(path.join(root, 'wf-out'), file, 'r2', '2026-07-21T00:00:01Z');
+        await writeRun(path.join(root, 'src', 'wf-out'), file, 'r3', '2026-07-22T00:00:01Z');
+        const storage = storageWith({ runOutputBase: () => root });
+        expect((await storage.discoverWorkflowRunHistory(file, 'wf', ['wf'], [file])).map((run: { runId: string }) => run.runId)).toEqual(['r3', 'r2', 'r1']);
+        // The latest run shown is the latest by its time, whichever folder it is in.
+        expect((await storage.tryLoadLatestViewerOverlay(file, 'wf', [file], ['wf']))?.runId).toBe('r3');
+    });
+
+    it("show a run going on in the file's own folder, Live in the history, before the folder holds a log", async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        const { root, file } = await project();
+        const former = path.join(root, 'src', 'wf-out');
+        await writeJson(path.join(former, 'run.wf-viewer.live.json'), {
+            version: 1, runId: 'r4', outDir: path.join(former, 'r4'), workflowName: 'wf', sourcePath: file, running: true, edges: {}, startedAt: '2026-07-22T00:00:00Z'
+        });
+        const storage = storageWith({ runOutputBase: () => root });
+        expect((await storage.tryLoadLatestViewerOverlay(file, 'wf', [file], ['wf']))?.runId).toBe('r4');
+        expect((await storage.discoverWorkflowRunHistory(file, 'wf', ['wf'], [file])).map((run: { label: string }) => run.label.split(' · ').slice(0, 2).join(' · '))).toEqual(['Live · r4', 'Done · r1']);
+    });
+
+    it('give the agents of the latest run by its time, whichever folder it is in', async () => {
+        vi.spyOn(console, 'log').mockImplementation(() => {});
+        const { root, file } = await project('src/wf-out');
+        const current = path.join(root, 'wf-out');
+        await writeRun(current, file, 'r0', '2026-07-19T00:00:01Z');
+        await writeJson(path.join(current, 'r0', 'run.wf-agent-context.json'), {
+            version: 1, runId: 'r0', workflowName: 'wf', sourcePath: file,
+            agents: [{ instanceName: 'older', entityName: 'Writer', fireCount: 1, contextBudget: 0, truncationStrategy: 'none', chatHistory: [] }]
+        });
+        const context = await storageWith({ runOutputBase: () => root }).tryLoadAgentContext(file, 'wf', ['wf'], [file]);
+        expect(context?.agents.map((agent: { instanceName: string }) => agent.instanceName)).toEqual(['writer']);
+    });
+
     it('are not looked for in a folder that holds no run log, nor where the base moved nothing', async () => {
         vi.spyOn(console, 'log').mockImplementation(() => {});
         const { root, file } = await project();

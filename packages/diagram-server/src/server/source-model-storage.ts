@@ -2268,16 +2268,16 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         const vscode = await import('vscode');
         const baseOutDirs = await this.resolveRunOutputDirs(workflowFilePath, sourcePathHints, vscode);
         console.log(`[WorkflowSourceModelStorage] tryLoadAgentContext: baseOutDirs=${baseOutDirs.join(',')} workflow=${workflowName} hints=${[...wantWorkflowNames].join(',')}`);
+        // A live run first, in any of the folders (a run a terminal started in the file's own folder
+        // too): the live file written last.
+        const live = await this.newestOf(baseOutDirs.map(dir => pathModule.join(dir, 'run.wf-agent-context.live.json')), tryReadFile);
+        console.log(`[WorkflowSourceModelStorage] agent-context live file: found=${!!live} agents=${live?.agents?.length ?? 0}`);
+        if (live) {
+            return live;
+        }
+        // Then the latest run's final agent context, the latest of the folders by the runs' own times.
+        const latest: Array<{ result: NonNullable<Awaited<ReturnType<typeof tryReadFile>>>; atMs: number }> = [];
         for (const baseOutDir of baseOutDirs) {
-            // Try live file first.
-            const livePath = pathModule.join(baseOutDir, 'run.wf-agent-context.live.json');
-            const liveResult = await tryReadFile(livePath);
-            console.log(`[WorkflowSourceModelStorage] agent-context live file: ${livePath} found=${!!liveResult} agents=${liveResult?.agents?.length ?? 0}`);
-            if (liveResult) {
-                return liveResult;
-            }
-
-            // Try the latest run's final agent context file.
             const logPath = pathModule.join(baseOutDir, 'run-log.jsonl');
             const logEntries = await this.readRunLogEntries(logPath);
             // Scan from latest to oldest.
@@ -2295,13 +2295,14 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 if (typeof entry.outDir === 'string') {
                     const finalResult = await tryReadFile(pathModule.join(entry.outDir, 'run.wf-agent-context.json'));
                     if (finalResult) {
-                        return finalResult;
+                        latest.push({ result: finalResult, atMs: runLogTime(entry) });
+                        break;
                     }
                 }
             }
         }
 
-        return undefined;
+        return latestOf(latest)?.result;
     }
 
     private async attachWorkflowRunHistory(
@@ -2403,6 +2404,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             return runs;
         }
 
+        // The runs going on, of each folder; then each folder's log from its latest run, the folders
+        // merged by the runs' own times (`mergeByTime`), so that a run of the file's own folder (a
+        // terminal's, after a product named a base) is listed where its time puts it. A run id
+        // found in two folders is the first folder's: the current one.
+        const ofFolders: any[][] = [];
         for (const baseOutDir of baseOutDirs) {
             try {
                 const liveOverlayPath = path.join(baseOutDir, 'run.wf-viewer.live.json');
@@ -2415,21 +2421,46 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             }
 
             const historyEntries = await this.readRunLogEntries(path.join(baseOutDir, 'run-log.jsonl'));
-            for (let i = historyEntries.length - 1; i >= 0; i--) {
-                const entry = historyEntries[i] as any;
-                if (!matchesWorkflowName(entry.workflowName) || !matchesSourcePath(entry.sourcePath)) {
-                    continue;
-                }
-                addRun({
-                    runId: entry.runId,
-                    startedAt: entry.startedAt,
-                    finishedAt: entry.finishedAt,
-                    errorMessage: typeof entry?.error?.message === 'string' ? entry.error.message : undefined,
-                });
-            }
+            ofFolders.push(historyEntries
+                .filter((entry: any) => matchesWorkflowName(entry.workflowName) && matchesSourcePath(entry.sourcePath))
+                .reverse());
+        }
+        const taken = new Set(ofFolders.flatMap((entries, index) => index === 0 ? entries.map(entry => entry.runId) : []));
+        const merged = mergeByTime(ofFolders.map((entries, index) => index === 0 ? entries : entries.filter(entry => !taken.has(entry.runId))));
+        for (const entry of merged) {
+            addRun({
+                runId: entry.runId,
+                startedAt: entry.startedAt,
+                finishedAt: entry.finishedAt,
+                errorMessage: typeof entry?.error?.message === 'string' ? entry.error.message : undefined,
+            });
         }
 
         return runs;
+    }
+
+    /**
+     * Of `paths`, the result `read` gives for the file written last among those it gives one for.
+     */
+    private async newestOf<T>(paths: string[], read: (filePath: string) => Promise<T | undefined>): Promise<T | undefined> {
+        const fs = await import('fs/promises');
+        let newest: { value: T; mtimeMs: number } | undefined;
+        for (const filePath of paths) {
+            let mtimeMs: number;
+            try {
+                mtimeMs = (await fs.stat(filePath)).mtimeMs;
+            } catch {
+                continue;
+            }
+            if (newest !== undefined && mtimeMs <= newest.mtimeMs) {
+                continue;
+            }
+            const value = await read(filePath);
+            if (value !== undefined) {
+                newest = { value, mtimeMs };
+            }
+        }
+        return newest?.value;
     }
 
     /**
@@ -2741,35 +2772,51 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
 
         const baseOutDirs = await this.resolveRunOutputDirs(workflowFilePath, sourcePathHints, vscode);
         console.log(`[WorkflowSourceModelStorage] tryLoadLatestViewerOverlay: baseOutDirs=${baseOutDirs.join(',')} workflow=${workflowName} liveGlow=${liveGlowEnabled}`);
-        for (const baseOutDir of baseOutDirs) {
-            if (liveGlowEnabled) {
-                const liveOverlayPath = path.join(baseOutDir, 'run.wf-viewer.live.json');
-                const liveJson = await this.readJsonFileMemo(liveOverlayPath);
-                const liveOverlay = acceptOverlay(liveJson, liveOverlayPath, true);
-                console.log(`[WorkflowSourceModelStorage] viewer live overlay: ${liveOverlayPath} found=${!!liveOverlay}`);
-                if (liveOverlay) {
-                    this.lastLiveOverlay.set(baseOutDir, liveJson);
-                    return liveOverlay;
-                }
+        if (liveGlowEnabled) {
+            // A live run first, in any of the folders (a run a terminal started in the file's own
+            // folder too): the live file written last.
+            const livePaths = baseOutDirs.map(dir => path.join(dir, 'run.wf-viewer.live.json'));
+            const live = await this.newestOf(livePaths, async livePath => {
+                const json = await this.readJsonFileMemo(livePath);
+                const overlay = acceptOverlay(json, livePath, true);
+                return overlay ? { overlay, json, dir: path.dirname(livePath) } : undefined;
+            });
+            console.log(`[WorkflowSourceModelStorage] viewer live overlay: found=${!!live}${live ? ` in ${live.dir}` : ''}`);
+            if (live) {
+                this.lastLiveOverlay.set(live.dir, live.json);
+                return live.overlay;
+            }
+            for (const baseOutDir of baseOutDirs) {
                 // The run has ended: its live file says so, or is gone. Until the log records the
                 // run the loader would find the previous one, so the run's last live overlay
                 // stands, finished and with nothing active (what the run's final overlay says
                 // of it comes with the record).
+                const liveOverlayPath = path.join(baseOutDir, 'run.wf-viewer.live.json');
+                const liveJson = await this.readJsonFileMemo(liveOverlayPath);
                 const ended = acceptOverlay(liveJson ?? this.lastLiveOverlay.get(baseOutDir), liveOverlayPath);
                 if (ended && !(await this.runLogHasRun(path.join(baseOutDir, 'run-log.jsonl'), ended.runId))) {
                     console.log(`[WorkflowSourceModelStorage] viewer live overlay: run ${ended.runId} ended, not yet in the log`);
                     return { ...ended, running: false, active: undefined };
                 }
             }
+        }
+        // The latest run of each folder's log, then the latest of those by the runs' own times.
+        const latestOfFolders: Array<{ overlay: ViewerOverlay; atMs: number }> = [];
+        for (const baseOutDir of baseOutDirs) {
             const runLogPath = path.join(baseOutDir, 'run-log.jsonl');
             const entries = await this.readRunLogEntries(runLogPath);
             // Scan from the end (latest run wins).
             for (let i = entries.length - 1; i >= 0; i--) {
                 const overlay = await readOverlay(entries[i] as any);
                 if (overlay) {
-                    return overlay;
+                    latestOfFolders.push({ overlay, atMs: runLogTime(entries[i]) });
+                    break;
                 }
             }
+        }
+        const latestRun = latestOfFolders.length > 0 ? latestOf(latestOfFolders) : undefined;
+        if (latestRun) {
+            return latestRun.overlay;
         }
 
         // Fallback: scan the workspace for run-log.jsonl (useful when the CLI wrote to a `--out-dir`
@@ -2894,12 +2941,16 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             if (outDirs.has(former)) {
                 continue;
             }
-            try {
-                if ((await fs.stat(path.join(former, 'run-log.jsonl'))).isFile()) {
-                    outDirs.add(former);
+            // Runs there: a log, or a run going on (one a terminal started in the file's own folder).
+            for (const name of ['run-log.jsonl', 'run.wf-viewer.live.json']) {
+                try {
+                    if ((await fs.stat(path.join(former, name))).isFile()) {
+                        outDirs.add(former);
+                        break;
+                    }
+                } catch {
+                    // Not there.
                 }
-            } catch {
-                // No runs there.
             }
         }
 
@@ -3012,3 +3063,50 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
 
 }
 
+/** When a run of a log ended, else started (ms since the epoch), or `NaN` where its entry says neither. */
+function runLogTime(entry: any): number {
+    const raw = entry?.finishedAt ?? entry?.startedAt;
+    return typeof raw === 'string' ? Date.parse(raw) : NaN;
+}
+
+/** Of runs each with its time, the latest; on a tie, or where none has a time, the first. */
+function latestOf<T extends { atMs: number }>(runs: T[]): T | undefined {
+    let latest: T | undefined;
+    for (const run of runs) {
+        if (latest === undefined || (Number.isFinite(run.atMs) && !(run.atMs <= latest.atMs))) {
+            latest = run;
+        }
+    }
+    return latest;
+}
+
+/**
+ * The entries of several logs, each from its latest run, as one list from the
+ * latest run: at each step the latest of the logs' next entries by their own
+ * times (`runLogTime`). An entry with no time is taken where its own log has
+ * it, and a tie goes to the earlier log (the current folder).
+ */
+export function mergeByTime<T>(logs: T[][]): T[] {
+    const next = logs.map(() => 0);
+    const merged: T[] = [];
+    for (;;) {
+        let pick = -1;
+        for (let index = 0; index < logs.length; index++) {
+            if (next[index] >= logs[index].length) {
+                continue;
+            }
+            const at = runLogTime(logs[index][next[index]]);
+            if (!Number.isFinite(at)) {
+                pick = index;
+                break;
+            }
+            if (pick < 0 || at > runLogTime(logs[pick][next[pick]])) {
+                pick = index;
+            }
+        }
+        if (pick < 0) {
+            return merged;
+        }
+        merged.push(logs[pick][next[pick]++]);
+    }
+}

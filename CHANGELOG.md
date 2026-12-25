@@ -705,9 +705,15 @@ platform API version.
   server). A product that gives none keeps the file's own folder; an
   absolute setting is used as it is. The runs already written in the file's
   own folder before a product gave a base stay readable: the history lists
-  them after the new ones, the diagram shows one chosen from it, and it is
-  resumed from where it is; new runs go to the new folder only, and nothing
-  is moved or copied. A run-output setting that is not a string (a number,
+  them among the new ones by the runs' own times, the diagram shows one
+  chosen from it, and it is resumed from where it is; new runs go to the new
+  folder only, and nothing is moved or copied. A run started in a terminal
+  from the file's own folder after a base was given, by a tool whose default
+  folder is that of where it starts, still writes there: the driver follows
+  it and the diagram shows it, live and once ended, as a run of the base's
+  folder (the live record written last of the two folders wins, and the
+  latest run is the latest by its time). A run id found in both folders is
+  the base folder's run. A run-output setting that is not a string (a number,
   an object) made the run and the diagram's reading of runs throw; it now
   means the default, `wf-out`. The base is called often (every poll of an
   open diagram, every model load) and must be cheap and pure; one that
@@ -720,9 +726,11 @@ platform API version.
   open diagram whose folder held a changing record was reloaded at each
   firing. With a base that puts a project's runs in one folder, that was every
   open diagram of the project. A record that names another file
-  (`sourcePath`, compared with links followed, and without case on Windows and
-  macOS, where the editor's drive letter is lowercase and the tool's is not)
-  no longer reloads it.
+  (`sourcePath`: one file where the file system says so, by device and node,
+  else by its real path, and without case on Windows and macOS, where the
+  editor's drive letter is lowercase and the tool's is not; diagram-server
+  `same-file`, one module for the driver and the server) no longer reloads
+  it.
 
 ### Changed
 

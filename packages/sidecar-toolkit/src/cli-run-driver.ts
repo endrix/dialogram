@@ -38,9 +38,9 @@ import * as readline from 'node:readline';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { RUN_STOP_EVENT_TYPE, type ExecutionOverlaySink, type RunStopEvent } from '@dialogram/shared';
-import { runOutputFolder } from '@dialogram/diagram-server/server/run-output-folder';
+import { runOutputFolders } from '@dialogram/diagram-server/server/run-output-folder';
 import { resumeStepFor } from './resume-at-step.js';
-import { sameFile } from './same-file.js';
+import { sameFile } from '@dialogram/diagram-server/server/same-file';
 import { appendTail, failureHeadline, failureWhere, fixTask, type FixTask, type RunFailure } from './run-failure.js';
 import {
     endOfASignalledRun,
@@ -415,21 +415,17 @@ async function queueTraceIn(runDir: string | undefined): Promise<string | undefi
     return (await fileExists(queueTracePath)) ? queueTracePath : undefined;
 }
 
-async function readStreamDiscovery(filePath: string): Promise<StreamDiscovery | undefined> {
-    try {
-        const parsed = JSON.parse(await fs.readFile(filePath, 'utf-8')) as Partial<StreamDiscovery>;
-        if (!parsed || typeof parsed !== 'object' || typeof parsed.port !== 'number') {
-            return undefined;
-        }
-        return {
-            runId: typeof parsed.runId === 'string' && parsed.runId ? parsed.runId : undefined,
-            sourcePath: typeof parsed.sourcePath === 'string' ? parsed.sourcePath : undefined,
-            host: typeof parsed.host === 'string' && parsed.host ? parsed.host : undefined,
-            port: parsed.port,
-        };
-    } catch {
-        return undefined; // not written yet, removed at the run's end, or half-written
+/** What a `run.wf-stream.live.json`'s JSON says, or `undefined` where it says no stream. */
+function streamDiscoveryOf(parsed: Partial<StreamDiscovery> | undefined): StreamDiscovery | undefined {
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.port !== 'number') {
+        return undefined;
     }
+    return {
+        runId: typeof parsed.runId === 'string' && parsed.runId ? parsed.runId : undefined,
+        sourcePath: typeof parsed.sourcePath === 'string' ? parsed.sourcePath : undefined,
+        host: typeof parsed.host === 'string' && parsed.host ? parsed.host : undefined,
+        port: parsed.port,
+    };
 }
 
 /** A run of a watched diagram's file that the IDE did not start, followed. */
@@ -725,16 +721,20 @@ export class CliRunDriver {
      * its own.
      */
     private async followExternalRun(key: string, uri: vscode.Uri): Promise<void> {
-        const outDir = this.runOutDirOf(uri);
-        const discoveryFilePath = path.join(outDir, 'run.wf-stream.live.json');
-        const discovery = await readStreamDiscovery(discoveryFilePath);
+        // In each folder the file's runs may go to, the discovery written last of a run of this file.
+        const { newest } = await this.newestLiveFile<Partial<StreamDiscovery>>(uri, 'run.wf-stream.live.json', async json => {
+            const said = streamDiscoveryOf(json);
+            return said?.runId !== undefined && await sameFile(said.sourcePath, uri.fsPath);
+        });
+        const discovery = streamDiscoveryOf(newest?.json);
+        const discoveryFilePath = newest?.filePath ?? path.join(this.runOutDirOf(uri), 'run.wf-stream.live.json');
         if (!discovery) {
             this.goneRuns.delete(key); // the file a killed run left is gone: nothing left to skip
         }
         const runId = discovery?.runId;
         const ideRun = (): boolean => this.ideRunKeys.has(key)
             || (this.activeRun !== undefined && this.activeRun.sourceUri.toString() === key);
-        const ofThisFile = discovery !== undefined && runId !== undefined && await sameFile(discovery.sourcePath, uri.fsPath);
+        const ofThisFile = discovery !== undefined && runId !== undefined;
 
         const followed = this.followedRuns.get(key);
         if (followed) {
@@ -831,45 +831,37 @@ export class CliRunDriver {
      * sentinel collapses into the caller's `previous === next` equality check).
      */
     private async computeLiveOverlaySignature(sourceUri: vscode.Uri): Promise<string | undefined> {
-        const runOutDir = this.runOutDirOf(sourceUri);
-        const liveOverlayPath = path.join(runOutDir, 'run.wf-viewer.live.json');
-        try {
-            const [overlayText, overlayStat] = await Promise.all([
-                fs.readFile(liveOverlayPath, 'utf-8'),
-                fs.stat(liveOverlayPath)
-            ]);
-            const overlay = JSON.parse(overlayText) as {
-                runId?: string;
-                sourcePath?: unknown;
-                running?: boolean;
-                active?: Array<{ entityInstanceName?: string; entityInstancePath?: string[]; fireCount?: number }> | { entityInstanceName?: string; entityInstancePath?: string[]; fireCount?: number };
-                error?: { entityInstanceName?: string };
-            };
-            // A run of another file that writes to the same folder (a
-            // product's base puts a project's runs in one) is not this
-            // diagram's: no signature, so its firings do not reload it.
-            if (typeof overlay?.sourcePath === 'string' && !(await sameFile(overlay.sourcePath, sourceUri.fsPath))) {
-                return undefined;
-            }
-            const activeEntries = Array.isArray(overlay?.active)
-                ? overlay.active
-                : (overlay?.active ? [overlay.active] : []);
-            const activeName = activeEntries.map(e => e?.entityInstanceName ?? '').filter(Boolean).join(',');
-            const activePath = activeEntries
-                .map(e => Array.isArray(e?.entityInstancePath) ? e.entityInstancePath.join('>') : '')
-                .filter(Boolean)
-                .join('|');
-            const fireCount = activeEntries.length > 0 ? (activeEntries[0]?.fireCount ?? -1) : -1;
-            const errorName = overlay?.error?.entityInstanceName ?? '';
-            const running = overlay?.running === true ? '1' : '0';
-            const runId = overlay?.runId ?? '';
-            return `${runId}|${running}|${activeName}|${activePath}|${fireCount}|${errorName}|${Math.trunc(overlayStat.mtimeMs)}|${overlayStat.size}`;
-        } catch (error) {
-            if (error && typeof error === 'object' && (error as NodeJS.ErrnoException).code === 'ENOENT') {
-                return undefined;
-            }
-            return 'unreadable';
+        type LiveOverlay = {
+            runId?: string;
+            sourcePath?: unknown;
+            running?: boolean;
+            active?: Array<{ entityInstanceName?: string; entityInstancePath?: string[]; fireCount?: number }> | { entityInstanceName?: string; entityInstancePath?: string[]; fireCount?: number };
+            error?: { entityInstanceName?: string };
+        };
+        // A run of another file that writes to the same folder (a product's
+        // base puts a project's runs in one) is not this diagram's: no
+        // signature, so its firings do not reload it. Of this file's, the
+        // live file written last, in the folder its runs go to or in the
+        // file's own folder (a run a terminal started there).
+        const { newest, unreadable } = await this.newestLiveFile<LiveOverlay>(sourceUri, 'run.wf-viewer.live.json', async overlay =>
+            typeof overlay?.sourcePath !== 'string' || await sameFile(overlay.sourcePath, sourceUri.fsPath));
+        if (!newest) {
+            return unreadable ? 'unreadable' : undefined;
         }
+        const overlay = newest.json;
+        const activeEntries = Array.isArray(overlay?.active)
+            ? overlay.active
+            : (overlay?.active ? [overlay.active] : []);
+        const activeName = activeEntries.map(e => e?.entityInstanceName ?? '').filter(Boolean).join(',');
+        const activePath = activeEntries
+            .map(e => Array.isArray(e?.entityInstancePath) ? e.entityInstancePath.join('>') : '')
+            .filter(Boolean)
+            .join('|');
+        const fireCount = activeEntries.length > 0 ? (activeEntries[0]?.fireCount ?? -1) : -1;
+        const errorName = overlay?.error?.entityInstanceName ?? '';
+        const running = overlay?.running === true ? '1' : '0';
+        const runId = overlay?.runId ?? '';
+        return `${runId}|${running}|${activeName}|${activePath}|${fireCount}|${errorName}|${Math.trunc(newest.mtimeMs)}|${newest.size}`;
     }
 
     /**
@@ -881,8 +873,49 @@ export class CliRunDriver {
      * ask here.
      */
     private runOutDirOf(forUri: vscode.Uri): string {
+        return this.runOutDirsOf(forUri)[0];
+    }
+
+    /**
+     * The folders a run of the file may be writing to: the folder its runs go
+     * to, then the file's own folder where the profile's `runOutputBase` moved
+     * them away from it (`runOutputFolders`). A run the IDE starts goes to the
+     * first; one started in a terminal from the file's folder, by a tool whose
+     * default folder is that of where it starts, goes to the second.
+     */
+    private runOutDirsOf(forUri: vscode.Uri): string[] {
         const cfg = vscode.workspace.getConfiguration(this.config.settingsNamespace, forUri);
-        return runOutputFolder(forUri.fsPath, cfg.get<string>(this.config.runOutputDirSettingKey), this.config.runOutputBase);
+        const { current, former } = runOutputFolders(forUri.fsPath, cfg.get<string>(this.config.runOutputDirSettingKey), this.config.runOutputBase);
+        return former === undefined ? [current] : [current, former];
+    }
+
+    /**
+     * Of the live file `name` in each folder the file's runs may be writing to,
+     * the one written last that is of this file (`isOfFile`, given its JSON),
+     * with its path and JSON: the run a terminal started in the file's own
+     * folder is seen as the IDE's own is.
+     */
+    private async newestLiveFile<T>(
+        forUri: vscode.Uri,
+        name: string,
+        isOfFile: (json: T) => Promise<boolean>
+    ): Promise<{ newest?: { filePath: string; json: T; mtimeMs: number; size: number }; unreadable: boolean }> {
+        let newest: { filePath: string; json: T; mtimeMs: number; size: number } | undefined;
+        let unreadable = false;
+        for (const dir of this.runOutDirsOf(forUri)) {
+            const filePath = path.join(dir, name);
+            try {
+                const [text, stat] = await Promise.all([fs.readFile(filePath, 'utf-8'), fs.stat(filePath)]);
+                const json = JSON.parse(text) as T;
+                if ((newest === undefined || stat.mtimeMs > newest.mtimeMs) && await isOfFile(json)) {
+                    newest = { filePath, json, mtimeMs: stat.mtimeMs, size: stat.size };
+                }
+            } catch (error) {
+                // None there; or one being written, or out of reach.
+                unreadable ||= !(error && typeof error === 'object' && (error as NodeJS.ErrnoException).code === 'ENOENT');
+            }
+        }
+        return { newest, unreadable };
     }
 
     private getActiveWorkflowDiagramUri(): vscode.Uri | undefined {

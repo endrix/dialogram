@@ -166,8 +166,11 @@ gives none (or gives a path that is not absolute, or fails). One rule for every 
 `--out-dir`, the live records the driver watches, a run started in a terminal that it follows, the folder a failed run is resumed
 from, and on the server the viewer overlay, the agent context and the run history (diagram-server `runOutputFolder`). A product
 whose files sit in a folder of their project gives the project's root, so that its runs go to the project's folder. The runs
-written in the file's own folder before the product gave a base are still read (listed after the new ones, shown and resumed from
-where they are); new runs go to the base's folder only. The base is called on every poll of an open diagram and for each file of
+written in the file's own folder before the product gave a base are still read (listed among the new ones by their own times, shown
+and resumed from where they are); new runs go to the base's folder only. A run started in a terminal from the file's own folder,
+by a tool whose default folder is that of where it starts, writes there still: the driver follows it, and the diagram shows it,
+as a run of the base's folder, the live record written last of the two winning. A run id found in both folders is the run of the
+base's folder: the other run of that id is neither listed nor shown, since a run is chosen by its id alone. The base is called on every poll of an open diagram and for each file of
 every model load, so it must be cheap and pure: a product that searches the disk keeps its answers and drops them when what it
 searched for changes. A base that throws or answers a relative path is warned of once. A live record of another file in the
 same folder (its `sourcePath`) does not reload the diagram. For example:
