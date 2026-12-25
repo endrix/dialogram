@@ -258,6 +258,8 @@ export namespace WorkflowDiagramMetadata {
     export const IS_FINISHED = 'cal:isFinished';
     /** Marks a node as the entity that caused a run failure. */
     export const IS_ERRORED = 'cal:isErrored';
+    /** Marks a node whose firing the run's stop interrupted (neither finished nor failed). */
+    export const IS_STOPPED = 'cal:isStopped';
     /**
      * Marks a connection as feedback whatever way it is drawn: one the
      * producer declared, or a loop on one node.

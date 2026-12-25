@@ -9,7 +9,7 @@ import { rerunActorFor, WorkflowNavigationUi } from './navigation-ui';
 import { NETWORK_NAME_ARG, OPEN_DIAGRAM_ARG } from './network-navigation-target';
 import { FocusAfterLoadService } from './focus-after-load';
 import { EXECUTION_OVERLAY_ACTION_KIND, type ExecutionOverlayActionPayload, unqualifiedName } from '@dialogram/shared';
-import { showExecutionStates } from './execution-states';
+import { showExecutionStates, showFiringOutcomes, type FiringOutcomeState } from './execution-states';
 import { applyRunStopEvent } from './run-stop-state';
 
 export namespace WorkflowPromptLabelEditAction {
@@ -743,6 +743,23 @@ export class RunAgentStreamActionHandler implements IActionHandler {
         return Array.from(RunAgentStreamActionHandler.agents.values());
     }
 
+    /**
+     * Each agent whose last firing ended failed or stopped, by its instance path
+     * from the run's root (the run driver's `instance`, its parts joined by `/`).
+     */
+    static firingOutcomes(): FiringOutcomeState[] {
+        const outcomes: FiringOutcomeState[] = [];
+        for (const agent of RunAgentStreamActionHandler.agents.values()) {
+            if (agent.status === 'failed' || agent.status === 'stopped') {
+                const instancePath = agent.instance.split('/').filter(part => part !== '');
+                if (instancePath.length > 0) {
+                    outcomes.push({ instancePath, status: agent.status });
+                }
+            }
+        }
+        return outcomes;
+    }
+
     static isRunActive(): boolean {
         return RunAgentStreamActionHandler.runActive;
     }
@@ -802,6 +819,9 @@ export class RunAgentStreamActionHandler implements IActionHandler {
     }
 
     private static notify(): void {
+        // The node of each firing that ended failed or stopped takes that end, through
+        // the painter the published states use (it tells the diagram only on a change).
+        showFiringOutcomes(RunAgentStreamActionHandler.firingOutcomes());
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
             // eslint-disable-next-line no-console
             console.log('[wf-lang overlay] firing dialogram.runAgents.updated CustomEvent');

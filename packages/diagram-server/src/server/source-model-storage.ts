@@ -19,7 +19,7 @@ import { RequestModelAction, SaveModelAction } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { URI } from 'vscode-uri';
 import { instanceLayoutFor, type LayoutTarget, viewKey } from './layout-target';
-import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, reloadOfRequestId, trailInstancePath, type LoadProgress } from '@dialogram/shared';
+import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, reloadOfRequestId, trailInstancePath, type GraphSourceAnalysis, type LoadProgress } from '@dialogram/shared';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
 import {
@@ -1603,6 +1603,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 console.log(`[WorkflowSourceModelStorage] applyViewerOverlay: no overlay found for workflowFile=${workflowFilePath} workflow=${workflowName}`);
                 // Clear any stale glow state left from a previous cycle.
                 this.clearExecutionGlowState(root);
+                if ((root as any).args) {
+                    delete (root as any).args['wf:runViewPath'];
+                }
                 walkGEdges(root, clearEdgeOverlay);
                 return undefined;
             }
@@ -1671,6 +1674,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // last crumb, and the run's root a crumb on the way to it, so the view is under it.
             const viewInstancePath = fromRunRoot(trailInstancePath(navigationTrail), runRootAt) ?? trailInstancePath(navigationTrail);
             const tokensOfEdge = tokensIn(viewInstancePath);
+            // The client places a firing's own end (an instance path from the run's root)
+            // in this view by it, as the error and the active instances are placed here.
+            (root as any).args['wf:runViewPath'] = viewInstancePath;
 
             // What runs, in this view: an instance with a path from the run's root is
             // placed as a failure is, on the node of the view it is in (itself, or the
@@ -1727,6 +1733,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 : showsLastStep && typeof overlay.error?.entityInstanceName === 'string'
                     ? overlay.error.entityInstanceName.trim()
                     : undefined;
+            // How the node the error names is drawn: as the product reads the error
+            // (a firing the run's stop interrupted is stopped), failed otherwise.
+            const errorStopped = !!errorEntityName && this.recordedErrorIsStop(analysis, overlay.error);
             if (errorPath.length > 0) {
                 (root as any).args['wf:errorPath'] = errorPath;
             } else {
@@ -1788,14 +1797,17 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     }
                     if (matchesError && errorEntityName) {
                         element.args = element.args || {};
-                        (element.args as any)[WorkflowDiagramMetadata.IS_ERRORED] = true;
+                        const [errorArg, errorClass] = errorStopped
+                            ? [WorkflowDiagramMetadata.IS_STOPPED, 'cal-node-stopped']
+                            : [WorkflowDiagramMetadata.IS_ERRORED, 'cal-node-error'];
+                        (element.args as any)[errorArg] = true;
                         if (errorLocation && errorLocation.within.length > 0) {
                             // The failure is inside this node, this far down.
                             (element.args as any)['wf:errorWithin'] = errorLocation.within;
                         }
                         const cssClasses = Array.isArray(element.cssClasses) ? element.cssClasses : [];
-                        if (!cssClasses.includes('cal-node-error')) {
-                            element.cssClasses = [...cssClasses, 'cal-node-error'];
+                        if (!cssClasses.includes(errorClass)) {
+                            element.cssClasses = [...cssClasses, errorClass];
                         }
                         console.log(`[WorkflowSourceModelStorage] error applied: error=${errorEntityName} candidates=${JSON.stringify(nodeIdentityCandidates)} cssClasses=${JSON.stringify(element.cssClasses)}`);
                     }
@@ -2064,6 +2076,22 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
      * clear ↔ reapply window is synchronous and no other handler can observe
      * the model without the active-glow styling.
      */
+    private recordedErrorIsStop(
+        analysis: GraphSourceAnalysis | undefined,
+        error: { recorded?: Readonly<Record<string, unknown>> } | undefined
+    ): boolean {
+        if (!error || typeof analysis?.overlayErrorStatus !== 'function') {
+            return false;
+        }
+        try {
+            return analysis.overlayErrorStatus(error.recorded ?? {}) === 'stopped';
+        } catch (e) {
+            // The product's reading failed: the node is drawn failed, as without one.
+            console.warn(`[WorkflowSourceModelStorage] the product's reading of a run's error failed: ${e instanceof Error ? e.message : String(e)}`);
+            return false;
+        }
+    }
+
     private clearExecutionGlowState(root: GModelRoot): void {
         const visit = (element: any): void => {
             if (element instanceof GNode) {
@@ -2072,10 +2100,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     delete args[WorkflowDiagramMetadata.IS_EXECUTING];
                     delete args[WorkflowDiagramMetadata.IS_FINISHED];
                     delete args[WorkflowDiagramMetadata.IS_ERRORED];
+                    delete args[WorkflowDiagramMetadata.IS_STOPPED];
                 }
                 if (Array.isArray(element.cssClasses)) {
                     element.cssClasses = element.cssClasses.filter(
-                        (c: string) => c !== 'cal-node-active' && c !== 'cal-node-finished' && c !== 'cal-node-error'
+                        (c: string) => c !== 'cal-node-active' && c !== 'cal-node-finished' && c !== 'cal-node-error' && c !== 'cal-node-stopped'
                     );
                 }
             }
@@ -2570,7 +2599,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         sourcePath?: string;
         workflowName?: string;
         active?: Array<{ entityInstanceName?: string; entityInstancePath?: string[] }>;
-        error?: { entityInstanceName?: string; entityInstancePath?: string[]; message?: string };
+        error?: { entityInstanceName?: string; entityInstancePath?: string[]; message?: string; recorded?: Readonly<Record<string, unknown>> };
     } | undefined> {
         const vscode = await import('vscode');
         const fs = await import('fs/promises');
@@ -2614,7 +2643,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             sourcePath?: string;
             workflowName?: string;
             active?: Array<{ entityInstanceName?: string; entityInstancePath?: string[] }>;
-            error?: { entityInstanceName?: string; entityInstancePath?: string[]; message?: string };
+            error?: { entityInstanceName?: string; entityInstancePath?: string[]; message?: string; recorded?: Readonly<Record<string, unknown>> };
         };
 
         // The overlay `overlay` (a file's JSON) is, for this view: undefined when it is not one, or
@@ -2679,7 +2708,10 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     ...(Array.isArray(errorRaw.entityInstancePath)
                         ? { entityInstancePath: errorRaw.entityInstancePath.filter((p: unknown): p is string => typeof p === 'string') }
                         : {}),
-                    message: typeof errorRaw.message === 'string' ? errorRaw.message : undefined
+                    message: typeof errorRaw.message === 'string' ? errorRaw.message : undefined,
+                    // The error as the record wrote it, every field: the product reads
+                    // from it how its node is drawn (`overlayErrorStatus`).
+                    recorded: { ...errorRaw } as Readonly<Record<string, unknown>>
                 }
                 : undefined;
 

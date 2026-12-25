@@ -89,6 +89,18 @@ running is not shown. `run.finished` with `status` `failed` or `stopped`, or
 the stream closing before the run's end, leaves a firing still running
 stopped; any other end of the run leaves it done.
 
+**A firing's end, on its node.** A firing that ended failed or stopped is
+drawn so on its node as soon as its end comes, while others still run: the
+fold gives it, by its `instance` (an instance path from the run's root,
+joined by `/`), to the painter of the published states, which places it in
+the view by the view's path from the run's root (the root's
+`wf:runViewPath`, which the server sets) and puts its class over the run
+marks the record gave the node (the ring, the green, the red, the stop),
+giving them back when it is withdrawn: when the agent fires again, or a run
+starts. Where the record and the firing's end disagree, the firing's end is
+drawn. Each node says its run state (`running`, `succeeded`, `failed`,
+`stopped`) in an SVG title, which a screen reader reads.
+
 **The bottom of the canvas.** A strip docked under the canvas takes its room
 from it, never from the drawing. A page that docks a pane of its own sets
 `--workflow-wf-nav-height` to the pane's height and makes the canvas element

@@ -105,13 +105,15 @@ export class ExecutionOverlayMessageBridge implements IDiagramStartup {
         // Each set replaces the last: the old feedback is withdrawn (its cleanup
         // takes the classes off) before the new one is registered, with this
         // bridge, a singleton, as the stable emitter the dispatcher keys it by.
-        setExecutionStatePainter(states => {
+        // The firings' outcomes ride in the same feedback: one source of the
+        // node's drawn state on the client, withdrawn and replaced as one.
+        setExecutionStatePainter((states, outcomes = []) => {
             this.statesFeedback?.dispose();
-            this.statesFeedback = states.length > 0
+            this.statesFeedback = states.length > 0 || outcomes.length > 0
                 ? feedback.registerFeedback(
                     this,
-                    [ExecutionStatesFeedbackAction.create(states)],
-                    [ExecutionStatesFeedbackAction.create(states, true)]
+                    [ExecutionStatesFeedbackAction.create(states, false, outcomes)],
+                    [ExecutionStatesFeedbackAction.create(states, true, outcomes)]
                 )
                 : undefined;
         });

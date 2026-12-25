@@ -142,7 +142,8 @@ describe('how a state is drawn', () => {
             idle: undefined,
             running: 'cal-node-active',
             succeeded: 'cal-node-finished',
-            failed: 'cal-node-error'
+            failed: 'cal-node-error',
+            stopped: 'cal-node-stopped'
         });
     });
 
@@ -221,7 +222,7 @@ describe('how a state is drawn', () => {
         expect(verified.cssClasses).toContain('cal-node-finished');
     });
 
-    it('through classes the node views turn into the ring, the green and the red', () => {
+    it('through classes the node views turn into the ring, the green, the red and the stop', () => {
         const views = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/views.ts'), 'utf8');
         for (const cssClass of Object.values(EXECUTION_STATUS_CLASS).filter(Boolean)) {
             expect(views).toContain(`cssClasses.includes('${cssClass}')`);

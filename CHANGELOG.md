@@ -1366,6 +1366,24 @@ platform API version.
   failed or was stopped (`run.finished` with `status` `failed` or
   `stopped`), or a stream that closed before the run said it ended, it is
   left stopped: its own end never came, and it did not end well.
+- **A node says the outcome of its firing when the firing ends, and a
+  stopped firing is not drawn failed.** A node took its run state from the
+  run's record only, and a record lists a firing that failed as active
+  until the run ends: its node kept the running ring beside a card that
+  said failed. The fold of the run's events now hands each firing that
+  ended failed or stopped to the painter of the published states, which
+  draws it on the node of the view its instance is in, over the marks the
+  record gave that node, and gives those back when the agent fires again
+  or a run starts. Where the two disagree, the firing's end is drawn: it is
+  that firing's own, and the strip and the chat beside the node say it. The
+  overlay has a `stopped` state (`ExecutionNodeStatus`, the class
+  `cal-node-stopped`, the arg `cal:isStopped`): the firing the run's stop
+  interrupted, drawn dashed in the colour of a warning, the colour Stop
+  takes while a run is stopping. A product reads the record's error to say
+  whether its node is stopped (`recordedErrorStatus` of a sidecar profile,
+  `GraphSourceAnalysis.overlayErrorStatus`); one that does not is drawn
+  failed, as before. A status source may publish `stopped`. Each node says
+  its run state in an SVG title, which a screen reader reads.
 - **The floating button stack never leaves the view.** In a canvas shorter
   than its buttons (a webview under about 230 pixels, or less with the agents
   strip or a page's own docked pane) its top went above the view, and its top

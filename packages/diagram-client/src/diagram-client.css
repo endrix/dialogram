@@ -565,6 +565,20 @@ i.cal-stop-workflow.cal-stop-workflow-stopping {
     stroke: var(--sprotty-edge-selected);
 }
 
+/* Stopped state: the firing the run's stop interrupted, neither finished nor failed. Drawn in
+   the colour the Stop button takes while a run is stopping, dashed so that it is not read as a
+   node the source could not elaborate (the same colour, solid). */
+.workflow-node.cal-node-stopped .node-body {
+    stroke: var(--vscode-editorWarning-foreground, #cca700);
+    stroke-width: 2.5px;
+    stroke-dasharray: 6 3;
+    filter: drop-shadow(0 0 6px color-mix(in srgb, var(--vscode-editorWarning-foreground, #cca700) 55%, transparent));
+}
+
+.workflow-node.selected.cal-node-stopped .node-body {
+    stroke: var(--sprotty-edge-selected);
+}
+
 /* Warning state: amber border for a node shown from source that could not be elaborated
    (degraded/"unelaborated"), as opposed to a hard error the user introduced. */
 .workflow-node.cal-node-warning .node-body,

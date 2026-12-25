@@ -159,7 +159,31 @@ function renderRunRing(width: number, height: number): VNode {
 }
 
 /** Internals reached by the family, mark and ring tests; not part of the module's surface. */
-export const __testables = { resolveNodeFamily, renderRunRing, renderNodeCenterImage, markFits, RUN_RING_BLEED_PX };
+/**
+ * A node's run state as a word a screen reader reads (and the browser shows on
+ * hover): `stopped` (its firing was interrupted by the run's stop), `failed`,
+ * `running`, `succeeded`, or none. A fault of the source (`cal-node-graph-error`)
+ * is not a run state and has no word here.
+ */
+function entityNodeRunState(node: { args?: Record<string, unknown>; cssClasses?: string[] }): { stopped: boolean; word: string | undefined } {
+    const args = node.args ?? {};
+    const classes = Array.isArray(node.cssClasses) ? node.cssClasses : [];
+    const marked = (arg: string, cssClass: string) => Boolean(args[arg]) || classes.includes(cssClass);
+    const stopped = marked(WorkflowDiagramMetadata.IS_STOPPED, 'cal-node-stopped');
+    const word = stopped ? 'stopped'
+        : marked(WorkflowDiagramMetadata.IS_ERRORED, 'cal-node-error') ? 'failed'
+        : marked(WorkflowDiagramMetadata.IS_EXECUTING, 'cal-node-active') ? 'running'
+        : marked(WorkflowDiagramMetadata.IS_FINISHED, 'cal-node-finished') ? 'succeeded'
+        : undefined;
+    return { stopped, word };
+}
+
+/** The node's run state, said: an SVG title, the group's name for a screen reader. */
+function renderRunStateTitle(word: string | undefined): VNode[] {
+    return word ? [svg('title', { class: { 'node-run-state': true } }, word)] : [];
+}
+
+export const __testables = { resolveNodeFamily, renderRunRing, renderNodeCenterImage, markFits, entityNodeRunState, RUN_RING_BLEED_PX };
 
 /**
  * Draw a family's own full-colour mark centred in the node body, where an icon
@@ -989,6 +1013,8 @@ function renderEntityNode(
     const isFinished = Boolean((node as any).args?.[WorkflowDiagramMetadata.IS_FINISHED]) || cssClasses.includes('cal-node-finished');
     const isErrored = Boolean((node as any).args?.[WorkflowDiagramMetadata.IS_ERRORED]) || cssClasses.includes('cal-node-error') || cssClasses.includes('cal-node-graph-error');
     const isWarned = !isErrored && cssClasses.includes('cal-node-graph-warning');
+    const isStopped = Boolean((node as any).args?.[WorkflowDiagramMetadata.IS_STOPPED]) || cssClasses.includes('cal-node-stopped');
+    const runState = entityNodeRunState({ args: (node as any).args, cssClasses });
 
     // A node in a product's family wears its mark; a subgraph as an actor does.
     const defAnnotations = ((node as any).args?.[WorkflowDiagramMetadata.ENTITY_DEFINITION_ANNOTATIONS] as NodeAnnotations | undefined) ?? [];
@@ -1014,6 +1040,7 @@ function renderEntityNode(
                 'cal-node-active': isExecuting,
                 'cal-node-finished': isFinished,
                 'cal-node-error': isErrored,
+                'cal-node-stopped': isStopped,
                 'cal-node-warning': isWarned,
                 selected: node.selected,
                 'hover': node.hoverFeedback
@@ -1022,6 +1049,7 @@ function renderEntityNode(
                 transform: `translate(${node.position.x}, ${node.position.y})`
             }
         },
+            ...renderRunStateTitle(runState.word),
             ...renderSymbolBody(symbol, { width, height }, symbolPinsOf(node.children ?? [], width), operator, caption),
             ...(isExecuting ? [renderRunRing(width, SymbolGeometry.bodyHeight(symbol, height, SymbolGeometry.isCaptioned(symbol, caption)))] : []),
             ...context.renderChildren(node)
@@ -1063,6 +1091,7 @@ function renderEntityNode(
             'cal-node-active': isExecuting,
             'cal-node-finished': isFinished,
             'cal-node-error': isErrored,
+            'cal-node-stopped': isStopped,
             'cal-node-warning': isWarned,
             selected: node.selected,
             'hover': node.hoverFeedback
@@ -1071,6 +1100,7 @@ function renderEntityNode(
             transform: `translate(${node.position.x}, ${node.position.y})`
         }
     },
+        ...renderRunStateTitle(runState.word),
         svg('rect', {
             class: { 'node-body': true },
             attrs: {

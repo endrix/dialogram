@@ -78,6 +78,13 @@ export interface GraphSourceAnalysis {
         navigationTrail?: Array<{ sourceUri: string; workflowName: string; workflowInstanceName?: string }>
     ): string | undefined;
     normalizeWorkflowReferenceName(value: string | undefined): string | undefined;
+    /**
+     * How the node a run's recorded error names is drawn, read from the error
+     * as the record wrote it (every field kept): `stopped` where the run's stop
+     * interrupted that firing, `failed` otherwise. Absent, or any other answer
+     * (or a throw), is `failed`, as every such node was drawn before.
+     */
+    overlayErrorStatus?(error: Readonly<Record<string, unknown>>): 'failed' | 'stopped' | undefined;
 }
 
 /**
@@ -601,7 +608,11 @@ export interface DiagramClientAssets {
     localResourceRoots?: string[];
 }
 
-export type ExecutionNodeStatus = 'idle' | 'running' | 'succeeded' | 'failed';
+/**
+ * A node's state in a run or a report. `stopped`: its firing was interrupted
+ * by the run's stop (neither a success nor a failure).
+ */
+export type ExecutionNodeStatus = 'idle' | 'running' | 'succeeded' | 'failed' | 'stopped';
 export interface ExecutionNodeState {
     /** The node's id in the graph document the producer emitted (kept on
      *  the diagram's node as `wf:graphNodeId`), or the diagram's own id for
@@ -646,7 +657,8 @@ export interface ExecutionOverlaySink {
      * showed: an empty list takes them all off. Unlike the events, the states
      * are kept and shown again on a diagram opened after they were published.
      * A node draws its state with the run overlay's classes (`running` the
-     * turning ring, `succeeded` green, `failed` red, `idle` nothing), matched
+     * turning ring, `succeeded` green, `failed` red, `stopped` the colour of
+     * a warning, `idle` nothing), matched
      * by node id in whatever view the diagram shows.
      */
     publish(sourceUri: string, states: ExecutionNodeState[]): void;

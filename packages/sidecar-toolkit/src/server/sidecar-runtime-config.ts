@@ -277,6 +277,8 @@ export interface SidecarRuntimeConfig {
      * errors stay in the diagram's overlay, as they always have.
      */
     documentErrorsToProblems?: boolean;
+    /** The product's reading of a run's recorded error (`SidecarProfileInput.recordedErrorStatus`). */
+    recordedErrorStatus?: (error: Readonly<Record<string, unknown>>) => 'failed' | 'stopped' | undefined;
     operationKinds: { createEntityPort: string; deleteEntityPort: string };
     /** Op prefixes this runtime accepts when rewriting foreign-prefixed ops
      *  (replaces the hardcoded product-prefix literal check). */

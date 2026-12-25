@@ -136,6 +136,10 @@ const input: SidecarProfileInput = {
     the run left a queue trace that can be resumed (`run.wf-queues.json`, its steps with their journal positions), the
     notification offers to resume it from its last step, as a failed run is resumed, and the chat's `run_workflow` tool says that
     it can be resumed. The profile handle's `onDidEndRun` hears `stopped` with the run's folder.
+- The node a stopped run's record names in its error is drawn failed, as any run's, unless the product reads that error:
+  `recordedErrorStatus(error)` is given the error as the record wrote it (every field) and answers `'stopped'` where the run's
+  stop interrupted that firing, `'failed'` otherwise. A stopped node is drawn in the colour of a warning, dashed. Left out, or
+  an answer it does not know, or a throw, is failed.
 - Closing the window sends the first signal to a run that no press has stopped, and does not wait for it. So do reloading the
   window, quitting VS Code, restarting the extensions (as disabling or updating an extension asks for), and removing the first
   folder of the workspace, which restarts the extensions too: each ends the extension host, which deactivates the extension. The

@@ -256,6 +256,14 @@ export interface SidecarProfileInput {
      */
     runStop?: WorkflowStopStages;
     /**
+     * How the node a run's recorded error names is drawn (the record's
+     * `run.wf-viewer.json` error, every field as the runtime wrote it):
+     * `'stopped'` where the run's stop interrupted that firing, `'failed'`
+     * otherwise. Product words, so the product reads them. Left out, every
+     * such node is drawn failed, as before.
+     */
+    recordedErrorStatus?: (error: Readonly<Record<string, unknown>>) => 'failed' | 'stopped' | undefined;
+    /**
      * The arguments of a new run of a diagram, after the CLI's own prefix and
      * in the product's syntax, for a CLI whose `run` is not the workflow
      * runtime's. Left out, a run is the runtime's (`run <file> --out-dir
@@ -652,7 +660,8 @@ function sidecarRuntimeConfig(input: ResolvedSidecarProfileInput): SidecarRuntim
         createNodeBehavior: input.createNodeBehavior,
         createNodeVariants: input.createNodeVariants,
         navigation: input.navigation,
-        documentErrorsToProblems: input.documentErrorsToProblems
+        documentErrorsToProblems: input.documentErrorsToProblems,
+        recordedErrorStatus: input.recordedErrorStatus
     };
 }
 
