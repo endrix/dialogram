@@ -8,6 +8,14 @@
  * This bar listens for that event and renders the agents' streaming output. It is
  * strictly read-only and lives in its own DOM host appended to <body> — outside the
  * Sprotty SVG canvas — so it cannot affect diagram rendering.
+ *
+ * It takes its room from the canvas and never lies over the drawing: while a
+ * run has agents it is a strip docked under the canvas, which is shorter by
+ * its height (`--workflow-agents-room` and the body class
+ * `workflow-agents-docked`, read by the stylesheet), and what stands at the
+ * bottom of the canvas stands on it, as on the former bottom bar
+ * (`--workflow-wf-nav-height`). It goes, and gives the room back, when the
+ * run ends (its agents are in the chat) and while the chat shows the run.
  */
 import { IDiagramStartup } from '@eclipse-glsp/client';
 import { injectable } from 'inversify';
@@ -16,38 +24,15 @@ import { unsafeHTML } from 'lit/directives/unsafe-html.js';
 import { formatAgentOutputs } from './agent-outputs';
 import { renderMarkdownSafe } from './markdown';
 import { RunAgentStreamActionHandler, type LiveAgentState } from './editing-action-handlers';
-import { FLOATING_PANELS_MOVED } from './floating-panels';
 
-/** The bar's width when nothing is in its way (the stylesheet's). */
-const BAR_WIDTH_PX = 340;
-/** Narrower than this, the bar does not move aside: it would show too little. */
-const BAR_MIN_WIDTH_PX = 240;
-const BAR_GAP_PX = 12;
+/** The body class while the strip is docked: the stylesheet shortens the canvas by the room. */
+export const AGENTS_DOCKED_CLASS = 'workflow-agents-docked';
+/** The strip's height, set on the body while it is docked. */
+export const AGENTS_ROOM_VAR = '--workflow-agents-room';
 
-/**
- * Where the bar goes, given the open panels that float in the same corner
- * (the outlines beside the button lane, bottom right): left of the leftmost,
- * as wide as the room there allows. `undefined` keeps the stylesheet's place,
- * beside the button lane: no panel is open, or the room left of them is too
- * narrow, and then the outlines cover it until they close (the bar stays under
- * the floating panels, tooltips and the canvas's issue overlay).
- */
-export function agentsBarPlacement(
-    openPanels: ReadonlyArray<{ left: number; width: number }>,
-    viewportWidth: number,
-    canvasLeft = 0
-): { right: number; width: number } | undefined {
-    const shown = openPanels.filter(panel => panel.width > 0);
-    if (shown.length === 0) {
-        return undefined;
-    }
-    const leftmost = Math.min(...shown.map(panel => panel.left));
-    const right = Math.round(viewportWidth - leftmost + BAR_GAP_PX);
-    const room = Math.floor(leftmost - BAR_GAP_PX - canvasLeft - BAR_GAP_PX);
-    if (room < BAR_MIN_WIDTH_PX) {
-        return undefined;
-    }
-    return { right, width: Math.min(BAR_WIDTH_PX, room) };
+/** The strip's height in a webview `viewportHeight` pixels high: three tenths of it, from 140 to 260 pixels. */
+export function agentsRoomHeight(viewportHeight: number): number {
+    return Math.max(140, Math.min(260, Math.round(viewportHeight * 0.3)));
 }
 
 /** Whether `text` is an outputs object with no port in it: `{"outputs": {}}`. */
@@ -75,9 +60,7 @@ export class RunningAgentsBar implements IDiagramStartup {
             this.behindChat = Boolean((e as CustomEvent<{ visible?: boolean }>).detail?.visible);
             this.scheduleRender();
         });
-        // The outlines open in the same corner: keep clear of them.
-        window.addEventListener(FLOATING_PANELS_MOVED, () => this.placeBesidePanels());
-        window.addEventListener('resize', () => this.placeBesidePanels());
+        window.addEventListener('resize', () => this.dock(this.docked));
         this.scheduleRender();
         // eslint-disable-next-line no-console
         console.log('[wf-lang overlay] RunningAgentsBar mounted; listening for dialogram.runAgents.updated');
@@ -111,10 +94,12 @@ export class RunningAgentsBar implements IDiagramStartup {
         }
         const agents = RunAgentStreamActionHandler.getAgents();
         const active = RunAgentStreamActionHandler.isRunActive();
-        const visible = !this.behindChat && (active || agents.length > 0);
+        // A run's agents, while it runs: once it ends they are read in the chat.
+        const visible = !this.behindChat && active && agents.length > 0;
         // eslint-disable-next-line no-console
         console.log(`[wf-lang overlay] RunningAgentsBar render: agents=${agents.length} active=${active} visible=${visible}`);
         this.host.classList.toggle('hidden', !visible);
+        this.dock(visible);
         if (!visible) {
             render(nothing, this.host);
             return;
@@ -126,27 +111,35 @@ export class RunningAgentsBar implements IDiagramStartup {
             }
         }
         render(this.template(agents, active), this.host);
-        this.placeBesidePanels();
         // Keep each streaming card pinned to the latest text.
         for (const box of Array.from(this.host.querySelectorAll<HTMLElement>('.wf-rab-text.stream'))) {
             box.scrollTop = box.scrollHeight;
         }
     }
 
-    /** Beside the open outlines, not under them. */
-    private placeBesidePanels(): void {
-        const host = this.host;
-        if (!host || host.classList.contains('hidden')) {
+    /** Whether the strip holds its room now, and how high it is. */
+    private docked = false;
+    private roomPx = 0;
+
+    /**
+     * Take the strip's room from the canvas, or give it back. Sprotty measures
+     * its canvas again on a resize, so the canvas is told when the room
+     * changes, and a fit then lays the drawing in the room left.
+     */
+    private dock(docked: boolean): void {
+        const room = docked ? agentsRoomHeight(window.innerHeight) : 0;
+        if (docked === this.docked && room === this.roomPx) {
             return;
         }
-        const open = Array.from(document.querySelectorAll<HTMLElement>('.workflow-hierarchy-outline'))
-            .filter(panel => !panel.hidden)
-            .map(panel => panel.getBoundingClientRect());
-        // The canvas, not the window: a docked property panel takes part of the window.
-        const canvas = document.querySelector<HTMLElement>('.sprotty-container')?.getBoundingClientRect();
-        const place = agentsBarPlacement(open, window.innerWidth, canvas && canvas.width > 0 ? canvas.left : 0);
-        host.style.right = place ? `${place.right}px` : '';
-        host.style.width = place ? `${place.width}px` : '';
+        this.docked = docked;
+        this.roomPx = room;
+        document.body.classList.toggle(AGENTS_DOCKED_CLASS, docked);
+        if (docked) {
+            document.body.style.setProperty(AGENTS_ROOM_VAR, `${room}px`);
+        } else {
+            document.body.style.removeProperty(AGENTS_ROOM_VAR);
+        }
+        window.dispatchEvent(new Event('resize'));
     }
 
     private template(agents: LiveAgentState[], active: boolean): TemplateResult {

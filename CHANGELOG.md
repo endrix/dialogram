@@ -1302,6 +1302,22 @@ platform API version.
   `besideColumnFor` takes another group that shows the text, then the active
   group only when the text is its active tab, and else the group beside.
 
+- **The Running agents bar takes its room from the canvas.** It floated over
+  the drawing, bottom right, and covered the nodes there during a run and
+  after it; an outline that opened pushed it over more of them. It is now a
+  strip docked under the canvas while a run has agents: the canvas is shorter
+  by its height (a fit lays the drawing in the room left), and what stands at
+  the bottom of the canvas (the button stack, the outlines, the tables, the
+  crumbs, the status line) stands on it. It goes, and gives the room back,
+  when the run ends (the agents are in the chat) and while the chat shows the
+  run, and is not shown for a run with no agent yet. `agentsBarPlacement`
+  (`@dialogram/diagram-client/running-agents-bar`), which placed the floating
+  bar beside the outlines, is removed.
+- **A diagram opened after a long run is not told the run still runs.** The
+  replay window a webview is given when it opens keeps a run's oldest events,
+  and a run that streamed more than it holds (256 events) lost its end: the
+  diagram showed its agents as running. The end is now kept past the cap.
+
 ### Security
 
 - **Two advisories are gone from a product's install**, with GLSP 2.9.0:

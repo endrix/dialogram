@@ -29,6 +29,12 @@ function eventType(event: unknown): unknown {
     return event && typeof event === 'object' ? (event as { type?: unknown }).type : undefined;
 }
 
+/** The run said it ended. */
+function endsTheRun(event: unknown): boolean {
+    const type = eventType(event);
+    return type === 'run.finished' || type === 'run.stream.closing';
+}
+
 /** An event after which a run's stop no longer stands: the run ended, or another started. */
 function endsTheStop(event: unknown): boolean {
     const type = eventType(event);
@@ -150,7 +156,9 @@ export class ExecutionOverlayRegistry implements ExecutionOverlaySink {
      *    window (the newest 256th..N are shed), keeping the OLDEST window that
      *    still starts at run.started. Dropping the anchor instead (a newest-N ring)
      *    would leave the client's runActive false and the bar diverging from the
-     *    never-closed case, so the anchor is retained on purpose.
+     *    never-closed case, so the anchor is retained on purpose. The run's
+     *    end (`run.finished`, `run.stream.closing`) is kept past the cap, as
+     *    the window's one entry over it, for the same reason.
      * The window is rebuilt as a new array (no in-place mutation of the stored one).
      */
     private appendToReplayBuffer(sourceUri: string, events: unknown[]): void {
@@ -173,6 +181,14 @@ export class ExecutionOverlayRegistry implements ExecutionOverlaySink {
                 next = [event];
             } else if (next.length < EXECUTION_EVENT_REPLAY_LIMIT) {
                 next.push(event);
+            } else if (endsTheRun(event)) {
+                // The end is kept past the cap, once: without it a webview that
+                // opens after a long run is told the run still runs.
+                if (endsTheRun(next[next.length - 1])) {
+                    next[next.length - 1] = event;
+                } else {
+                    next.push(event);
+                }
             }
             // else: anchor-preserving cap reached — shed the overflow tail.
         }

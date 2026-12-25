@@ -3350,28 +3350,36 @@ details[open] > summary .agent-chat-expand-arrow {
     }
 }
 
-/* ── Read-only live "Running agents" bar (streamed from the run) ────────── */
+/* ── Read-only live "Running agents" bar (streamed from the run) ──────────
+   A strip docked under the canvas while a run has agents (running-agents-bar.ts
+   sets the body class and the room): the canvas is shorter by its height, so
+   nothing of it lies over the drawing, and what stands at the bottom of the
+   canvas (the button stack, the outlines, the tables, the crumbs, the status
+   line) stands on it, as on the former bottom bar. With the property panel
+   open it starts at the panel's edge, as the canvas does. */
+body.workflow-agents-docked {
+    --workflow-wf-nav-height: var(--workflow-agents-room, 0px);
+}
+body.workflow-agents-docked .sprotty-container {
+    height: calc(100% - var(--workflow-agents-room, 0px));
+}
 .wf-running-agents-bar {
     position: fixed;
-    /* Bottom-right, but BESIDE the floating-button lane, not under it:
-       the chat toggle and the fab stack occupy a 32px-wide column at
-       right: 14px that grows UPWARD, so any fixed vertical offset would
-       still collide. Sit left of that lane (14px lane offset + 32px lane
-       + 12px gap) on the same nav-aware baseline. Bottom-left is taken
-       by the breadcrumb overlay. */
-    right: calc(14px + 32px + 12px);
-    bottom: calc(var(--workflow-wf-nav-height, 28px) + 16px);
-    width: 340px;
-    max-height: 50vh;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--workflow-agents-room, 0px);
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
-    border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
-    border-radius: 8px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+    border-top: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
     font-size: 12px;
     z-index: 40;
     overflow: hidden;
+}
+body.workflow-properties-visible .wf-running-agents-bar {
+    left: var(--workflow-property-panel-width);
 }
 .wf-running-agents-bar.hidden {
     display: none;
@@ -3401,16 +3409,25 @@ details[open] > summary .agent-chat-expand-arrow {
     padding: 2px;
 }
 .wf-rab-close:hover { opacity: 1; }
+/* The agents side by side along the strip, each scrolling its own text. */
 .wf-rab-body {
-    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
     padding: 6px;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
+    align-items: stretch;
     gap: 6px;
 }
 .wf-rab-empty { opacity: 0.6; padding: 8px; }
 .wf-rab-card { cursor: pointer; }
 .wf-rab-card {
+    flex: 0 0 320px;
+    min-height: 0;
+    overflow-y: auto;
+    box-sizing: border-box;
     border: 1px solid var(--vscode-panel-border);
     border-radius: 6px;
     padding: 6px 8px;

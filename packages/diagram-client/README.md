@@ -78,6 +78,16 @@ which GLSP's webview widget makes it. Without it nothing is drawn. The offscreen
 measuring layer (`${clientId}_hidden`) and the hover layer (`sprotty-popup`) are
 made when the page has none.
 
+**The bottom of the canvas.** A strip docked under the canvas takes its room
+from it, never from the drawing: the canvas element (`.sprotty-container`) is
+shorter by the strip's height, and `--workflow-wf-nav-height` is that height,
+which every panel at the bottom of the canvas stands on (the button stack, the
+outlines, the tables, the crumbs, the status line). The Running agents strip
+does so while a run has agents (`body.workflow-agents-docked`, its height in
+`--workflow-agents-room`), and gives the room back when the run ends or the chat
+shows the run; a page with a strip of its own sets the two the same way, and
+dispatches a `resize` so that the canvas is measured again.
+
 **Parser-blocking script timing.** Load the client bundle with a **classic**
 `<script nonce="…" src="…">` tag — parser-blocking on purpose. It runs (and
 installs the messenger via the starter ctor) synchronously, in document order,
