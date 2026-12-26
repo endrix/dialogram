@@ -1,0 +1,146 @@
+{
+ "version": "1",
+ "graph": {
+  "id": "g",
+  "nodes": [
+   {
+    "id": "n:s",
+    "kind": "logic",
+    "label": "s",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "n:s:in:x",
+      "name": "x",
+      "direction": "in"
+     },
+     {
+      "id": "n:s:out:y",
+      "name": "y",
+      "direction": "out"
+     }
+    ]
+   },
+   {
+    "id": "node:blk",
+    "kind": "logic",
+    "label": "blk",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "node:blk:in:p",
+      "name": "p",
+      "direction": "in"
+     },
+     {
+      "id": "node:blk:out:q",
+      "name": "q",
+      "direction": "out"
+     },
+     {
+      "id": "node:blk:out:r",
+      "name": "r",
+      "direction": "out"
+     }
+    ],
+    "meta": {
+     "inner": {
+      "open": true,
+      "pins": true,
+      "nodes": [
+       {
+        "id": "node:blk/a",
+        "kind": "logic",
+        "label": "blk/a",
+        "scope": "root",
+        "ports": [
+         {
+          "id": "node:blk/a:in:x",
+          "name": "x",
+          "direction": "in"
+         },
+         {
+          "id": "node:blk/a:out:y",
+          "name": "y",
+          "direction": "out"
+         }
+        ]
+       }
+      ],
+      "edges": [
+       {
+        "from": "node:blk:in:p",
+        "to": "node:blk:out:q"
+       },
+       {
+        "from": "node:blk:in:p",
+        "to": "node:blk/a:in:x"
+       },
+       {
+        "from": "node:blk/a:out:y",
+        "to": "node:blk:out:r"
+       }
+      ]
+     }
+    }
+   },
+   {
+    "id": "n:t",
+    "kind": "logic",
+    "label": "t",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "n:t:in:x",
+      "name": "x",
+      "direction": "in"
+     },
+     {
+      "id": "n:t:in:z",
+      "name": "z",
+      "direction": "in"
+     },
+     {
+      "id": "n:t:out:y",
+      "name": "y",
+      "direction": "out"
+     }
+    ]
+   }
+  ],
+  "edges": [
+   {
+    "id": "e:n:s:out:y->node:blk:in:p",
+    "from": "n:s:out:y",
+    "to": "node:blk:in:p",
+    "scope": "scope:root"
+   },
+   {
+    "id": "e:node:blk:out:q->n:t:in:x",
+    "from": "node:blk:out:q",
+    "to": "n:t:in:x",
+    "scope": "scope:root"
+   },
+   {
+    "id": "e:node:blk:out:r->n:t:in:z",
+    "from": "node:blk:out:r",
+    "to": "n:t:in:z",
+    "scope": "scope:root"
+   },
+   {
+    "id": "e:n:t:out:y->n:s:in:x",
+    "from": "n:t:out:y",
+    "to": "n:s:in:x",
+    "scope": "scope:root"
+   }
+  ],
+  "subgraphs": [
+   {
+    "id": "scope:root",
+    "kind": "root",
+    "parent": null,
+    "controlNodeId": null
+   }
+  ]
+ }
+}

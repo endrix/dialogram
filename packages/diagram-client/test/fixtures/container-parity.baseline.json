@@ -194,6 +194,11 @@
     {
         "op": "bindAsService",
         "service": "Symbol(stub.IDiagramStartup)",
+        "impl": "NodePictureRedrawStartup"
+    },
+    {
+        "op": "bindAsService",
+        "service": "Symbol(stub.IDiagramStartup)",
         "impl": "SvgExportStartup"
     },
     {
@@ -278,6 +283,18 @@
         "op": "modelElement",
         "typeId": "node:structure:foreach",
         "view": "StructureForeachNodeView"
+    },
+    {
+        "model": "StructureArmNode",
+        "op": "modelElement",
+        "typeId": "node:structure:then",
+        "view": "StructureArmNodeView"
+    },
+    {
+        "model": "StructureArmNode",
+        "op": "modelElement",
+        "typeId": "node:structure:else",
+        "view": "StructureArmNodeView"
     },
     {
         "model": "GroupNode",
@@ -432,6 +449,10 @@
     },
     {
         "command": "ExecutionStatesFeedbackCommand",
+        "op": "command"
+    },
+    {
+        "command": "RedrawPicturesCommand",
         "op": "command"
     },
     {

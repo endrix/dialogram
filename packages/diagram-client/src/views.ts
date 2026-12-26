@@ -50,6 +50,7 @@ import { NODE_OPEN_TOGGLE_RADIUS_PX, nodeOpenToggle, openTitleOf } from './node-
 import { nodeLinesHeight, nodeLinesOf, renderNodeLines } from './node-lines';
 import { nodeSummaryOf, renderNodeSummary } from './node-summary';
 import { nodeBodyOf, renderNodeBody } from './node-body';
+import { pictureRoomOf, renderNodePicture } from './node-picture-view';
 import { listRowOf, renderListRow } from './list-row-view';
 import { GROUP_INITIAL_MARK_ROOM_PX, groupInitialMark, isGroupInitial } from './group-initial-mark';
 import { isDrawnBackwards } from './feedback-direction';
@@ -80,6 +81,96 @@ function absPos(element: any): { x: number; y: number } {
         current = current.parent;
     }
     return { x, y };
+}
+
+/** The frames of the `if`s and loops of a model that are drawn (their arms with a title), found once a model. */
+const drawnControlFrames = new WeakMap<object, any[]>();
+
+function controlFramesOf(root: any): any[] {
+    if (!root || typeof root !== 'object') {
+        return [];
+    }
+    let frames = drawnControlFrames.get(root);
+    if (!frames) {
+        const found: any[] = [];
+        const visit = (element: any): void => {
+            const type = element?.type;
+            if (type === WorkflowDiagramTypes.NODE_STRUCTURE_THEN || type === WorkflowDiagramTypes.NODE_STRUCTURE_ELSE
+                || ((type === WorkflowDiagramTypes.NODE_STRUCTURE_IF || type === WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH)
+                    && !isArmFrame(element) && holdsArms(element))) {
+                found.push(element);
+            }
+            for (const child of element?.children ?? []) {
+                visit(child);
+            }
+        };
+        visit(root);
+        frames = found;
+        drawnControlFrames.set(root, frames);
+    }
+    return frames;
+}
+
+/**
+ * Where a route crosses the frame of an `if`, a loop or an arm: the dots a
+ * container's frame has where an edge crosses it (group-edges.ts cuts such
+ * an edge at a boundary port there; an edge of a frame stays whole, so its
+ * crossings are drawn on it). Not at its ends, which are ports. A model with
+ * no such frame gets none.
+ */
+export function frameCrossings(edge: any, segments: ReadonlyArray<{ x: number; y: number }>): VNode[] {
+    const frames = controlFramesOf(rootOfEdge(edge));
+    if (frames.length === 0 || segments.length < 2) {
+        return [];
+    }
+    const near = (a: { x: number; y: number }, b: { x: number; y: number }, e: number): boolean =>
+        Math.abs(a.x - b.x) <= e && Math.abs(a.y - b.y) <= e;
+    const ends = [segments[0], segments[segments.length - 1]];
+    const points: Array<{ x: number; y: number }> = [];
+    const add = (point: { x: number; y: number }): void => {
+        if (!ends.some(end => near(end, point, 2)) && !points.some(seen => near(seen, point, 0.5))) {
+            points.push(point);
+        }
+    };
+    // The route's box: a frame it does not meet is not crossed (a render of
+    // every edge, at each move of a drag, looks at every frame).
+    const xs = segments.map(point => point.x);
+    const ys = segments.map(point => point.y);
+    const [ex0, ey0, ex1, ey1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    for (const frame of frames) {
+        const size = frame.size ?? frame.bounds;
+        if (!(size?.width > 0) || !(size?.height > 0)) {
+            continue;
+        }
+        const at = absPos(frame);
+        const [x0, y0, x1, y1] = [at.x, at.y, at.x + size.width, at.y + size.height];
+        if (x1 < ex0 || x0 > ex1 || y1 < ey0 || y0 > ey1) {
+            continue;
+        }
+        for (let k = 1; k < segments.length; k++) {
+            const a = segments[k - 1];
+            const b = segments[k];
+            for (const x of [x0, x1]) {
+                if (a.x !== b.x && (a.x - x) * (b.x - x) <= 0) {
+                    const y = a.y + ((x - a.x) / (b.x - a.x)) * (b.y - a.y);
+                    if (y > y0 && y < y1) {
+                        add({ x, y });
+                    }
+                }
+            }
+            for (const y of [y0, y1]) {
+                if (a.y !== b.y && (a.y - y) * (b.y - y) <= 0) {
+                    const x = a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x);
+                    if (x > x0 && x < x1) {
+                        add({ x, y });
+                    }
+                }
+            }
+        }
+    }
+    const r = WorkflowDiagramConstants.GROUP_BOUNDARY_PORT_SIZE_PX / 2 - 1;
+    return points.map(point => svg('g', { class: { [WorkflowDiagramCss.GROUP_BOUNDARY_PORT]: true } },
+        svg('circle', { class: { 'group-boundary-dot': true }, attrs: { cx: point.x, cy: point.y, r } })));
 }
 
 function centerOfRect(element: any): { x: number; y: number } {
@@ -256,8 +347,8 @@ function renderNodeCenterIcon(
 }
 
 /**
- * Structure if node view - renders a read-only grouping box.
- * This is intentionally minimal; it does not change layout semantics.
+ * The frame of an `if`: drawn as a container is (`renderControlFrame`), its
+ * arms inside it; with nothing inside, closed, as a node.
  */
 @injectable()
 export class StructureIfNodeView extends ShapeView {
@@ -265,51 +356,16 @@ export class StructureIfNodeView extends ShapeView {
         if (!shapeInView(node, context)) {
             return undefined;
         }
-
-        const { width, height } = getNodeSize(node, 260, 170);
-        const conditionText = (node as any).args?.[WorkflowDiagramMetadata.CONDITION_TEXT] as string | undefined;
-        const headerText = conditionText ? `if ${conditionText.trim()}` : 'if …';
-
-        return svg('g', {
-            class: {
-                'workflow-node': true,
-                [WorkflowDiagramCss.NODE_STRUCTURE]: true,
-                [WorkflowDiagramCss.NODE_STRUCTURE_IF]: true,
-                selected: (node as any).selected,
-                hover: (node as any).hoverFeedback,
-                'read-only': true
-            },
-            attrs: {
-                transform: `translate(${node.position.x}, ${node.position.y})`
-            }
-        },
-            svg('rect', {
-                class: { 'node-body': true, 'structure-if-body': true },
-                attrs: {
-                    x: 0, y: 0,
-                    width, height,
-                    rx: 6, ry: 6,
-                    'stroke-dasharray': '4,2'
-                }
-            }),
-            // Header
-            svg('text', {
-                class: { 'structure-if-header': true },
-                attrs: {
-                    x: 10,
-                    y: 15,
-                    'text-anchor': 'start',
-                    'dominant-baseline': 'middle'
-                }
-            }, headerText),
-            // Render children (ports/labels) if the server provides them
-            ...context.renderChildren(node)
-        );
+        const classes = { [WorkflowDiagramCss.NODE_STRUCTURE]: true, [WorkflowDiagramCss.NODE_STRUCTURE_IF]: true };
+        return holdsArms(node)
+            ? renderControlFrame(node, context, classes)
+            : renderEntityNode(node as any, context, () => classes);
     }
 }
 
 /**
- * Foreach structure node view - renders a read-only grouping box.
+ * The frame of a loop, as an `if`'s; a loop's body is the frame's own
+ * inside (`renderArmFrame`).
  */
 @injectable()
 export class StructureForeachNodeView extends ShapeView {
@@ -317,44 +373,123 @@ export class StructureForeachNodeView extends ShapeView {
         if (!shapeInView(node, context)) {
             return undefined;
         }
+        if (isArmFrame(node)) {
+            return renderArmFrame(node, context);
+        }
+        const classes = { [WorkflowDiagramCss.NODE_STRUCTURE]: true, [WorkflowDiagramCss.NODE_STRUCTURE_FOREACH]: true };
+        return holdsArms(node)
+            ? renderControlFrame(node, context, classes)
+            : renderEntityNode(node as any, context, () => classes);
+    }
+}
 
-        const { width, height } = getNodeSize(node as any, 260, 140);
-        const foreachText = (node as any).args?.[WorkflowDiagramMetadata.STRUCTURE_FOREACH] as string | undefined;
-        const headerText = foreachText ? `foreach ${foreachText.trim()}` : 'foreach …';
+/** Whether `node` is an arm of a frame: a scope's frame inside an `if` or a loop. */
+export function isArmFrame(node: Readonly<any>): boolean {
+    return typeof node?.args?.['wf:scopeId'] === 'string';
+}
 
-        return svg('g', {
-            class: {
-                'workflow-node': true,
-                [WorkflowDiagramCss.NODE_STRUCTURE]: true,
-                [WorkflowDiagramCss.NODE_STRUCTURE_FOREACH]: true,
-                selected: (node as any).selected,
-                hover: (node as any).hoverFeedback,
-                'read-only': true
-            },
-            attrs: {
-                transform: `translate(${node.position.x}, ${node.position.y})`
-            }
+/** Whether an `if` or a loop holds its arms: one with nothing inside has none, and is drawn closed. */
+function holdsArms(node: Readonly<any>): boolean {
+    return (node.children ?? []).some((child: any) => isArmFrame(child));
+}
+
+/** The labels of an element's header: its name, and the line under it. */
+function headerTitle(node: Readonly<any>): { name: string; line?: string } | undefined {
+    const header = (node.children ?? []).find((child: any) => child?.type === WorkflowDiagramTypes.COMPARTMENT_HEADER);
+    if (!header) {
+        return undefined;
+    }
+    const labels = ((header.children ?? []) as any[]).filter(child => typeof child?.text === 'string' && !String(child.type).includes('badge'));
+    const name = labels.find(label => String(label.type).includes('name'))?.text ?? '';
+    const line = labels.find(label => String(label.type).includes('type'))?.text;
+    return { name, ...(typeof line === 'string' && line.trim() ? { line: line.trim() } : {}) };
+}
+
+/**
+ * A frame drawn as a container is (`GroupNodeView`, with its classes): a
+ * tinted body, a band with the title, as written, a border over both, and
+ * what it holds; no band where it has no title. The header the server gives
+ * it holds the title's words, and is not drawn as a node's.
+ */
+function renderStockFrame(node: Readonly<any>, context: RenderingContext, classes: Record<string, boolean>, title: string | undefined): VNode {
+    const { width, height } = getNodeSize(node as any, 240, 40);
+    const header = Math.min(WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX, height);
+    const radius = 6;
+    const held = ((node.children ?? []) as any[]).filter(child => child?.type !== WorkflowDiagramTypes.COMPARTMENT_HEADER);
+    return svg('g', {
+        class: {
+            'workflow-node': true,
+            ...classes,
+            [WorkflowDiagramCss.NODE_GROUP]: true,
+            ...(title !== undefined ? { [WorkflowDiagramCss.GROUP_TITLED]: true } : {}),
+            selected: (node as any).selected,
+            hover: (node as any).hoverFeedback,
+            'read-only': true
         },
-            svg('rect', {
-                class: { 'node-body': true, 'structure-foreach-body': true },
-                attrs: {
-                    x: 0, y: 0,
-                    width, height,
-                    rx: 6, ry: 6,
-                    'stroke-dasharray': '3,2'
-                }
-            }),
-            svg('text', {
-                class: { 'structure-foreach-header': true },
-                attrs: {
-                    x: 10,
-                    y: 15,
-                    'text-anchor': 'start',
-                    'dominant-baseline': 'middle'
-                }
-            }, headerText),
-            ...context.renderChildren(node)
-        );
+        attrs: {
+            transform: `translate(${node.position.x}, ${node.position.y})`
+        }
+    },
+        svg('rect', {
+            class: { 'group-body': true },
+            attrs: { x: 0, y: 0, width, height, rx: radius, ry: radius }
+        }),
+        ...(title !== undefined
+            ? [svg('path', {
+                class: { 'group-header': true },
+                attrs: { d: roundedTopPath(width, header, radius) }
+            })]
+            : []),
+        svg('rect', {
+            class: { 'group-frame': true },
+            attrs: { x: 0, y: 0, width, height, rx: radius, ry: radius }
+        }),
+        ...(title
+            ? [svg('text', {
+                class: { 'group-label': true },
+                attrs: { x: 10, y: header / 2, 'text-anchor': 'start', 'dominant-baseline': 'central' }
+            }, title)]
+            : []),
+        ...held.map(child => context.renderElement(child))
+    );
+}
+
+/**
+ * An `if` or a loop holding something: a container's frame, titled with its
+ * name and what it tests or runs over (`check: x > 0`), its ports as the
+ * container's pins, its arms inside.
+ */
+function renderControlFrame(node: Readonly<any>, context: RenderingContext, classes: Record<string, boolean>): VNode {
+    const said = headerTitle(node);
+    const title = said ? (said.line ? `${said.name}: ${said.line}` : said.name) : '';
+    return renderStockFrame(node, context, classes, title);
+}
+
+/**
+ * An arm of an `if` (`then`, `else`): a titled container's frame inside its
+ * `if`'s, as a part of a container is. A loop's body is the loop's frame's
+ * own inside: no frame or title of its own, its members only.
+ */
+function renderArmFrame(node: Readonly<any>, context: RenderingContext): VNode {
+    const classes = { [WorkflowDiagramCss.NODE_STRUCTURE]: true, 'workflow-node-structure-arm': true };
+    const said = headerTitle(node);
+    if (!said) {
+        return svg('g', {
+            class: { 'workflow-node': true, ...classes, 'read-only': true },
+            attrs: { transform: `translate(${node.position.x}, ${node.position.y})` }
+        }, ...context.renderChildren(node));
+    }
+    return renderStockFrame(node, context, classes, said.name);
+}
+
+/** An arm of an `if` (`then`, `else`), drawn by `renderArmFrame`. */
+@injectable()
+export class StructureArmNodeView extends ShapeView {
+    override render(node: Readonly<any>, context: RenderingContext, args?: IViewArgs): VNode | undefined {
+        if (!shapeInView(node, context)) {
+            return undefined;
+        }
+        return renderArmFrame(node, context);
     }
 }
 
@@ -1061,6 +1196,8 @@ function renderEntityNode(
     const linesBottom = bodyHeight - portRows.bottom;
     const openHeight = linesBottom - nodeLinesHeight(lines);
     const marked = summary.length === 0 && !middle;
+    // A node that shows a picture shows it in the mark's place (node-picture-view.ts).
+    const pictured = pictureRoomOf((node as any).args) !== undefined;
     const headerH = nodeHeaderHeight(node as any) + portRows.top;
     // Under a node whose outputs leave from its bottom edge, the type is at
     // its end, clear of the edges that leave from the middle.
@@ -1107,8 +1244,9 @@ function renderEntityNode(
         ...(isExecuting ? [renderRunRing(width, bodyHeight)] : []),
         // The mark only where the body above the lines has room for it: a
         // node that is its header and its lines has none.
-        ...(marked && family?.icon && markFits(openHeight, headerH) ? [renderNodeCenterIcon(family, width, openHeight, headerH)] : []),
-        ...(marked && family?.image && markFits(openHeight, headerH) ? renderNodeCenterImage(family, width, openHeight, headerH) : []),
+        ...(marked && !pictured && family?.icon && markFits(openHeight, headerH) ? [renderNodeCenterIcon(family, width, openHeight, headerH)] : []),
+        ...(marked && !pictured && family?.image && markFits(openHeight, headerH) ? renderNodeCenterImage(family, width, openHeight, headerH) : []),
+        ...renderNodePicture((node as any).args),
         ...renderNodeBody(middle, width),
         ...renderNodeSummary(summary, openHeight),
         ...renderNodeLines(lines, width, linesBottom, portRows.bottom === 0),
@@ -1482,6 +1620,28 @@ function portDot(port: any, width: number, height: number, shapeClasses: Record<
 }
 
 /**
+ * Whether a port is a pin of an `if`'s or a loop's frame, drawn as a
+ * container's pin is: the container's dot, at its size, on the border.
+ */
+function isFramePin(port: any): boolean {
+    return Array.isArray(port?.cssClasses) && port.cssClasses.includes(WorkflowDiagramCss.GROUP_FRAME_PIN);
+}
+
+/** A frame's pin's dot, as `GroupBoundaryPortView` draws a container's, centred on the port's box. */
+function framePinDot(width: number, height: number): VNode {
+    const size = WorkflowDiagramConstants.GROUP_BOUNDARY_PORT_SIZE_PX;
+    return svg('circle', {
+        class: { 'group-boundary-dot': true },
+        attrs: { cx: width / 2, cy: height / 2, r: size / 2 - 1 }
+    });
+}
+
+/** The classes a frame's pin wears besides a port's: a container's pin's. */
+function framePinClasses(port: any): Record<string, boolean> {
+    return isFramePin(port) ? { [WorkflowDiagramCss.GROUP_BOUNDARY_PORT]: true, [WorkflowDiagramCss.GROUP_FRAME_PIN]: true } : {};
+}
+
+/**
  * Input port view (left side of node)
  * Port position is managed by ELK layout.
  */
@@ -1515,7 +1675,7 @@ export class WorkflowInputPortView extends ShapeView {
                     'pointer-events': 'all'
                 }
             }),
-            portDot(port, portWidth, portHeight, { 'port-shape': true, 'array-port': isArray })
+            isFramePin(port) ? framePinDot(portWidth, portHeight) : portDot(port, portWidth, portHeight, { 'port-shape': true, 'array-port': isArray })
         ];
 
         // Multiplicity badge (for array ports)
@@ -1536,6 +1696,7 @@ export class WorkflowInputPortView extends ShapeView {
                 'workflow-port': true,
                 'input-port': true,
                 'cal-port-control': (port as any).args?.['wf:portRole'] === 'control',
+                ...framePinClasses(port),
                 selected: port.selected,
                 'hover': port.hoverFeedback,
                 'unresolved': port.hasUnresolvedGenerics
@@ -1586,7 +1747,7 @@ export class WorkflowOutputPortView extends ShapeView {
                     'pointer-events': 'all'
                 }
             }),
-            portDot(port, portWidth, portHeight, { 'port-shape': true, 'output': true, 'array-port': isArray })
+            isFramePin(port) ? framePinDot(portWidth, portHeight) : portDot(port, portWidth, portHeight, { 'port-shape': true, 'output': true, 'array-port': isArray })
         ];
 
         // Multiplicity badge
@@ -1607,6 +1768,7 @@ export class WorkflowOutputPortView extends ShapeView {
                 'workflow-port': true,
                 'output-port': true,
                 'cal-port-control': (port as any).args?.['wf:portRole'] === 'control',
+                ...framePinClasses(port),
                 selected: port.selected,
                 'hover': port.hoverFeedback,
                 'unresolved': port.hasUnresolvedGenerics
@@ -1915,6 +2077,7 @@ export class WorkflowEdgeView extends PolylineEdgeView {
             }
         },
             this.renderLine(edge as any, trimmedSegments as any, context),
+            ...frameCrossings(edge, trimmedSegments),
             ...debugNodes,
             ...context.renderChildren(edge as any, { route: trimmedSegments })
         );
@@ -2699,6 +2862,10 @@ export class WorkflowLabelView implements IView {
             const labelW = labelWRaw > 0 ? labelWRaw : pinBox ? pinBox.width : estimate.width + slot;
             const labelH = labelHRaw > 0 ? labelHRaw : (pinBox ?? estimate).height;
             const textX = centred ? labelW / 2 : isOutput ? labelW - slot : slot;
+            // A name cut to its column in a picture node (`port-label-cut`), said whole on hover.
+            const cutName = label.cssClasses?.includes('port-label-cut')
+                ? String((label as any).args?.[WorkflowDiagramMetadata.PORT_NAME] ?? label.text ?? '')
+                : undefined;
             const textY = Math.round(labelH / 2);
             // The slot is drawn, not only left: the client measures a label by
             // what it draws, and a slot with nothing in it would be measured
@@ -2725,7 +2892,9 @@ export class WorkflowLabelView implements IView {
                     class: {
                         'port-label': true,
                         'input-port-label': !isOutput,
-                        'output-port-label': isOutput
+                        'output-port-label': isOutput,
+                        // A frame's pin's name, as a container's pin's.
+                        ...(label.cssClasses?.includes('frame-pin-label') ? { 'frame-pin-label': true } : {})
                     },
                     // Presentation attributes can be overridden by CSS. Some upstream GLSP/Sprotty
                     // styles set `text-anchor: middle`, which breaks our output label anchoring
@@ -2741,7 +2910,7 @@ export class WorkflowLabelView implements IView {
                         // Vertically center glyphs within the label box.
                         'dominant-baseline': 'middle'
                     }
-                }, ...(pin
+                }, ...(cutName ? [svg('title', {}, cutName)] : []), ...(pin
                     ? portLabelParts(label.text || '', pin).map(part => svg('tspan', part.pin
                         ? { class: { 'port-label-pin': true } }
                         : { attrs: { dx: part.dx } }, part.text))

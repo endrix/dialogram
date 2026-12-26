@@ -1,0 +1,225 @@
+{
+  "version": "1.1",
+  "graph": {
+    "id": "graph:branch-in-loop",
+    "nodes": [
+      {
+        "id": "control:1",
+        "kind": "loop",
+        "label": "loop",
+        "scope": "scope:root",
+        "ports": [
+          {
+            "id": "port:control:1:iter",
+            "name": "iter",
+            "direction": "in",
+            "type": "iterable",
+            "role": "control"
+          },
+          {
+            "id": "port:control:1:item",
+            "name": "item",
+            "direction": "out",
+            "type": "any",
+            "role": "control"
+          },
+          {
+            "id": "port:control:1:out",
+            "name": "out",
+            "direction": "out",
+            "type": "any",
+            "role": "control"
+          }
+        ],
+        "body": "scope:2",
+        "meta": {
+          "controlKind": "loop",
+          "iterable": "items"
+        }
+      },
+      {
+        "id": "control:3",
+        "kind": "if",
+        "label": "if",
+        "scope": "scope:2",
+        "ports": [
+          {
+            "id": "port:control:3:cond",
+            "name": "cond",
+            "direction": "in",
+            "type": "bool",
+            "role": "control"
+          },
+          {
+            "id": "port:control:3:out",
+            "name": "out",
+            "direction": "out",
+            "type": "any",
+            "role": "control"
+          }
+        ],
+        "branches": {
+          "then": "scope:4",
+          "else": "scope:5"
+        },
+        "meta": {
+          "controlKind": "if",
+          "condition": "item > 0"
+        }
+      },
+      {
+        "id": "node:scope:4:yes",
+        "kind": "internal",
+        "label": "yes",
+        "type": "Sink",
+        "scope": "scope:4",
+        "ports": [
+          {
+            "id": "port:node:scope:4:yes:In",
+            "name": "In",
+            "direction": "in",
+            "type": "int",
+            "role": "data"
+          },
+          {
+            "id": "port:node:scope:4:yes:Out",
+            "name": "Out",
+            "direction": "out",
+            "type": "int",
+            "role": "data"
+          }
+        ]
+      },
+      {
+        "id": "node:scope:5:no",
+        "kind": "internal",
+        "label": "no",
+        "type": "Sink",
+        "scope": "scope:5",
+        "ports": [
+          {
+            "id": "port:node:scope:5:no:In",
+            "name": "In",
+            "direction": "in",
+            "type": "int",
+            "role": "data"
+          },
+          {
+            "id": "port:node:scope:5:no:Out",
+            "name": "Out",
+            "direction": "out",
+            "type": "int",
+            "role": "data"
+          }
+        ]
+      },
+      {
+        "id": "node:scope:root:after",
+        "kind": "internal",
+        "label": "after",
+        "type": "After",
+        "scope": "scope:root",
+        "ports": [
+          {
+            "id": "port:node:scope:root:after:In",
+            "name": "In",
+            "direction": "in",
+            "type": "int",
+            "role": "data"
+          },
+          {
+            "id": "port:node:scope:root:after:Out",
+            "name": "Out",
+            "direction": "out",
+            "type": "int",
+            "role": "data"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge:port:control:1:item->port:node:scope:4:yes:In",
+        "from": "port:control:1:item",
+        "to": "port:node:scope:4:yes:In",
+        "scope": "scope:4",
+        "fromNode": "control:1",
+        "toNode": "node:scope:4:yes"
+      },
+      {
+        "id": "edge:port:control:1:item->port:node:scope:5:no:In",
+        "from": "port:control:1:item",
+        "to": "port:node:scope:5:no:In",
+        "scope": "scope:5",
+        "fromNode": "control:1",
+        "toNode": "node:scope:5:no"
+      },
+      {
+        "id": "edge:port:node:scope:4:yes:Out->port:node:scope:root:after:In",
+        "from": "port:node:scope:4:yes:Out",
+        "to": "port:node:scope:root:after:In",
+        "scope": "scope:root",
+        "fromNode": "node:scope:4:yes",
+        "toNode": "node:scope:root:after"
+      }
+    ],
+    "subgraphs": [
+      {
+        "id": "scope:root",
+        "kind": "root",
+        "parent": null,
+        "controlNodeId": null,
+        "children": [
+          "scope:2"
+        ],
+        "nodes": [
+          "control:1",
+          "node:scope:root:after"
+        ],
+        "edges": [
+          "edge:port:node:scope:4:yes:Out->port:node:scope:root:after:In"
+        ]
+      },
+      {
+        "id": "scope:2",
+        "kind": "loop-body",
+        "parent": "scope:root",
+        "controlNodeId": "control:1",
+        "children": [
+          "scope:4",
+          "scope:5"
+        ],
+        "nodes": [
+          "control:3"
+        ],
+        "edges": []
+      },
+      {
+        "id": "scope:4",
+        "kind": "if-then",
+        "parent": "scope:2",
+        "controlNodeId": "control:3",
+        "children": [],
+        "nodes": [
+          "node:scope:4:yes"
+        ],
+        "edges": [
+          "edge:port:control:1:item->port:node:scope:4:yes:In"
+        ]
+      },
+      {
+        "id": "scope:5",
+        "kind": "if-else",
+        "parent": "scope:2",
+        "controlNodeId": "control:3",
+        "children": [],
+        "nodes": [
+          "node:scope:5:no"
+        ],
+        "edges": [
+          "edge:port:control:1:item->port:node:scope:5:no:In"
+        ]
+      }
+    ]
+  }
+}

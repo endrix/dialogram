@@ -1,4 +1,4 @@
-import { Action } from '@eclipse-glsp/protocol';
+import { Action, MessageAction } from '@eclipse-glsp/protocol';
 import { UndoRedoActionHandler } from '@eclipse-glsp/server';
 import { injectable } from 'inversify';
 
@@ -21,7 +21,12 @@ import { injectable } from 'inversify';
 export class WorkflowUndoRedoActionHandler extends UndoRedoActionHandler {
     override async execute(action: Action): Promise<Action[]> {
         try {
-            return await super.execute(action);
+            const actions = await super.execute(action);
+            // An undo or redo that did nothing, and says why (a layout change
+            // made in another view, or on a drawing that has changed since):
+            // the person who asked is told, not left guessing.
+            const said = (this.commandStack as { takeRefusal?: () => string | undefined }).takeRefusal?.();
+            return said ? [...actions, MessageAction.create(said, { severity: 'WARNING' })] : actions;
         } catch (error) {
             // The host document stack owns durable undo; a post-reset failure here must not
             // surface as a "Could not process action" error toast in the diagram client.

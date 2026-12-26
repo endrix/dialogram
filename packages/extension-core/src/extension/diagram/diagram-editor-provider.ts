@@ -14,6 +14,7 @@ import { readFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import {
     LOADING_MESSAGE_TYPE,
+    NODE_PICTURE_READ_MESSAGE,
     OUTLINE_ACTIVATE_MESSAGE,
     OUTLINE_REQUEST_MESSAGE,
     RELOAD_REQUEST_ID_PREFIX,
@@ -35,6 +36,7 @@ import { besideColumnFor, inPlace } from './open-in-place';
 import type { OutlineHost } from './outline-host';
 import type { ViewOptionsHost } from './view-options-host';
 import { answerDiagramExport } from './diagram-export-host';
+import { NodePictureHost, nodePictureEnvironment } from './node-picture-host';
 import { DIAGRAM_EDITOR_OPTIONS } from './diagram-editor-options';
 
 const RUN_ID_ARG = 'wf:runId';
@@ -212,6 +214,17 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
     viewOptionsHost?: Pick<ViewOptionsHost, 'onWebviewChange'>;
 
     /**
+     * The pictures each editor's model shows, as the server published them,
+     * and the reading of their bytes for its webview (node-picture-host.ts).
+     */
+    readonly pictures = new NodePictureHost(nodePictureEnvironment(vscode));
+
+    /** What the server says an editor's model shows now (diagram-server `NodePictureSink`). */
+    publishPictures(clientId: string, paths: string[]): void {
+        this.pictures.publish(clientId, paths);
+    }
+
+    /**
      * Debounce timers for live document change updates.
      * Maps document URI to timeout handle.
      */
@@ -376,6 +389,7 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
         // Clean up when webview is disposed: this editor's entry, and what is
         // the file's only with its last editor.
         webviewPanel.onDidDispose(() => {
+            this.pictures.forget(clientId);
             const gone = this.untrackEditor(clientId);
             if (this.editors.size === 0) {
                 this.connectorListWatch?.dispose();
@@ -413,6 +427,18 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
 
                 // The export's question, its file and its failure (diagram-export-host.ts).
                 if (await answerDiagramExport(message, { documentUri: canonicalDocumentUri, post: reply => webview.postMessage(reply) })) {
+                    return;
+                }
+
+                // A node's picture: its bytes, if the server published it for
+                // this editor's model and it is still a picture to show
+                // (node-picture-host.ts). Answered to this editor only.
+                if (message?.type === NODE_PICTURE_READ_MESSAGE) {
+                    const requestId = message.payload?.requestId;
+                    if (typeof requestId === 'string') {
+                        const answer = await this.pictures.read(clientId, requestId, message.payload?.path);
+                        this.postToClient(clientId, answer);
+                    }
                     return;
                 }
 

@@ -115,7 +115,7 @@ describe("the shared placement of an instance in a view, on a model made by the 
     const at = (pathFromRoot: string[], view: string[] = []) => instanceNodeInView(root, pathFromRoot, view);
 
     it('has the nodes the test names', () => {
-        expect(Object.keys(nodes).sort()).toEqual(['Clause', 'a', 'boundary a', 'c', 'frame i', 'i/a', 'if1', 'scope:then1', 't', 'w'].sort());
+        expect(Object.keys(nodes).sort()).toEqual(['Clause', 'a', 'boundary a', 'c', 'frame i', 'i/a', 'if1', 't', 'w'].sort());
     });
 
     it('places a root instance on the root node of that name, not on a member or a boundary node of the same name', () => {

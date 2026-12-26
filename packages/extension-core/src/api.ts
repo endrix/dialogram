@@ -28,6 +28,9 @@ import type {
   EntityPaletteItemSpec,
   NodeFamilySpec,
   NodeListSpec,
+  NodePictureBase,
+  NodePictureSpec,
+  ReadOnlyParameter,
   ExecutionNodeState,
   ExecutionOverlaySink,
   LoadPhaseWords,
@@ -53,6 +56,8 @@ export type {
   InProcessChatTool,
   NodeFamilySpec,
   NodeListSpec,
+  NodePictureBase,
+  NodePictureSpec,
 } from "@dialogram/shared";
 
 // The seams' vocabulary: the loading words, the outline on demand, a
@@ -117,6 +122,18 @@ export interface DiagramStorageOptions {
   nodeFamilies?: NodeFamilySpec[];
   /** A second outline, of one node family across the hierarchy (shared `NodeListSpec`). */
   nodeList?: NodeListSpec;
+  /** The node families that show a picture in their body, and where it comes
+   *  from (shared `NodePictureSpec`): each such node keeps the room for it
+   *  from the first drawing, and shows the file its definition names, or the
+   *  file the last run's token on an edge into it names, at the step shown.
+   *  A view option, Pictures on nodes, turns them off for a file. A Dialogram
+   *  older than this ignores it and draws the nodes as before. */
+  nodePictures?: NodePictureSpec[];
+  /** The folder a relative picture path is read from (shared `NodePictureBase`),
+   *  for a path the graph names and for a token a run left: a function of the
+   *  file shown, and of the run's folder for a token. Absent, or when it gives
+   *  nothing: the folder of the file shown. */
+  nodePictureBase?: NodePictureBase;
   /** How nested workflows are navigated; in place, a nested view's layout is
    *  the root's, per instance (diagram-server `layout-target.ts`). */
   nestedNavigation?: 'in-place' | 'new-editor';
@@ -144,6 +161,33 @@ export interface DiagramStorageOptions {
    *  laid out afresh. A Dialogram older than this ignores it and keeps the
    *  record (diagram-server `storage-runtime-options.ts`). */
   keepLayoutRecord?: boolean;
+  /** The parameters of a node the property panel shows and does not let a
+   *  person edit, read from the node's metadata, each with the reason
+   *  (`ReadOnlyParameter`, shared `read-only-parameters.ts`). Listed in the
+   *  node's Instance Parameters after the editable ones, without a field. */
+  readOnlyParameters?: (meta: Readonly<Record<string, unknown>>) => readonly ReadOnlyParameter[] | undefined;
+  /** The setting, under `settingsNamespace`, naming the folder the runs of a
+   *  file go to. Absent, `runOutputDir`. A Dialogram older than this ignores
+   *  it and reads `runOutputDir`: a product whose run driver (a newer
+   *  toolkit) reads another key writes its runs where that platform does not
+   *  look, and its diagrams show no runs. */
+  runOutputDirSettingKey?: string;
+  /** The folder a relative run-output setting is read from, for a file named
+   *  by its absolute path: an absolute path. Absent, or not absolute, the
+   *  file's own folder (diagram-server `run-output-folder.ts`). The server
+   *  reads a run's overlay, agent context and history from there, so it is
+   *  the folder the product's run driver writes to; the runs a product wrote
+   *  in the file's own folder before it gave a base are read too, after the
+   *  new ones. It is called on every poll of an open diagram's live records
+   *  and for each file of every model load: it must be cheap and pure (a
+   *  product that searches the disk keeps its answers and drops them when
+   *  what it searched for changes). A base that throws or answers a path
+   *  that is not absolute is warned of once. A Dialogram older than this
+   *  ignores it and reads the file's own folder: a product whose run driver
+   *  (a newer toolkit, bundled) writes under the base shows no runs in its
+   *  diagrams there, so a product that gives it needs a platform that has it
+   *  (one that bundles the platform at the toolkit's version has). */
+  runOutputBase?: (file: string) => string;
 }
 
 /**
