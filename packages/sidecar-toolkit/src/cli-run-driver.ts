@@ -373,7 +373,18 @@ type RunLogEntry = {
     startedAt?: string;
     finishedAt?: string;
     outDir?: string;
+    /** False where the run left no record in its folder, the line holding what the record would have said. */
+    recordWritten?: unknown;
 };
+
+/**
+ * The output's line for a run whose log line says it left no record in its
+ * folder (`runDir`), in place of the line that says where its records are;
+ * `then` ends it (`.`, or where it can be resumed).
+ */
+function noRecordLine(ended: 'stopped' | 'failed', runDir: string, then: string): string {
+    return `[wf-lang] The ${ended} run left no record in ${runDir}, only its line in the run log${then}`;
+}
 
 /** The files a run keeps while it runs, each naming the run's id: gone once the run has ended. */
 const LIVE_FILES = ['run.wf-viewer.live.json', 'run.wf-agent-context.live.json', 'run.wf-stream.live.json', 'run.wf-context.live.json'];
@@ -1897,6 +1908,30 @@ export class CliRunDriver {
      * to read, `no-error` when it has none (the run finished), `error` when it
      * has one. Read as `readRunFailure` reads it.
      */
+    /**
+     * Whether the run in `runDir` left no record there, as its line in the
+     * run log of `baseOutDir` says (`recordWritten: false`). A line without
+     * the field, or no line, says nothing of the kind.
+     */
+    private async leftNoRecord(baseOutDir: string, runDir: string): Promise<boolean> {
+        let content: string;
+        try {
+            content = await fs.readFile(path.join(baseOutDir, 'run-log.jsonl'), 'utf-8');
+        } catch {
+            return false;
+        }
+        const id = path.basename(runDir);
+        return content.split(/\r?\n/).some(line => {
+            try {
+                const entry = JSON.parse(line) as RunLogEntry;
+                return entry.recordWritten === false
+                    && (entry.runId === id || (typeof entry.outDir === 'string' && path.resolve(entry.outDir) === path.resolve(runDir)));
+            } catch {
+                return false;
+            }
+        });
+    }
+
     private async readRunRecordError(runDir: string): Promise<'none' | 'error' | 'no-error'> {
         try {
             const record = JSON.parse(await fs.readFile(path.join(runDir, 'run.wf-run.json'), 'utf-8'));
@@ -2844,7 +2879,9 @@ export class CliRunDriver {
                 if (runDir) {
                     const words = resumes && offers(resumes) ? resumeWords(resumes, 'stopped') : undefined;
                     const can = !offers(resumes) ? '.' : words ? `; it can be resumed ${words}.` : '; it can be resumed.';
-                    output.appendLine(`[wf-lang] The stopped run wrote its records in ${runDir}${can}`);
+                    output.appendLine(record === 'none' && await this.leftNoRecord(runOutDir, runDir)
+                        ? noRecordLine('stopped', runDir, can)
+                        : `[wf-lang] The stopped run wrote its records in ${runDir}${can}`);
                     const line = productLine(resumes);
                     if (line !== undefined) {
                         output.appendLine(line);
@@ -2887,6 +2924,9 @@ export class CliRunDriver {
                 ...(endedRun?.givenRunId !== undefined ? { runId: endedRun.runId ?? endedRun.givenRunId } : {})
             });
             const failure = runDir ? await this.readRunFailure(runDir) : undefined;
+            if (runDir && await this.readRunRecordError(runDir) === 'none' && await this.leftNoRecord(runOutDir, runDir)) {
+                output.appendLine(noRecordLine('failed', runDir, '.'));
+            }
             if (runDir) {
                 // What the agent's fix resumes (`resume_failed_run`).
                 this.failedRuns.set(sourceUri.fsPath, { sourceUri, workflowName, runDir, failure });

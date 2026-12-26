@@ -8,6 +8,18 @@ platform API version.
 
 ### Fixed
 
+- **A run that left no record is shown as one.** A runtime can give up
+  writing a run's record at a stop at once and write what the record would
+  have said in the run's entry of its run log (`recordWritten: false`).
+  The run history listed such a run as any other, and where its folder
+  held no overlay the diagram with no run chosen drew the run before it as
+  the latest. The history now adds `left no record` after its time, the
+  output says `The stopped run left no record in <run>, only its line in
+  the run log` in place of where its records are, the diagram draws no
+  other run's overlay in its place, and the product is asked how it is
+  resumed as for any run, with no trace `{ noStep: 'no-trace' }`, so that
+  Resume is offered where the product says so. An entry without the field
+  reads as before.
 - **A press that starts nothing says why.** A product's `cliRunArgs` or
   `cliResumeArgs` that threw, or a run process that could not be spawned,
   made the run command reject: Resume on a stopped run's notice and the
