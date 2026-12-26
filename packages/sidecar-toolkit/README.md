@@ -88,7 +88,7 @@ by both)
 | --- | --- |
 | Assemble the profile | `createSidecarDiagramProfile(input)`, `SidecarProfileInput` |
 | Word and shape the creation of nodes | `CreateNodeStrings`, `CreateNodeBehavior`, `CreateNodeVariant` |
-| Run the diagram with the product's tool, stop it, and show its report | `CliRunRequest`, `CliRunResult`, `RunWorkflowArgs`, `RUN_EXTRA_ARGS`, `WorkflowStopStages`, `SidecarStatusSourceInput` |
+| Run the diagram with the product's tool, stop it, and show its report | `CliRunRequest`, `CliRunResult`, `RunWorkflowArgs`, `RUN_EXTRA_ARGS`, `WorkflowStopStages`, `ResumeStepAnswer`, `SidecarStatusSourceInput` |
 | Mark which Python files hold a diagram | `PythonSourceMarkerSpec` |
 | Use it through the installed Dialogram extension | `SidecarDialogramApi`, `CREATE_NODE_FEATURES` |
 
@@ -324,6 +324,44 @@ Its limits:
 - The arguments are shown in the output channel and are visible in the process list, so they are no place for a secret.
 - Last on the line is where the tool's own parser takes them: a flag given again there overrides the earlier one, and after a trailing
   list of values or a `--` of the product's arguments they are read as values. Only the product knows how its tool reads them.
+
+## The step a resume starts at
+
+Every resume of a run starts at a step of its queue trace (`run.wf-queues.json`): its last step for Resume of a stopped run and
+for the chat's resume of a failed run, the step shown for the stepper's resume, and the step before a node's last firing for "Rerun
+from Here". The platform reads that step from the trace alone. A product may know that a resume of a given run can only start at an
+earlier step, because the run's own files hold its later steps only in part. It says so in its input:
+
+```ts
+const input: SidecarProfileInput = {
+    // ...
+    cliResumeArgs: (runDir, step) => ['resume', runDir, '--step', String(step)],
+    cliResumeStep: (runDir, step) => {
+        const whole = wholeStepsOf(runDir);
+        return whole < step ? { step: whole, line: `Resumed at step ${whole}, not ${step}: ...` } : undefined;
+    }
+};
+```
+
+- `cliResumeStep(runDir, step)` is given the run's folder and the step the platform picked, and answers
+  `{ step, line? }` (`ResumeStepAnswer`): the step the resume starts at, and one line for the person, if any.
+- The step answered is the step of the resume: `cliResumeArgs` is given it, and the output's line `Resuming <run> at step N` names
+  it. The product's line is written once, right below that line. Every resume asks, through each of its doors: Resume of a stopped
+  run, the chat's resume of a failed run, the stepper's resume and "Rerun from Here".
+- An answer is taken only when its `step` is a whole number from 0 to the step picked: a product lowers the step, never raises it.
+  Nothing, a throw (in the call, or in any read of the answer: a getter, a proxy), an answer without such a `step` (a number alone,
+  a list), a promise or any other object with a `then` (refused, and a rejection of it handled), or a `line` that is not text: the
+  step picked, and nothing more is said. The seam never fails a resume. Each field of the answer is read once. A step of -0 is 0.
+- The line is written as one line: each line break and other control character (U+0000 to U+001F, U+007F to U+009F, U+2028,
+  U+2029) is a space, runs of spaces are kept, and a line longer than 500 characters (counted by code point,
+  so a character is never cut in two) is cut there and ends in `…`. A line that is then spaces alone is no line.
+- It is called once at each resume, on the extension host, before the run starts: keep it quick. It is not asked whether a run can
+  be resumed at all (a stopped run's offer to resume it), only where.
+
+Its limits:
+
+- The stepper's resume button says, before it is pressed, the step it asks for (`Resume the run from step N`); the product's answer
+  comes only when the resume starts, so where the product lowers it, the output's line says the step the resume really starts at.
 
 ## The six packages
 

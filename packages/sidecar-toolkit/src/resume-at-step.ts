@@ -56,3 +56,82 @@ export async function resumeStepFor(runDir: string, request: ResumeRequest): Pro
     }
     return { step };
 }
+
+/**
+ * A product's answer to the step a resume starts at (`cliResumeStep`): the
+ * step, no later than the one the platform picked, and one line for the
+ * person, if any.
+ */
+export interface ResumeStepAnswer {
+    step: number;
+    line?: string;
+}
+
+/** The most characters of a product's line the run's output takes: a longer line is cut there, and ends in `…`. */
+export const PRODUCT_LINE_MAX = 500;
+
+/** A line break or another control character (C0, DEL, C1, the line and paragraph separators). */
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g;
+
+/**
+ * `text` as one line of the run's output: each line break and other control
+ * character a space, runs of spaces kept, cut at `PRODUCT_LINE_MAX`
+ * characters (never inside one) with `…` after. Undefined where that is
+ * spaces alone.
+ */
+function oneLine(text: string): string | undefined {
+    const chars = Array.from(text.replace(CONTROL, ' '));
+    const line = chars.length > PRODUCT_LINE_MAX ? chars.slice(0, PRODUCT_LINE_MAX).join('') + '…' : chars.join('');
+    return line.trim() === '' ? undefined : line;
+}
+
+/**
+ * The step a resume of the run in `runDir` starts at, and the product's line:
+ * `picked`, the step the platform read from the run's queue trace, unless the
+ * product (`ask`) answers an earlier one. An answer without a `step` that is a
+ * whole number from 0 to `picked` (none, a number alone, a list), one whose
+ * `line` is given and is not text, a thenable (refused, and a rejection of it
+ * handled), or a throw anywhere in the call or in the reading of the answer,
+ * leaves `picked` and no line: the seam never fails a resume. The line is
+ * made one line (`oneLine`); a line that is then spaces alone is no line. A
+ * step of -0 is 0.
+ */
+export function productResumeStep(
+    runDir: string,
+    picked: number,
+    ask: ((runDir: string, step: number) => unknown) | undefined
+): ResumeStepAnswer {
+    try {
+        return readAnswer(ask?.(runDir, picked), picked);
+    } catch {
+        return { step: picked };
+    }
+}
+
+/** The answer read, each field once; it may throw, and the caller gives `picked` then. */
+function readAnswer(answer: unknown, picked: number): ResumeStepAnswer {
+    if (!answer || typeof answer !== 'object') {
+        return { step: picked };
+    }
+    const then = (answer as { then?: unknown }).then;
+    if (typeof then === 'function') {
+        // A promise is no answer: the step is needed now. Its rejection is
+        // handled, so that the host logs no unhandled one.
+        then.call(answer, undefined, () => undefined);
+        return { step: picked };
+    }
+    const { step, line } = answer as { step?: unknown; line?: unknown };
+    if (typeof step !== 'number' || !Number.isInteger(step) || step < 0 || step > picked) {
+        return { step: picked };
+    }
+    const at = step === 0 ? 0 : step;
+    if (line === undefined) {
+        return { step: at };
+    }
+    if (typeof line !== 'string') {
+        return { step: picked };
+    }
+    const said = oneLine(line);
+    return { step: at, ...(said !== undefined ? { line: said } : {}) };
+}

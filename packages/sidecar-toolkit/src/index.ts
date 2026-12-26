@@ -45,6 +45,7 @@ export { type RunQuestion, type RunAnswer, type CliRunRequest, type RunWorkflowA
 export { type CliRunResult } from './cli-invocation.js';
 
 export { type WorkflowStopStages } from './process-control.js';
+export { type ResumeStepAnswer } from './resume-at-step.js';
 
 // Installing a product's Python tool from PyPI (pip in a terminal, the
 // product's command settings pointed at what it installed). A product's

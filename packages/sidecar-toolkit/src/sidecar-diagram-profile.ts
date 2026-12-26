@@ -50,6 +50,7 @@ import { resolveRunRoot } from './run-root.js';
 import { registerPythonAnalysisPaths } from './python-analysis-paths-host.js';
 import { registerNewSourceFileCommand } from './new-source-file-command.js';
 import { createCliStatusSource, type SidecarStatusSourceInput } from './cli-status-source.js';
+import type { ResumeStepAnswer } from './resume-at-step.js';
 import {
     CliRunDriver,
     plannedRunOf,
@@ -234,6 +235,21 @@ export interface SidecarProfileInput {
      * it; without it the stepper offers no resume.
      */
     cliResumeArgs?: (runDir: string, step: number) => string[];
+    /**
+     * The step a resume of the run in `runDir` starts at, where the product
+     * knows the run can only be resumed earlier than `step`, the step the
+     * platform picked from the run's queue trace (its files hold the later
+     * steps only in part, say). Answer `{ step, line? }`: a whole `step` from
+     * 0 to `step`, and one line for the person, written once in the run's
+     * output below the platform's "Resuming <run> at step N", which names the
+     * step answered. The step answered is the one `cliResumeArgs` is given.
+     * Every resume asks: Resume of a stopped run, the chat's resume of a
+     * failed run, the stepper's resume at a step and "Rerun from Here".
+     * Nothing, a throw, a step that is not such a number (a product lowers
+     * the step, never raises it), or a `line` that is not text: the step
+     * picked, and nothing more said. Called at each resume, so keep it quick.
+     */
+    cliResumeStep?: (runDir: string, step: number) => ResumeStepAnswer | undefined;
     /**
      * How Stop stops a run, for a CLI that stops in steps of its own on a
      * signal, as on a terminal's Ctrl-C pressed once and then again. Left
@@ -950,6 +966,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             stopWorkflowCommandId: input.commands.stopWorkflow,
             cliRunArgs: input.cliRunArgs,
             cliResumeArgs: input.cliResumeArgs,
+            ...(input.cliResumeStep ? { cliResumeStep: input.cliResumeStep } : {}),
             ...(input.runStop ? { runStop: input.runStop } : {}),
             agentToolConfigCommands: {
                 set: input.commands.setAgentToolConfig,

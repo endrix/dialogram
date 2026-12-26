@@ -194,3 +194,22 @@ describe('the folder a relative run-output setting is read from', () => {
         expect(profile.storageOptions?.runOutputDirSettingKey).toBe('runOutputDir');
     });
 });
+
+describe('the step a resume starts at', () => {
+    const context = { workspaceState: { get: () => undefined, update: async () => undefined }, subscriptions: [] } as any;
+
+    function driverConfig(overrides: Partial<SidecarProfileInput>): any {
+        constructed.length = 0;
+        createSidecarDiagramProfile({ ...input(), ...overrides } as SidecarProfileInput).runDriver!(context, platformHost() as any);
+        return constructed[0].config;
+    }
+
+    it('is asked of the product that answers it', () => {
+        const cliResumeStep = (_runDir: string, step: number) => ({ step: step - 1 });
+        expect(driverConfig({ cliResumeStep }).cliResumeStep).toBe(cliResumeStep);
+    });
+
+    it('is the platform’s for a product that does not: the driver is not told of one', () => {
+        expect('cliResumeStep' in driverConfig({})).toBe(false);
+    });
+});

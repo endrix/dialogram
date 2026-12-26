@@ -40,7 +40,7 @@ import * as path from 'node:path';
 import { compactRunStops, parseRunStops, RUN_STOP_EVENT_TYPE, RUN_STOPS_FILE, RUN_STOPS_MAX_BYTES, runStopLine, type ExecutionOverlaySink, type RunStopEvent, type RunStopRecord } from '@dialogram/shared';
 import { runOutputFolders } from '@dialogram/diagram-server/server/run-output-folder';
 import { sameFile, sameFileSync } from '@dialogram/diagram-server/server/same-file';
-import { resumeStepFor } from './resume-at-step.js';
+import { productResumeStep, resumeStepFor, type ResumeStepAnswer } from './resume-at-step.js';
 import { newRunId } from './run-id.js';
 import { appendTail, failureHeadline, failureWhere, fixTask, type FixTask, type RunFailure } from './run-failure.js';
 import {
@@ -389,6 +389,13 @@ export interface CliRunDriverConfig {
     /** The run arguments that resume the run in `runDir` at `step` (the
      *  product's syntax). Without it a run cannot be resumed at a step. */
     cliResumeArgs?: (runDir: string, step: number) => string[];
+    /**
+     * The step a resume of the run in `runDir` starts at, where the product
+     * knows it must be earlier than `step`, the one picked from the run's
+     * queue trace, and one line for the person (`ResumeStepAnswer`). See
+     * `SidecarDiagramProfileInput.cliResumeStep`.
+     */
+    cliResumeStep?: (runDir: string, step: number) => ResumeStepAnswer | undefined;
     /** How a run is stopped, by stages of signals, for a CLI that stops in
      *  steps of its own on a signal (`WorkflowStopStages`). Without it, or on
      *  Windows, a run is sent SIGTERM and killed 1.5 s later. */
@@ -2281,8 +2288,15 @@ export class CliRunDriver {
                 vscode.window.showErrorMessage(resolved.error);
                 return { error: resolved.error };
             }
-            cliArgs.push(...this.config.cliResumeArgs(resumeFrom, resolved.step));
-            output.appendLine(`[wf-lang] Resuming ${path.basename(resumeFrom)} at step ${resolved.step}`);
+            // The product may know that the run's files hold its later steps
+            // only in part: its step, no later than the one picked, is the one
+            // passed and said, and its line, if any, is said below.
+            const resumeAt = productResumeStep(resumeFrom, resolved.step, this.config.cliResumeStep);
+            cliArgs.push(...this.config.cliResumeArgs(resumeFrom, resumeAt.step));
+            output.appendLine(`[wf-lang] Resuming ${path.basename(resumeFrom)} at step ${resumeAt.step}`);
+            if (resumeAt.line !== undefined) {
+                output.appendLine(resumeAt.line);
+            }
         }
 
         // The runtime's agent-tool and ACP flags. A run in the product's own
