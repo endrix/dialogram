@@ -731,6 +731,12 @@ export interface ExecutionOverlayActionPayload {
     states?: ExecutionNodeState[];
     /** Opaque consumer-defined stream events (e.g. agent token stream). */
     events?: unknown[];
+    /**
+     * `true`: the events are the run's history, sent again to a diagram that
+     * opens or reloads, not events that happen now. A run's start among them
+     * is not a new run (it releases no run the reader chose).
+     */
+    replay?: boolean;
 }
 
 /**

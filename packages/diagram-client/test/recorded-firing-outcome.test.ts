@@ -497,3 +497,99 @@ describe('the parts on their own', () => {
         expect(root.args[M.LIVE_RUN]).toEqual({ runId: 'r2', active: true });
     });
 });
+
+/**
+ * A failed node says why: the error's line, in its title, the same before a
+ * reload (the end event's `error`) and after it (the record's entry's). The
+ * line goes with the end that is drawn, and a stopped node says no reason.
+ */
+describe('a failed node says why', () => {
+    /** Each node of the view that says a reason, with it. */
+    const reasons = (root: any): Record<string, string> => Object.fromEntries(
+        Object.entries(nodesOf(root)).map(([k, n]) => [k, nodeRunState(n).error]).filter(([, e]) => e !== undefined) as Array<[string, string]>
+    );
+    const endsWithErrors = (...list: Array<[string, string, string?]>) => list.map(([at, how, error]) => ({ at, how, ...(error !== undefined ? { error } : {}) }));
+    const endedWith = (instance: string, outcome: string, error?: string) => [
+        { type: 'agent.message.start', instance, fire: 0 },
+        { type: 'agent.message.end', instance, fire: 0, outcome, ...(error !== undefined ? { error } : {}) }
+    ];
+    /** The view as it is drawn while the window has the run's events. */
+    const live = (...events: Array<Record<string, unknown>>) => {
+        const view = feedback();
+        const root = transformed();
+        root.args['wf:runViewPath'] = [];
+        view.setModel(root);
+        send([{ type: 'run.started', runId: 'r1' }, ...events, { type: 'run.finished', status: 'failed' }]);
+        return view.root;
+    };
+
+    it('the same line before a reload and after it: the root node and the closed node that holds the firing', async () => {
+        const before = reasons(live(...endedWith('a', 'failed', 'bad input\nTraceback'), ...endedWith('c/x', 'failed', 'no reply')));
+        RunAgentStreamActionHandler.reset();
+        __resetExecutionStatesForTests();
+        const after = reasons(await serverDraws({ runId: 'r1', ends: endsWithErrors(['a', 'failed', 'bad input\nTraceback'], ['c/x', 'failed', 'no reply']) }));
+        expect(after).toEqual({ a: 'bad input', c: 'no reply' });
+        expect(after).toEqual(before);
+    });
+
+    it('in a nested view, by its path from the run’s root', async () => {
+        const root = await serverDraws({ ends: endsWithErrors(['m/i/a', 'failed', 'bad'], ['a', 'failed', 'not this view']) }, { nested: true });
+        expect(reasons(root)).toEqual({ 'i/a': 'bad' });
+    });
+
+    it('says no reason for a stopped firing, from the events or the record', async () => {
+        expect(reasons(live(...endedWith('a', 'stopped', 'interrupted'), ...endedWith('w', 'failed', 'bad')))).toEqual({ w: 'bad' });
+        RunAgentStreamActionHandler.reset();
+        __resetExecutionStatesForTests();
+        expect(reasons(await serverDraws({ ends: endsWithErrors(['a', 'stopped', 'interrupted'], ['w', 'failed', 'bad']) }))).toEqual({ w: 'bad' });
+    });
+
+    it('says the reason of the end that is drawn: none of the record where the events gave the word without one', async () => {
+        const view = feedback();
+        view.setModel(await serverDraws({ runId: 'r1', ends: endsWithErrors(['a', 'failed', 'from the record'], ['w', 'failed', 'only in the record']) }));
+        expect(reasons(view.root)).toEqual({ a: 'from the record', w: 'only in the record' });
+        send([{ type: 'run.started', runId: 'r1' }, ...endedWith('a', 'failed')]);
+        expect(reasons(view.root)).toEqual({ w: 'only in the record' });
+    });
+
+    it('says none of an earlier run’s record once a new run starts', async () => {
+        const view = feedback();
+        view.setModel(await serverDraws({ runId: 'r1', ends: endsWithErrors(['a', 'failed', 'bad']) }));
+        expect(reasons(view.root)).toEqual({ a: 'bad' });
+        send([{ type: 'run.started', runId: 'r2' }]);
+        expect(reasons(view.root)).toEqual({});
+    });
+
+    it('says the failed firing’s reason on a closed node that holds a failed one and a stopped one, in either order', async () => {
+        for (const list of [[['c/x', 'stopped', 'k'], ['c/x', 'failed', 'bad']], [['c/x', 'failed', 'bad'], ['c/x', 'stopped', 'k']]] as Array<Array<[string, string, string]>>) {
+            expect(reasons(await serverDraws({ ends: endsWithErrors(...list) }))).toEqual({ c: 'bad' });
+        }
+        expect(reasons(live(...endedWith('c/x', 'stopped', 'k'), ...endedWith('c/y', 'failed', 'bad')))).toEqual({ c: 'bad' });
+    });
+
+    it('is taken off at the next reading', async () => {
+        const storageRoot = await serverDraws({ runId: 'r1', ends: endsWithErrors(['a', 'failed', 'bad']) });
+        expect(nodesOf(storageRoot).a.args[M.RECORDED_FIRING_ERROR]).toBe('bad');
+        const again = await serverDraws({ runId: 'r2' }, { root: storageRoot });
+        expect(nodesOf(again).a.args[M.RECORDED_FIRING_ERROR]).toBeUndefined();
+    });
+
+    it('is the line as a terminal leaves it: its first line with text, without escapes, overwritten at a carriage return', async () => {
+        const said = async (error: string) => reasons(await serverDraws({ ends: endsWithErrors(['a', 'failed', error]) })).a;
+        expect(await said('\u001b[31mbad input\u001b[0m\r\nmore')).toBe('bad input');
+        expect(await said('10%\r50%\rError: no reply')).toBe('Error: no reply');
+        expect(await said('\n  \n  second line ')).toBe('second line');
+        expect(await said('a\u202eb')).toBe('ab');
+        expect(await said('\u001b[0m')).toBeUndefined();
+    });
+
+    it('is cut to 160 characters, the last one an ellipsis', async () => {
+        const long = 'é'.repeat(100) + '😀'.repeat(100);
+        const said = reasons(await serverDraws({ ends: endsWithErrors(['a', 'failed', long]) })).a;
+        expect([...said]).toHaveLength(160);
+        expect(said.endsWith('…')).toBe(true);
+        expect(said.startsWith('é'.repeat(100) + '😀')).toBe(true);
+        const fits = 'x'.repeat(160);
+        expect(reasons(await serverDraws({ ends: endsWithErrors(['a', 'failed', fits]) })).a).toBe(fits);
+    });
+});

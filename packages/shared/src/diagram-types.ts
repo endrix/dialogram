@@ -276,6 +276,13 @@ export namespace WorkflowDiagramMetadata {
      */
     export const FIRING_OUTCOME = 'cal:firingOutcome';
     /**
+     * The error the run's events gave the node's last firing, with
+     * `FIRING_OUTCOME`, as the end event wrote it: said after a failed
+     * firing's word in the node's title (its first line with text, as a
+     * terminal leaves it, cut to fit a tooltip).
+     */
+    export const FIRING_ERROR = 'cal:firingError';
+    /**
      * How the node's last firing ended, as the run's record says it (`failed`
      * or `stopped`, `GraphSourceAnalysis.overlayFiringOutcomes`), put on by the
      * server. Drawn as `FIRING_OUTCOME` is, where the node has no firing's end
@@ -283,6 +290,12 @@ export namespace WorkflowDiagramMetadata {
      * start (`LIVE_RUN`), or the window has seen none start.
      */
     export const RECORDED_FIRING_OUTCOME = 'cal:recordedFiringOutcome';
+    /**
+     * The error the run's record gives the node's last firing, with
+     * `RECORDED_FIRING_OUTCOME` (an entry's `error`), put on by the server.
+     * Said as `FIRING_ERROR` is, where the record's end is the one drawn.
+     */
+    export const RECORDED_FIRING_ERROR = 'cal:recordedFiringError';
     /**
      * On the root, put on by the client: the run the window last saw start
      * (`{ runId?: string; active: boolean }`), so that a record of an earlier

@@ -79,6 +79,7 @@ import { FeedbackCommand, TYPES } from '@eclipse-glsp/client';
 import type { Action, CommandExecutionContext, GModelRoot, IVNodePostprocessor } from '@eclipse-glsp/sprotty';
 import type { VNode } from 'snabbdom';
 import { inject, injectable } from 'inversify';
+import { titleErrorLine } from './firing-error-line';
 
 /** The class a node draws each status with; `idle` draws nothing. */
 export const EXECUTION_STATUS_CLASS: Readonly<Record<ExecutionNodeStatus, string | undefined>> = {
@@ -93,6 +94,8 @@ export const EXECUTION_STATUS_CLASS: Readonly<Record<ExecutionNodeStatus, string
 export interface FiringOutcomeState {
     instancePath: string[];
     status: 'failed' | 'stopped';
+    /** The error the end event gave, if it gave one: a failed node's title says it. */
+    error?: string;
 }
 
 /**
@@ -136,7 +139,7 @@ export function showExecutionStates(states: readonly ExecutionNodeState[]): void
  */
 export function showFiringOutcomes(next: readonly FiringOutcomeState[]): void {
     const kept = next.filter(o => Array.isArray(o?.instancePath) && o.instancePath.length > 0 && (o.status === 'failed' || o.status === 'stopped'))
-        .map(o => ({ instancePath: [...o.instancePath], status: o.status }));
+        .map(o => ({ instancePath: [...o.instancePath], status: o.status, ...(typeof o.error === 'string' ? { error: o.error } : {}) }));
     if (JSON.stringify(kept) === JSON.stringify(outcomes)) {
         return;
     }
@@ -207,7 +210,7 @@ export namespace ExecutionStatesFeedbackAction {
         return {
             kind: KIND,
             states: [...states],
-            ...(firingOutcomes.length > 0 ? { outcomes: firingOutcomes.map(o => ({ instancePath: [...o.instancePath], status: o.status })) } : {}),
+            ...(firingOutcomes.length > 0 ? { outcomes: firingOutcomes.map(o => ({ instancePath: [...o.instancePath], status: o.status, ...(typeof o.error === 'string' ? { error: o.error } : {}) })) } : {}),
             ...(liveRun ? { liveRun: { ...liveRun } } : {}),
             ...(remove ? { remove: true } : {})
         };
@@ -242,20 +245,27 @@ function applyFiringOutcomes(root: PaintableElement, firingOutcomes: readonly Fi
     if (!viewPath) {
         return;
     }
-    const outcomeOf = new Map<PaintableElement, FiringOutcomeState['status']>();
+    const outcomeOf = new Map<PaintableElement, FiringOutcomeState>();
     for (const outcome of firingOutcomes) {
         const placed = instanceNodeInView(root, outcome.instancePath, viewPath);
-        if (placed && outcomeOf.get(placed.node) !== 'failed') {
-            outcomeOf.set(placed.node, outcome.status);
+        if (placed && outcomeOf.get(placed.node)?.status !== 'failed') {
+            outcomeOf.set(placed.node, outcome);
         }
     }
-    for (const [node, status] of outcomeOf) {
+    for (const [node, outcome] of outcomeOf) {
         if (remove) {
             if (node.args) {
                 delete node.args[WorkflowDiagramMetadata.FIRING_OUTCOME];
+                delete node.args[WorkflowDiagramMetadata.FIRING_ERROR];
             }
         } else {
-            (node.args ??= {})[WorkflowDiagramMetadata.FIRING_OUTCOME] = status;
+            const args = (node.args ??= {});
+            args[WorkflowDiagramMetadata.FIRING_OUTCOME] = outcome.status;
+            if (typeof outcome.error === 'string') {
+                args[WorkflowDiagramMetadata.FIRING_ERROR] = outcome.error;
+            } else {
+                delete args[WorkflowDiagramMetadata.FIRING_ERROR];
+            }
         }
         changed.push(node.id);
     }
@@ -351,6 +361,8 @@ export class ExecutionStatesFeedbackCommand extends FeedbackCommand {
  */
 export function nodeRunState(node: RunStateElement): {
     executing: boolean; finished: boolean; failed: boolean; stopped: boolean; word: string | undefined;
+    /** Why the firing drawn failed, as its title says it (`firingErrorOf`). */
+    error?: string;
 } {
     const args = node.args ?? {};
     const cssClasses = Array.isArray(node.cssClasses) ? node.cssClasses : [];
@@ -360,7 +372,8 @@ export function nodeRunState(node: RunStateElement): {
     const failed = outcome ? outcome === 'failed' : Boolean(args[WorkflowDiagramMetadata.IS_ERRORED]) || cssClasses.includes('cal-node-error');
     const stopped = outcome ? outcome === 'stopped' : Boolean(args[WorkflowDiagramMetadata.IS_STOPPED]) || cssClasses.includes('cal-node-stopped');
     const word = stopped ? 'stopped' : failed ? 'failed' : executing ? 'running' : finished ? 'succeeded' : undefined;
-    return { executing, finished, failed, stopped, word };
+    const error = firingErrorOf(node);
+    return { executing, finished, failed, stopped, word, ...(error !== undefined ? { error } : {}) };
 }
 
 /** A node as far as its run state goes: its args, its classes, and the element it is in. */
@@ -407,6 +420,20 @@ export function firingOutcomeOf(node: RunStateElement): 'failed' | 'stopped' | u
     }
     const recorded = outcomeWord(node.args?.[WorkflowDiagramMetadata.RECORDED_FIRING_OUTCOME]);
     return recorded && recordIsOfTheLiveRun(node) ? recorded : undefined;
+}
+
+/**
+ * Why the node's last firing failed, as its title says it: the error of the
+ * end that is drawn (`firingOutcomeOf`), the events' while they gave the word,
+ * else the record's, as one line (`titleErrorLine`). None for a firing that
+ * was stopped, nor for a node with no firing's end.
+ */
+export function firingErrorOf(node: RunStateElement): string | undefined {
+    const live = outcomeWord(node.args?.[WorkflowDiagramMetadata.FIRING_OUTCOME]);
+    if (live) {
+        return live === 'failed' ? titleErrorLine(node.args?.[WorkflowDiagramMetadata.FIRING_ERROR]) : undefined;
+    }
+    return firingOutcomeOf(node) === 'failed' ? titleErrorLine(node.args?.[WorkflowDiagramMetadata.RECORDED_FIRING_ERROR]) : undefined;
 }
 
 /** The class a source's fault puts on a node: drawn failed whatever the run says. */

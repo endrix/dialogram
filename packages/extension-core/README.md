@@ -263,6 +263,10 @@ definition to the open diagram.
   `glsp.` in the example.
 - Titles, menus and keys of the commands are the product's, in its `package.json`. Name every diagram editor there under
   `"dialogram"`, so that the platform of another product knows it.
+- An editor on a run the reader chose keeps asking for it, until a run of its file starts: the run's start, as the events emitted
+  for the file say it (`run.started`), releases the run each editor of that file asked for, and the editor follows the new run. An
+  editor of another file that shows the file in place keeps its run. The run's history sent again to a diagram that opens carries
+  `replay: true` and releases nothing.
 - A product that calls the API of the installed extension passes data and functions only. `serverModules`,
   `serverDiagramModule` and `edits.operationModules` hold classes: they work only in a product that bundles the platform.
 

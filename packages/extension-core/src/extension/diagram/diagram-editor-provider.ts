@@ -1010,6 +1010,26 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
     }
 
     /**
+     * Release the run every editor of a document asked for: its next refresh
+     * asks for none, so it draws the run the file's last run is (a run that
+     * started in it). The view it shows is kept. An editor of another
+     * document keeps its run, whatever file it shows in place. Returns the
+     * files the released editors show.
+     */
+    releaseChosenRun(documentUri: vscode.Uri | string): string[] {
+        const shown: string[] = [];
+        for (const editor of this.editorsOfDocument(this.canonicalizeUriString(documentUri))) {
+            if (editor.view?.runId !== undefined) {
+                if (editor.view.shownSourceUri) {
+                    shown.push(editor.view.shownSourceUri);
+                }
+                this.mergeView(editor, { runId: undefined });
+            }
+        }
+        return shown;
+    }
+
+    /**
      * Record what one editor shows: the one whose diagram asked for a model.
      * A file's other editor can be on another view of it, and refreshes that.
      * False when the client is not an editor's.

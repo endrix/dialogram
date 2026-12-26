@@ -102,6 +102,8 @@ example, for one file, and `@dialogram/diagram-server/server/layout-cost` estima
 - The root of a model says the run it shows (`wf:selectedRunId`), and `wf:selectedRunChosen` when its request named that run or the
   view is inside an instance answered by a past run. A client of your own sends a run with a navigation only when it is chosen: the
   host refreshes an editor with the run it asked for, so the latest run sent as if chosen keeps the editor off the next run.
+- A node of a run's record that did not end well carries `cal:recordedFiringOutcome`, and for a failed firing whose entry gives an
+  `error`, `cal:recordedFiringError`: on a closed node that holds several, the failed one's. Both are taken off at the next reading.
 
 ## The six packages
 

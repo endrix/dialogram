@@ -19,6 +19,8 @@ import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared
 import { WorkflowNetworkNavigationMouseListener } from '../src/network-navigation-mouse-listener';
 import { WorkflowNavigationUi } from '../src/navigation-ui';
 import { VscodeUi } from '../src/vscode-ui';
+import { RunAgentStreamActionHandler } from '../src/editing-action-handlers';
+import { EXECUTION_OVERLAY_ACTION_KIND } from '@dialogram/shared';
 
 const PARENT = 'file:///w/parent.py';
 const CHILD = 'file:///w/child.py';
@@ -175,4 +177,93 @@ describe('a picker of the bar', () => {
             expect(runOf(await pick(picker, picked, inPlace, true))).toBe('r1');
         });
     }
+});
+
+/**
+ * A run started in an editor on a chosen run: the editor follows the run
+ * that started. The host releases the run the editor asked for; the bar
+ * releases it too, so that a navigation before the next model does not
+ * ask for it again. A run's start the host sends again to a diagram that
+ * opens (a replay) releases nothing: it is not a new run.
+ */
+describe('the start of a run in an editor on a chosen run', () => {
+    const start = (replay?: boolean) => new RunAgentStreamActionHandler().handle({
+        kind: EXECUTION_OVERLAY_ACTION_KIND,
+        sourceUri: PARENT,
+        events: [{ type: 'run.started', runId: 'r9' }],
+        ...(replay !== undefined ? { replay } : {})
+    } as never);
+
+    afterEach(() => {
+        RunAgentStreamActionHandler.reset();
+    });
+
+    it('releases the chosen run, and the bar still says the run on screen', () => {
+        nestedViewShowing(true);
+        start();
+        expect((globalThis as any).__calDiagramContext.chosenRunId).toBeUndefined();
+        expect((globalThis as any).__calDiagramContext.selectedRunId).toBe('r1');
+    });
+
+    it('a crumb back after it carries no run', () => {
+        const { dispatch } = nestedViewShowing(true);
+        start();
+        expect(backToTheRoot(dispatch).options).not.toHaveProperty('wf:runId');
+    });
+
+    it('a picker after it carries no run', async () => {
+        const { navUi, dispatch } = barShowing({ 'wf:selectedWorkflow': 'parent', 'wf:availableWorkflows': ['parent', 'other'], 'wf:selectedRunId': 'r1', [WorkflowDiagramMetadata.SELECTED_RUN_CHOSEN]: true });
+        (VscodeUi as any)._instance = { quickPick: async () => 'other' };
+        const meta = (navUi as any).lastDebugCtx.meta;
+        start();
+        dispatch.mockClear();
+        await (navUi as any).pickWorkflow(PARENT, [{ sourceUri: PARENT, workflowName: 'parent' }], meta);
+        expect(dispatch.mock.calls[0]?.[0]?.options).not.toHaveProperty('wf:runId');
+    });
+
+    it('a step into a nested view after it carries no run', () => {
+        nestedViewShowing(true);
+        (globalThis as any).__calDiagramContext.workflowName = 'parent';
+        start();
+        expect(stepInto().options).not.toHaveProperty('wf:runId');
+    });
+
+    it('a run chosen again after it is carried again', () => {
+        nestedViewShowing(true);
+        start();
+        // The model of the run chosen again, in a bar drawn anew.
+        document.body.replaceChildren();
+        const { dispatch } = nestedViewShowing(true);
+        expect(backToTheRoot(dispatch).options['wf:runId']).toBe('r1');
+    });
+
+    it('a replayed start releases nothing', () => {
+        const { dispatch } = nestedViewShowing(true);
+        start(true);
+        expect((globalThis as any).__calDiagramContext.chosenRunId).toBe('r1');
+        expect(backToTheRoot(dispatch).options['wf:runId']).toBe('r1');
+    });
+
+    it('a batch without a run’s start releases nothing', () => {
+        const { dispatch } = nestedViewShowing(true);
+        new RunAgentStreamActionHandler().handle({
+            kind: EXECUTION_OVERLAY_ACTION_KIND,
+            sourceUri: PARENT,
+            events: [{ type: 'agent.message.start', instance: 'a', fire: 0 }, { type: 'run.finished', status: 'ok' }]
+        } as never);
+        expect(backToTheRoot(dispatch).options['wf:runId']).toBe('r1');
+    });
+
+    it('a step of the trace stepper after it chooses the run on screen, as it does today', () => {
+        const { navUi, dispatch } = barShowing({
+            'wf:selectedWorkflow': 'parent', 'wf:selectedRunId': 'r1', [WorkflowDiagramMetadata.SELECTED_RUN_CHOSEN]: true,
+            'wf:queueTraceStep': 2, 'wf:queueTraceStepCount': 5
+        });
+        start();
+        const container = document.createElement('div');
+        (navUi as any).renderDebugCluster(container, PARENT, [{ sourceUri: PARENT, workflowName: 'parent' }], (navUi as any).lastDebugCtx.meta);
+        dispatch.mockClear();
+        (container.querySelector('button.workflow-wf-nav-button') as HTMLButtonElement).click();
+        expect(dispatch.mock.calls[0]?.[0]?.options['wf:runId']).toBe('r1');
+    });
 });

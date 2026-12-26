@@ -25,7 +25,9 @@ export interface ExecutionOverlayWebviewSink {
 }
 
 /**
- * Forward one batch of opaque stream events to the webview owning `sourceUri`.
+ * Forward one batch of opaque stream events to the webview owning `sourceUri`;
+ * `options.replay` marks a batch of the run's history sent again (a diagram
+ * that opens), which the client does not take for a run that starts now.
  *
  * @returns `true` if the batch was sent, `false` if it was dropped because no
  *   diagram is open for `sourceUri` (lossless: the SSE run stream replays full
@@ -36,7 +38,8 @@ export function forwardExecutionOverlayEvents(
     clientId: string | undefined,
     sourceUri: string,
     events: unknown[],
-    onDrop?: (reason: string) => void
+    onDrop?: (reason: string) => void,
+    options: { replay?: boolean } = {}
 ): boolean {
     if (!clientId) {
         onDrop?.(`[wf-lang [run-stream] drop: no open diagram for ${sourceUri}; history replays on reconnect`);
@@ -45,7 +48,9 @@ export function forwardExecutionOverlayEvents(
     const action: ExecutionOverlayActionPayload = {
         kind: EXECUTION_OVERLAY_ACTION_KIND,
         sourceUri,
-        events
+        events,
+        // The run's history sent again to a diagram that opens: no new run.
+        ...(options.replay === true ? { replay: true } : {})
     };
     // Client-only kind → direct send (see ROOT-CAUSE NOTE above).
     const message: ActionMessage = { clientId, action: action as unknown as ActionMessage['action'] };
@@ -56,6 +61,29 @@ export function forwardExecutionOverlayEvents(
     // eslint-disable-next-line no-console
     console.log(`[wf-lang overlay] sent ${events.length} events for ${sourceUri} (client ${clientId})`);
     return true;
+}
+
+/**
+ * Forward one batch of a run's events to each diagram of `clientIds` (none:
+ * the drop is said once). `origin` `replay` is the run's history sent again
+ * to a diagram that opens, marked so (`replay`); `live`, events of now.
+ */
+export function forwardOverlayBatch(
+    connector: ExecutionOverlayWebviewSink,
+    clientIds: readonly string[],
+    sourceUri: string,
+    events: unknown[],
+    origin: 'live' | 'replay'
+): void {
+    for (const clientId of clientIds.length > 0 ? clientIds : [undefined]) {
+        forwardExecutionOverlayEvents(connector, clientId, sourceUri, events, reason => {
+            // UNGATED on purpose: a dropped batch (no diagram registered yet for the
+            // source URI when the batch is emitted) is the one place a run's events
+            // can vanish silently. Keep it visible so the next live run bisects.
+            // eslint-disable-next-line no-console
+            console.warn(reason);
+        }, { replay: origin === 'replay' });
+    }
 }
 
 /**

@@ -10,6 +10,10 @@ import { NETWORK_NAME_ARG, OPEN_DIAGRAM_ARG } from './network-navigation-target'
 import { FocusAfterLoadService } from './focus-after-load';
 import { EXECUTION_OVERLAY_ACTION_KIND, type ExecutionOverlayActionPayload, unqualifiedName } from '@dialogram/shared';
 import { showExecutionStates, showFiringOutcomes, showLiveRun, type FiringOutcomeState } from './execution-states';
+import { liveFiringError } from './firing-error-line';
+import { releaseChosenRun } from './chosen-run';
+
+export { liveFiringError };
 import { applyRunStopEvent } from './run-stop-state';
 
 export namespace WorkflowPromptLabelEditAction {
@@ -691,34 +695,6 @@ export function liveFiringOutcome(event: Pick<RunStreamEvent, 'outcome' | 'stopR
     }
 }
 
-/** A terminal's escape sequences: CSI, OSC (to BEL or ST), DCS, SOS, PM and APC (to ST), and the two-character ones. */
-const ESCAPE_SEQUENCE = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[PX^_][^\u001b]*(?:\u001b\\)?|[ -/]*[0-~])|\u009b[0-?]*[ -/]*[@-~]/g;
-/** What draws nothing on a terminal's line: control characters (C0 but the tab, DEL, C1). */
-const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g;
-/** What turns the order of the text around it: the bidirectional embeddings, overrides, isolates and marks. */
-const BIDI_CONTROL = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
-
-/**
- * One line of an error as a terminal would have left it: without escape
- * sequences, each lone carriage return going back to the line's start, where
- * what follows overwrites what was there (`10%\r50%\rError` is `Error`), and
- * without control characters or the characters that turn the order of text.
- */
-function terminalLine(raw: string): string {
-    let shown = '';
-    for (const segment of raw.replace(ESCAPE_SEQUENCE, '').split('\r')) {
-        shown = segment + shown.slice(segment.length);
-    }
-    return shown.replace(/\t/g, ' ').replace(CONTROL, '').replace(BIDI_CONTROL, '').trim();
-}
-
-/** The first line of an end event's `error` with text on it, as a terminal would have shown it, if it gives one as text. */
-export function liveFiringError(raw: unknown): string | undefined {
-    if (typeof raw !== 'string') return undefined;
-    const line = raw.replace(/\r\n/g, '\n').split('\n').map(terminalLine).find(part => part !== '');
-    return line || undefined;
-}
-
 /** The error an end event gives, kept only for a firing that failed or was stopped. */
 function liveAgentEndedBadlyError(status: LiveAgentStatus, raw: unknown): string | undefined {
     return liveFiringEndedBadly(status) ? liveFiringError(raw) : undefined;
@@ -788,7 +764,7 @@ export class RunAgentStreamActionHandler implements IActionHandler {
             if (agent.status === 'failed' || agent.status === 'stopped') {
                 const instancePath = agent.instance.split('/').filter(part => part !== '');
                 if (instancePath.length > 0) {
-                    outcomes.push({ instancePath, status: agent.status });
+                    outcomes.push({ instancePath, status: agent.status, ...(agent.error !== undefined ? { error: agent.error } : {}) });
                 }
             }
         }
@@ -893,6 +869,12 @@ export class RunAgentStreamActionHandler implements IActionHandler {
         const events = Array.isArray(payload.events) ? (payload.events as RunStreamEvent[]) : [];
         for (const ev of events) {
             this.apply(ev);
+        }
+        // A run started in the editor: the editor follows it, and a run the
+        // reader chose is carried by no navigation from now on (chosen-run.ts).
+        // The start the host sends again to a diagram that opens is no new run.
+        if (payload.replay !== true && events.some(ev => ev?.type === 'run.started')) {
+            releaseChosenRun();
         }
         // Permanent, ungated bisection log (deliverable): pairs with the host-side
         // `[wf-lang overlay] sent …` log. If this line appears in the webview

@@ -159,14 +159,20 @@ function renderRunRing(width: number, height: number): VNode {
     );
 }
 
-/** The node and its run state, said (`writer: failed`): an SVG title, the group's name for a screen reader and its hover. */
-function renderRunStateTitle(node: { id: string; args?: Record<string, unknown> }, word: string | undefined): VNode[] {
+/**
+ * The node and its run state, said (`writer: failed`): an SVG title, the
+ * group's name for a screen reader and its hover. A failed firing's reason
+ * follows on a line of its own, after a full stop (`writer: failed.` and the
+ * error's line, `nodeRunState`'s `error`, which only a failed firing has).
+ */
+function renderRunStateTitle(node: { id: string; args?: Record<string, unknown> }, word: string | undefined, error?: string): VNode[] {
     if (!word) {
         return [];
     }
     const named = node.args?.[WorkflowDiagramMetadata.ENTITY_NAME];
     const name = typeof named === 'string' && named.trim() !== '' ? named.trim() : node.id;
-    return [svg('title', { class: { 'node-run-state': true } }, `${name}: ${word}`)];
+    const said = error ? `${name}: ${word}.\n${error}` : `${name}: ${word}`;
+    return [svg('title', { class: { 'node-run-state': true } }, said)];
 }
 
 /** Internals reached by the family, mark and ring tests; not part of the module's surface. */
@@ -1037,7 +1043,7 @@ function renderEntityNode(
                 transform: `translate(${node.position.x}, ${node.position.y})`
             }
         },
-            ...renderRunStateTitle(node as any, runState.word),
+            ...renderRunStateTitle(node as any, runState.word, runState.error),
             ...renderSymbolBody(symbol, { width, height }, symbolPinsOf(node.children ?? [], width), operator, caption),
             ...(isExecuting ? [renderRunRing(width, SymbolGeometry.bodyHeight(symbol, height, SymbolGeometry.isCaptioned(symbol, caption)))] : []),
             ...context.renderChildren(node)
@@ -1088,7 +1094,7 @@ function renderEntityNode(
             transform: `translate(${node.position.x}, ${node.position.y})`
         }
     },
-        ...renderRunStateTitle(node as any, runState.word),
+        ...renderRunStateTitle(node as any, runState.word, runState.error),
         svg('rect', {
             class: { 'node-body': true },
             attrs: {

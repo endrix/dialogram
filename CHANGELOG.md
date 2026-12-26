@@ -1460,6 +1460,34 @@ platform API version.
   when the run shown is the one asked for, or the past run of the instance
   the view is inside (`wf:selectedRunChosen` on the root), and a navigation
   carries only that run. The run picker and the trace stepper are as before.
+- **A failed node says why, before a window reload and after it.** The
+  error's line was shown only in the strip of running agents, which starts
+  empty after a reload. A failed firing's node now says it in its title, the
+  hover text a screen reader reads as the node's name: `writer: failed.` and
+  then, on a line of its own, the error's first line with text as a terminal
+  would have left it, cut to 160 characters with an ellipsis. It comes from
+  the end event's `error` while the window has the run's events
+  (`cal:firingError`), and from the record's entry's `error` after a reload
+  (`cal:recordedFiringError`, put on by the server beside
+  `cal:recordedFiringOutcome`); each goes with the end that is drawn, so a
+  node whose word comes from the events says the events' reason or none. A
+  stopped node says no reason, and a node with no error keeps
+  `writer: failed`.
+- **A run started in an editor on a chosen run is drawn.** An editor on a run
+  the reader chose in the run picker kept asking for it: the host refreshed
+  the editor with that run, and a run's own refreshes do not name one, so a
+  run started there was drawn while it ran, and at its end the editor went
+  back to the chosen run with the new run's ends drawn over that run's
+  record. The start of a run of a file, as its events say it when it
+  happens, now releases the run each editor of that file asked for, in the
+  host (the editor's record and the file's recent requests) and in the bar,
+  whose crumbs and pickers read the chosen run when they are used: the
+  editor follows the run that started, and the picker still offers the
+  earlier runs. A batch of events the host sends again to a diagram that
+  opens is marked (`replay` on the execution overlay action) and releases
+  nothing. A run of another file, or an editor of another file that shows
+  this one in place, releases nothing; a step of the trace stepper chooses
+  the run on screen as it did.
 - **The floating button stack never leaves the view.** In a canvas shorter
   than its buttons (a webview under about 230 pixels, or less with the agents
   strip or a page's own docked pane) its top went above the view, and its top

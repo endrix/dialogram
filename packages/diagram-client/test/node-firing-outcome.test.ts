@@ -32,7 +32,9 @@ import { RunAgentStreamActionHandler, liveFiringError, liveFiringOutcome } from 
 import {
     EXECUTION_STATUS_CLASS,
     ExecutionStatesFeedbackAction,
+    ExecutionStatesFeedbackCommand,
     FiringOutcomePostprocessor,
+    firingErrorOf,
     applyExecutionStates,
     nodeRunState,
     setExecutionStatePainter,
@@ -162,6 +164,46 @@ describe('the node, as its view draws it', () => {
         expect(title(render({}, ['cal-node-error']))).toBe('writer: failed');
         expect(title(render({ [M.FIRING_OUTCOME]: 'stopped' }, ['cal-node-active']))).toBe('writer: stopped');
         expect(title(render({}, []))).toBeUndefined();
+    });
+
+    it('says why a failed firing failed, on a second line after a full stop, from the events or the record alike', () => {
+        expect(title(render({ [M.FIRING_OUTCOME]: 'failed', [M.FIRING_ERROR]: 'no reply' }))).toBe('writer: failed.\nno reply');
+        expect(title(render({ [M.RECORDED_FIRING_OUTCOME]: 'failed', [M.RECORDED_FIRING_ERROR]: 'no reply' }))).toBe('writer: failed.\nno reply');
+        // The reason goes with the end drawn: the events' word, which gave none.
+        expect(title(render({ [M.FIRING_OUTCOME]: 'failed', [M.RECORDED_FIRING_OUTCOME]: 'failed', [M.RECORDED_FIRING_ERROR]: 'no reply' }))).toBe('writer: failed');
+        // A stopped firing, and a node the record's error names, say no reason.
+        expect(title(render({ [M.FIRING_OUTCOME]: 'stopped', [M.FIRING_ERROR]: 'interrupted' }))).toBe('writer: stopped');
+        expect(title(render({ [M.IS_ERRORED]: true, [M.RECORDED_FIRING_ERROR]: 'no reply' }))).toBe('writer: failed');
+        // The events' error is cut as the record's is.
+        const long = 'x'.repeat(200);
+        expect(title(render({ [M.FIRING_OUTCOME]: 'failed', [M.FIRING_ERROR]: long }))).toBe(`writer: failed.\n${'x'.repeat(159)}\u2026`);
+    });
+
+    it('says why on a node drawn as a symbol too', () => {
+        expect(title(render({ [M.SYMBOL]: 'and', [M.FIRING_OUTCOME]: 'failed', [M.FIRING_ERROR]: 'no reply' }))).toBe('writer: failed.\nno reply');
+    });
+
+    it("says no reason from an earlier run's record once the window has seen another run start", () => {
+        const node: any = { id: 'node-writer-001', args: { [M.ENTITY_NAME]: 'writer', [M.RECORDED_FIRING_OUTCOME]: 'failed', [M.RECORDED_FIRING_ERROR]: 'no reply' }, cssClasses: [] };
+        const root: any = { id: 'root', args: { [M.LIVE_RUN]: { runId: 'r2', active: true }, 'wf:viewerOverlayRunId': 'r1' }, children: [node] };
+        node.parent = root;
+        expect(firingErrorOf(node)).toBeUndefined();
+        root.args['wf:viewerOverlayRunId'] = 'r2';
+        expect(firingErrorOf(node)).toBe('no reply');
+    });
+
+    it('takes the events’ error off with the outcome, and off a node whose next outcome gave none', () => {
+        const root: any = { id: 'root', type: 'graph', args: { 'wf:runViewPath': [] }, children: [{ id: 'node-writer', type: 'node:actor', args: { [M.ENTITY_NAME]: 'writer', 'wf:entityInstanceName': 'writer' }, cssClasses: [], children: [] }] };
+        const writer = root.children[0];
+        const failed = [{ instancePath: ['writer'], status: 'failed' as const, error: 'no reply' }];
+        applyExecutionStates(root, [], false, failed);
+        expect(writer.args[M.FIRING_ERROR]).toBe('no reply');
+        applyExecutionStates(root, [], true, failed);
+        expect(writer.args[M.FIRING_ERROR]).toBeUndefined();
+        applyExecutionStates(root, [], false, failed);
+        applyExecutionStates(root, [], false, [{ instancePath: ['writer'], status: 'failed' }]);
+        expect(writer.args[M.FIRING_ERROR]).toBeUndefined();
+        expect(writer.args[M.FIRING_OUTCOME]).toBe('failed');
     });
 
     it('draws a stopped node stopped, though the record also says failed', () => {
@@ -528,5 +570,23 @@ describe('the feedback that draws them', () => {
             { op: 'cleanup', actions: [{ kind, states: [], outcomes, liveRun, remove: true }] },
             { op: 'register', actions: [{ kind, states: [], liveRun }] }
         ]);
+    });
+
+    it('registers a failed firing with its error, which the command puts on its node for the title', () => {
+        const feedback = fakeFeedback();
+        const bridge = new ExecutionOverlayMessageBridge();
+        Object.assign(bridge, { actionDispatcher: { dispatch: () => undefined }, feedbackDispatcher: feedback });
+        bridge.postModelInitialization();
+        send([
+            { type: 'run.started' },
+            { type: 'agent.message.start', instance: 'writer', fire: 0 },
+            { type: 'agent.message.end', instance: 'writer', fire: 0, outcome: 'failed', error: 'no reply\nTraceback' }
+        ]);
+        const registered = feedback.log.filter(entry => entry.op === 'register').at(-1)!.actions[0] as any;
+        // The fold keeps the error's line, as the strip shows it.
+        expect(registered.outcomes).toEqual([{ instancePath: ['writer'], status: 'failed', error: 'no reply' }]);
+        const root: any = { id: 'root', type: 'graph', args: { 'wf:runViewPath': [] }, children: [{ id: 'node-writer', type: 'node:actor', args: { [M.ENTITY_NAME]: 'writer', 'wf:entityInstanceName': 'writer' }, cssClasses: [], children: [] }] };
+        new ExecutionStatesFeedbackCommand(registered).execute({ root } as any);
+        expect(nodeRunState(root.children[0]).error).toBe('no reply');
     });
 });

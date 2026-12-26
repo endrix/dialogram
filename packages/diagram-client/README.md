@@ -113,7 +113,12 @@ classes off the drawing after the platform has copied the model's classes
 onto it), and with them, as they then are, once it is off: when the agent
 fires again, or a run starts. Where the record and the firing's end
 disagree, the firing's end is drawn. Each node says its name and its run
-state (`writer: failed`) in an SVG title, which a screen reader reads.
+state (`writer: failed`) in an SVG title, which a screen reader reads. A
+failed firing's title says why on a line of its own (`writer: failed.` and the
+error's first line with text, as a terminal leaves it, cut to 160 characters):
+the end event's `error`, kept with the outcome as `cal:firingError`, or the
+record's as `cal:recordedFiringError`, whichever goes with the end drawn
+(`firingErrorOf`, `nodeRunState`'s `error`). A stopped firing says no reason.
 
 **A firing's end from the run's record.** A window reload forgets the run's
 events. Where the product reads, from the run's record, the firings that did
@@ -134,7 +139,11 @@ says it was asked for (`wf:selectedRunChosen`), the chosen run
 (`chosenRunId`, also on `__calDiagramContext`). A step into a nested view, a
 crumb and the caller and workflow pickers carry the chosen run only: the
 latest run, sent as if chosen, would keep the editor on it when the next run
-comes, since the host refreshes an editor with the run it asked for.
+comes, since the host refreshes an editor with the run it asked for. A run
+that starts in the editor releases the chosen run (`releaseChosenRun`, on a
+batch with `run.started` that is not a `replay`): the crumbs and pickers read
+it when they are used (`chosenRunOf`), so a navigation after the start
+carries none, and a model that names a chosen run again is carried again.
 
 **The bottom of the canvas.** A strip docked under the canvas takes its room
 from it, never from the drawing. A page that docks a pane of its own sets

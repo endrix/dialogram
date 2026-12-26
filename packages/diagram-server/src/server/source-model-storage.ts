@@ -19,7 +19,7 @@ import { RequestModelAction, SaveModelAction } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { URI } from 'vscode-uri';
 import { instanceLayoutFor, type LayoutTarget, viewKey } from './layout-target';
-import { instanceNodeInView, instanceNodesOf, normalizeLoadProgress, recordedFiringOutcomesOf, parseNodeActions, reloadOfRequestId, trailInstancePath, type GraphSourceAnalysis, type InstanceViewElement, type LoadProgress } from '@dialogram/shared';
+import { instanceNodeInView, instanceNodesOf, normalizeLoadProgress, recordedFiringOutcomesOf, type RecordedFiringOutcome, parseNodeActions, reloadOfRequestId, trailInstancePath, type GraphSourceAnalysis, type InstanceViewElement, type LoadProgress } from '@dialogram/shared';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
 import {
@@ -1753,12 +1753,14 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // holds a failed firing and a stopped one is failed. The client draws
             // the mark as it draws a firing's end (see its execution-states).
             // At an earlier step of the trace no firing had ended yet.
-            const recordedOutcomeOf = new Map<unknown, 'failed' | 'stopped'>();
+            // Each node's end from the record, with its error: on a closed node
+            // that holds several, a failed one, and its error.
+            const recordedOutcomeOf = new Map<unknown, RecordedFiringOutcome>();
             if (showsLastStep && overlay.record) {
                 for (const outcome of recordedFiringOutcomesOf(analysis, overlay.record)) {
                     const placed = instanceNodeInView(root as unknown as InstanceViewElement, outcome.instancePath, viewInstancePath);
-                    if (placed && recordedOutcomeOf.get(placed.node) !== 'failed') {
-                        recordedOutcomeOf.set(placed.node, outcome.status);
+                    if (placed && recordedOutcomeOf.get(placed.node)?.status !== 'failed') {
+                        recordedOutcomeOf.set(placed.node, outcome);
                     }
                 }
             }
@@ -1825,7 +1827,10 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     const recordedOutcome = recordedOutcomeOf.get(element);
                     if (recordedOutcome) {
                         element.args = element.args || {};
-                        (element.args as any)[WorkflowDiagramMetadata.RECORDED_FIRING_OUTCOME] = recordedOutcome;
+                        (element.args as any)[WorkflowDiagramMetadata.RECORDED_FIRING_OUTCOME] = recordedOutcome.status;
+                        if (recordedOutcome.error !== undefined) {
+                            (element.args as any)[WorkflowDiagramMetadata.RECORDED_FIRING_ERROR] = recordedOutcome.error;
+                        }
                     }
                     if (matchesError) {
                         element.args = element.args || {};
@@ -2134,6 +2139,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     delete args[WorkflowDiagramMetadata.IS_ERRORED];
                     delete args[WorkflowDiagramMetadata.IS_STOPPED];
                     delete args[WorkflowDiagramMetadata.RECORDED_FIRING_OUTCOME];
+                    delete args[WorkflowDiagramMetadata.RECORDED_FIRING_ERROR];
                 }
                 if (Array.isArray(element.cssClasses)) {
                     element.cssClasses = element.cssClasses.filter(
