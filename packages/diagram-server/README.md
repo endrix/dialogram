@@ -84,6 +84,8 @@ the edit's own text was seen to, a text editor's say, undo refuses, and says so.
 | Make a GLSP model from a graph | `GraphGModelSource` |
 | Draw the stock look in a model of your own | `stockNode`, `stockFrame`, `stockAutomaton` |
 | Run the server without the runtime | `createWorkflowServerModules`, `useLibavoidFrom` |
+| Find the folder a file's runs are in, as the run driver writes them | `runOutputFolder`, `RunOutputBase` |
+| Tell whether a path a run wrote and the editor's name one file | `sameFile`, `sameFileSync` |
 
 Every module is a path too. `@dialogram/diagram-server/operations/reversible-workspace-edit-command` holds the command of the
 example, for one file, and `@dialogram/diagram-server/server/layout-cost` estimates what a layout costs.
@@ -99,6 +101,22 @@ example, for one file, and `@dialogram/diagram-server/server/layout-cost` estima
   the profile names its jar (`elkServer: { jar }`) and the extension ships it. It needs Java 17 or later, from
   `<settingsNamespace>.layout.javaPath`, `JAVA_HOME` or the `PATH`. `<settingsNamespace>.layout.engine` chooses: `auto`, `elkjs` or
   `elk-server`.
+
+## Pictures in nodes
+
+With `nodePictures` in the storage options (see
+[`@dialogram/extension-core`](https://www.npmjs.com/package/@dialogram/extension-core)), the transform keeps a room in each node
+that shows a picture (`wf:pictureRoom`) and sizes the node by the shared rule (`NodePictureRule`, `pictureNodeSize`): the picture
+between the columns of the inputs' and the outputs' names, each side's ports centred on its height, a name longer than its column
+cut (`cutPortLabel`, the class `port-label-cut`, which the client's view says whole in a title). After the
+run's overlay, the storage reads what is at each picture's path (`wf:picture`: its kind and size, from the file's first bytes,
+never its whole) and tells the host which files the model shows, through the sink `createWorkflowServerModules({ nodePictures })`
+is given: the host hands the webview those files and no other. The facts of a file are kept while its modification time and
+size stay the same. Without `nodePictures`, and with the reader's view option off, the transform is given nothing, and the model
+is the same as without the feature. A relative path is read from the folder `nodePictureBase` gives (for a run's token, with the
+run's folder), else from the folder of the file shown. A node of an `inputs` family whose port types say no picture is drawn as
+a normal node, and is noted by the transform; when a token on its inputs names a picture, the storage keeps its id for the
+session and asks for the model once more (`refresh-live-overlay-pictures-`), and that drawing gives it its room.
 
 ## The six packages
 

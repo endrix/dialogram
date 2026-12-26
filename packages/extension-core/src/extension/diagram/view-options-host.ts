@@ -46,7 +46,8 @@ import {
     normalizeViewOptionsState,
     recordViewOptionTurns,
     turnsOf,
-    VIEW_OPTIONS_TURNED_MESSAGE
+    VIEW_OPTIONS_TURNED_MESSAGE,
+    NODE_PICTURES_VIEW_OPTION
 } from '@dialogram/shared';
 
 /** Where the choices are kept: the file's layout record (diagram-server `LayoutPersistenceService`). */
@@ -86,12 +87,18 @@ export function viewOptionsStoreOf(
 export function viewOptionsOfProfile(
     profile: {
         viewOptions?: Pick<ViewOptionsHostOptions, 'groups' | 'onDidChange'>;
-        storageOptions?: { keepLayoutRecord?: boolean };
+        storageOptions?: { keepLayoutRecord?: boolean; nodePictures?: readonly unknown[] };
     },
     Service: LayoutRecordService
 ): Pick<ViewOptionsHostOptions, 'groups' | 'onDidChange' | 'store'> {
+    // A profile whose nodes show pictures gets the platform's line that turns
+    // them off for a file, after its own groups (shared `node-picture.ts`).
+    const pictures = (profile.storageOptions?.nodePictures?.length ?? 0) > 0;
+    const groups = pictures
+        ? [...(profile.viewOptions?.groups ?? []), structuredClone(NODE_PICTURES_VIEW_OPTION) as ViewOptionGroup]
+        : profile.viewOptions?.groups;
     return {
-        groups: profile.viewOptions?.groups,
+        groups,
         onDidChange: profile.viewOptions?.onDidChange,
         store: viewOptionsStoreOf(profile, Service)
     };

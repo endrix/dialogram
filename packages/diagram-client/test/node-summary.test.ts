@@ -54,8 +54,8 @@ describe('what a node says', () => {
     });
 
     it('takes the place of the family\'s mark', () => {
-        expect(VIEWS).toContain('...(marked && family?.icon');
-        expect(VIEWS).toContain('...(marked && family?.image');
+        expect(VIEWS).toContain('...(marked && !pictured && family?.icon');
+        expect(VIEWS).toContain('...(marked && !pictured && family?.image');
         expect(VIEWS).toContain('const marked = summary.length === 0 && !middle;');
     });
 });

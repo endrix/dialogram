@@ -30,6 +30,7 @@ export * from './clipboard-payload';
 export * from './port-bus';
 export * from './header-lines';
 export * from './node-summary';
+export * from './node-picture';
 export * from './port-label-geometry';
 export * from './symbol-geometry';
 export * from './flow-symbols';
@@ -66,3 +67,4 @@ export {
     type LabelBlock
 } from './transition-geometry';
 export * from './automaton-geometry';
+export * from './run-stops';

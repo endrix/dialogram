@@ -687,6 +687,13 @@ export namespace WorkflowDiagramMetadata {
      *  `meta.body`; node-body.ts): a column between the inputs' names and
      *  the outputs', their text drawn only close in. */
     export const NODE_BODY = 'wf:nodeBody';
+    /** On a node that shows a picture: the room it keeps for it, and where the
+     *  picture comes from (`NodePictureRoom`; node-picture.ts). Set as the
+     *  node is sized; a run does not change it. */
+    export const PICTURE_ROOM = 'wf:pictureRoom';
+    /** On a node that shows a picture: what is at its path now
+     *  (`NodePictureFacts`; node-picture.ts), at the step of the run shown. */
+    export const PICTURE = 'wf:picture';
     /**
      * On a node whose flow runs down (a product's node, `stockNode` with
      * `direction: 'DOWN'`): its ports are on its top and bottom edges, and

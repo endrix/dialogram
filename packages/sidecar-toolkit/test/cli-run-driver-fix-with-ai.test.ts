@@ -23,7 +23,7 @@ vi.mock('../src/process-control.js', () => ({
         const source = invocation.args[invocation.args.indexOf('run') + 1];
         const now = new Date().toISOString();
         fs.writeFileSync(path.join(outDir, 'run-log.jsonl'), JSON.stringify({
-            runId: 'r1', workflowName: 'top', sourcePath: source, startedAt: now, finishedAt: now, outDir: runDir
+            runId: invocation.args.includes('--run-id') ? invocation.args[invocation.args.indexOf('--run-id') + 1] : 'r1', workflowName: 'top', sourcePath: source, startedAt: now, finishedAt: now, outDir: runDir
         }) + '\n');
         fs.writeFileSync(path.join(runDir, 'run.wf-run.json'), JSON.stringify({
             error: { message: 'ValueError: deep down', entityInstanceName: 'x', entityInstancePath: ['m', 'i', 'x'] }

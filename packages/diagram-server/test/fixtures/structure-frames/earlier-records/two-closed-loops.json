@@ -1,0 +1,302 @@
+{
+ "note": "A graph and the layout record an earlier version saved for it, as found.",
+ "graph": {
+  "version": "1.1",
+  "graph": {
+   "id": "wf:merging",
+   "nodes": [
+    {
+     "id": "wf:output:Out",
+     "kind": "wf-output",
+     "label": "Out",
+     "scope": "scope:root",
+     "ports": [
+      {
+       "id": "port:wf:output:Out:in",
+       "name": "Out",
+       "direction": "in",
+       "type": "int",
+       "role": "data",
+       "source": {
+        "file": "flow.src",
+        "line": 50
+       }
+      }
+     ]
+    },
+    {
+     "id": "control:1",
+     "kind": "loop",
+     "label": "loop",
+     "scope": "scope:root",
+     "ports": [
+      {
+       "id": "port:control:1:iter",
+       "name": "iter",
+       "direction": "in",
+       "type": "iterable",
+       "role": "control"
+      },
+      {
+       "id": "port:control:1:item",
+       "name": "item",
+       "direction": "out",
+       "type": "any",
+       "role": "control"
+      },
+      {
+       "id": "port:control:1:out",
+       "name": "out",
+       "direction": "out",
+       "type": "any",
+       "role": "control"
+      }
+     ],
+     "body": "scope:2",
+     "meta": {
+      "controlKind": "loop",
+      "iterable": "[1, 2, 3]"
+     }
+    },
+    {
+     "id": "control:3",
+     "kind": "loop",
+     "label": "loop_1",
+     "scope": "scope:root",
+     "ports": [
+      {
+       "id": "port:control:3:iter",
+       "name": "iter",
+       "direction": "in",
+       "type": "iterable",
+       "role": "control"
+      },
+      {
+       "id": "port:control:3:item",
+       "name": "item",
+       "direction": "out",
+       "type": "any",
+       "role": "control"
+      },
+      {
+       "id": "port:control:3:out",
+       "name": "out",
+       "direction": "out",
+       "type": "any",
+       "role": "control"
+      }
+     ],
+     "body": "scope:4",
+     "meta": {
+      "controlKind": "loop",
+      "iterable": "[10, 20, 30]"
+     }
+    },
+    {
+     "id": "node:scope:root:merge",
+     "kind": "internal",
+     "label": "merge",
+     "type": "Merge",
+     "scope": "scope:root",
+     "ports": [
+      {
+       "id": "port:node:scope:root:merge:A",
+       "name": "A",
+       "direction": "in",
+       "type": "int",
+       "role": "data",
+       "source": {
+        "file": "flow.src",
+        "line": 37
+       }
+      },
+      {
+       "id": "port:node:scope:root:merge:B",
+       "name": "B",
+       "direction": "in",
+       "type": "int",
+       "role": "data",
+       "source": {
+        "file": "flow.src",
+        "line": 38
+       }
+      },
+      {
+       "id": "port:node:scope:root:merge:Out",
+       "name": "Out",
+       "direction": "out",
+       "type": "int",
+       "role": "data",
+       "source": {
+        "file": "flow.src",
+        "line": 39
+       }
+      }
+     ],
+     "meta": {
+      "taskKind": "internal",
+      "parameters": [],
+      "definitionParams": [],
+      "source": {
+       "file": "flow.src",
+       "line": 52
+      },
+      "referencedSource": {
+       "file": "flow.src",
+       "line": 33
+      }
+     }
+    }
+   ],
+   "edges": [
+    {
+     "id": "edge:port:control:1:item->port:node:scope:root:merge:A",
+     "from": "port:control:1:item",
+     "to": "port:node:scope:root:merge:A",
+     "scope": "scope:2",
+     "fromNode": "control:1",
+     "toNode": "node:scope:root:merge",
+     "source": {
+      "file": "flow.src",
+      "line": 55
+     }
+    },
+    {
+     "id": "edge:port:control:3:item->port:node:scope:root:merge:B",
+     "from": "port:control:3:item",
+     "to": "port:node:scope:root:merge:B",
+     "scope": "scope:4",
+     "fromNode": "control:3",
+     "toNode": "node:scope:root:merge",
+     "source": {
+      "file": "flow.src",
+      "line": 58
+     }
+    },
+    {
+     "id": "edge:port:node:scope:root:merge:Out->port:wf:output:Out:in",
+     "from": "port:node:scope:root:merge:Out",
+     "to": "port:wf:output:Out:in",
+     "scope": "scope:root",
+     "fromNode": "node:scope:root:merge",
+     "toNode": "wf:output:Out",
+     "source": {
+      "file": "flow.src",
+      "line": 59
+     }
+    }
+   ],
+   "subgraphs": [
+    {
+     "id": "scope:root",
+     "kind": "root",
+     "parent": null,
+     "controlNodeId": null,
+     "children": [
+      "scope:2",
+      "scope:4"
+     ],
+     "nodes": [
+      "wf:output:Out",
+      "control:1",
+      "control:3",
+      "node:scope:root:merge"
+     ],
+     "edges": [
+      "edge:port:node:scope:root:merge:Out->port:wf:output:Out:in"
+     ]
+    },
+    {
+     "id": "scope:2",
+     "kind": "loop-body",
+     "parent": "scope:root",
+     "controlNodeId": "control:1",
+     "children": [],
+     "nodes": [],
+     "edges": [
+      "edge:port:control:1:item->port:node:scope:root:merge:A"
+     ]
+    },
+    {
+     "id": "scope:4",
+     "kind": "loop-body",
+     "parent": "scope:root",
+     "controlNodeId": "control:3",
+     "children": [],
+     "nodes": [],
+     "edges": [
+      "edge:port:control:3:item->port:node:scope:root:merge:B"
+     ]
+    }
+   ]
+  }
+ },
+ "record": {
+  "nodes": {
+   "Out": {
+    "x": 500.5,
+    "y": 38
+   },
+   "loop": {
+    "x": 58,
+    "y": 12
+   },
+   "scope:scope:2": {
+    "x": 68,
+    "y": 40
+   },
+   "loop_1": {
+    "x": 58,
+    "y": 134
+   },
+   "scope:scope:4": {
+    "x": 68,
+    "y": 162
+   },
+   "merge": {
+    "x": 250,
+    "y": 12
+   }
+  },
+  "edges": {
+   "loop|item|merge|A": [
+    {
+     "x": 322.5,
+     "y": 45.5
+    },
+    {
+     "x": 245.5,
+     "y": 45.5
+    }
+   ],
+   "loop_1|item|merge|B": [
+    {
+     "x": 322.5,
+     "y": 167.5
+    },
+    {
+     "x": 181,
+     "y": 167.5
+    },
+    {
+     "x": 181,
+     "y": 66.5
+    },
+    {
+     "x": 245.5,
+     "y": 66.5
+    }
+   ],
+   "merge|Out|boundary|Out": [
+    {
+     "x": 394.5,
+     "y": 45.5
+    },
+    {
+     "x": 500.5,
+     "y": 45.5
+    }
+   ]
+  }
+ }
+}
