@@ -998,6 +998,62 @@ platform API version.
 
 ### Fixed
 
+- **The frames of an `if` and a loop are laid out round what they hold,
+  and drawn as a container is.** A member listed after its `if` or loop
+  was left outside the frame, where the frame was then drawn over it; the
+  members now go in their arm whatever the order, and a node two scopes
+  list goes in the first arm only (the diagram did not open: a duplicate
+  id). ELK was told no size for a frame and laid an empty one out as a 40
+  by 58 box, which a saved layout then drew at 260 by 160 over the next
+  node; it is now told the size the frame is drawn at
+  (`elk.nodeSize.minimum`, `elk.padding`), and none of the room of the
+  names drawn inside it, so that a layout after the client has measured
+  the names is the layout made before. A frame is drawn with the
+  container's own classes and rules (`workflow-node-group`, `group-body`,
+  `group-header`, `group-frame`, `group-label`): a tinted body, a 24 pixel
+  band with the title on one line as written (`loop: xs`, `if: x > 0`),
+  a border over both. Its ports are the container's pins (an 8 pixel dot
+  on the border, inputs on the left and outputs on the right), each with
+  its name inside the frame over its wire; under them its arms, `then`
+  over `else`, each a titled container of its own; a loop's body is the
+  loop's frame, its members alone. An output of the frame that only nodes
+  inside it take (a loop's `item` that its body takes) faces inward: it
+  sits on the left border under the other pins, its name inside, and its
+  edges run down a lane right of the names into the arms. An edge that
+  crosses a frame's or an arm's border has the container's dot there. An
+  `if` or a loop that holds no node is drawn closed, as a node, with its
+  condition or what it runs over under its name, and its ports on its
+  sides, none facing inward. After a layout, each
+  frame is sized from where its members are, innermost first
+  (`settleStructureFrames`), and an edge with an end in a frame or on its
+  pins is routed again round the nodes and the bands onto those pins. When
+  a saved layout is opened again, rebuilt for a changed view option, or
+  refreshed by a run, the frames are sized the same way from the saved
+  places, and the saved routes are put back onto their pins as any saved
+  route is: one squared onto a pin that moved since, between two pins
+  nearer than its two stubs, without the stair it took, and one whose pins
+  did not move as it was saved, a stair drawn in it included; the drawing
+  is the one the layout made. A node
+  dragged inside its arm keeps the place it was dragged to, and its
+  arm-mates theirs. As with a group, a member is stopped at its arm's
+  padding while it is dragged (the limit the server puts a member back
+  to, given to the client as the arm's `elk.padding`), and on the drop
+  its arm and frame grow or shrink round their members at once, their
+  right-hand pins on the new edge, as the next opening draws them; a node
+  put in an arm's band or padding otherwise (an earlier record) is put at
+  the arm's edge alone, and no other node moves. A click inside a frame
+  no longer grows its ports' circles: the frames were declared resizable,
+  so the click was taken for the start of a resize, and the client's
+  measure of each port (its circle with its name) was applied as its size.
+  The frames are no longer resizable, and the client keeps the size and
+  place the server gives any port. A layout record saved for the frames
+  as an earlier version drew them (a frame's first arm not at the frame's
+  top padding, or the arm of an `if` or a loop now drawn closed placed by
+  a record that places no node the graph no longer has) is laid out
+  again whole when it is opened, as a record that misses a node is; an
+  edit that adds no node keeps the arrangement, and a record of a diagram
+  with no `if` or loop is not read for it.
+
 - **A saved route whose port moved is drawn square again.** A layout
   record keeps each edge's points; when a port then sat elsewhere (a port
   added before it on its node, a node whose picture grew or was turned

@@ -1,6 +1,7 @@
 /**
- * A dragged member of a group stays inside its group; members of other
- * containers move freely, as they always have.
+ * A dragged member of a group stays inside its group, and a member of an
+ * arm of an `if` or of a loop's body inside its arm's padding, where the
+ * server would put it back; members of other containers move freely.
  *
  * The rule is a function of the parent's type and size, the child's size and
  * the position asked for, relative to the parent; the restrictor applies it to
@@ -36,7 +37,17 @@ describe('inside the parent', () => {
         expect(isInsideParent(GROUP, parent, child, { x: -10, y: 40 })).toBe(false);
     });
 
-    it('leaves a node in another container free: such a container does not grow', () => {
+    it('keeps a member of an arm off its padding, the limit the server clamps to, and lets it go right and down', () => {
+        const padding = { top: 32, left: 8 };
+        const area = allowedArea('node:structure:then', parent, child, padding);
+        expect(area).toEqual({ minX: 8, minY: 32, maxX: Number.POSITIVE_INFINITY, maxY: Number.POSITIVE_INFINITY });
+        expect(isInsideParent('node:structure:then', parent, child, { x: 8, y: 32 }, padding)).toBe(true);
+        expect(isInsideParent('node:structure:then', parent, child, { x: 900, y: 900 }, padding)).toBe(true);
+        expect(isInsideParent('node:structure:then', parent, child, { x: 7, y: 32 }, padding)).toBe(false);
+        expect(isInsideParent('node:structure:then', parent, child, { x: 8, y: 31 }, padding)).toBe(false);
+    });
+
+    it('leaves a node in another container free, and an arm whose padding is not given', () => {
         expect(isInsideParent('node:structure:then', parent, child, { x: 0, y: 0 })).toBe(true);
         expect(isInsideParent('node:structure:then', parent, child, { x: 201, y: 0 })).toBe(true);
         expect(isInsideParent('node:structure:then', parent, child, { x: -500, y: 900 })).toBe(true);
@@ -50,8 +61,9 @@ describe('inside the parent', () => {
 
 describe('the restrictor', () => {
     const restrictor = new ContainedMovementRestrictor();
-    const member = (parentType: string): GNode => {
+    const member = (parentType: string, extra: Record<string, unknown> = {}): GNode => {
         const parent = new GNode();
+        Object.assign(parent, extra);
         parent.type = parentType;
         parent.size = { width: 300, height: 200 };
         const node = new GNode();
@@ -70,7 +82,22 @@ describe('the restrictor', () => {
         expect(restrictor.cssClasses).toEqual(['movement-not-allowed']);
     });
 
-    it('never restricts a member of another container (an if or loop branch)', () => {
+    it('stops a member of an arm, or of a loop\'s body, where the server would put it back: at the padding the server gives', () => {
+        for (const [type, args] of [['node:structure:then', {}], ['node:structure:else', {}], ['node:structure:foreach', { 'wf:scopeId': 'scope:2' }]] as const) {
+            // The top and the left read each from its own field.
+            const node = member(type, { args, layoutOptions: { 'elk.padding': '[top=32,left=8,bottom=6,right=4]' } });
+            expect(restrictor.validate(node as any, { x: 8, y: 32 }), type).toBe(true);
+            expect(restrictor.validate(node as any, { x: 400, y: 300 }), type).toBe(true);
+            expect(restrictor.validate(node as any, { x: 7, y: 32 }), type).toBe(false);
+            expect(restrictor.validate(node as any, { x: 8, y: 31 }), type).toBe(false);
+            expect(restrictor.validate(node as any, { x: 31, y: 9 }), type).toBe(false);
+        }
+        // A loop's own frame is not an arm: what sits in it directly is free.
+        const inLoop = member('node:structure:foreach', { args: {}, layoutOptions: { 'elk.padding': '[top=62,left=8,bottom=8,right=8]' } });
+        expect(restrictor.validate(inLoop as any, { x: -40, y: -40 })).toBe(true);
+    });
+
+    it('never restricts a member of an arm whose padding the server does not give', () => {
         const node = member('node:structure:then');
         expect(restrictor.validate(node as any, { x: 200, y: 140 })).toBe(true);
         expect(restrictor.validate(node as any, { x: 400, y: 40 })).toBe(true);

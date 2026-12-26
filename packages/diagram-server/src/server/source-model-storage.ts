@@ -55,6 +55,7 @@ import { LoadProgressReporter, counted, isBackgroundLoad } from './load-progress
 import { convertToGModelRoot } from './gmodel-convert';
 import { applyPersistedEdgeRoutes } from '../routing/persisted-edge-routes';
 import { relativeToParent, restoreGroupGeometry } from './group-geometry';
+import { savedForOtherFrames, settleStructureFrames, unstairFrameRoutes } from './structure-frame-geometry';
 import { withBoundaryBusPositions } from './boundary-bus-positions';
 import { withOpenNodePositions } from '../model/open-nodes';
 import { PERF_ENABLED, perfNow, GraphLoadPerf, nextBuildCount } from './graph-load-perf';
@@ -925,12 +926,17 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // A graph that grows keeps the places it has and gets places for the
         // rest; any other is laid out afresh for want of one.
         const grows = graphGrows(doc as any);
+        // A record saved for the frames of an `if` or a loop as an earlier
+        // version drew them is laid out again whole, as one that misses a
+        // node is: put back, it lays the frames over their neighbours.
+        const framesRedrawn = loadedLayoutPositions !== undefined && !fromCurrent
+            && savedForOtherFrames((diagramModel as any).graph, doc as any, loadedLayoutPositions);
         const hasPersistedLayout = savedLayoutIsUsable(
             loadedLayoutPositions !== undefined,
             unpositionedNodeCount,
             countCoincidentNodes(loadedLayoutPositions?.values() ?? []),
             grows ? totalNodeCount - unpositionedNodeCount : undefined
-        );
+        ) && !framesRedrawn;
         const hasPersistedEdgeRoutesEffective = hasPersistedLayout && hasPersistedEdgeRoutes;
 
         // Where every handler that saves this view's layout saves it.
@@ -1070,11 +1076,24 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // A reopened layout skips the layout run, and a group's size and the
         // ports on its frame come from that run alone: recover them from the
         // saved positions and routes before the routes are snapped to ports.
+        let framed = false;
         if (hasPersistedLayout) {
             restoreGroupGeometry(gmodelRoot as any, edgeRoutes);
+            // And the frames of an `if` or a loop, from their members' places,
+            // as the layout that saved them left them; a member dragged
+            // inside its arm keeps the place it was dragged to.
+            framed = settleStructureFrames(gmodelRoot as any, false);
         }
         if (hasPersistedLayout && edgeRoutes && edgeRoutes.size > 0) {
-            const unrouted = applyPersistedEdgeRoutes(gmodelRoot, edgeRoutes);
+            const squared = new Set<string>();
+            const unrouted = applyPersistedEdgeRoutes(gmodelRoot, edgeRoutes, squared);
+            // In a frame, members stand nearer than two stubs: a route put
+            // onto a port that moved goes straight across, not by a stair.
+            // A route whose ports did not move is drawn as it was saved,
+            // a stair a person drew in it included.
+            if (framed && squared.size > 0) {
+                unstairFrameRoutes(gmodelRoot as any, squared);
+            }
             // A bus edge the saved routes do not cover would be drawn straight,
             // port to port: a layout saved before buses has routes for the
             // members only, and a toggle draws other edges than were saved.

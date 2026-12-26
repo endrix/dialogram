@@ -10,6 +10,7 @@
  * All layout options are configured via WorkflowLayoutConfigurator (single source of truth).
  */
 
+import { isStructureFrame, settleStructureFramesAfterLayout } from './structure-frame-geometry';
 import { ActionDispatcher, GEdge, GGraph, GLabel, GModelElement, GNode, GPort, GShapeElement, ModelState, Point, findParentByClass } from '@eclipse-glsp/server';
 import { StatusAction } from '@eclipse-glsp/protocol';
 import { GlspElkLayoutEngine, ElkFactory, ElementFilter, LayoutConfigurator } from '@eclipse-glsp/layout-elk';
@@ -258,6 +259,9 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
             const result = (await (this as any).elk.layout(elkGraph)) as ElkNode;
             joinPinToPinEdges(result, splits);
             this.applyLayout(result);
+            // The frames of an `if` or a loop as a saved layout gives them
+            // back: round their members, their ports on their rows.
+            await settleStructureFramesAfterLayout(root);
             if (pinned.length > 0) {
                 await this.layoutPinnedGroups(root, pinned);
             }
@@ -790,7 +794,10 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
 
         // Node labels are not required for Workflow layout (sizes are server-provided), but
         // forwarding them is harmless and can help with debugging.
-        elkNode.labels = this.findChildren(node, GLabel).map(child => (this as any).transformToElk(child));
+        // Not a frame's of an `if` or a loop: its title is in its band, which
+        // its padding keeps, and ELK would place the title's words, as they
+        // were last measured, where the band does not draw them.
+        elkNode.labels = isStructureFrame(node) ? [] : this.findChildren(node, GLabel).map(child => (this as any).transformToElk(child));
 
         (this as any).transformShape(elkNode, node);
         (this as any).idToElkElement.set(node.id, elkNode);
@@ -805,6 +812,14 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
      */
     protected override transformPort(port: GPort): ElkPort {
         const elkPort = super.transformPort(port) as unknown as ElkPort;
+        // A pin of an `if`'s or a loop's frame has its name inside the frame,
+        // where the diagram puts it: told of it, ELK keeps room for it outside
+        // the frame, as wide as the name was last measured, and a layout after
+        // the client's measures is not the layout before them.
+        if (isStructureFrame(port.parent)) {
+            delete (elkPort as any).labels;
+            return elkPort;
+        }
         if (port.children) {
             const labels = this.findChildren(port, GLabel).map(child => (this as any).transformToElk(child));
             if (labels.length > 0) {
@@ -1046,9 +1061,9 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
      * Nodes that should have their size computed by ELK based on children.
      */
     private isAutoSizedContainer(node: GNode): boolean {
-        return node.type === WorkflowDiagramTypes.NODE_STRUCTURE_IF
-            || node.type === WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH
-            || node.type === WorkflowDiagramTypes.NODE_GROUP;
+        // (An `if` or a loop drawn closed is a node: structure-frames.ts.)
+        const frame: boolean = isStructureFrame(node);
+        return frame || node.type === WorkflowDiagramTypes.NODE_GROUP;
     }
 
     /**
@@ -1193,7 +1208,11 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
                         // Apply port label positions/sizes returned by ELK.
                         // Port labels are represented as GLabel children of GPort in the GModel.
                         const elkPortLabels = (elkPort as any).labels as ElkShape[] | undefined;
-                        if (elkPortLabels) {
+                        // A frame of an `if` or a loop is a node that holds
+                        // others, whose ports' names ELK puts outside it: they
+                        // stay where the frame was built with them, as a saved
+                        // layout opened again draws them.
+                        if (elkPortLabels && !isStructureFrame(portEl.parent)) {
                             for (const elkLabel of elkPortLabels) {
                                 try {
                                     const labelEl = this.modelState.index.get((elkLabel as any).id);
