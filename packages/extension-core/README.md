@@ -251,6 +251,100 @@ The catalog is a part of the platform that a product bundles: the installed Dial
 [The proposal](https://github.com/endrix/dialogram/blob/main/docs/proposals/definition-catalog.md) says what comes next: adding a
 definition to the open diagram.
 
+## Pictures in nodes
+
+The nodes of some families can show a picture in their body: a file the node's definition names, or the file named by the
+token the last run left on an edge into the node, at the step the stepper shows. The profile names the families, in its
+storage options:
+
+```ts
+const profile: DiagramProfile = {
+    // ...
+    storageOptions: {
+        nodeFamilies: [{ annotation: 'holder', color: '#4fa97a' }, { annotation: 'display', color: '#49a6b8' }],
+        nodePictures: [
+            // The file named by the `file` argument of the node's `display` annotation.
+            { family: 'holder', from: 'argument', argument: { annotation: 'display', name: 'file' } },
+            // The file a run hands the node, for a node whose input is typed as a picture; up to 3 normal widths.
+            { family: 'display', from: 'inputs', portTypes: ['.png', '.jpg', '.webp', '.gif', '.mp4'], scale: 3 }
+        ],
+        // Optional: the folder a relative path is read from (see below).
+        nodePictureBase: ({ file, runFolder }) => runFolder ? folderTheRunRanIn(runFolder) : projectRootOf(file)
+    }
+};
+```
+
+The families are read as the node list reads them: the client's (`clientBehavior.nodeFamilies`) where the profile gives
+them, the storage options' otherwise.
+
+A producer can ask for one node's picture, or refuse it, in the node's `meta.picture` (shared `NodePictureMeta`), which is read
+before the profile's families.
+
+- A node grows to hold its picture, never past `scale` normal node widths (140 pixels) on either side: 2 by default, and a value
+  outside 1.5 to 3 is clamped. The picture keeps its aspect and is never scaled up. The cap counts the node without the type
+  line under it (14 pixels more), and gives way in two cases: a node with more ports on a side than fit beside the picture is
+  as tall as its column of ports (20 inputs: 449 pixels at every `scale`), and a node whose name is wider than the cap is as
+  wide as its name (48 characters: 389 pixels at 1.5 and 2), the picture centred as ever.
+- The picture is in the middle of the node's body, under its header, between the column of the inputs' names at its left and
+  the column of the outputs' names at its right; no row of names is over it. Each side's ports are stacked as on any node and
+  centred as a group on the picture's height, so the edge into a node with one input arrives at the picture's mid-height. With
+  ports on one side only, the picture is centred in the width that side's column leaves, a padding on the other side. A column
+  takes at most a quarter of `scale × 140` across (70 pixels at 2, 105 at 3), port and gaps included: a longer name is cut with
+  an ellipsis and said whole in its title.
+- A node whose picture comes from its inputs, and one of whose input ports is typed as a picture (`portTypes`, matched against
+  the port's type or the type of the port that feeds it), keeps a square room of that size from the first drawing: nothing
+  moves during a run.
+- A node of an `inputs` family whose port types say no picture (a port typed `File` alone, or a spec with no `portTypes`) is
+  drawn as a normal node, exactly as without the feature, until a token on its inputs names a picture (by the file's bytes) at
+  the run or step the diagram shows. The diagram is then drawn once more, and the node takes its square room, which it keeps for
+  as long as the editor is open, at a later step with no picture too; the next editor of the diagram draws it as a normal node
+  again until a picture reaches it. When it grows, a node whose place is kept (a saved layout, or the layout computed for the
+  diagram's first drawing and saved then) keeps its place and grows over its neighbours until Layout Diagram is run, and a saved
+  route to a port that moved is drawn square to the port's new place, not written to the record until the next save; a diagram
+  whose layout is not kept (`keepLayoutRecord: false`) is laid out again at that drawing, and the nodes around it move. A spec
+  with `growOnFirstPicture: false` never gives such a node a picture.
+- A node whose definition names a file is sized by that file at each drawing. While the file is missing it has the square
+  room, and keeps it for as long as the editor is open, so that a run that writes the file moves nothing; the next editor of the
+  diagram sizes it by the file. A file that is there and changes its aspect resizes the node at the next drawing, and with a
+  saved layout the node then grows over its neighbours.
+- PNG, JPEG, WebP and GIF are drawn, a GIF at its first frame. Any file of the ISO media container (an `ftyp` box: MP4 and
+  QuickTime, but also AVIF and HEIC still pictures) or of WebM shows a video's placeholder and its name. A file that is missing,
+  larger than 50 MiB or 8192 pixels a side, or that is none of the four by its first bytes (an SVG too) shows why.
+- The host reads a picture for the webview only when the server published it for that webview's model, and in a workspace that is
+  not trusted only inside the workspace's folders, links followed. It never fetches a URL. The webview draws a small copy as a
+  `data:` image: nothing is added to its resource roots or its content security policy, and an export carries the pictures.
+- The server does not look at a network path (a Windows share such as `\\host\share\a.png`, or a `file:` URI with a host)
+  unless it is on the share the diagram's own file is on: opening a diagram connects to no host its text names. A workspace
+  opened from a share draws the pictures on that share.
+- The bytes in flight are bounded (`NodePictureRule`): the host reads two files at a time at most, for every webview together,
+  each through one open handle and never past the size it had when opened; each webview asks for two at a time, holds the bytes
+  of no more than two, and keeps at most 200 copies taking at most 64 MiB.
+- The platform adds a view option, Pictures on nodes, after the profile's own groups. Turned off, the nodes go back to their
+  normal size.
+- A path a definition names takes a room only when it is a picture or a video: by the file's bytes when it is there, by its
+  extension when it is missing (`.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.mp4`, `.m4v`, `.mov`, `.webm`). A folder, a URL, a
+  file of other bytes, or a missing file of another extension leaves the node exactly as without the feature: its size, its
+  family's mark, no frame, nothing published. "Not a picture" is said only for a file whose extension names a picture and whose
+  bytes are none.
+- A relative path is read from the folder `nodePictureBase` gives (shared `NodePictureBase`): called with `{ file }`, the file
+  the diagram shows, for a path the graph names, and with `{ file, runFolder }`, the folder of the run shown, for a run's token.
+  A profile that gives none, or a function that gives nothing, a relative path or a folder on a network share other than the
+  diagram's own, reads it from the folder of the file the diagram shows. The toolkit's profile gives one by default (its README).
+- A node drawn as a symbol, a frame, a state, a row of a list, with ports down its side, or with a summary or a body of its own
+  keeps no room for a picture.
+- Limits: a JPEG whose start-of-frame comes after its first megabyte is not drawn. A path that is missing is looked at again at
+  each drawing, since a run writes it. A node with two picture inputs shows the picture of the first port, in the order of its
+  ports, that holds a token. A token must be a path (or a list whose last item is one): a token that is a JSON object naming a
+  path gives no picture. Hiding the run's queue overlay hides the pictures that come from the run. A file that does not parse or
+  import gives a partial graph whose nodes carry no families, so its nodes show no pictures. A picture smaller than the room (64
+  by 64 pixels, say) is shown at its own size in the middle of the room, since a picture is never scaled up. A path that leads
+  to another machine through a local link or a mapped drive letter is reached, since its spelling does not say so. The webview's
+  queue of pictures is first in, first out: pictures queued while on screen and scrolled away are made before one on screen now.
+  A saved route whose end's port moved is squared at that end only: where a bend the person kept lies behind the moved port, the
+  jog goes out of the port and back to it (main drew a slanted segment there) until the next Layout Diagram. The bend next to
+  a moved end is carried along its own line to the port's new height where the end segment was straight, as before. The repair
+  does not look at other nodes, so a jog can cross a node that stands between the two ends, until the next Layout Diagram.
+
 ## What to mind
 
 - One bundle holds one copy of GLSP and inversify. Two copies do not know each other's classes, and injected fields stay undefined.

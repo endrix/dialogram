@@ -8,6 +8,7 @@ import 'reflect-metadata';
 
 import {
     ActionDispatcher,
+    ClientId,
     GModelRoot,
     GNode,
     GEdge,
@@ -19,7 +20,7 @@ import { RequestModelAction, SaveModelAction } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { URI } from 'vscode-uri';
 import { instanceLayoutFor, type LayoutTarget, viewKey } from './layout-target';
-import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, reloadOfRequestId, trailInstancePath, type LoadProgress } from '@dialogram/shared';
+import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, isAnotherMachinesPath, picturesShown, reloadOfRequestId, trailInstancePath, type LoadProgress } from '@dialogram/shared';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
 import {
@@ -77,6 +78,8 @@ import {
     deriveTrailFallback as sharedDeriveTrailFallback
 } from './graph-load-request-options';
 import { DIAGRAM_MODEL_SOURCE } from './model-source-token';
+import { applyNodePictures, NODE_PICTURE_SINK, pictureFactsOfAll, picturesArrived, type NodePictureSink } from './node-picture-facts';
+import { picturePathsOf, type PictureOptions } from '../model/node-pictures';
 import { asksForKeptView, buildFailed, firstBuildError, staleDocument } from './stale-graph';
 
 /** A document that built, and when it was drawn (`keptGraphFor`). */
@@ -357,6 +360,22 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
     @inject(STORAGE_RUNTIME_OPTIONS)
     @optional()
     protected storageOptions?: StorageRuntimeOptions;
+
+    /** Where the host hears which picture files this client's model shows (node-picture-facts.ts). */
+    @inject(NODE_PICTURE_SINK)
+    @optional()
+    protected pictureSink?: NodePictureSink;
+
+    @inject(ClientId)
+    @optional()
+    protected clientId?: string;
+
+    /** Whether this session has told the host of pictures: it is told again when there are none any more. */
+    private toldPictures = false;
+    /** The files named by nodes that were drawn in the square room of a picture not known yet, in this session. */
+    private readonly squareRooms = new Set<string>();
+    /** By file shown, the graph's node ids whose inputs a picture has reached in this session. */
+    private readonly grownRooms = new Map<string, Set<string>>();
 
     /** The product's name, for the Problems panel; absent, the platform's `workflow`. */
     @inject(DIAGNOSTIC_SOURCE)
@@ -807,7 +826,13 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // The families are the product's; without them every external node
         // renders in the default family.
         const graphTransform = new GraphGModelSource(this.storageOptions);
-        const diagramModel = graphTransform.transform(withUnwrittenStates(doc, heldStates), { portBuses: portBusStateOf(portBuses) });
+        // The nodes that show a picture, and the sizes of the files the graph
+        // names for one, read before the transform sizes their rooms.
+        const pictures = await this.pictureOptionsOf(doc, workflowFilePath);
+        const diagramModel = graphTransform.transform(withUnwrittenStates(doc, heldStates), {
+            portBuses: portBusStateOf(portBuses),
+            ...(pictures ? { pictures } : {})
+        });
         perf?.mark('transform');
         // The port orders the file keeps for its definitions (a Free Ports
         // layout, an untangle applied), drawn once the model is built (below):
@@ -1090,6 +1115,26 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             recordedRun
         );
         perf?.mark('ov:viewer');
+        // What each picture node shows now: the file it names, or the token the
+        // run left on an edge into it, as the overlay just put it there.
+        // A token is read from the folder the run ran in (`NodePictureBase`).
+        let picturesGrew = false;
+        if (pictures || this.toldPictures) {
+            const runBase = pictures ? await this.pictureBaseOf(workflowFilePath, appliedOverlay?.outDir) : undefined;
+            const shown = pictures ? await applyNodePictures(gmodelRoot as any, runBase) : [];
+            this.tellPictures(shown);
+            // A node that takes its room once a picture reaches it: drawn
+            // again with it, once, when one has (after this model is in).
+            if (pictures?.candidates && pictures.candidates.size > 0) {
+                const grown = this.grownRoomsOf(workflowFilePath);
+                for (const key of await picturesArrived(gmodelRoot as any, pictures.candidates, runBase)) {
+                    if (!grown.has(key)) {
+                        grown.add(key);
+                        picturesGrew = true;
+                    }
+                }
+            }
+        }
         await this.attachNodeList(gmodelRoot, doc, appliedOverlay, workflowFilePath, navigationTrail, recordedRun, askedRunId);
         perf?.mark('ov:nodeList');
         await this.applyAgentContextToNodes(
@@ -1120,6 +1165,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         if (deferCallerDiscovery && workflowName) {
             this.scheduleDeferredCallerDiscovery(sourceUri, workflowFilePath, workflowName, workflowRelationshipInfo, opts);
         }
+        if (picturesGrew) {
+            this.dispatchPictureRoomRefresh(sourceUri, opts);
+        }
         const nodeCount = Array.isArray(doc?.graph?.nodes) ? doc.graph.nodes.length : 0;
         const edgeCount = Array.isArray(doc?.graph?.edges) ? doc.graph.edges.length : 0;
         perf?.done({ nodes: nodeCount, edges: edgeCount });
@@ -1127,6 +1175,123 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // single open triggers more than one build (a redundant rebuild would print `#2` right after
         // `#1` for the same file). Layout/reroute cost lands on the separate `layout` line.
         perf?.emitOpenBreadcrumb(nextBuildCount(workflowFilePath), { nodes: nodeCount, edges: edgeCount });
+    }
+
+    /**
+     * What the transform is told of pictures, or nothing when no node of the
+     * graph can show one: the profile lists no family for it and no node's
+     * producer asks for one, or the reader turned pictures off for the file
+     * (`NODE_PICTURES_VIEW_OPTION`). Nothing, the model is as it was before
+     * pictures.
+     */
+    private async pictureOptionsOf(doc: any, workflowFilePath: string): Promise<PictureOptions | undefined> {
+        const specs = (this.storageOptions?.nodePictures ?? []).filter(spec => !!spec && typeof spec.family === 'string');
+        const nodes = Array.isArray(doc?.graph?.nodes) ? doc.graph.nodes : [];
+        const asked = nodes.some((node: any) => node?.meta?.['picture'] && typeof node.meta['picture'] === 'object');
+        if (specs.length === 0 && !asked) {
+            return undefined;
+        }
+        if (!picturesShown(doc?.viewOptions)) {
+            return undefined;
+        }
+        const options: PictureOptions = {
+            specs,
+            // The families the client draws, as the node list reads them:
+            // a product may keep them in its client behaviour alone.
+            families: this.storageOptions?.clientNodeFamilies ?? this.storageOptions?.nodeFamilies ?? [],
+            base: await this.pictureBaseOf(workflowFilePath),
+            grown: this.grownRoomsOf(workflowFilePath),
+            candidates: new Map()
+        };
+        try {
+            const files = picturePathsOf(nodes, options);
+            const facts = await pictureFactsOfAll(files, options.base);
+            const sizes = new Map<string, { width: number; height: number }>();
+            for (const [file, found] of facts) {
+                if (found.width && found.height) {
+                    sizes.set(file, { width: found.width, height: found.height });
+                }
+            }
+            // A file a node names that is not a picture with a size at a
+            // drawing (missing: a run writes it) keeps the square room it
+            // had then, for as long as this session lasts: the run that
+            // writes it moves nothing. A new editor sizes it by the file.
+            for (const file of files) {
+                if (!sizes.has(file)) {
+                    this.squareRooms.add(file);
+                } else if (this.squareRooms.has(file)) {
+                    sizes.delete(file);
+                }
+            }
+            return { ...options, sizes, facts };
+        } catch {
+            return options;
+        }
+    }
+
+    /**
+     * The folder a relative picture path of `file`'s diagram is read from:
+     * the product's (`nodePictureBase`), for a path the graph names, or for a
+     * token of the run that wrote `runFolder`; else, or when it gives none, a
+     * relative one or one on another machine, the folder of `file`.
+     */
+    private async pictureBaseOf(file: string, runFolder?: string): Promise<string> {
+        const home = path.dirname(file);
+        const named = this.storageOptions?.nodePictureBase;
+        if (typeof named !== 'function') {
+            return home;
+        }
+        try {
+            const base = await named(runFolder ? { file, runFolder } : { file });
+            if (typeof base === 'string' && path.isAbsolute(base) && !isAnotherMachinesPath(base, home)) {
+                return base;
+            }
+        } catch (error) {
+            console.warn('[dialogram] the folder of relative picture paths could not be found:', error);
+        }
+        return home;
+    }
+
+    /** The graph's node ids of `file` whose inputs a picture has reached in this session. */
+    private grownRoomsOf(file: string): Set<string> {
+        let grown = this.grownRooms.get(file);
+        if (!grown) {
+            grown = new Set();
+            this.grownRooms.set(file, grown);
+        }
+        return grown;
+    }
+
+    /**
+     * Draw the diagram once more, as the load that found a picture reaching
+     * a node that had no room asked it (its step, its run): that node now
+     * takes its room. Quiet, as the refreshes of a run are.
+     */
+    private dispatchPictureRoomRefresh(sourceUri: string, opts: Record<string, unknown>): void {
+        const dispatcher = this.actionDispatcher;
+        if (!dispatcher) {
+            return;
+        }
+        const refreshAction = RequestModelAction.create({
+            requestId: `refresh-live-overlay-pictures-${Math.round(perfNow())}`,
+            options: { ...opts, sourceUri }
+        });
+        void Promise.resolve(dispatcher.dispatch(refreshAction)).catch(err => {
+            console.warn('[WorkflowSourceModelStorage] Failed to dispatch the refresh of a picture room', err);
+        });
+    }
+
+    /** Tell the host which picture files this client's model shows now: those it may hand the webview. */
+    private tellPictures(paths: string[]): void {
+        if (!this.pictureSink || !this.clientId) {
+            return;
+        }
+        try {
+            this.pictureSink(this.clientId, paths);
+            this.toldPictures = paths.length > 0;
+        } catch (error) {
+            console.warn('[dialogram] could not publish the pictures shown:', error);
+        }
     }
 
     /**

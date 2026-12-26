@@ -13,6 +13,8 @@ import { stableNodeId as stableNodeIdOf, stableNodeIds, stablePortNames } from '
 import { canOpen, openNodes, openScopeId, startsOpen } from './open-nodes';
 import { compressAutomaton, type OpenRuns } from './automaton-compress';
 import { listColumns, listRowOf, type ListColumns, type ListMember } from './list-rows';
+import { picturePlanOf, pictureRoomOf, typedForPicture, type PictureOptions } from './node-pictures';
+import { NodePictureRule, pictureNameColumnAtMost, takesPictureRoom } from '@dialogram/shared';
 
 /** What an openable node's header toggle takes from its start: its ring and a gap. */
 const OPEN_TOGGLE_ROOM_PX = 20;
@@ -391,10 +393,14 @@ export class GraphGModelSource {
      * node's inputs are on its top edge and its outputs on its bottom edge,
      * each named in its body in a column of its own (`NODE_PORT_ROWS`). A
      * symbol, a frame and a state are drawn as ever.
+     * @param options.pictures the nodes that show a picture
+     * (`storageOptions.nodePictures`, `meta.picture`; node-pictures.ts): each
+     * gets the room for it, and nothing else changes. Absent, no node is
+     * sized for a picture, whatever its producer says: pictures are off.
      */
     transform(
         doc: PyGraphDocument,
-        options?: { portBuses?: PortBusState; openRuns?: OpenRuns; oneNode?: boolean; flowDown?: boolean }
+        options?: { portBuses?: PortBusState; openRuns?: OpenRuns; oneNode?: boolean; flowDown?: boolean; pictures?: PictureOptions }
     ): { graph: GGraph } {
         const oneNode = options?.oneNode === true && !options.portBuses
             && doc.graph.nodes.length === 1 && doc.graph.edges.length === 0;
@@ -450,6 +456,25 @@ export class GraphGModelSource {
             if (scope.kind === 'group' && scope.list === true) {
                 const members = doc.graph.nodes.filter(node => node.scope === scope.id).map(listMemberOf);
                 listColumnsOf.set(scope.id, listColumns(members, textColumns, rowColumn));
+            }
+        }
+
+        // The types of the output ports wired to each input port, for a node
+        // that shows a picture only when what it is given is one
+        // (`NodePictureSpec.portTypes`).
+        const pictures = options?.pictures;
+        const feedingTypes = new Map<string, Array<string | undefined>>();
+        if (pictures) {
+            const portTypeOf = new Map<string, string | undefined>();
+            for (const node of doc.graph.nodes) {
+                for (const port of node.ports ?? []) {
+                    portTypeOf.set(port.id, port.type);
+                }
+            }
+            for (const edge of doc.graph.edges) {
+                const types = feedingTypes.get(edge.to) ?? [];
+                types.push(portTypeOf.get(edge.from));
+                feedingTypes.set(edge.to, types);
             }
         }
 
@@ -686,7 +711,61 @@ export class GraphGModelSource {
                 : portless ? headerH + (bodyLines.length > 0 ? bodyHeight + 2 * areaPad : 0)
                     : bodyLines.length > 0 ? Math.max(minHeight, requiredHeight, headerH + bodyHeight + 2 * areaPad)
                         : summary.length > 0 ? requiredHeight : Math.max(minHeight, requiredHeight);
-            const size = symbolKind
+            // A node that shows a picture (node-pictures.ts): under its header
+            // and its ports' rows, over its lines, in the mark's place. Not a
+            // symbol, a frame, a state or a row of a list, which have no such
+            // place; nor a node whose flow runs down, or that has a paragraph
+            // or a middle of its own to show there.
+            const picturePlan = pictures && !symbolKind && !framed && node.kind !== 'state' && !portRows
+                && summary.length === 0 && bodyLines.length === 0
+                && !(maxPorts === 0 && listColumnsOf.has(node.scope))
+                ? picturePlanOf(node, pictures)
+                : undefined;
+            // A file it names: a room only for a picture or a video. Its
+            // inputs: a room when their types say a picture, or once one has
+            // reached them in this session; until then, a candidate the
+            // storage looks at after the run's overlay.
+            const roomed = picturePlan === undefined ? false
+                : picturePlan.path !== undefined ? takesPictureRoom(picturePlan.path, pictures!.facts?.get(picturePlan.path))
+                    : typedForPicture(node, picturePlan.portTypes, id => feedingTypes.get(id) ?? []) || (picturePlan.grows === true && pictures!.grown?.has(node.id) === true);
+            if (picturePlan && !roomed && picturePlan.grows && picturePlan.inputs && picturePlan.inputs.length > 0) {
+                pictures!.candidates?.set(stableNodeId, { key: node.id, inputs: picturePlan.inputs });
+            }
+            // The picture in the middle, between the column of the inputs'
+            // names and the outputs', each column at most a part of the cap
+            // (a longer name cut, `cutPortLabel`); each side's ports centred
+            // on the middle's height as a group.
+            const nameAtMost = picturePlan && roomed
+                ? pictureNameColumnAtMost(picturePlan.scale) - (portW + labelGap + labelPad)
+                : undefined;
+            const nameColumn = (ports: PyGraphPort[], widest: number): number =>
+                ports.length === 0 ? NodePictureRule.PADDING_PX : portW + labelGap + labelPad + Math.min(widest, nameAtMost ?? widest);
+            const portsHeight = (count: number): number =>
+                count === 0 ? 0 : count * portRowH - WorkflowDiagramConstants.PORT_ROW_VERTICAL_GAP_PX + portH;
+            const picture = picturePlan && roomed
+                ? pictureRoomOf(
+                    picturePlan,
+                    {
+                        top: headerH + areaPad,
+                        bottom: areaPad + linesHeight,
+                        left: nameColumn(inputs, maxInputLabelW),
+                        right: nameColumn(outputs, maxOutputLabelW),
+                        minWidth: Math.max(defaultWidth, headerLabelW, linesWidth),
+                        middle: Math.max(portsHeight(inputs.length), portsHeight(outputs.length), minHeight - headerH - 2 * areaPad)
+                    },
+                    pictures!.sizes
+                )
+                : undefined;
+            // Where the first port's row of a side is: in a picture node, the
+            // side's dots centred as a group on the middle's height, so that
+            // one port's edge arrives at the picture's mid-height; else under
+            // the header.
+            const portsStart = (east: boolean): number => picture
+                ? picture.middle.y + (picture.middle.height - ((east ? outputs.length : inputs.length) - 1) * portRowH - portH) / 2
+                : yStart;
+            const size = picture
+                ? { width: picture.width, height: picture.height + footerReserve }
+                : symbolKind
                 ? SymbolGeometry.size(symbolKind, rowInputs.length, outputs.length,
                     symbolKind === 'register' ? SymbolGeometry.registerBodyWidth(pinNameWidth(rowInputs), pinNameWidth(outputs))
                         : symbolKind === 'operator' && typeof node.meta?.['operator'] === 'string'
@@ -730,6 +809,9 @@ export class GraphGModelSource {
             };
             if (portRows) {
                 gnode.args![WorkflowDiagramMetadata.NODE_PORT_ROWS] = portRows;
+            }
+            if (picture && !isState && !columns) {
+                gnode.args![WorkflowDiagramMetadata.PICTURE_ROOM] = picture.room as any;
             }
             if (listRow) {
                 gnode.args![WorkflowDiagramMetadata.LIST_ROW] = listRow as any;
@@ -1120,12 +1202,13 @@ export class GraphGModelSource {
                 const x = column !== undefined ? column - boxW / 2 : east ? size.width - boxW / 2 : -boxW / 2;
                 const symbolBody = symbolKind ? SymbolGeometry.bodyHeight(symbolKind, size.height, captioned) : 0;
                 const y = column !== undefined ? (east ? bodyBottom : 0) - boxH / 2 : !symbolKind
-                    ? yStart + idx * portRowH + portRowOffset(boxH)
+                    ? portsStart(east) + idx * portRowH + portRowOffset(boxH)
                     : clocks.includes(port)
                         ? SymbolGeometry.clockY(symbolBody) - boxH / 2
                         : SymbolGeometry.symbolPinY(symbolKind, symbolBody, !east,
                             east ? outputs.length : rowInputs.length, east ? idx : rowInputs.indexOf(port)) - boxH / 2;
-                const { text: labelText, pin: labelPin, size: labelSize, boxWidth: labelBoxWidth } = labelOf(port);
+                const shownLabel = nameAtMost !== undefined ? cutPortLabel(labelOf(port), nameAtMost) : labelOf(port);
+                const { text: labelText, pin: labelPin, size: labelSize, boxWidth: labelBoxWidth } = shownLabel;
                 const placed = column === undefined ? side : east ? 'SOUTH' : 'NORTH';
                 const gport: GPort = {
                     id: portId,
@@ -1184,7 +1267,9 @@ export class GraphGModelSource {
                         WorkflowDiagramCss.LABEL,
                         'port-label',
                         east ? 'output-port-label' : 'input-port-label',
-                        ...(symbolKind && symbolKind !== 'register' ? [WorkflowDiagramCss.SYMBOL_PIN_LABEL_HIDDEN] : [])
+                        ...(symbolKind && symbolKind !== 'register' ? [WorkflowDiagramCss.SYMBOL_PIN_LABEL_HIDDEN] : []),
+                        // Cut to its column in a picture node: the view says it whole in a title.
+                        ...(shownLabel !== labelOf(port) ? [PORT_LABEL_CUT_CLASS] : [])
                     ],
                     position: column !== undefined
                         // In its column, in the row under the header or over the bottom edge.
@@ -2664,7 +2749,7 @@ function portNameRows(
 }
 
 /** A port's label as the server sizes it: its text, the pin said before it, its size, and the box it is drawn in. */
-interface PortLabelEstimate {
+export interface PortLabelEstimate {
     text: string;
     pin?: string;
     size: { width: number; height: number };
@@ -2678,6 +2763,29 @@ interface PortLabelEstimate {
  * needs or a member's rail slot; a gate's pin names are hidden, and their box
  * takes no room in its body.
  */
+/** The class of a port's name cut to its column (`cutPortLabel`); the client's view says the whole name in a title. */
+export const PORT_LABEL_CUT_CLASS = 'port-label-cut';
+
+/**
+ * A port's name no wider than `atMost` with its slot: the label itself when
+ * it fits, else its text cut where the rest and an ellipsis fit (one
+ * character at least).
+ */
+export function cutPortLabel(label: PortLabelEstimate, atMost: number): PortLabelEstimate {
+    if (label.boxWidth <= atMost || label.pin) {
+        return label;
+    }
+    const slot = label.boxWidth - label.size.width;
+    const characters = Array.from(label.text);
+    let kept = characters.length - 1;
+    let size = estimateTextSize(characters.slice(0, kept).join('') + '\u2026', WorkflowDiagramConstants.PORT_LABEL_FONT_SIZE_PX);
+    while (kept > 1 && size.width + slot > atMost) {
+        kept--;
+        size = estimateTextSize(characters.slice(0, kept).join('') + '\u2026', WorkflowDiagramConstants.PORT_LABEL_FONT_SIZE_PX);
+    }
+    return { text: characters.slice(0, kept).join('') + '\u2026', size, boxWidth: size.width + slot };
+}
+
 function portLabelEstimate(port: PyGraphPort, symbolKind: SymbolKind | undefined): PortLabelEstimate {
     const pinLabel = symbolKind === 'register' ? registerPinLabel(port) : undefined;
     const text = pinLabel ? pinLabel.text : port.name;

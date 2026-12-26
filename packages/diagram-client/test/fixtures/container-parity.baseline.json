@@ -194,6 +194,11 @@
     {
         "op": "bindAsService",
         "service": "Symbol(stub.IDiagramStartup)",
+        "impl": "NodePictureRedrawStartup"
+    },
+    {
+        "op": "bindAsService",
+        "service": "Symbol(stub.IDiagramStartup)",
         "impl": "SvgExportStartup"
     },
     {
@@ -432,6 +437,10 @@
     },
     {
         "command": "ExecutionStatesFeedbackCommand",
+        "op": "command"
+    },
+    {
+        "command": "RedrawPicturesCommand",
         "op": "command"
     },
     {

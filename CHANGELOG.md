@@ -8,6 +8,59 @@ platform API version.
 
 ### Added
 
+- **Pictures in nodes.** A product can have the nodes of some families show
+  a picture in their body (`storageOptions.nodePictures`, shared
+  `NodePictureSpec`): a file the node's definition names (`from:
+  'argument'`), or the file named by the token the last run left on an edge
+  into the node, at the step the stepper shows (`from: 'inputs'`). A
+  producer can also ask for one node's picture, or refuse it, in
+  `meta.picture`. The families are the client's where the profile gives
+  them, as the node list reads them. A path a definition names takes a room
+  only when it is a picture or a video, by its bytes, or by its extension
+  while the file is missing; a folder, a URL or a file of other bytes leaves
+  the node as it was. A relative path is read from the folder the product
+  gives (`storageOptions.nodePictureBase`, shared `NodePictureBase`, a
+  function of the file shown and, for a run's token, of the run's folder),
+  or from the folder of the file shown; the toolkit's profile gives the run
+  root of the file, and for a token the folder the run ran in as its record
+  says it. A node of an `inputs` family whose port types say no picture is
+  drawn as a normal node until a picture reaches its inputs at the run or
+  step shown, then grows once and keeps its room for as long as the editor
+  is open (`growOnFirstPicture: false` turns that off). Such a node grows to hold the picture, never past `k`
+  normal node widths (140 pixels) on either side, `k` 2 by default and 1.5
+  to 3 as the product sets it (`scale`, clamped); the picture keeps its
+  aspect and is never scaled up. The picture sits in the middle of the
+  body, between the column of the inputs' names at its left and the
+  outputs' at its right, and each side's ports are centred on its height,
+  so an edge to a lone port arrives at the picture's mid-height; a column
+  takes at most a quarter of the cap across, and a longer name is cut and
+  said whole in its title. A node whose picture comes from an input
+  typed as a picture keeps a square room of that size from the first drawing, so that it does
+  not move during a run. A node whose definition names a file is sized by
+  that file at each drawing; while the file is missing it has the square
+  room, and it keeps that room for as long as the editor is open, so that a
+  run writing the file moves nothing then, but a file there that changes
+  its aspect resizes the node, over its neighbours in a saved layout. PNG,
+  JPEG, WebP and GIF are drawn (a GIF at its first frame, marked as one);
+  any file of the ISO media container (an `ftyp` box: MP4 and QuickTime,
+  but also AVIF and HEIC still pictures) or of WebM shows a video's
+  placeholder with its name; a file that is missing, too large (50 MiB, or
+  8192 pixels a side), or not one of those four by its first bytes (an SVG
+  included) shows why, and so does a node before the run reaches it. The
+  host hands the webview the bytes of a file only when the server published
+  it for that webview's model, and in a workspace that is not trusted only
+  a file inside the workspace's folders, links followed; it never fetches a
+  URL, and the server does not look at a network path (a Windows share, or
+  a `file:` URI with a host) unless it is on the share the diagram's own
+  file is on. The host reads two files at a time at most, each through one
+  open handle and never past its size, and each webview asks for two at a
+  time and keeps at most 200 copies and 64 MiB of them. The webview
+  draws a small copy of the picture as a `data:` image, so its resource
+  roots and content security policy are unchanged and an SVG or PNG export
+  carries the pictures. A view option, Pictures on nodes, turns them off for
+  a file, and the nodes go back to their normal size. A product that says
+  nothing is drawn as before; a Dialogram older than this ignores
+  `nodePictures`.
 - **A tree of the workspace's definitions.** A product can show, in a view
   of its own, the definitions its workspace holds (what a diagram makes
   nodes of), grouped by kind in the order the product gives, or by project
@@ -945,6 +998,23 @@ platform API version.
 
 ### Fixed
 
+- **A saved route whose port moved is drawn square again.** A layout
+  record keeps each edge's points; when a port then sat elsewhere (a port
+  added before it on its node, a node whose picture grew or was turned
+  off), the route was put back with its end moved to the port and drawn
+  slanted, a two-point route always. Now the end segment a moved port
+  left slanted (more than half a pixel off both axes) is replaced by a
+  jog that leaves or enters the port along the side it faces (out, across
+  and back in when the other end is behind it): the first segment when
+  the source's port moved, the last when the target's did, and every
+  other segment and bend kept as saved, a slanted one included. The bend
+  next to a moved end is carried along its own line to the port's new
+  height where the end segment was straight, as it was before. A route
+  whose ports did not move is put back as saved, byte for byte, and the
+  repair is not written to the record at the opening; the next save the
+  person makes writes it. The repair does not look at other nodes: a jog
+  can cross one that stands between the two ends, until the next Layout
+  Diagram.
 - **Closing the window sends a run stopped by stages its first signal.**
   It sent nothing: the extension host closes a run's output channel before
   it deactivates the extension, and the stop wrote its line to that channel
