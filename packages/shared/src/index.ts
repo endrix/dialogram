@@ -66,3 +66,4 @@ export {
     type LabelBlock
 } from './transition-geometry';
 export * from './automaton-geometry';
+export * from './run-stops';

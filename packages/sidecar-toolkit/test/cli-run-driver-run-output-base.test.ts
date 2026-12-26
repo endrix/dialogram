@@ -29,7 +29,7 @@ vi.mock('../src/process-control.js', () => ({
             fs.mkdirSync(runDir, { recursive: true });
             const now = new Date().toISOString();
             fs.writeFileSync(path.join(outDir, 'run-log.jsonl'), JSON.stringify({
-                runId: 'r1', workflowName: 'top', sourcePath: invocation.args[invocation.args.indexOf('run') + 1],
+                runId: invocation.args.includes('--run-id') ? invocation.args[invocation.args.indexOf('--run-id') + 1] : 'r1', workflowName: 'top', sourcePath: invocation.args[invocation.args.indexOf('run') + 1],
                 startedAt: now, finishedAt: now, outDir: runDir
             }) + '\n');
             fs.writeFileSync(path.join(runDir, 'run.wf-run.json'), JSON.stringify({ error: { message: 'ValueError: no' } }));
@@ -226,6 +226,53 @@ describe('the run folder a product names (runOutputBase)', () => {
         }
     });
 
+    it("follows the run going on in one folder, not the file a killed run left later in the other", async () => {
+        const { root, file } = project();
+        const driver = driverWith(() => root);
+        const server = http.createServer((_req, res) => {
+            res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
+            res.write(`data: ${JSON.stringify({ seq: 1, type: 'run.started', runId: 'r8' })}\n\n`);
+        });
+        await new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => resolve()));
+        // A port nothing listens on: the killed run's.
+        const dead = net.createServer();
+        await new Promise<void>(resolve => dead.listen(0, '127.0.0.1', () => resolve()));
+        const deadPort = (dead.address() as net.AddressInfo).port;
+        await new Promise(resolve => dead.close(resolve));
+        try {
+            // The run going on, a terminal's in the file's own folder, written a minute ago.
+            const former = path.join(root, 'src', 'wf-out');
+            fs.mkdirSync(former);
+            const minuteAgo = new Date(Date.now() - 60_000);
+            for (const [name, json] of [
+                ['run.wf-stream.live.json', { version: 1, host: '127.0.0.1', port: (server.address() as net.AddressInfo).port, token: 'tok', runId: 'r8', sourcePath: file }],
+                ['run.wf-viewer.live.json', { runId: 'r8', running: true, sourcePath: file }]
+            ] as const) {
+                fs.writeFileSync(path.join(former, name), JSON.stringify(json));
+                fs.utimesSync(path.join(former, name), minuteAgo, minuteAgo);
+            }
+            // The files a killed run left in the base's folder, written after.
+            const current = path.join(root, 'wf-out');
+            fs.mkdirSync(current);
+            fs.writeFileSync(path.join(current, 'run.wf-stream.live.json'), JSON.stringify({
+                version: 1, host: '127.0.0.1', port: deadPort, token: 'tok', runId: 'r9', sourcePath: file
+            }));
+            fs.writeFileSync(path.join(current, 'run.wf-viewer.live.json'), JSON.stringify({ runId: 'r9', running: true, sourcePath: file }));
+            const signatures: Array<string | undefined> = [];
+            driver.onLiveOverlaySignature((_uri, signature) => signatures.push(signature));
+            const uri = vscode.Uri.file(file);
+            const watch = driver.watchLiveOverlay(uri);
+            await (driver as any).pollWatchedLiveOverlays();
+            await (driver as any).pollWatchedLiveOverlays();
+            await vi.waitFor(() => expect((driver as any).followedRuns.get(uri.toString())?.runId).toBe('r8'));
+            expect(signatures.at(-1)).toMatch(/^r8\|1\|/);
+            watch.dispose();
+        } finally {
+            server.closeAllConnections();
+            await new Promise(resolve => server.close(resolve));
+        }
+    });
+
     it('watches the live file of this file written last, of the two folders', async () => {
         const { root, file } = project();
         const driver = driverWith(() => root);
@@ -258,6 +305,19 @@ describe('the run folder a product names (runOutputBase)', () => {
         await vi.waitFor(() => expect(spawns).toHaveLength(2), { timeout: 4000 });
         const resumed = spawns[1];
         expect(resumed[resumed.indexOf('--resume-from') + 1]).toBe(path.join(root, 'wf-out', 'r1'));
+        await vi.waitFor(() => expect(asked).toContain('Workflow run finished.'), { timeout: 4000 });
+    });
+
+    it('gives a resumed run an id of its own, as the tool gives each run, the resumed one included', async () => {
+        const { root, file } = project();
+        driverWith(() => root);
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+        await vscode.commands.executeCommand<string>(resumeFailedRunCommandId(RUN_CMD), { file });
+        await vi.waitFor(() => expect(spawns).toHaveLength(2), { timeout: 4000 });
+        const idOf = (args: string[]): string => args[args.indexOf('--run-id') + 1];
+        const form = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z_[0-9a-f]{16}$/;
+        expect([idOf(spawns[0]), idOf(spawns[1])]).toEqual([expect.stringMatching(form), expect.stringMatching(form)]);
+        expect(idOf(spawns[1])).not.toBe(idOf(spawns[0]));
         await vi.waitFor(() => expect(asked).toContain('Workflow run finished.'), { timeout: 4000 });
     });
 

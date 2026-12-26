@@ -700,12 +700,12 @@ platform API version.
   that waits minutes for its work in progress is not killed 1.5 s later. A
   press counts once its signal is sent, and a press within 500 ms of the last
   is ignored, with a line in the output, so that a double-click is not the
-  second stage. The run is then stopping, and three places say so and offer
+  second stage. The run is then stopping, and two places say so and name
   the next press in the product's words (`offers`, by default "Stop at once"
   and then "Kill the run"): the diagram's Stop, whose tooltip names it and
   which wears the colour of a warning, also in a diagram opened while the run
-  stops; the run's progress notification; and a notification whose button is
-  that press. The output says each press and its signal. A press after the
+  stops; and the run's progress notification, which ends with the run. The
+  output says each press and its signal. A press after the
   last signal kills the group (SIGKILL), and so does `killAfterMs` after the
   last signal, where the product gives it. A run a press signalled is told by
   how it ended and by its record: an exit with 0, or an end by the signal
@@ -768,8 +768,11 @@ platform API version.
   from the file's own folder after a base was given, by a tool whose default
   folder is that of where it starts, still writes there: the driver follows
   it and the diagram shows it, live and once ended, as a run of the base's
-  folder (the live record written last of the two folders wins, and the
-  latest run is the latest by its time). A run id found in both folders is
+  folder (the live record written last of the two folders wins, of the
+  runs whose stream answers: a file a killed run left in one folder never
+  hides a run going on in the other; the two folders' times are compared as
+  their file systems stamp them; and the latest run is the latest by its
+  time). A run id found in both folders is
   the base folder's run. A run-output setting that is not a string (a number,
   an object) made the run and the diagram's reading of runs throw; it now
   means the default, `wf-out`. The base is called often (every poll of an
@@ -1042,6 +1045,76 @@ platform API version.
 
 ### Fixed
 
+- **A run stopped at a person's request is a stopped run in the run
+  history.** The history said Failed for it, whether a press of Stop (with
+  stages or without) or the window's close had stopped it, since a tool
+  records a run it was asked to stop as a run that ended on an error. The
+  run driver now records each run it sent a stop's signal to, at the
+  signal, in the run output folder
+  (`dialogram-run-stops.jsonl`, `RUN_STOPS_FILE` of `@dialogram/shared`),
+  and the history says Stopped for such a run. A record names the run by its
+  file, the time the driver started it, its workflow and its id; a run a
+  press signalled that then finished or failed by itself gets a second
+  record that says so, and stays Done or Failed. The driver names its run:
+  it makes the run's id before the run starts and gives it to the command
+  line (the runtime's `--run-id`, `runId` of what a product's `cliRunArgs`
+  receives), so that the run is the one whose files carry that id and no
+  other run of the same file (from a terminal, or another window) is ever
+  taken for it, in a record, in the live files taken away, or as the run
+  whose folder a failure or a stop names. An id the person gives one run
+  among the arguments for that run, by the same flag, is the run's, and the
+  driver's is left off the line. A tool that writes another id in place of
+  the one given is followed by the id its live file wrote, settled at the
+  run's end; a run is never listed under an id no file of a run carried. A
+  run stopped once and then killed by something other than the driver,
+  with no entry of its own, is listed by its records as Failed. The id is
+  the start time in UTC and 64 random bits, twice the random digits of a
+  tool's own ids, so it is never one a tool makes and two windows never
+  draw the same; a resumed run gets a new one. A product whose command line
+  names no id leaves the driver to learn
+  it once, from the live file of a run of the same file that started at or
+  after the driver started it; a record written before the id was known is
+  followed by one that names it. The driver and the history tell a file
+  by its real path, through a symlinked folder and without case on Windows
+  and macOS. A record with no id matches by the
+  run's start between the driver's start of it and the stop, with no time
+  before. The history reads the records once a read, and the file is made
+  small again past 512 KiB (one record a run, the 1000 runs stopped last);
+  a record goes on a line of its own after one cut short. The record is
+  the platform's own: the tool writes and reads none of it. A stop that
+  comes before the run has made its output folder makes the folder for the
+  record, where the run's command line names it; a run not told the folder
+  writes no history there, and gets neither. A stopped run of which the
+  tool wrote no entry (killed, or ended by a signal it does not catch) is
+  listed by its record, as Stopped, under the workflow its records name and
+  no other. A press and a run's end write by asynchronous calls, the window's
+  close alone by synchronous ones. The records are kept in the folder the
+  run writes to, a product's base (`runOutputBase`) included, and the
+  history reads each run by the records of its own folder when it lists the
+  runs of the base's folder and of the file's own. A stopped run's steps
+  are offered to be resumed from the history as before.
+- **A run that ended without taking away its live files is not listed as
+  Live.** A run killed (the last press of a stop by stages, or a stop with
+  no stages that the tool does not catch) never takes away its live files,
+  and the history listed it as Live, and the diagram glowed, for as long as
+  the files stayed. The driver takes them away once the run's process has
+  ended (the tool's context file among them), only those that name the
+  run's id.
+- **A stop by stages leaves no notification behind.** Each press showed a
+  notification of its own, with the next press as its button, and VS Code
+  closes none an extension has shown: it stayed, on screen or in the
+  notification centre, after the stop was over and after the run had ended,
+  its button pressing a stage of a run that no longer existed. The run's
+  progress notification, which ends with the run, says the stop and the next
+  press, as the diagram's Stop does, and names the stop command by its title
+  in the palette, where the next press is when the diagram is closed. A
+  press that finds the run ended says so in a notification that closes by
+  itself after a few seconds, with no stage of the stop or without. So do
+  the other words a press of Stop or a start said in a notification that
+  stayed, about a run that is over, absent or soon over: "No workflow run is
+  currently active.", "A workflow run is already active" and "A run is
+  waiting for its inputs". "Stop requested for workflow run." is now the
+  run's progress (`stopping (SIGTERM sent)`).
 - **Nothing lies over the frame of an `if` or a loop, or over a node
   whose picture grew it.** An edge with no saved route (a connection an
   edit added) was drawn slanted from port to port until one of its ends

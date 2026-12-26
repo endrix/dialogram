@@ -260,9 +260,12 @@ export interface SidecarProfileInput {
      * The arguments of a new run of a diagram, after the CLI's own prefix and
      * in the product's syntax, for a CLI whose `run` is not the workflow
      * runtime's. Left out, a run is the runtime's (`run <file> --out-dir
-     * <dir> --keep-intermediates`, `--workflow`, an `--input <name>=<value>`
-     * per input, and the agent-tool, ACP and `--elicit-socket` flags). Given,
-     * a run takes these arguments alone: see `CliRunDriverConfig.cliRunArgs`.
+     * <dir> --keep-intermediates --run-id <id>`, `--workflow`, an `--input
+     * <name>=<value>` per input, and the agent-tool, ACP and `--elicit-socket`
+     * flags). Given, a run takes these arguments alone: see
+     * `CliRunDriverConfig.cliRunArgs`. A product whose CLI writes the run's
+     * live files names `run.runId` among them, so that a stop is recorded for
+     * this run and no other (`CliRunRequest.runId`).
      * Arguments code of the extension host gives one run (`RUN_EXTRA_ARGS` of the run
      * command) still go after them.
      */

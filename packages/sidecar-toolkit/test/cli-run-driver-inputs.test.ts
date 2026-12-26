@@ -293,7 +293,8 @@ describe("a run of a CLI with a `run` of its own", () => {
             inputs: [
                 { name: 'Text', value: 'hello', type: 'str' },
                 { name: 'Doc', value: '/data/in.txt', type: 'File' }
-            ]
+            ],
+            runId: expect.any(String)
         }]);
         expect(spawns[0]).toEqual(['run', `${file}:shout`, '--no-display', '-i', '/data/in.txt']);
     });
