@@ -450,6 +450,7 @@ export async function activateGlspIntegration(
     // straight pass-through.
     const storageOptions = composeStorageRuntimeOptions(profile);
     let loadProgressTarget: Pick<WorkflowEditorProvider, 'postLoading'> | undefined;
+    let pictureTarget: Pick<WorkflowEditorProvider, 'publishPictures'> | undefined;
     let outOfBandWriteTarget: Pick<WorkflowEditorProvider, 'reloadAfterOutOfBandWrites'> | undefined;
     // Which editor shows a session: its chat is that editor's panel.
     let chatEditors: Pick<WorkflowEditorProvider, 'getChatUriForClientId'> | undefined;
@@ -513,6 +514,9 @@ export async function activateGlspIntegration(
         // What a load is doing, shown in the diagram that is waiting for it.
         // The provider is made further down; by the first load it is there.
         loadProgress: (clientId, update) => loadProgressTarget?.postLoading(clientId, update),
+        // Which picture files each diagram's model shows: the only files the
+        // provider hands that diagram's webview the bytes of.
+        nodePictures: (clientId, paths) => pictureTarget?.publishPictures(clientId, paths),
         // The chat of each diagram, once the profile runtime has one: the
         // panel of the editor showing the session (diagram-chat-routing.ts).
         chatHost: routeDiagramChat(
@@ -1091,6 +1095,7 @@ export async function activateGlspIntegration(
         assetsUri
     );
     loadProgressTarget = editorProvider;
+    pictureTarget = editorProvider;
     outOfBandWriteTarget = editorProvider;
     chatEditors = editorProvider;
     viewOptionsEditors = editorProvider;

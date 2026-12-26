@@ -261,7 +261,7 @@ describe('CliRunDriver following a run started outside the IDE', () => {
         await t.poll();
         await t.poll();
         expect((t.driver as any).followedRuns.size).toBe(0);
-        expect((t.driver as any).goneRuns.get(t.uri.toString())).toBe('r4');
+        expect([...(t.driver as any).goneRuns.get(t.uri.toString())]).toEqual(['r4']);
         expect(t.events()).toEqual([]);
         // The file goes: nothing is left to skip.
         fs.rmSync(t.discoveryPath);

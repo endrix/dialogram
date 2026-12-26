@@ -1,7 +1,6 @@
 import { Operation } from '@eclipse-glsp/protocol';
 import {
     GEdge,
-    GModelRecordingCommand,
     ModelState,
     OperationHandler,
     type Command,
@@ -11,6 +10,7 @@ import { inject, injectable } from 'inversify';
 import { LayoutPersistenceService } from '../services/layout-persistence-service';
 import { GModelSerializer } from '@eclipse-glsp/server';
 import { persistLayout } from '../server/layout-snapshot';
+import { LayoutRecordingCommand } from '../server/layout-recording-command';
 
 export const WORKFLOW_RESET_EDGE_ROUTES_OPERATION_KIND = 'dialogram.resetEdgeRoutes' as const;
 
@@ -34,7 +34,7 @@ export class WorkflowResetEdgeRoutesOperationHandler extends OperationHandler {
     protected layoutPersistence!: LayoutPersistenceService;
 
     override createCommand(operation: WorkflowResetEdgeRoutesOperation): MaybePromise<Command | undefined> {
-        return new GModelRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation));
+        return new LayoutRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation), this.layoutPersistence);
     }
 
     private async executeOperation(operation: WorkflowResetEdgeRoutesOperation): Promise<void> {

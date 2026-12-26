@@ -108,6 +108,8 @@ export const TYPES = {
     MouseListener: Symbol.for('stub.MouseListener'),
     IEdgeRouter: Symbol.for('stub.IEdgeRouter'),
     IMovementRestrictor: Symbol.for('stub.IMovementRestrictor'),
+    ISnapper: Symbol.for('stub.ISnapper'),
+    Grid: Symbol.for('stub.Grid'),
     IFeedbackActionDispatcher: Symbol.for('stub.IFeedbackActionDispatcher'),
     IContextMenuItemProvider: Symbol.for('stub.IContextMenuItemProvider'),
     Action: Symbol.for('stub.Action')
@@ -147,6 +149,20 @@ export class DefaultPngDiagramExporter {}
 export class DefaultSvgDiagramExporter {}
 /** sprotty's applicator of measured bounds: writes position and size directly. */
 export class ComputedBoundsApplicator {
+    apply(root: any, action: { bounds: Array<{ elementId: string; newPosition?: { x: number; y: number }; newSize: { width: number; height: number } }> }): void {
+        const byId = new Map<string, any>();
+        const visit = (element: any): void => {
+            byId.set(element.id, element);
+            (element.children ?? []).forEach(visit);
+        };
+        visit(root);
+        for (const b of action.bounds) {
+            const element = byId.get(b.elementId);
+            if (element !== undefined) {
+                this.applyBounds(element, b.newPosition, b.newSize);
+            }
+        }
+    }
     protected applyBounds(element: any, newPosition: { x: number; y: number } | undefined, newSize: { width: number; height: number }): void {
         if (newPosition) {
             element.position = { ...newPosition };
@@ -158,7 +174,8 @@ export class EditorContextService {}
 
 // GLSP model base classes (extended by ./model).
 export class RectangularNode {}
-export class CircularPort {}
+export class GPort {}
+export class CircularPort extends GPort {}
 export class SEdgeImpl {}
 export class GLabel {}
 export class GCompartment {}

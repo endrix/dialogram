@@ -140,33 +140,39 @@ export class WorkflowDiagramConfiguration implements DiagramConfiguration {
                 resizable: false,
                 reparentable: false
             },
-            // Structure containers (movable for layout, not deletable)
+            // The frames of an `if` and a loop and the arms of an `if`:
+            // movable as a whole (not the arms), sized by their members, as a
+            // producer's group is. Not resizable by hand: declared resizable,
+            // GLSP took a click inside one for the start of a resize, measured
+            // it in the hidden model with all it holds, and wrote each port's
+            // measured box (its name and hit area included) back as its size,
+            // so the ports' circles grew at every click.
             {
                 elementTypeId: WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH,
                 repositionable: true,
                 deletable: false,
-                resizable: true,  // Allow resize to fit children
+                resizable: false,
                 reparentable: false
             },
             {
                 elementTypeId: WorkflowDiagramTypes.NODE_STRUCTURE_IF,
                 repositionable: true,
                 deletable: false,
-                resizable: true,
+                resizable: false,
                 reparentable: false
             },
             {
                 elementTypeId: WorkflowDiagramTypes.NODE_STRUCTURE_THEN,
                 repositionable: false,
                 deletable: false,
-                resizable: true,
+                resizable: false,
                 reparentable: false
             },
             {
                 elementTypeId: WorkflowDiagramTypes.NODE_STRUCTURE_ELSE,
                 repositionable: false,
                 deletable: false,
-                resizable: true,
+                resizable: false,
                 reparentable: false
             },
             // A producer's group: movable as a whole, sized by its members.

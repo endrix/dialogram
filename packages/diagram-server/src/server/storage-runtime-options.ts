@@ -1,4 +1,5 @@
-import type { EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec } from '@dialogram/shared';
+import type { EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, NodePictureBase, NodePictureSpec, ReadOnlyParameter } from '@dialogram/shared';
+import type { RunOutputBase } from './run-output-folder';
 /**
  * Neutral runtime options the source-model storage (and tool palette) need.
  *
@@ -32,6 +33,19 @@ export interface StorageRuntimeOptions {
      * gives the hierarchy's graphs (`GraphDocument.hierarchyGraphs`).
      */
     nodeList?: NodeListSpec;
+    /**
+     * The node families that show a picture in their body, and where it comes
+     * from (shared `NodePictureSpec`; node-pictures.ts). Absent or empty, no
+     * node is sized for one but a node whose producer asks
+     * (`meta.picture`).
+     */
+    nodePictures?: NodePictureSpec[];
+    /**
+     * The folder a relative picture path is read from (shared
+     * `NodePictureBase`): for a path the graph names, and for a token a run
+     * left. Absent, or when it gives none: the folder of the file shown.
+     */
+    nodePictureBase?: NodePictureBase;
     /**
      * The node families the canvas colours nodes by
      * (`clientBehavior.nodeFamilies`, else `nodeFamilies`): the node list
@@ -111,6 +125,31 @@ export interface StorageRuntimeOptions {
      * process.
      */
     keepLayoutRecord?: boolean;
+    /**
+     * The parameters of a node a person is to see and not edit in the
+     * property panel, read from the node's metadata as the producer gave it
+     * (its `meta`), each with the reason it cannot be edited there
+     * (`ReadOnlyParameter`). They go on the node's `READ_ONLY_PARAMETERS`
+     * argument, apart from its parameters, which a paste and an edit write
+     * back. Called for every node; nothing or an empty list for most.
+     * Synchronous, and given a copy of the metadata: a function that throws
+     * leaves that node without them, said in one line for the graph
+     * (`model/product-read-only-parameters.ts`); a Promise gives nothing.
+     */
+    readOnlyParameters?: (meta: Readonly<Record<string, unknown>>) => readonly ReadOnlyParameter[] | undefined;
+    /**
+     * The setting, under `settingsNamespace`, that names the folder the runs
+     * of a file go to (the run driver's `runOutputDirSettingKey`). Absent,
+     * `runOutputDir`.
+     */
+    runOutputDirSettingKey?: string;
+    /**
+     * The folder a relative run-output setting is read from, for a file
+     * (`run-output-folder.ts`): the run driver writes runs there and the
+     * viewer overlay, the agent context and the run history read them from
+     * there. Absent, the folder of the file.
+     */
+    runOutputBase?: RunOutputBase;
 }
 
 /** What a bus or node toggle does to the rest of the view. */

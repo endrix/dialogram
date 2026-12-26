@@ -30,6 +30,7 @@ export * from './clipboard-payload';
 export * from './port-bus';
 export * from './header-lines';
 export * from './node-summary';
+export * from './node-picture';
 export * from './port-label-geometry';
 export * from './symbol-geometry';
 export * from './flow-symbols';
@@ -39,6 +40,7 @@ export * from './transition-label';
 export * from './prompt-words';
 export * from './edit-outcome';
 export * from './definition-catalog';
+export * from './read-only-parameters';
 // The shapes of an automaton's transitions; `Box` and `Point` under names
 // that say whose they are.
 export {
@@ -65,3 +67,4 @@ export {
     type LabelBlock
 } from './transition-geometry';
 export * from './automaton-geometry';
+export * from './run-stops';

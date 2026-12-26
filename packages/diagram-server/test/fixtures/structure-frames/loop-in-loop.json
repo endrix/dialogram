@@ -1,0 +1,227 @@
+{
+  "version": "1.1",
+  "graph": {
+    "id": "graph:loop-in-loop",
+    "nodes": [
+      {
+        "id": "node:scope:4:inner",
+        "kind": "internal",
+        "label": "inner",
+        "type": "Inner",
+        "scope": "scope:4",
+        "ports": [
+          {
+            "id": "port:node:scope:4:inner:In",
+            "name": "In",
+            "direction": "in",
+            "type": "int",
+            "role": "data"
+          },
+          {
+            "id": "port:node:scope:4:inner:Out",
+            "name": "Out",
+            "direction": "out",
+            "type": "int",
+            "role": "data"
+          }
+        ]
+      },
+      {
+        "id": "control:3",
+        "kind": "loop",
+        "label": "loop",
+        "scope": "scope:2",
+        "ports": [
+          {
+            "id": "port:control:3:iter",
+            "name": "iter",
+            "direction": "in",
+            "type": "iterable",
+            "role": "control"
+          },
+          {
+            "id": "port:control:3:item",
+            "name": "item",
+            "direction": "out",
+            "type": "any",
+            "role": "control"
+          },
+          {
+            "id": "port:control:3:out",
+            "name": "out",
+            "direction": "out",
+            "type": "any",
+            "role": "control"
+          }
+        ],
+        "body": "scope:4",
+        "meta": {
+          "controlKind": "loop",
+          "iterable": "rows"
+        }
+      },
+      {
+        "id": "control:1",
+        "kind": "loop",
+        "label": "loop",
+        "scope": "scope:root",
+        "ports": [
+          {
+            "id": "port:control:1:iter",
+            "name": "iter",
+            "direction": "in",
+            "type": "iterable",
+            "role": "control"
+          },
+          {
+            "id": "port:control:1:item",
+            "name": "item",
+            "direction": "out",
+            "type": "any",
+            "role": "control"
+          },
+          {
+            "id": "port:control:1:out",
+            "name": "out",
+            "direction": "out",
+            "type": "any",
+            "role": "control"
+          }
+        ],
+        "body": "scope:2",
+        "meta": {
+          "controlKind": "loop",
+          "iterable": "[1, 2, 3]"
+        }
+      },
+      {
+        "id": "node:scope:2:first",
+        "kind": "internal",
+        "label": "first",
+        "type": "First",
+        "scope": "scope:2",
+        "ports": [
+          {
+            "id": "port:node:scope:2:first:In",
+            "name": "In",
+            "direction": "in",
+            "type": "int",
+            "role": "data"
+          },
+          {
+            "id": "port:node:scope:2:first:Out",
+            "name": "Out",
+            "direction": "out",
+            "type": "int",
+            "role": "data"
+          }
+        ]
+      },
+      {
+        "id": "node:scope:root:last",
+        "kind": "internal",
+        "label": "last",
+        "type": "Last",
+        "scope": "scope:root",
+        "ports": [
+          {
+            "id": "port:node:scope:root:last:In",
+            "name": "In",
+            "direction": "in",
+            "type": "int",
+            "role": "data"
+          },
+          {
+            "id": "port:node:scope:root:last:Out",
+            "name": "Out",
+            "direction": "out",
+            "type": "int",
+            "role": "data"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge:port:control:1:item->port:node:scope:2:first:In",
+        "from": "port:control:1:item",
+        "to": "port:node:scope:2:first:In",
+        "scope": "scope:2",
+        "fromNode": "control:1",
+        "toNode": "node:scope:2:first"
+      },
+      {
+        "id": "edge:port:node:scope:2:first:Out->port:control:3:iter",
+        "from": "port:node:scope:2:first:Out",
+        "to": "port:control:3:iter",
+        "scope": "scope:2",
+        "fromNode": "node:scope:2:first",
+        "toNode": "control:3"
+      },
+      {
+        "id": "edge:port:control:3:item->port:node:scope:4:inner:In",
+        "from": "port:control:3:item",
+        "to": "port:node:scope:4:inner:In",
+        "scope": "scope:4",
+        "fromNode": "control:3",
+        "toNode": "node:scope:4:inner"
+      },
+      {
+        "id": "edge:port:node:scope:4:inner:Out->port:node:scope:root:last:In",
+        "from": "port:node:scope:4:inner:Out",
+        "to": "port:node:scope:root:last:In",
+        "scope": "scope:root",
+        "fromNode": "node:scope:4:inner",
+        "toNode": "node:scope:root:last"
+      }
+    ],
+    "subgraphs": [
+      {
+        "id": "scope:root",
+        "kind": "root",
+        "parent": null,
+        "controlNodeId": null,
+        "children": [
+          "scope:2"
+        ],
+        "nodes": [
+          "control:1",
+          "node:scope:root:last"
+        ],
+        "edges": [
+          "edge:port:node:scope:4:inner:Out->port:node:scope:root:last:In"
+        ]
+      },
+      {
+        "id": "scope:2",
+        "kind": "loop-body",
+        "parent": "scope:root",
+        "controlNodeId": "control:1",
+        "children": [
+          "scope:4"
+        ],
+        "nodes": [
+          "node:scope:2:first",
+          "control:3"
+        ],
+        "edges": [
+          "edge:port:control:1:item->port:node:scope:2:first:In",
+          "edge:port:node:scope:2:first:Out->port:control:3:iter"
+        ]
+      },
+      {
+        "id": "scope:4",
+        "kind": "loop-body",
+        "parent": "scope:2",
+        "controlNodeId": "control:3",
+        "children": [],
+        "nodes": [
+          "node:scope:4:inner"
+        ],
+        "edges": [
+          "edge:port:control:3:item->port:node:scope:4:inner:In"
+        ]
+      }
+    ]
+  }
+}

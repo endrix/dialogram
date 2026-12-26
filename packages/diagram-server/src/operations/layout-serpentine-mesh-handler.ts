@@ -1,7 +1,6 @@
 import { LayoutOperation, Operation } from '@eclipse-glsp/protocol';
 import {
     GEdge,
-    GModelRecordingCommand,
     GNode,
     GPort,
     GModelElement,
@@ -30,6 +29,7 @@ import {
     snapshotEdgeRoutesById,
     snapshotNodePositionsById
 } from '../server/layout-snapshot';
+import { LayoutRecordingCommand } from '../server/layout-recording-command';
 
 export const WORKFLOW_LAYOUT_SERPENTINE_MESH_OPERATION_KIND = 'dialogram.layoutSerpentineMesh' as const;
 
@@ -63,7 +63,7 @@ export class WorkflowLayoutSerpentineMeshOperationHandler extends OperationHandl
             console.warn('[WorkflowLayoutSerpentineMeshOperationHandler] Could not execute layout operation. No LayoutEngine is bound!');
             return undefined;
         }
-        return new GModelRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation));
+        return new LayoutRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation), this.layoutPersistence);
     }
 
     private async executeOperation(operation: WorkflowLayoutSerpentineMeshOperation): Promise<void> {

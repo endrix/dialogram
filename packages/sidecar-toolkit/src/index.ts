@@ -22,6 +22,8 @@ export {
 
 export { type PythonSourceMarkerSpec } from './python-source-marker.js';
 
+export { runPictureBase, recordedRunFolder } from './picture-base.js';
+
 export {
     type CreateNodeStrings,
     type CreateNodeBehavior,

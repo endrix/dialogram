@@ -11,12 +11,13 @@
  * needs no `@dialogram/extension-core` dependency; the shell annotates the
  * result as `DiagramProfile` at the assignment site.
  */
-import type { DiagramClientAssets, DiagramCommandIds, EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, ProductClientBehavior, RecordedFiringOutcome } from '@dialogram/shared';
+import type { DiagramClientAssets, DiagramCommandIds, EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, NodePictureBase, NodePictureSpec, ProductClientBehavior, ReadOnlyParameter, RecordedFiringOutcome } from '@dialogram/shared';
 import * as vscode from 'vscode';
 import { DEFAULT_EXPORT_OP, invokeSidecarOp } from './sidecar-graph-export.js';
 import { createSourceReferenceContext } from './chat-source-reference.js';
 import { createRegistryChatTools, type RegistryChatTool } from './registry-tools.js';
 import { RESUME_TOOL, RUN_TOOL } from './run-failure.js';
+import { runPictureBase } from './picture-base.js';
 import { getCliInvocation,
     getCliVariables,
     getGraphLoadTimeoutMs,
@@ -295,9 +296,12 @@ export interface SidecarProfileInput {
      * The arguments of a new run of a diagram, after the CLI's own prefix and
      * in the product's syntax, for a CLI whose `run` is not the workflow
      * runtime's. Left out, a run is the runtime's (`run <file> --out-dir
-     * <dir> --keep-intermediates`, `--workflow`, an `--input <name>=<value>`
-     * per input, and the agent-tool, ACP and `--elicit-socket` flags). Given,
-     * a run takes these arguments alone: see `CliRunDriverConfig.cliRunArgs`.
+     * <dir> --keep-intermediates --run-id <id>`, `--workflow`, an `--input
+     * <name>=<value>` per input, and the agent-tool, ACP and `--elicit-socket`
+     * flags). Given, a run takes these arguments alone: see
+     * `CliRunDriverConfig.cliRunArgs`. A product whose CLI writes the run's
+     * live files names `run.runId` among them, so that a stop is recorded for
+     * this run and no other (`CliRunRequest.runId`).
      * Arguments code of the extension host gives one run (`RUN_EXTRA_ARGS` of the run
      * command) still go after them.
      */
@@ -369,6 +373,20 @@ export interface SidecarProfileInput {
      */
     nodeList?: NodeListSpec;
     /**
+     * The node families that show a picture in their body (shared
+     * `NodePictureSpec`): a file their definition names, or the file the
+     * last run's token on an edge into them names. Passed to the platform as
+     * `storageOptions.nodePictures`.
+     */
+    nodePictures?: NodePictureSpec[];
+    /**
+     * The folder a relative picture path is read from (shared
+     * `NodePictureBase`). Absent, with `nodePictures`: where the CLI works
+     * (`runPictureBase`: the run root of the file for a path the graph
+     * names, the folder the run ran in for a token it left).
+     */
+    nodePictureBase?: NodePictureBase;
+    /**
      * The layout the diagrams open with and Layout > Default Layout runs:
      * `untangled` or `free-ports`, two of the Layout submenu's others.
      * Absent, the boundary-flow layout.
@@ -387,6 +405,14 @@ export interface SidecarProfileInput {
      * keep the wrap off for some nodes only.
      */
     headerWrap?: boolean;
+    /**
+     * The parameters of a node the property panel shows and does not let a
+     * person edit, read from the node's metadata as the sidecar gave it,
+     * each with the reason (where to change it instead). They are listed in
+     * the node's Instance Parameters after the editable ones, without a
+     * field. Called for every node; nothing for most.
+     */
+    readOnlyParameters?: (meta: Readonly<Record<string, unknown>>) => readonly ReadOnlyParameter[] | undefined;
     /**
      * Whether a layout record is kept beside each source
      * (`.layout/<file>.layout.json`). Default `true`; `false` keeps none and
@@ -494,6 +520,24 @@ export interface SidecarProfileInput {
     // `liveExecutionGlow`, `agentTools`, `agentToolAuth`, `agentToolPolicy`,
     // `agentToolTimeoutMs`, `agentToolRegistry`, `agentMcpBridgeCmd`.
     runOutputDirSettingKey?: string;
+    /**
+     * The folder a relative run-output setting is read from, for a file named
+     * by its absolute path: an absolute path, found synchronously. The run's
+     * `--out-dir`, its live records, the folder a failed run is resumed from,
+     * and the viewer overlay, agent context and run history the diagram reads
+     * all follow it; runs written in the file's own folder before are still
+     * read, after the new ones. Absent, or answering a path that is not
+     * absolute, the file's own folder (diagram-server `run-output-folder.ts`).
+     * Called on every poll of an open diagram (about once a second) and for
+     * each file of every model load: it must be cheap and pure, the same
+     * folder for the same file until what it depends on changes. The file is
+     * the editor's path (`Uri.fsPath`: on Windows with a lowercase drive
+     * letter), and on the server also the paths the graph names (the CLI's
+     * spelling). On a Dialogram platform older than this option the server
+     * ignores it and the diagram shows none of the runs the driver writes
+     * under the base (extension-core `DiagramStorageOptions.runOutputBase`).
+     */
+    runOutputBase?: (file: string) => string;
     liveExecutionGlowSettingKey?: string;
     agentToolsSettingKey?: string;
     agentToolAuthSettingKey?: string;
@@ -908,6 +952,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             cliEnvironment: input.cliEnvironment,
             cliVariablesSettingKey: input.cliVariablesSettingKey,
             runOutputDirSettingKey: input.runOutputDirSettingKey,
+            runOutputBase: input.runOutputBase,
             liveExecutionGlowSettingKey: input.liveExecutionGlowSettingKey,
             agentToolsSettingKey: input.agentToolsSettingKey,
             agentToolAuthSettingKey: input.agentToolAuthSettingKey,
@@ -1058,11 +1103,16 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             entityPaletteItems: input.entityPaletteItems,
             nodeFamilies: input.nodeFamilies,
             nodeList: input.nodeList,
+            nodePictures: input.nodePictures,
+            nodePictureBase: input.nodePictureBase ?? ((input.nodePictures?.length ?? 0) > 0 ? runPictureBase : undefined),
             nestedNavigation: input.clientBehavior?.nestedNavigation,
             defaultLayout: input.defaultLayout,
             toggleLayout: input.toggleLayout,
             headerWrap: input.headerWrap,
-            keepLayoutRecord: input.keepLayoutRecord
+            keepLayoutRecord: input.keepLayoutRecord,
+            readOnlyParameters: input.readOnlyParameters,
+            runOutputDirSettingKey: input.runOutputDirSettingKey,
+            runOutputBase: input.runOutputBase
         },
         watch: { globs: input.watchGlobs ?? sourceExtensions.map(ext => `**/*${ext}`) },
         // No provider at all for a product that resolves nothing itself: the

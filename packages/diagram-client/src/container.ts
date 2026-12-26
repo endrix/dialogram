@@ -35,6 +35,7 @@ import {
 } from '@eclipse-glsp/client';
 import { WorkflowContextMenuService } from './context-menu-service';
 import { diagramBaseModule } from './base.module';
+import { ContainedGridSnapper } from './contained-movement-restrictor';
 import { workflowViewsModule } from './stock-views.module';
 import { workflowFeaturesModule } from './stock-features.module';
 import { applyViewportLimits } from './viewport-limits';
@@ -149,6 +150,11 @@ export function createDiagramContainer(
     ) as Container;
 
     rebindContextMenuService(created);
+    // After the grid module, which binds GLSP's snapper: the grid never
+    // rounds a member into its parent's padding (contained-movement-restrictor.ts).
+    if (TYPES.ISnapper && created.isBound(TYPES.ISnapper)) {
+        created.rebind(TYPES.ISnapper).to(ContainedGridSnapper);
+    }
     // After every module: GLSP's diagram options, loaded last, fix the zoom
     // range a product module could not rebind (viewport-limits.ts).
     applyViewportLimits(created as never, TYPES.ViewerOptions, DiagramSurface, clientBehavior().zoomLimits);

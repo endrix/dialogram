@@ -51,7 +51,7 @@ vi.mock('../src/process-control.js', async (importOriginal) => {
             fs.mkdirSync(runDir, { recursive: true });
             const now = new Date().toISOString();
             fs.appendFileSync(path.join(outDir, 'run-log.jsonl'), JSON.stringify({
-                runId: path.basename(runDir), workflowName: 'top', sourcePath: args[args.indexOf('run') + 1],
+                runId: args.includes('--run-id') ? args[args.indexOf('--run-id') + 1] : path.basename(runDir), workflowName: 'top', sourcePath: args[args.indexOf('run') + 1],
                 startedAt: now, finishedAt: now, outDir: runDir
             }) + '\n');
             fs.writeFileSync(path.join(runDir, 'run.wf-run.json'), JSON.stringify(plain.ends === 'stopped'
