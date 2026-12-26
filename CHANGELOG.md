@@ -43,6 +43,14 @@ platform API version.
 
 ### Fixed
 
+- **The hierarchy button stays after an edit made on the diagram.** An
+  edit the diagram writes to the file (Add to Diagram, the palette's create,
+  any operation) changes the editor's text, and the preview of that text
+  was loaded without the hierarchy's outline, which only a file on disk
+  has: the hierarchy button left the diagram until a save or a refresh. A
+  preview whose text is the file's own is now read from the hierarchy as a
+  load from disk is; unsaved text is still drawn without an outline.
+
 - **A first run killed before its line of the run log is drawn as its own
   run.** The run driver took the run log's latest run for a first run whose
   runtime was killed before it wrote its line, and the end of the process
