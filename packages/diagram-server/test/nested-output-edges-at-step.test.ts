@@ -129,7 +129,7 @@ const INNER = ['WF.In-->b.In', 'b.Out-->deep.In', 'b.Out-->e.In', 'deep.Out-->WF
 const DEEP = ['WF.In-->d.In', 'd.Out-->WF.Out'];
 
 /** The view at the end of `trail` at trace step `step` (0-based; none: the last), with the trace `steps` (none: no trace). */
-async function apply(trail: Array<(typeof CRUMBS)[keyof typeof CRUMBS]>, queueIds: string[], step: number | undefined, steps: unknown[] = STEPS) {
+async function apply(trail: Array<(typeof CRUMBS)[keyof typeof CRUMBS]>, queueIds: string[], step: number | undefined, steps: unknown[] = STEPS, stepOfRun?: string) {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nested-output-edges-'));
     tempDirs.push(dir);
     if (steps.length > 0) {
@@ -151,7 +151,8 @@ async function apply(trail: Array<(typeof CRUMBS)[keyof typeof CRUMBS]>, queueId
     });
     const drawn = view(queueIds);
     const applied = await storage.applyViewerOverlayToEdges(
-        drawn.root, '/w/flow.py', trail[trail.length - 1].workflowName, trail, ['top', 'inner', 'deep_part'], step, true, ['/w/flow.py']
+        drawn.root, '/w/flow.py', trail[trail.length - 1].workflowName, trail, ['top', 'inner', 'deep_part'], step, true, ['/w/flow.py'],
+        undefined, undefined, stepOfRun
     );
     return { ...drawn, applied };
 }
@@ -205,6 +206,35 @@ describe('a nested workflow\'s output edges at a step of a trace that gives them
         const { edge } = await apply([CRUMBS.top, CRUMBS.i], INNER, 0, [EARLIER_STEP]);
         expect(token(edge['deep.Out-->WF.Out'])).toBeUndefined();
         expect(size(edge['deep.Out-->WF.Out'])).toBe(0);
+    });
+});
+
+/**
+ * A navigation keeps the step the reader was at (the step of the run the
+ * view it leaves showed). The view it opens is drawn at that step when it
+ * shows the same run, and at its last step when it shows another: a step of
+ * one run's trace says nothing of another's.
+ */
+describe('a step kept by a navigation', () => {
+    it('is the step drawn when the view shows the run it was a step of', async () => {
+        const { edge, applied } = await apply([CRUMBS.top, CRUMBS.i], INNER, 0, STEPS, 'r');
+        expect(applied).toBeDefined();
+        expect(token(edge['b.Out-->e.In'])).toBeUndefined();
+        expect(size(edge['b.Out-->e.In'])).toBe(0);
+    });
+
+    it('is not the step drawn when the view shows another run: its last step is', async () => {
+        const { root, edge } = await apply([CRUMBS.top, CRUMBS.i], INNER, 0, STEPS, 'another run');
+        expect(token(edge['b.Out-->e.In'])).toBe('hello a b');
+        expect((root.args as any)['wf:queueTraceStep']).toBe(1);
+    });
+
+    it('in a view with nothing at that step, draws that step\'s nothing', async () => {
+        const { root, edge } = await apply([CRUMBS.top, CRUMBS.i, CRUMBS.deep], DEEP, 0, STEPS, 'r');
+        expect((root.args as any)['wf:queueTraceStep']).toBe(0);
+        for (const queueId of DEEP) {
+            expect(token(edge[queueId]), queueId).toBeUndefined();
+        }
     });
 });
 

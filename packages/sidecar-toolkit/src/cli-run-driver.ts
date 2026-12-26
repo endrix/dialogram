@@ -343,6 +343,17 @@ function couldNotStart(args: RunWorkflowArgs | undefined, error: unknown): strin
     return `The run${name ? ` of ${name}` : ''} could not be started: ${reason}`;
 }
 
+/**
+ * What the person is told when the runtime refused the resume of the run in
+ * `resumeFrom`: its process ended with an error and made no run. The reason
+ * is the runtime's last line of its error output, made one line and cut as a
+ * product's line is (`oneLine`), or, where it said nothing, its exit code.
+ */
+export function refusedResume(resumeFrom: string, stderrTail: string, exitCode: number): string {
+    const last = stderrTail.split(/\r\n|[\n\r\u0085\u2028\u2029]/).reverse().map(line => oneLine(line)?.trim()).find(line => !!line);
+    return `The run in ${resumeFrom} could not be resumed: ${last ?? `its process ended with exit code ${exitCode} and said nothing.`}`;
+}
+
 /** What the chat's `run_workflow` tool passes: the file, and optionally the workflow, its inputs and how long to wait. */
 export interface RunFromChatArgs {
     file?: string;
@@ -2011,6 +2022,14 @@ export class CliRunDriver {
         }
     }
 
+    /** Tell the person a resume the runtime refused could not be made (`refusedResume`), with its output to show. */
+    private async reportRefusedResume(message: string, output: vscode.OutputChannel): Promise<void> {
+        const OUTPUT = 'Show Output';
+        if (await vscode.window.showErrorMessage(message, OUTPUT) === OUTPUT) {
+            output.show(true);
+        }
+    }
+
     /**
      * How the run in `runDir` that stopped or failed is resumed where it
      * ended, as its product answers (`cliResumeHow`), asked with its queue
@@ -2834,6 +2853,10 @@ export class CliRunDriver {
                             };
                             run.idTimer = setInterval(learn, RUN_ID_POLL_MS);
                             learn();
+                            // A run the person starts takes the view: the run an
+                            // editor of the file chose is released here, whether
+                            // or not the run's own events are ever read.
+                            this.host.overlay.emitEvents(sourceUri.toString(), [{ type: 'run.process.started' }]);
                             for (const listener of [...this.runStartListeners]) {
                                 listener();
                             }
@@ -2947,6 +2970,15 @@ export class CliRunDriver {
                 workflowName,
                 ...(endedRun?.givenRunId !== undefined ? { runId: endedRun.runId ?? endedRun.givenRunId } : {})
             });
+            // A resume the runtime refused: it made no run. Said as a resume that
+            // could not be made, with the runtime's own last line; nothing to
+            // fix, nothing to resume.
+            if (resuming && !runDir) {
+                const message = refusedResume(args!.resumeFrom!.trim(), stderrTail, exitCode);
+                this.tellRunEnd({ kind: 'failed', headline: message }, { sourceUri, workflowName });
+                void this.reportRefusedResume(message, output);
+                return { error: message };
+            }
             // A run that left no record: its run log line says what the record would have said.
             const noRecord = runDir ? await this.noRecordLine(runOutDir, runDir) : undefined;
             const failure = runDir ? (noRecord ? failureOf(noRecord.error) : await this.readRunFailure(runDir)) : undefined;

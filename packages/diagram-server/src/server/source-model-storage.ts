@@ -954,7 +954,13 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // Where every handler that saves this view's layout saves it.
         (diagramModel as any).layoutTarget = { filePath: workflowFilePath, networkId };
 
-        this.modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, {
+        // The layout state, the model and the root go into the session in one
+        // step, at the end of the load (`updateRoot` below): this load waits
+        // on files on its way there, and a submit of the model shown that
+        // runs meanwhile (its sizes measured, its first layout) would read
+        // this load's state with the root before it, and mark this model
+        // laid out with the layout given to that one.
+        const layoutMeta: Record<string, unknown> = {
             workflowFilePath,
             networkId,
             hasPersistedLayout,
@@ -972,7 +978,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // Among the places given here, whichever layout they came from.
             appliedPositions: loadedLayoutPositions,
             layoutIsFallback: layoutIsFallbacks,
-        });
+        };
 
         // Advance the agent auto-layout reload generation: a marked agent structural edit becomes
         // consumable only on a submit that follows THIS reload (the one carrying the new node/edge),
@@ -981,8 +987,6 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         if (!current) {
             this.agentEditSignal?.noteSourceReloaded();
         }
-
-        this.modelState.set(WORKFLOW_NETWORK_MODEL_KEY, diagramModel as any);
 
         const gmodelRoot = convertToGModelRoot(diagramModel as any);
         perf?.mark('convert');
@@ -1099,11 +1103,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // with it. A view showing its fallback's layout makes room unsaved.
             const grownOver = this.grownOver(gmodelRoot, growing);
             if (grownOver.length > 0) {
-                const meta = this.modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as Record<string, unknown> | undefined;
-                if (meta && this.storageOptions?.toggleLayout !== 'make-room' && !layoutIsFallbacks) {
-                    meta['hasPersistedLayout'] = false;
-                    meta['hasPersistedEdgeRoutes'] = false;
-                    this.modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, meta);
+                if (this.storageOptions?.toggleLayout !== 'make-room' && !layoutIsFallbacks) {
+                    layoutMeta['hasPersistedLayout'] = false;
+                    layoutMeta['hasPersistedEdgeRoutes'] = false;
                 } else {
                     grownOver.forEach(node => clearAround(node, growing.get(String(node.id))!, { moved: cleared }));
                 }
@@ -1116,13 +1118,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // with its new place once the client has measured.
             framed = settleStructureFrames(gmodelRoot as any, false, { moved: cleared });
             if (cleared.length > 0) {
-                const meta = this.modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as Record<string, unknown> | undefined;
-                if (meta) {
-                    meta['placesMoved'] = true;
-                    meta['movedNodeIds'] = cleared.map(node => String(node.id));
-                    meta['unroutedEdgesUnsaved'] = layoutIsFallbacks;
-                    this.modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, meta);
-                }
+                layoutMeta['placesMoved'] = true;
+                layoutMeta['movedNodeIds'] = cleared.map(node => String(node.id));
+                layoutMeta['unroutedEdgesUnsaved'] = layoutIsFallbacks;
             }
         }
         if (hasPersistedLayout && edgeRoutes && edgeRoutes.size > 0) {
@@ -1146,14 +1144,12 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // once the client has measured, as the layout routes an edge;
             // see the submission handler.
             const unroutedEdgeIds = unrouted;
-            const meta = this.modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as Record<string, unknown> | undefined;
-            if (meta && unroutedEdgeIds.length > 0) {
-                meta['unroutedEdgeIds'] = unroutedEdgeIds;
+            if (unroutedEdgeIds.length > 0) {
+                layoutMeta['unroutedEdgeIds'] = unroutedEdgeIds;
                 // A view showing its fallback's layout routes them without
                 // saving: saving would give it a layout of its own, and it
                 // would stop following the fallback's.
-                meta['unroutedEdgesUnsaved'] = layoutIsFallbacks;
-                this.modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, meta);
+                layoutMeta['unroutedEdgesUnsaved'] = layoutIsFallbacks;
             }
         }
 
@@ -1167,7 +1163,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             opts.queueTraceVisible as boolean | undefined,
             sourcePathHints,
             requestedRunId,
-            recordedRun
+            recordedRun,
+            typeof opts.queueTraceStepRun === 'string' ? opts.queueTraceStepRun : undefined
         );
         perf?.mark('ov:viewer');
         // What each picture node shows now: the file it names, or the token the
@@ -1220,6 +1217,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             recordedRun
         );
         perf?.mark('ov:history');
+        // In one step with no wait between them (see `layoutMeta` above).
+        this.modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
+        this.modelState.set(WORKFLOW_NETWORK_MODEL_KEY, diagramModel as any);
         this.modelState.updateRoot(gmodelRoot);
         perf?.mark('submit');
         // Now that the model is submitted and `modelState.root` is current, kick off the deferred
@@ -1853,7 +1853,13 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         queueTraceVisible?: boolean,
         sourcePathHints?: string[],
         preferredRunId?: string,
-        recordedRun?: RecordedRunOfView
+        recordedRun?: RecordedRunOfView,
+        /**
+         * The run `queueTraceStep` is a step of, when a navigation kept it
+         * (the run the view it left showed): the step is drawn only when this
+         * view shows that run, and its last step otherwise.
+         */
+        queueTraceStepRun?: string
     ): Promise<AppliedOverlay | undefined> {
         const _perfT0 = PERF_ENABLED ? perfNow() : 0;
         try {
@@ -1881,9 +1887,10 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             (root as any).args['wf:viewerOverlayRunId'] = overlay.runId;
             (root as any).args['wf:viewerOverlayOutDir'] = overlay.outDir;
 
+            const stepOfThisRun = queueTraceStepRun === undefined || queueTraceStepRun === overlay.runId;
             const queueTrace = queueTraceVisible === false
                 ? undefined
-                : await this.tryLoadQueueTraceAtStep(overlay.outDir, queueTraceStep);
+                : await this.tryLoadQueueTraceAtStep(overlay.outDir, stepOfThisRun ? queueTraceStep : undefined);
             // The eye on the palette, off: nothing the run put on the edges is drawn, neither the
             // token an edge carried nor the queue size at a step. The nodes keep the run's state;
             // the ring is the live run, with its own setting.

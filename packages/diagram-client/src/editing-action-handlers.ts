@@ -872,8 +872,11 @@ export class RunAgentStreamActionHandler implements IActionHandler {
         }
         // A run started in the editor: the editor follows it, and a run the
         // reader chose is carried by no navigation from now on (chosen-run.ts).
-        // The start the host sends again to a diagram that opens is no new run.
-        if (payload.replay !== true && events.some(ev => ev?.type === 'run.started')) {
+        // Released at the run's own start and at its driver's word that the
+        // process of a run the person started has started, which comes whether
+        // or not the run's events are ever read. The start the host sends
+        // again to a diagram that opens is no new run.
+        if (payload.replay !== true && events.some(ev => ev?.type === 'run.started' || ev?.type === 'run.process.started')) {
             releaseChosenRun();
         }
         // Permanent, ungated bisection log (deliverable): pairs with the host-side

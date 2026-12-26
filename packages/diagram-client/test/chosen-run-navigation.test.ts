@@ -244,6 +244,23 @@ describe('the start of a run in an editor on a chosen run', () => {
         expect(backToTheRoot(dispatch).options['wf:runId']).toBe('r1');
     });
 
+    it('the start of a run’s process the person started releases it, before the run says it started', () => {
+        // Its driver says so whether or not the run's own events are ever
+        // read: a run that ends before its stream is found, a resume the
+        // runtime refuses. A run the person starts takes the view.
+        const { dispatch } = nestedViewShowing(true);
+        const runsBefore = RunAgentStreamActionHandler.runStartCount();
+        new RunAgentStreamActionHandler().handle({
+            kind: EXECUTION_OVERLAY_ACTION_KIND,
+            sourceUri: PARENT,
+            events: [{ type: 'run.process.started' }]
+        } as never);
+        expect((globalThis as any).__calDiagramContext.chosenRunId).toBeUndefined();
+        expect(backToTheRoot(dispatch).options).not.toHaveProperty('wf:runId');
+        // And it is no run's start of its own: the agents of the run before stay until the run says it started.
+        expect(RunAgentStreamActionHandler.runStartCount()).toBe(runsBefore);
+    });
+
     it('a batch without a run’s start releases nothing', () => {
         const { dispatch } = nestedViewShowing(true);
         new RunAgentStreamActionHandler().handle({

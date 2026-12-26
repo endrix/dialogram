@@ -157,6 +157,51 @@ describe('persistLayout', () => {
         expect(meta).toEqual({ hasPersistedLayout: true, hasPersistedEdgeRoutes: true });
     });
 
+    it('notes a save in the layout state of the model it saved, when a load replaced it during the save', async () => {
+        // A load replaced the model while the file was written: the new
+        // model has not these places, and noted as saved it was never laid
+        // out (every node of a nested view's first opening at the origin).
+        const { root } = diagram();
+        const meta = { hasPersistedLayout: false, hasPersistedEdgeRoutes: false };
+        const next = { hasPersistedLayout: false, hasPersistedEdgeRoutes: false };
+        const nextRoot = { id: 'next' };
+        const state = modelStateFor(root, meta);
+        const persistence = {
+            loadLayout: vi.fn(),
+            saveLayoutImmediate: vi.fn(async () => {
+                state.root = nextRoot;
+                state.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, next);
+            })
+        } as any;
+
+        await persistLayout(state, persistence, { layoutPerformed: true });
+
+        const [, , positions] = persistence.saveLayoutImmediate.mock.calls[0];
+        expect(positions.get('main.a')).toEqual({ x: 10, y: 20 });
+        expect(meta).toEqual({ hasPersistedLayout: true, hasPersistedEdgeRoutes: true });
+        expect(next).toEqual({ hasPersistedLayout: false, hasPersistedEdgeRoutes: false });
+        expect(state.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY)).toBe(next);
+    });
+
+    it('saves the places of the model it was asked for, when a load replaced it while the saved positions were read', async () => {
+        const { root } = diagram();
+        const meta = { hasPersistedLayout: true, hasPersistedEdgeRoutes: false };
+        const state = modelStateFor(root, meta);
+        const persistence = {
+            loadLayout: vi.fn(async () => {
+                state.root = { id: 'next' };
+                return undefined;
+            }),
+            saveLayoutImmediate: vi.fn(async () => undefined)
+        } as any;
+
+        await persistLayout(state, persistence, { keepPersistedPositions: true });
+
+        const [, , positions, routes] = persistence.saveLayoutImmediate.mock.calls[0];
+        expect(positions.get('main.a')).toEqual({ x: 10, y: 20 });
+        expect(routes.size).toBe(2);
+    });
+
     it('does nothing for a model without a diagram', async () => {
         const persistence = { loadLayout: vi.fn(), saveLayoutImmediate: vi.fn() } as any;
         await persistLayout({ root: {}, get: () => undefined, set: () => undefined } as any, persistence);

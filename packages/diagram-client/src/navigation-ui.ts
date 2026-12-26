@@ -7,6 +7,7 @@ import { VscodeUi } from './vscode-ui';
 import { clientBehavior, commandId, queueTraceVisibleStorageKey } from './profile';
 import { type GraphLoadError } from './graph-load-issue-overlay';
 import { chosenRunOf, chosenRunReleases } from './chosen-run';
+import { keptStepOptions, type ShownStep } from './kept-step';
 
 const OPEN_DIAGRAM_ARG = 'cal:openDiagram';
 const NETWORK_NAME_ARG = 'cal:networkName';
@@ -61,6 +62,8 @@ type RootArgs = {
     'wf:queueTraceActor'?: string;
     'wf:queueTraceResumable'?: boolean;
     'wf:viewerOverlayOutDir'?: string;
+    /** The run the overlay drawn is of. */
+    'wf:viewerOverlayRunId'?: string;
 };
 
 type QueueTraceMeta = {
@@ -382,6 +385,13 @@ export class WorkflowNavigationUi {
             ? args['wf:viewerOverlayOutDir'].trim()
             : undefined;
         const resumable = args['wf:queueTraceResumable'] === true;
+        const overlayRunId = typeof args['wf:viewerOverlayRunId'] === 'string' && args['wf:viewerOverlayRunId'].trim() !== ''
+            ? args['wf:viewerOverlayRunId'].trim()
+            : undefined;
+        // The step a navigation keeps (kept-step.ts): the one on screen, of the run drawn.
+        const stepShown: ShownStep | undefined = isQueueTraceVisible() && stepCount > 0 && overlayRunId
+            ? { queueTraceStep: step, queueTraceStepRun: overlayRunId }
+            : undefined;
         if (isQueueTraceVisible() && stepCount > 0) {
             this.queueTraceBySourceUri.set(sourceUri, { step, stepCount, actor, runDir, resumable });
         } else {
@@ -400,7 +410,8 @@ export class WorkflowNavigationUi {
                 chosenRunId,
                 queueTraceVisible: isQueueTraceVisible(),
                 // The run a "Rerun from here" resumes: the one the overlay shows.
-                runDir: resumable ? runDir : undefined
+                runDir: resumable ? runDir : undefined,
+                ...(stepShown ?? {})
             };
         } catch {
             // ignore
@@ -607,7 +618,8 @@ export class WorkflowNavigationUi {
                 this.setStack(next.sourceUri, nextTrail);
                 const chosenRunId = chosenRunOf(drawn);
                 if (next.sourceUri === currentSourceKey || navigatesInPlace()) {
-                    void this.actionDispatcher.dispatch(this.requestModel(next.sourceUri, next.workflowName, undefined, nextTrail, chosenRunId));
+                    // Back out within the hierarchy: the step on screen is kept.
+                    void this.actionDispatcher.dispatch(this.requestModel(next.sourceUri, next.workflowName, undefined, nextTrail, chosenRunId, keptStepOptions()));
                     return;
                 }
                 void this.actionDispatcher.dispatch(
@@ -660,7 +672,8 @@ export class WorkflowNavigationUi {
         workflowName: string,
         queueTraceStep?: number,
         trail?: NavigationCrumb[],
-        runId?: string
+        runId?: string,
+        kept: Partial<ShownStep> = {}
     ): RequestModelAction {
         const sourceKey = normalizeSourceUriKey(sourceUri);
         return RequestModelAction.create({
@@ -670,7 +683,7 @@ export class WorkflowNavigationUi {
                 diagramType: this.editorContext.diagramType,
                 networkName: workflowName,
                 queueTraceVisible: isQueueTraceVisible(),
-                ...(typeof queueTraceStep === 'number' ? { queueTraceStep } : {}),
+                ...(typeof queueTraceStep === 'number' ? { queueTraceStep } : kept),
                 ...(typeof runId === 'string' && runId.trim() !== '' ? { [RUN_ID_ARG]: runId.trim() } : {}),
                 ...(Array.isArray(trail) && trail.length > 0 ? { [NAV_TRAIL_ARG]: this.serializeTrail(trail) } : {}),
                 // The view is the trail's last crumb's: a crumb click, a

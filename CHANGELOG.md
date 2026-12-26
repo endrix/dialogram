@@ -6,8 +6,53 @@ platform API version.
 
 ## [Unreleased]
 
+### Changed
+
+- **A run the person starts takes the view.** A run chosen in the run
+  history kept the diagram on it when the person started another run
+  (Run, Resume on a notice, the stepper's resume, "Rerun from Here")
+  whose own events the platform did not read, such as one that ended
+  before its event stream was found, or a resume the runtime refused: the
+  new run was not shown until it was picked. The choice is now released
+  when the run's process starts: the run driver tells the diagram
+  `run.process.started`, the host and the diagram release the chosen run
+  there as at the run's own `run.started`, and the run history says the
+  run drawn. A run that only appears in the run log, started elsewhere,
+  takes no choice away.
+
 ### Fixed
 
+- **The step of the trace is kept across a navigation.** Going into a
+  nested view, or back out by the breadcrumb, put the stepper on the run's
+  last step: the reader was at step 1 and was shown another moment of the
+  run with no word. A step into the hierarchy and a crumb back out now ask
+  for the step on screen and name the run it is a step of
+  (`queueTraceStepRun`); the view is drawn at that step where it shows
+  that run, and at its last step where it shows another. A view with
+  nothing at that step shows nothing. With the trace hidden nothing
+  changes.
+- **The first opening of a view with no saved layout draws it laid out.**
+  The first opening of a nested view loads it twice: the reader's load,
+  and the server's own once it has found the view's callers. A load put
+  its layout state into the session first and its model only at its end,
+  after reading the run's records; the sizes the diagram measured for the
+  model before it, arriving in between, marked the new state measured and
+  laid out while the layout went to the model before it, and the new
+  model went out with no place for any node: every node at the origin,
+  the boundary ports behind a node, until Auto-Layout. A save of the
+  layout during such a load marked the new model's layout as saved, so it
+  was never laid out. A load now puts its layout state, its model and its
+  root into the session in one step; a save is noted in the layout state
+  of the model it saved; a first layout whose model a load replaced while
+  it ran is neither saved nor sent; and the server's own load of a view
+  not laid out yet is measured first, as the first opening is, and laid
+  out.
+- **A resume the runtime refuses is told as one.** Its process ended with
+  an error and made no run, and the person was told `Run failed: exit
+  code 1` with an offer to fix it. It is now `The run in <run> could not
+  be resumed: <line>`, the runtime's last line of its error output made
+  one line and cut as a product's line is, with Show Output alone. A first
+  run that fails before it starts is told as before.
 - **A nested workflow's output edges at a step of the trace.** A runtime
   may give a nested workflow's output port no queue of its own: the firing
   inside that makes a token puts it on the parent's queue.

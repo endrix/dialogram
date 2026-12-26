@@ -20,9 +20,18 @@ export interface ChosenRunHolder {
     forgetRecentRun(sourceUri: string): void;
 }
 
-/** Whether a batch of a run's events has a run's start (`run.started`). */
+/**
+ * The events that start a run: the run's own (`run.started`), and its
+ * driver's word that the process of a run the person started has started
+ * (`run.process.started`), said whether or not the run's own events are
+ * ever read (a run that ends before its stream is found, a resume the
+ * runtime refuses): a run the person starts takes the view.
+ */
+const RUN_STARTS = new Set<unknown>(['run.started', 'run.process.started']);
+
+/** Whether a batch of a run's events has a run's start (`RUN_STARTS`). */
 export function startsARun(events: readonly unknown[]): boolean {
-    return events.some(event => typeof event === 'object' && event !== null && (event as { type?: unknown }).type === 'run.started');
+    return events.some(event => typeof event === 'object' && event !== null && RUN_STARTS.has((event as { type?: unknown }).type));
 }
 
 /**

@@ -117,6 +117,24 @@ describe('the start of a run of a file', () => {
     });
 });
 
+/**
+ * A run the person starts takes the view: its driver says its process
+ * started (`run.process.started`), and the choice is released there, whether
+ * or not the run's own events are ever read (a run that ends before its
+ * stream is found, a resume the runtime refuses).
+ */
+describe('the start of a run\'s process, as its driver says it', () => {
+    it('releases the run an editor of the file chose, and tells the recent memory', () => {
+        const { provider, dispatched } = makeProvider();
+        provider.trackEditor(TOP, 'client-top');
+        provider.setRefreshContextForClient('client-top', { shownSourceUri: TOP.toString(), networkName: 'top', runId: 'r5' });
+        const { host, forgotten } = hostOf(provider);
+        expect(releaseChosenRunAtStart(TOP.toString(), [{ type: 'run.process.started' }], host)).toBe(true);
+        expect(refreshOf(provider, dispatched, 'client-top', TOP)).toEqual({ runId: undefined, networkName: 'top' });
+        expect(forgotten).toEqual([TOP.toString()]);
+    });
+});
+
 describe('a batch of events without a run’s start', () => {
     it('releases nothing: a firing, a run’s end, a stop', () => {
         const { provider, dispatched } = makeProvider();
@@ -127,6 +145,7 @@ describe('a batch of events without a run’s start', () => {
             { type: 'agent.message.start', instance: 'a', fire: 0 },
             { type: 'run.finished', status: 'ok' },
             { type: 'run.stop.requested' },
+            { type: 'run.process.ended', status: 'failed' },
             { kind: 'run.started' },
             'run.started'
         ];
