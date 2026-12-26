@@ -46,10 +46,14 @@ platform API version.
 - **A first run killed before its line of the run log is drawn as its own
   run.** The run driver took the run log's latest run for a first run whose
   runtime was killed before it wrote its line, and the end of the process
-  drew that older run. A first run's run is now the folder it made, as a
-  resume's is, and the driver records it in the run root's
+  drew that older run. A first run's run is now the folder it made, where
+  that folder can be its own and no other run's: the folder of the run id
+  its command line gave, or, with no such id, the one folder that appeared
+  in the run root during the run. The driver records it in the run root's
   `dialogram-run-stops.jsonl` as a run that was not stopped, so that the
-  run history lists it, as failed, and the refresh draws it.
+  run history lists it, as failed, and the refresh draws it. Where another
+  run made a folder in the same root meanwhile and the run gave no id,
+  nothing is taken as its run and nothing is recorded, as before.
 
 - **The step of the trace is kept across a navigation.** Going into a
   nested view, or back out by the breadcrumb, put the stepper on the run's
@@ -182,9 +186,11 @@ platform API version.
   operation, at a free place in sight; the product's create handler writes
   it, asks what it must and offers undo, and takes the instance name it
   would offer without asking. A row that is no definition, no diagram in
-  front, a diagram not drawn yet, a read-only view and the provider's
-  refusal are each said in a notice. See the proposal's "Add to Diagram, as
-  built".
+  front, a diagram not drawn yet, a read-only view, the provider's
+  refusal, an answer of `canPlace` that is not one, a `canPlace` that does
+  not answer within 5 seconds, and a view that changed between the check
+  and the placement are each said in a notice of one line. See the
+  proposal's "Add to Diagram, as built".
 
 - **How a run is resumed, from the product.** The platform decided what
   to say of a resume (the offer on a stopped run's notice, the run's end

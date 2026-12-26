@@ -2,7 +2,7 @@
 // runs: when it is offered and when it is refused, each with its words; the
 // target the provider is asked about; the editor in front of two; and the
 // placement sent as the palette's.
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
     DEFINITION_CATALOG_CONTRACT,
     PlaceDefinitionAction,
@@ -12,8 +12,10 @@ import {
     type DefinitionProject,
     type PlacementTarget
 } from '@dialogram/shared';
-import { NOT_A_DEFINITION, addToDiagram, noDiagram, noPlacement, projectOf, refused, type FrontTab } from '../src/extension/catalog/add-to-diagram';
-import { NO_DIAGRAM_IN_FRONT, editorOf, placeDefinition, type PlacementEditor } from '../src/extension/diagram/place-definition';
+import {
+    CHECK_WAIT_MS, NOT_A_DEFINITION, addToDiagram, noAnswerInTime, noDiagram, noPlacement, noReadableAnswer, projectOf, refused, type FrontTab
+} from '../src/extension/catalog/add-to-diagram';
+import { NO_DIAGRAM_IN_FRONT, editorOf, placeDefinition, viewChanged, type PlacementEditor } from '../src/extension/diagram/place-definition';
 import type { CatalogNode } from '../src/extension/catalog/catalog-model';
 
 const VIEW_TYPE = 'product.diagram';
@@ -182,6 +184,139 @@ describe('Add to Diagram', () => {
                 "'Up' cannot be added to this diagram: the check of it failed (boom)."
             ]);
             expect(told[0]).toBe("'Up' cannot be added to this diagram: it is defined in another project.");
+            expect(dispatched).toEqual([]);
+        });
+    });
+
+    describe('reads only a yes as a yes, and says every refusal in one whole line', () => {
+        afterEach(() => {
+            vi.useRealTimers();
+        });
+
+        it('refuses an answer of the check that is not one: only { ok: true } places', async () => {
+            for (const answer of [false, null, undefined, 'yes', 1, {}, { ok: 'no' }, { ok: 1 }, { ok: 'true' }]) {
+                const { host, told, dispatched } = world([shows()]);
+                const check = provider({ canPlace: () => answer as never });
+                expect(await addToDiagram(row(up), check, placement, host)).toBe('refused');
+                expect(told).toEqual([noReadableAnswer(up)]);
+                expect(dispatched).toEqual([]);
+            }
+            expect(noReadableAnswer(up)).toBe("'Up' was not added: the check of whether it may go on this diagram gave no answer it could read.");
+        });
+
+        it('stops waiting for a check that does not answer, says so, and places nothing when it answers late', async () => {
+            vi.useFakeTimers();
+            let answer: ((value: { ok: true }) => void) | undefined;
+            const { host, told, dispatched } = world([shows()]);
+            const adding = addToDiagram(row(up), provider({
+                canPlace: () => new Promise(resolve => { answer = resolve; })
+            }), placement, host);
+            await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS - 1);
+            expect(told).toEqual([]);
+            await vi.advanceTimersByTimeAsync(1);
+            expect(await adding).toBe('refused');
+            expect(told).toEqual([noAnswerInTime(up)]);
+            answer?.({ ok: true });
+            await vi.advanceTimersByTimeAsync(CHECK_WAIT_MS);
+            expect(dispatched).toEqual([]);
+            expect(told).toHaveLength(1);
+            expect(CHECK_WAIT_MS).toBe(5000);
+            expect(noAnswerInTime(up)).toBe("'Up' was not added: the check of whether it may go on this diagram did not answer within 5 seconds.");
+        });
+
+        it('says a reason of many lines, escapes and any length as one line, cut as a product\'s line', async () => {
+            const reason = `first line\nsecond \u001b[31mred\u001b[0m line\r\nthird ${'x'.repeat(2000)}`;
+            const { host, told } = world([shows()]);
+            await addToDiagram(row(up), provider({ canPlace: () => ({ ok: false, reason }) }), placement, host);
+            expect(told).toHaveLength(1);
+            // eslint-disable-next-line no-control-regex
+            expect(told[0]).not.toMatch(/[\u0000-\u001f\u007f-\u009f]/);
+            expect(told[0].startsWith("'Up' cannot be added to this diagram: first line second red line  third xxx")).toBe(true);
+            expect(told[0].endsWith('…')).toBe(true);
+            expect(Array.from(told[0]).length).toBeLessThanOrEqual("'Up' cannot be added to this diagram: ".length + 501);
+        });
+
+        it('says a check that throws by the first line of its message, never its stack', async () => {
+            const { host, told } = world([shows()]);
+            await addToDiagram(row(up), provider({
+                canPlace: () => { throw new Error('boom\n    at canPlace (file.ts:1:1)\n    at x'); }
+            }), placement, host);
+            expect(told).toEqual(["'Up' cannot be added to this diagram: the check of it failed (boom)."]);
+            const { host: other, told: said } = world([shows()]);
+            await addToDiagram(row(up), provider({ canPlace: () => { throw '\u001b[1m\n'; } }), placement, other);
+            expect(said).toEqual(["'Up' cannot be added to this diagram: the check of it failed."]);
+        });
+
+        it('says the platform\'s own refusals in one line too', async () => {
+            const { host, told } = world([shows()]);
+            host.executeCommand = async () => ({ ok: false, reason: 'The diagram\nin front \u001b[1msaid no.' });
+            await addToDiagram(row(up), provider(), placement, host);
+            expect(told).toEqual(['The diagram in front said no.']);
+            const { host: placing, told: said } = world([shows()]);
+            placing.executeCommand = async (_command, request) => request.step === 'target'
+                ? { ok: true, target: { uri: 'file:///w/p/flow.py', documentUri: 'file:///w/p/flow.py', view: 'main', readOnly: false } }
+                : { ok: false, reason: 'Not\r\nplaced.' };
+            await addToDiagram(row(up), provider(), placement, placing);
+            expect(said).toEqual(['Not  placed.']);
+        });
+
+        it('says a refusal of no reason in a whole sentence', async () => {
+            for (const answer of [{ ok: false }, { ok: false, reason: '' }, { ok: false, reason: ' \n\t ' }, { ok: false, reason: 3 }]) {
+                const { host, told, dispatched } = world([shows()]);
+                await addToDiagram(row(up), provider({ canPlace: () => answer as never }), placement, host);
+                expect(told).toEqual(["'Up' cannot be added to this diagram, and its check gave no reason."]);
+                expect(dispatched).toEqual([]);
+            }
+            expect(refused(up, '')).toBe("'Up' cannot be added to this diagram, and its check gave no reason.");
+        });
+    });
+
+    describe('places on the view the check was asked about, or on none', () => {
+        it('refuses with its words when the diagram shows another view at the placement than at the check', async () => {
+            for (const now of [
+                { sourceUri: 'file:///w/p/flow.py', view: 'other', readOnly: false },
+                { sourceUri: 'file:///w/p/q/inner.py', view: 'main', readOnly: false },
+                { sourceUri: 'file:///w/p/q/inner.py', view: 'inner', readOnly: false }
+            ]) {
+                const editor = shows();
+                const { host, told, dispatched } = world([editor]);
+                const asked = host.executeCommand;
+                host.executeCommand = async (command, request) => {
+                    if (request.step === 'place') {
+                        editor.viewState = now;
+                    }
+                    return asked(command, request);
+                };
+                expect(await addToDiagram(row(up), provider({ canPlace: () => ({ ok: true }) }), placement, host)).toBe('refused');
+                expect(told).toEqual([viewChanged("'Up'")]);
+                expect(dispatched).toEqual([]);
+            }
+            expect(viewChanged("'Up'")).toBe("The diagram in front showed another view once 'Up' was checked: 'Up' is not added. Add it again to check it for the view it shows now.");
+        });
+
+        it('sends the view it was checked for with the placement, and the command refuses a placement that names none', async () => {
+            const { host, requests } = world([shows()]);
+            await addToDiagram(row(up), provider(), placement, host);
+            expect(requests.map(request => request.checked)).toEqual([
+                undefined,
+                { documentUri: 'file:///w/p/flow.py', uri: 'file:///w/p/flow.py', view: 'main' }
+            ]);
+            const bare = { step: 'place', documentUri: 'file:///w/p/flow.py', label: "'Up'", placement: { elementTypeId: 'node:task' } };
+            expect(placeDefinition(bare, { editorsOf: () => [shows()], dispatch: () => undefined })).toEqual({ ok: false, reason: viewChanged("'Up'") });
+        });
+
+        it('takes the view the host keeps as it took it for the check', async () => {
+            const editor = shows({ viewState: { readOnly: false }, shownSourceUri: 'file:///w/p/flow.py', networkName: 'main' });
+            const { host, told, dispatched } = world([editor]);
+            const asked = host.executeCommand;
+            host.executeCommand = async (command, request) => {
+                if (request.step === 'place') {
+                    editor.networkName = 'other';
+                }
+                return asked(command, request);
+            };
+            await addToDiagram(row(up), provider(), placement, host);
+            expect(told).toEqual([viewChanged("'Up'")]);
             expect(dispatched).toEqual([]);
         });
     });

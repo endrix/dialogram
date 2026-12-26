@@ -2483,7 +2483,10 @@ describe('Add to Diagram on the rows', () => {
         await state.commands.get(`${VIEW}.addToDiagram`)!(merge);
         expect(state.told).toEqual([]);
         expect(requests.map(request => request.step)).toEqual(['target', 'place']);
-        expect(requests[1]).toEqual({ step: 'place', documentUri: 'file:///ws/a/flow.py', viewColumn: 1, label: "'merge'", placement: placed });
+        expect(requests[1]).toEqual({ step: 'place', documentUri: 'file:///ws/a/flow.py', viewColumn: 1, label: "'merge'",
+            checked: { documentUri: 'file:///ws/a/flow.py', uri: 'file:///ws/a/flow.py', view: 'main' },
+            placement: placed
+        });
     });
 
     it('takes the selected row when given none (a keybinding), and says so of a row that is no definition', async () => {

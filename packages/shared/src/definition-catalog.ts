@@ -219,6 +219,19 @@ export interface DefinitionPlacementRequest {
     placement?: DefinitionPlacement;
     /** For `place`: the definition, as the person is told of it (`task 'A'`). */
     label?: string;
+    /**
+     * For `place`: the view the provider's `canPlace` was asked about, as the
+     * `target` step gave it. The command places nothing on an editor that
+     * shows another view by then, or for a request that names none.
+     */
+    checked?: PlacementChecked;
+}
+
+/** The view a placement was checked for: the editor's document, the file it draws and its graph. */
+export interface PlacementChecked {
+    documentUri: string;
+    uri: string;
+    view?: string;
 }
 
 /** The place command's answer: the target, or that the placement is sent; or why not, in words for the person. */

@@ -7,7 +7,8 @@
  *   whose graph is drawn, the graph, and whether the view takes a node, as
  *   the diagram last told the host (`VIEW_STATE_MESSAGE`).
  * - `place`: the diagram is asked to create the node (`PlaceDefinitionAction`),
- *   which it sends as its palette's create operation.
+ *   which it sends as its palette's create operation, only where the editor
+ *   still shows the view the `target` step gave (`checked`).
  *
  * The editor is the one of the document in the editor group the catalog
  * names (the group of the tab in front: when the catalog has the focus, the
@@ -20,7 +21,8 @@ import {
     type DefinitionPlacementReply,
     type DefinitionPlacementRequest,
     type DiagramViewState,
-    type PlacementArgument
+    type PlacementArgument,
+    type PlacementChecked
 } from '@dialogram/shared';
 
 /** One diagram editor, as the place command reads it. */
@@ -51,6 +53,17 @@ export const NO_DIAGRAM_IN_FRONT = 'Open a diagram first: Add to Diagram puts a 
 /** What the person is told when the diagram in front has not drawn its graph yet. */
 export function notDrawnYet(label: string): string {
     return `The diagram in front has not drawn its graph yet: add ${label} again once it shows.`;
+}
+
+/** What the person is told when the diagram shows another view than the one the definition was checked for. */
+export function viewChanged(label: string): string {
+    return `The diagram in front showed another view once ${label} was checked: ${label} is not added. Add it again to check it for the view it shows now.`;
+}
+
+/** What the editor shows: the file whose graph is drawn, and the graph. */
+function shownBy(editor: PlacementEditor, state: DiagramViewState): PlacementChecked {
+    const view = state.view ?? editor.networkName;
+    return { documentUri: editor.documentUri, uri: state.sourceUri ?? editor.shownSourceUri ?? editor.documentUri, ...(view ? { view } : {}) };
 }
 
 function isArguments(value: unknown): value is Record<string, PlacementArgument> {
@@ -84,22 +97,20 @@ export function placeDefinition(raw: unknown, host: PlacementHost): DefinitionPl
     if (state.readOnly) {
         return { ok: false, reason: readOnlyViewRefusal(label) };
     }
+    const shown = shownBy(editor, state);
     if (request.step === 'target') {
-        const view = state.view ?? editor.networkName;
-        return {
-            ok: true,
-            target: {
-                uri: state.sourceUri ?? editor.shownSourceUri ?? editor.documentUri,
-                documentUri: editor.documentUri,
-                ...(view ? { view } : {}),
-                readOnly: false
-            }
-        };
+        return { ok: true, target: { ...shown, readOnly: false } };
     }
     const placement = request.placement;
     if (!placement || typeof placement.elementTypeId !== 'string' || placement.elementTypeId === ''
         || (placement.args !== undefined && !isArguments(placement.args))) {
         return { ok: false, reason: `${label} cannot be added to a diagram: its placement names no node.` };
+    }
+    // The view the provider said yes to, or none: a navigation between the check and now is no yes.
+    const checked = request.checked;
+    if (!checked || typeof checked !== 'object' || checked.documentUri !== shown.documentUri
+        || checked.uri !== shown.uri || checked.view !== shown.view) {
+        return { ok: false, reason: viewChanged(label) };
     }
     host.dispatch(PlaceDefinitionAction.create(placement.elementTypeId, { ...(placement.args ?? {}) }, label), editor.clientId);
     return { ok: true };

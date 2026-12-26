@@ -2,12 +2,12 @@
 // node goes (a free place in sight, never on a node, never at the origin),
 // the create operation sent (the palette's, with the catalog's mark), the
 // refusal of a read-only view, and what the host is told of the view.
-import { describe, expect, it } from 'vitest';
-import { CreateNodeOperation } from '@eclipse-glsp/protocol';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { CreateNodeOperation, SetViewportAction } from '@eclipse-glsp/protocol';
 import { PLACED_FROM_CATALOG_ARG, PlaceDefinitionAction, WorkflowDiagramMetadata } from '@dialogram/shared';
-import { GAP, NODE_SIZE, freePlace, nodeSizeOf } from '../src/free-place';
+import { GAP, NODE_SIZE, freePlace, nodeSizeOf, revealing } from '../src/free-place';
 import { overlaps, type Rect } from '../src/fit-geometry';
-import { PlaceDefinitionActionHandler, placeOn, takenBoxes, viewStateOf, visibleArea } from '../src/place-definition-handler';
+import { PLACE_KEPT_MS, PlaceDefinitionActionHandler, nodeBoxes, placeOn, takenBoxes, viewStateOf, visibleArea } from '../src/place-definition-handler';
 
 const node = (x: number, y: number, width = 150, height = 60) => ({ x, y, width, height });
 /** The room a node placed at `at` takes, its gap around it. */
@@ -43,7 +43,9 @@ describe('the free place a definition is put at', () => {
 
     it('is a margin in, never the origin, with nothing drawn and no canvas measured', () => {
         expect(freePlace(undefined, [], NODE_SIZE)).toEqual({ x: GAP, y: GAP });
-        expect(freePlace({ x: -500, y: -500, width: 10, height: 10 }, [], NODE_SIZE)).toEqual({ x: -470, y: -470 });
+        // What is in sight smaller than a node (zoomed far in): the node over its middle.
+        const at = freePlace({ x: -500, y: -500, width: 10, height: 10 }, [], NODE_SIZE);
+        expect(inside({ x: -496, y: -496, width: 2, height: 2 }, { ...at, ...NODE_SIZE })).toBe(true);
     });
 
     it('is on the grid in sight, wherever the view is scrolled', () => {
@@ -107,7 +109,90 @@ describe('the diagram\'s part of it', () => {
     });
 });
 
+describe('the size a new node is taken to have', () => {
+    it('is a node\'s, never a frame\'s, a container\'s or a boundary port\'s, read inside the frames too', () => {
+        const root = rootOf([
+            { type: 'node:structure:if', bounds: node(0, 0, 3000, 3000), children: [
+                { type: 'node:structure:then', bounds: node(10, 10, 1400, 2900), children: [
+                    { type: 'node:actor', bounds: node(20, 20, 160, 70) },
+                    { type: 'port:input', bounds: node(0, 0, 10, 10) }
+                ] }
+            ] },
+            { type: 'node:group', bounds: node(0, 3100, 900, 900), children: [{ type: 'node:actor', bounds: node(5, 5, 140, 50) }] },
+            { type: 'node:boundary:input', bounds: node(-100, 0, 20, 20) },
+            { type: 'node:network', bounds: node(4000, 0, 1000, 800), children: [{ type: 'node:actor', bounds: node(0, 0, 150, 60) }] },
+            { type: 'node:actor', bounds: node(4000, 900, 150, 60), children: [{ type: 'port:output', bounds: node(0, 0, 10, 10) }] }
+        ] as never);
+        expect(nodeBoxes(root)).toEqual([node(20, 20, 160, 70), node(5, 5, 140, 50), node(0, 0, 150, 60), node(4000, 900, 150, 60)]);
+        expect(nodeSizeOf(nodeBoxes(root))).toEqual({ width: 150, height: 60 });
+    });
+
+    it('is a task node\'s on a view of one container with nothing inside it, and the place is in sight', () => {
+        const root = rootOf([{ type: 'node:structure:foreach', bounds: node(-1000, -1000, 3000, 3000) }], { zoom: 1 });
+        expect(nodeBoxes(root)).toEqual([]);
+        const at = placeOn(root, () => []);
+        expect(at.x).toBeLessThan(2100);
+    });
+
+    it('is a node\'s beside two frames: the place is chosen for a node, not a frame', () => {
+        const root = rootOf([
+            { type: 'frame:if', bounds: node(0, 0, 400, 300) },
+            { type: 'frame:loop', bounds: node(450, 0, 400, 300) },
+            { type: 'node:actor', bounds: node(0, 350, 150, 60) }
+        ], { scroll: { x: -50, y: -50 }, zoom: 1, canvasBounds: { x: 0, y: 0, width: 1400, height: 800 } });
+        const at = placeOn(root, () => []);
+        expect(inside({ ...at, ...NODE_SIZE }, { x: -50, y: -50, width: 1400, height: 800 })).toBe(true);
+        // The place a 150 x 60 node takes nearest the middle; a frame's 400 x 300 would be put elsewhere.
+        expect(at).toEqual({ x: 580, y: 340 });
+    });
+});
+
+describe('the view, when the place is out of sight', () => {
+    it('is left as it is for a place in sight', () => {
+        expect(revealing(node(100, 100), { scroll: { x: 0, y: 0 }, zoom: 1, free: node(0, 0, 800, 600) })).toBeUndefined();
+    });
+
+    it('is scrolled to put the place in the middle of the free part, at the zoom it has, where the node fits', () => {
+        const shown = revealing(node(2000, 100), { scroll: { x: 0, y: 0 }, zoom: 1, free: node(0, 0, 800, 600) })!;
+        expect(shown).toEqual({ scroll: { x: 2075 - 400, y: 130 - 300 }, zoom: 1 });
+    });
+
+    it('is zoomed out only as far as the node and its gap need, when zoomed far in', () => {
+        const shown = revealing(node(0, 0, 150, 60), { scroll: { x: 20, y: 10 }, zoom: 8, free: node(0, 0, 960, 320) })!;
+        expect(shown.zoom).toBeCloseTo(Math.min(960 / 210, 320 / 120));
+        const inSight = { x: shown.scroll.x, y: shown.scroll.y, width: 960 / shown.zoom, height: 320 / shown.zoom };
+        expect(inside(node(0, 0, 150, 60), inSight)).toBe(true);
+    });
+
+    it('when zoomed far in, places the node near what is in sight and moves the view to it', () => {
+        // In sight: 120 x 40 model units around one node's corner.
+        const root = rootOf([{ type: 'node:actor', bounds: node(0, 0) }, { type: 'node:actor', bounds: node(300, 0) }],
+            { scroll: { x: 20, y: 10 }, zoom: 8, canvasBounds: { x: 0, y: 0, width: 960, height: 320 }, id: 'graph' });
+        const sent: unknown[] = [];
+        const handler = new PlaceDefinitionActionHandler();
+        (handler as any).editorContext = { modelRoot: root };
+        (handler as any).actionDispatcher = { dispatch: async (action: unknown) => void sent.push(action) };
+        (handler as any).covered = () => [];
+        handler.handle(PlaceDefinitionAction.create('node:actor', { type: 'Up' }, "'Up'"));
+        const viewport = sent.find(action => (action as { kind?: string }).kind === SetViewportAction.KIND) as SetViewportAction;
+        const created = sent.find(action => (action as { kind?: string }).kind === CreateNodeOperation.KIND) as CreateNodeOperation;
+        expect(viewport).toBeDefined();
+        expect(viewport.elementId).toBe('graph');
+        const box = { ...created.location!, ...NODE_SIZE };
+        const inSight = { x: viewport.newViewport.scroll.x, y: viewport.newViewport.scroll.y,
+            width: 960 / viewport.newViewport.zoom, height: 320 / viewport.newViewport.zoom };
+        expect(inside(box, inSight)).toBe(true);
+        // Near where the person looked: within three rooms of a node, not to the right of the whole drawing.
+        expect(Math.hypot(box.x - 80, box.y - 30)).toBeLessThan(3 * (150 + 2 * GAP));
+        expect([node(0, 0), node(300, 0)].some(other => overlaps(room(created.location!, NODE_SIZE), other))).toBe(false);
+    });
+});
+
 describe('the place action', () => {
+    afterEach(() => {
+        vi.useRealTimers();
+    });
+
     function handlerOn(root: unknown) {
         const sent: unknown[] = [];
         const handler = new PlaceDefinitionActionHandler();
@@ -129,6 +214,45 @@ describe('the place action', () => {
         expect(operation.args).toEqual({ type: 'Up', [PLACED_FROM_CATALOG_ARG]: true });
         expect(operation.location).toEqual(placeOn(root));
         expect(operation.location).not.toEqual({ x: 0, y: 0 });
+    });
+
+    it('gives two presses before the first node is drawn a place each, clear of each other', () => {
+        const root = rootOf([{ type: 'node:actor', bounds: node(250, 150) }]);
+        const { handler, sent } = handlerOn(root);
+        handler.handle(PlaceDefinitionAction.create('node:actor', { type: 'Up' }, "'Up'"));
+        handler.handle(PlaceDefinitionAction.create('node:actor', { type: 'Down' }, "'Down'"));
+        const [first, second] = (sent as CreateNodeOperation[]).filter(action => action.kind === CreateNodeOperation.KIND).map(action => action.location!);
+        expect(first).not.toEqual(second);
+        expect(overlaps(room(first, NODE_SIZE), { ...second, ...NODE_SIZE })).toBe(false);
+    });
+
+    it('forgets a place given once a model draws a box over it', () => {
+        const empty = rootOf([]);
+        const { handler, sent } = handlerOn(empty);
+        handler.handle(PlaceDefinitionAction.create('node:actor', { type: 'Up' }, "'Up'"));
+        const first = (sent[0] as CreateNodeOperation).location!;
+        // The model now draws the node at that place; a press then; then the node is undone: its place is free again.
+        (handler as any).editorContext = { modelRoot: rootOf([{ type: 'node:actor', bounds: { ...first, ...NODE_SIZE } }]) };
+        handler.handle(PlaceDefinitionAction.create('node:actor', { type: 'Down' }, "'Down'"));
+        const second = (sent[1] as CreateNodeOperation).location!;
+        expect(second).not.toEqual(first);
+        (handler as any).editorContext = { modelRoot: empty };
+        handler.handle(PlaceDefinitionAction.create('node:actor', { type: 'Up' }, "'Up'"));
+        expect((sent[2] as CreateNodeOperation).location).toEqual(first);
+    });
+
+    it('forgets a place given after a while, drawn or not', () => {
+        vi.useFakeTimers();
+        const empty = rootOf([]);
+        const { handler, sent } = handlerOn(empty);
+        handler.handle(PlaceDefinitionAction.create('node:actor', { type: 'Up' }, "'Up'"));
+        const first = (sent[0] as CreateNodeOperation).location!;
+        vi.advanceTimersByTime(PLACE_KEPT_MS - 1);
+        handler.handle(PlaceDefinitionAction.create('node:actor', { type: 'Up' }, "'Up'"));
+        expect((sent[1] as CreateNodeOperation).location).not.toEqual(first);
+        vi.advanceTimersByTime(PLACE_KEPT_MS + 1);
+        handler.handle(PlaceDefinitionAction.create('node:actor', { type: 'Up' }, "'Up'"));
+        expect((sent[2] as CreateNodeOperation).location).toEqual(first);
     });
 
     it('sends nothing on a read-only view', () => {

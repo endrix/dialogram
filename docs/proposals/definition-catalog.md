@@ -447,7 +447,12 @@ on Diagram, the panel in the diagram and its drop are not, by the decision of
   included, its graph, whether the view takes a node, as the diagram last
   told the host at its last model), adds the project of that file from the
   catalog's projects, asks `canPlace`, and has the platform send the
-  placement (`step: 'place'`) with the provider's `args` merged in. The
+  placement (`step: 'place'`) with the provider's `args` merged in and the
+  view it was checked for (`checked`: the editor's document, the file drawn
+  and the graph). The platform places nothing on an editor that shows
+  another view by then. Only `{ ok: true }` is a yes; `canPlace` is waited
+  for 5 seconds at most (`CHECK_WAIT_MS`), and an answer after that places
+  nothing. The
   diagram sends its palette's `CreateNodeOperation` with the placement's
   arguments and `placedFromCatalog: true`; the product's create handler does
   the write, its questions, undo and the outcome. The toolkit's create
@@ -458,9 +463,18 @@ on Diagram, the panel in the diagram and its drop are not, by the decision of
   has no rule of its own, so: the free place nearest the middle of the part
   of the canvas in sight that the floating panels leave free, on a grid,
   with 30 units clear of every node, frame and container of the graph's top
-  level; where nothing in sight is free, to the right of everything, level
-  with the topmost box; with nothing drawn and no canvas measured, 30 units
-  in from the corner of what is in sight. A view with a saved layout keeps
+  level and of the places given to earlier presses whose node the diagram
+  does not show yet (kept until a model draws a box there, or 30 seconds),
+  so that two quick presses get two places. The node is taken to be the
+  size of the drawing's nodes (the median, at any depth; never a frame, a
+  container or a boundary port's node), or a task node's with none. Where
+  what is in sight cannot hold the node (a view zoomed far in), the places
+  looked over are those around its middle, as far out as three of the
+  node's rooms; where nothing looked over is free, to the right of
+  everything, level with the topmost box; with nothing drawn and no canvas
+  measured, 30 units in from the corner of what is in sight. A place not
+  wholly in sight is shown: the view is scrolled to it, and zoomed out only
+  as far as the node needs. A view with a saved layout keeps
   that position, as the palette's create does; a view with none is laid out
   again, and the node goes where the layout puts it.
 - **Refused, with its words** (each a notice):
@@ -477,8 +491,21 @@ on Diagram, the panel in the diagram and its drop are not, by the decision of
     "The diagram in front shows a view that takes no new node: 'A' is not
     added.";
   - the provider's refusal: "'A' cannot be added to this diagram: <its
-    reason>", and a `canPlace` that throws is said as "the check of it
-    failed (<message>).".
+    reason>", the reason made one line and cut at 500 characters as a
+    product's line is (`oneLine`); a refusal with no reason: "'A' cannot be
+    added to this diagram, and its check gave no reason."; a `canPlace`
+    that throws is said as "the check of it failed (<the first line of its
+    message>).";
+  - an answer of `canPlace` that is neither `{ ok: true }` nor
+    `{ ok: false }`: "'A' was not added: the check of whether it may go on
+    this diagram gave no answer it could read.";
+  - a `canPlace` that does not answer within 5 seconds: "'A' was not added:
+    the check of whether it may go on this diagram did not answer within 5
+    seconds.";
+  - a view that changed between the check and the placement (a navigation
+    into a nested view, or to another graph): "The diagram in front showed
+    another view once 'A' was checked: 'A' is not added. Add it again to
+    check it for the view it shows now.".
 - **A run shown at a step.** The placement is an edit as the palette's is;
   what an edit does to the stepper is the same for both.
 

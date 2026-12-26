@@ -1791,7 +1791,6 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
         return this.currentEditorOf(this.canonicalizeUriString(uri))?.clientId;
     }
 
-    /** Every diagram of a file, for what each of them must hear (a reload, a run's overlay). */
     /** The editors of a document, as a catalog's "Add to Diagram" reads them (`place-definition.ts`). */
     placementEditors(documentUri: string): PlacementEditor[] {
         return this.editorsOfDocument(this.canonicalizeUriString(documentUri)).map(editor => ({
@@ -1805,6 +1804,7 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
         }));
     }
 
+    /** Every diagram of a file, for what each of them must hear (a reload, a run's overlay). */
     getClientIdsForDocumentUri(uri: vscode.Uri | string): string[] {
         return this.editorsOfDocument(this.canonicalizeUriString(uri)).map(editor => editor.clientId);
     }
