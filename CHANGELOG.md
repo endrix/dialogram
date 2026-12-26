@@ -1070,6 +1070,16 @@ platform API version.
   to 9.9 MB, and the VSIX from 7.58 MB to 3.00 MB (39.7 MB to 15.5 MB
   unpacked, 18 files to 16).
 
+### Removed
+
+- **`agentsBarPlacement`** (`@dialogram/diagram-client/running-agents-bar`,
+  published from 0.11.0 to 0.14.1), which placed the floating Running agents
+  bar beside the outlines. The bar no longer floats, so there is nothing to
+  place. A product that imports it fails to build where its bundler checks
+  the export (TypeScript and esbuild say the module has no such export), and
+  where nothing checks it the import is `undefined` and its first call throws
+  a `TypeError`; the call has no replacement and is removed with the import.
+
 ### Fixed
 
 - **A run stopped at a person's request is a stopped run in the run
@@ -1621,6 +1631,53 @@ platform API version.
   `openColumnFor` says "here" for a group that holds the file.
   `besideColumnFor` takes another group that shows the text, then the active
   group only when the text is its active tab, and else the group beside.
+
+- **The Running agents bar takes its room from the canvas.** It floated over
+  the drawing, bottom right, and covered the nodes there during a run and
+  after it; an outline that opened pushed it over more of them. It is now a
+  strip docked under the canvas while a run has agents: the canvas is shorter
+  by its height (a fit lays the drawing in the room left), and what stands at
+  the bottom of the canvas (the button stack, the outlines, the tables, the
+  crumbs, the status line, the chat) stands on it. It stands on a pane a
+  page has docked at the bottom itself (`--workflow-wf-nav-height`), and the
+  canvas loses both heights. It takes three tenths of the webview at most,
+  and 260 pixels at most; under 400 pixels of webview it is a single line,
+  the header and each agent's name, which opens the agent in the chat. Each
+  card is a column whose text takes the room left and, while it streams,
+  shows its end: the text had a cap of 160 pixels of its own, and in a
+  webview under about 800 pixels its newest lines were below the card's
+  fold. It goes, and gives the room back, when the run ends (the agents are
+  in the chat), while the chat shows the run, and when it is hidden, and is
+  not shown for a run with no agent yet. Hide hides it until the next run
+  and changes nothing else: it cleared the run the chat reads (its agents,
+  their questions, and whether the run runs, which then stayed off for the
+  rest of the run). The strip is a region named "Running agents" with a live
+  summary for a screen reader; each agent's name is a button that opens it
+  in the chat, and the arrow keys move between the agents, scrolling the row.
+  Its agents keep the order they started in, which no token changes, so a
+  name never moves under the pointer, and the live summary changes when an
+  agent starts, asks a question, is done or failed, never for a token. An
+  agent whose turn ended in an error (its end event's `stopReason` is
+  `error`, or `cancelled`, a turn the agent gave up) is said failed, in the
+  strip, its live summary and the chat's run view, in the red of a failed
+  node, and stays failed when the run ends. Where the
+  one-line strip holds more names than it shows, the edge that holds more
+  fades and a vertical wheel scrolls the row; the strip's title keeps its
+  one line in a narrow editor, where it wrapped in two.
+- **The floating button stack never leaves the view.** In a canvas shorter
+  than its buttons (a webview under about 230 pixels, or less with the agents
+  strip or a page's own docked pane) its top went above the view, and its top
+  button over the palette's. It is now as high as the room between its bottom
+  and the palette's button, one button at the least, and scrolls inside, as
+  an outline does in a short view; its lowest buttons show first. It is
+  clear of the palette's button in a canvas of 116 pixels and more, the
+  least where one button and the palette's button both fit. It shows no
+  scrollbar, which would move its buttons; while it scrolls, the edge that
+  holds more fades and a wheel over its column scrolls it.
+- **A diagram opened after a long run is not told the run still runs.** The
+  replay window a webview is given when it opens keeps a run's oldest events,
+  and a run that streamed more than it holds (256 events) lost its end: the
+  diagram showed its agents as running. The end is now kept past the cap.
 
 - **The diagram reads runs by the product's own setting key.** The server
   read the run-output folder from the setting `runOutputDir` whatever key

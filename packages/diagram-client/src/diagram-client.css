@@ -155,7 +155,7 @@
 .workflow-breadcrumb-overlay {
     position: fixed;
     /* Above the tables' panel while it is open (tables-panel.ts). */
-    bottom: calc(var(--workflow-wf-nav-height, 28px) + 16px + var(--workflow-tables-room, 0px));
+    bottom: calc(var(--workflow-wf-nav-height, 28px) + var(--workflow-agents-room, 0px) + 16px + var(--workflow-tables-room, 0px));
     left: 12px;
     z-index: 1001;
     max-width: min(50vw, 640px);
@@ -3378,39 +3378,97 @@ details[open] > summary .agent-chat-expand-arrow {
     }
 }
 
-/* ── Read-only live "Running agents" bar (streamed from the run) ────────── */
+/* ── Read-only live "Running agents" bar (streamed from the run) ──────────
+   A strip docked under the canvas while a run has agents (running-agents-bar.ts
+   sets the body class and the room, at most three tenths of the webview, a
+   single line under 400 pixels). It stands on what the page has already
+   docked at the bottom (`--workflow-wf-nav-height`, a product's own pane), and
+   the canvas loses both heights: a bound on its height (`max-height`), which
+   leaves whatever height the page gave the canvas when that is lower. What
+   stands at the bottom of the canvas (the button stack, the outlines, the
+   tables, the crumbs, the status line, the chat) stands on both. With the
+   property panel open it starts at the panel's edge, as the canvas does. */
+body.workflow-agents-docked .sprotty-container {
+    max-height: calc(100% - var(--workflow-wf-nav-height, 0px) - var(--workflow-agents-room, 0px));
+}
 .wf-running-agents-bar {
     position: fixed;
-    /* Bottom-right, but BESIDE the floating-button lane, not under it:
-       the chat toggle and the fab stack occupy a 32px-wide column at
-       right: 14px that grows UPWARD, so any fixed vertical offset would
-       still collide. Sit left of that lane (14px lane offset + 32px lane
-       + 12px gap) on the same nav-aware baseline. Bottom-left is taken
-       by the breadcrumb overlay. */
-    right: calc(14px + 32px + 12px);
-    bottom: calc(var(--workflow-wf-nav-height, 28px) + 16px);
-    width: 340px;
-    max-height: 50vh;
+    left: 0;
+    right: 0;
+    bottom: var(--workflow-wf-nav-height, 0px);
+    height: var(--workflow-agents-room, 0px);
+    box-sizing: border-box;
     display: flex;
     flex-direction: column;
     background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
-    border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
-    border-radius: 8px;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+    border-top: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
     font-size: 12px;
     z-index: 40;
     overflow: hidden;
 }
+body.workflow-properties-visible .wf-running-agents-bar {
+    left: var(--workflow-property-panel-width);
+}
 .wf-running-agents-bar.hidden {
     display: none;
 }
+/* One line high, the strip's whole height when it is a single line. */
 .wf-rab-head {
+    flex: none;
+    box-sizing: border-box;
+    height: 29px;
     display: flex;
     align-items: center;
     gap: 6px;
-    padding: 6px 8px;
+    padding: 0 8px;
     border-bottom: 1px solid var(--vscode-panel-border);
 }
+.wf-running-agents-bar.line .wf-rab-head { border-bottom: none; }
+/* The single line's agents, each a button that opens it in the chat. */
+.wf-rab-names {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    gap: 4px;
+    overflow-x: auto;
+    /* No bar in a line 30 pixels high: the edge that holds more names fades,
+       and a vertical wheel scrolls them (overflow-cues.ts). */
+    scrollbar-width: none;
+}
+.wf-rab-names.wf-more-far { mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent); }
+.wf-rab-names.wf-more-near { mask-image: linear-gradient(to left, #000 calc(100% - 24px), transparent); }
+.wf-rab-names.wf-more-far.wf-more-near { mask-image: linear-gradient(to right, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+.wf-rab-name-btn {
+    flex: none;
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 10px;
+    padding: 0 8px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+.wf-rab-name-btn.running { border-color: color-mix(in srgb, var(--vscode-charts-green, #3fb950) 60%, var(--vscode-panel-border)); }
+/* Failed: the red a failed node's stroke has in the diagram. */
+.wf-rab-name-btn.failed { border-color: var(--workflow-node-error-stroke); color: var(--vscode-errorForeground, #f14c4c); }
+/* Said to a screen reader, not shown (as the loading announcer). */
+.wf-rab-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+}
+.wf-rab-open:focus-visible {
+    outline: 1px solid var(--vscode-focusBorder);
+    outline-offset: 1px;
+}
+/* The header's words keep their line: the names' row gives up the room, not them. */
+.wf-rab-title, .wf-rab-count, .wf-rab-live { flex: none; white-space: nowrap; }
 .wf-rab-title { font-weight: 600; }
 .wf-rab-count { opacity: 0.7; }
 .wf-rab-live {
@@ -3429,16 +3487,28 @@ details[open] > summary .agent-chat-expand-arrow {
     padding: 2px;
 }
 .wf-rab-close:hover { opacity: 1; }
+/* The agents side by side along the strip, each scrolling its own text. */
 .wf-rab-body {
-    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-x: auto;
+    overflow-y: hidden;
     padding: 6px;
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
+    align-items: stretch;
     gap: 6px;
 }
-.wf-rab-empty { opacity: 0.6; padding: 8px; }
-.wf-rab-card { cursor: pointer; }
+/* A column: its head, its reasoning (a part at most), and its text in the
+   room left, which shows the text's end while it streams. */
 .wf-rab-card {
+    flex: 0 0 320px;
+    min-height: 0;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    box-sizing: border-box;
     border: 1px solid var(--vscode-panel-border);
     border-radius: 6px;
     padding: 6px 8px;
@@ -3447,25 +3517,41 @@ details[open] > summary .agent-chat-expand-arrow {
 .wf-rab-card.running {
     border-color: color-mix(in srgb, var(--vscode-charts-green, #3fb950) 50%, var(--vscode-panel-border));
 }
-.wf-rab-card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+.wf-rab-card-head { flex: none; display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
 .wf-rab-dot {
     width: 8px; height: 8px; border-radius: 50%; flex: none;
     background: var(--vscode-descriptionForeground);
 }
+.wf-rab-card.failed { border-color: var(--workflow-node-error-stroke); }
+.wf-rab-card.failed .wf-rab-status { color: var(--vscode-errorForeground, #f14c4c); opacity: 1; }
+.wf-rab-dot.failed { background: var(--workflow-node-error-stroke); }
 .wf-rab-dot.running {
     background: var(--vscode-charts-green, #3fb950);
     animation: wf-rab-pulse 1.2s ease-in-out infinite;
 }
-.wf-rab-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wf-rab-name {
+    min-width: 0;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 .wf-rab-tools { display: inline-flex; align-items: center; gap: 2px; opacity: 0.75; font-size: 11px; }
 .wf-rab-status { margin-left: auto; font-size: 10px; opacity: 0.7; }
-.wf-rab-reasoning { margin-bottom: 4px; opacity: 0.85; }
+.wf-rab-reasoning { flex: 0 1 auto; min-height: 0; max-height: 40%; overflow-y: auto; margin-bottom: 4px; opacity: 0.85; }
 .wf-rab-reasoning > summary { cursor: pointer; font-size: 11px; opacity: 0.8; }
 .wf-rab-text { white-space: pre-wrap; word-break: break-word; font-size: 11.5px; line-height: 1.4; }
-.wf-rab-text.stream { max-height: 160px; overflow-y: auto; }
+.wf-rab-card > .wf-rab-text { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 /* An agent's outputs as Markdown (the chat's .chat-run-outputs rules): the
    markup's own line breaks are not text. */
-.wf-rab-text.wf-rab-outputs { white-space: normal; max-height: 160px; overflow-y: auto; }
+.wf-rab-text.wf-rab-outputs { white-space: normal; }
 .wf-rab-text.wf-rab-outputs > :first-child { margin-top: 0; }
 @keyframes wf-rab-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 

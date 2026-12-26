@@ -38,9 +38,9 @@ describe('status-line.css', () => {
         // The crumbs are at the bottom left too: the line has their left edge, a row higher.
         const crumbs = /\.workflow-breadcrumb-overlay\s*\{([^}]*)\}/.exec(read('diagram-client.css'))?.[1] ?? '';
         expect(crumbs).toMatch(/left:\s*12px/);
-        expect(crumbs).toMatch(/bottom:\s*calc\(var\(--workflow-wf-nav-height, 28px\) \+ 16px \+ var\(--workflow-tables-room, 0px\)\)/);
+        expect(crumbs).toMatch(/bottom:\s*calc\(var\(--workflow-wf-nav-height, 28px\) \+ var\(--workflow-agents-room, 0px\) \+ 16px \+ var\(--workflow-tables-room, 0px\)\)/);
         expect(line).toMatch(/left:\s*12px/);
-        expect(line).toMatch(/bottom:\s*calc\(var\(--workflow-wf-nav-height, 0px\) \+ 44px \+ var\(--workflow-tables-room, 0px\)\)/);
+        expect(line).toMatch(/bottom:\s*calc\(var\(--workflow-wf-nav-height, 0px\) \+ var\(--workflow-agents-room, 0px\) \+ 44px \+ var\(--workflow-tables-room, 0px\)\)/);
     });
 
     it('moves clear of the property panel as the crumbs do', () => {

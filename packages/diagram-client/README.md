@@ -78,6 +78,29 @@ which GLSP's webview widget makes it. Without it nothing is drawn. The offscreen
 measuring layer (`${clientId}_hidden`) and the hover layer (`sprotty-popup`) are
 made when the page has none.
 
+**The bottom of the canvas.** A strip docked under the canvas takes its room
+from it, never from the drawing. A page that docks a pane of its own sets
+`--workflow-wf-nav-height` to the pane's height and makes the canvas element
+(`.sprotty-container`) shorter by it, then dispatches a `resize` so that the
+canvas is measured again. The Running agents strip, while a run has agents,
+stands on that pane (`bottom: var(--workflow-wf-nav-height)`), sets its own
+height in `--workflow-agents-room` with the body class
+`workflow-agents-docked`, and bounds the canvas by both heights
+(`max-height`), so the page's own height for the canvas stays. Every panel at
+the bottom of the canvas (the button stack, the outlines, the tables, the
+crumbs, the status line, the chat) stands on the sum of the two. The strip
+takes three tenths of the webview at most, and 260 pixels at most; under 400
+pixels of webview it is a single line, the agents' names. It gives the room
+back when the run ends, while the chat shows the run, and when Hide hides it
+until the next run. A page never sets `--workflow-agents-room` itself. The
+button stack, in a canvas shorter than its buttons, is as high as the room
+between its bottom and the palette's button (one button at the least) and
+scrolls inside, clear of the palette's button in a canvas of 116 pixels and
+more. Neither it nor the one-line strip's row of names shows a scrollbar:
+while either holds more than it shows, the edge that holds more fades
+(`wf-more-far`, `wf-more-near`) and a wheel over it scrolls it
+(`overflow-cues.ts`).
+
 **Parser-blocking script timing.** Load the client bundle with a **classic**
 `<script nonce="…" src="…">` tag — parser-blocking on purpose. It runs (and
 installs the messenger via the starter ctor) synchronously, in document order,

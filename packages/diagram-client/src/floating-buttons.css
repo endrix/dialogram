@@ -7,7 +7,7 @@
 
 .workflow-fab-stack {
   position: fixed;
-  bottom: calc(var(--workflow-wf-nav-height, 0px) + 16px);
+  bottom: calc(var(--workflow-wf-nav-height, 0px) + var(--workflow-agents-room, 0px) + 16px);
   right: 14px;
   z-index: 1002;
   display: flex;
@@ -15,9 +15,40 @@
   align-items: flex-end;
   gap: 8px;
   pointer-events: none; /* let children own pointer events; gaps stay click-through */
+  /* Never out of the view: in a canvas shorter than its buttons its box is
+     as high as the room from its bottom up to 66px, the palette's button
+     (top 35px, 23px high) and the stack's own 8px gap, one button at the
+     least (32px and its padding), and it scrolls inside, as an outline does
+     in a short view. The box reaches 2px under its buttons (its margin),
+     hence 14px from the bottom, not 16. So it is clear of the palette's
+     button in a canvas of 116px and more; under that the one button left
+     comes over the gap, and over the palette's button under 108px. The
+     lowest buttons show first (a reversed column scrolls from its start). */
+  box-sizing: border-box;
+  max-height: max(36px, calc(100vh - var(--workflow-wf-nav-height, 0px) - var(--workflow-agents-room, 0px) - 14px - 66px));
+  overflow-y: auto;
+  /* No bar: it would take room from the buttons and move them. The edge
+     that holds more fades (overflow-cues.ts), and the column takes the wheel. */
+  scrollbar-width: none;
+  /* Room for a focused button's outline, which the scroller would cut. */
+  padding: 2px;
+  margin: 0 -2px -2px 0;
+}
+.workflow-fab-stack.wf-scrolls {
+  pointer-events: auto; /* a wheel over a gap scrolls the stack, not the canvas */
+}
+.workflow-fab-stack.wf-more-far {
+  mask-image: linear-gradient(to bottom, transparent, #000 14px);
+}
+.workflow-fab-stack.wf-more-near {
+  mask-image: linear-gradient(to top, transparent, #000 14px);
+}
+.workflow-fab-stack.wf-more-far.wf-more-near {
+  mask-image: linear-gradient(to bottom, transparent, #000 14px, #000 calc(100% - 14px), transparent);
 }
 .workflow-fab-stack > * {
   pointer-events: auto;
+  flex: none;
 }
 /* The chat button is reparented into the stack; drop its own fixed anchoring so
    it flows as the top item of the flex column. */

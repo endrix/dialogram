@@ -5,6 +5,8 @@
  * button sat low in the stack. The panel in use is on top: the one last opened,
  * clicked or typed in.
  */
+import { watchOverflow } from './overflow-cues';
+
 const RAISED_Z = '1002';
 const LOWERED_Z = '1001';
 
@@ -52,6 +54,8 @@ export function ensureFloatingButtonStack(doc: Document = document): HTMLDivElem
     const stack = doc.createElement('div');
     stack.className = 'workflow-fab-stack';
     stack.id = FLOATING_BUTTON_STACK_ID;
+    // In a canvas shorter than its buttons it scrolls, fades the edge that holds more, and takes the wheel.
+    watchOverflow(stack, 'y');
     if (doc.body) {
         doc.body.appendChild(stack);
         return stack;

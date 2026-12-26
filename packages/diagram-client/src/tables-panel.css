@@ -10,7 +10,7 @@
     /* Set from the canvas and the button stack (tables-panel.ts, tablesPlacement). */
     left: 12px;
     right: 60px;
-    bottom: calc(var(--workflow-wf-nav-height, 0px) + 16px);
+    bottom: calc(var(--workflow-wf-nav-height, 0px) + var(--workflow-agents-room, 0px) + 16px);
     height: 292px;
     z-index: 1001;
     box-sizing: border-box;

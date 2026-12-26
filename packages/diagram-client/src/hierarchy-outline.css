@@ -9,7 +9,7 @@
    the stack exists it floats on its own, where the stack will be. */
 .workflow-hierarchy-outline-toggle.floating {
     position: fixed;
-    bottom: calc(var(--workflow-wf-nav-height, 0px) + 16px);
+    bottom: calc(var(--workflow-wf-nav-height, 0px) + var(--workflow-agents-room, 0px) + 16px);
     right: 14px;
     z-index: 1002;
 }
@@ -20,7 +20,7 @@
 .workflow-hierarchy-outline {
     position: fixed;
     right: 60px;
-    bottom: calc(var(--workflow-wf-nav-height, 0px) + 16px);
+    bottom: calc(var(--workflow-wf-nav-height, 0px) + var(--workflow-agents-room, 0px) + 16px);
     max-height: 70vh;
     z-index: 1002;
     /* Room for a row's label and detail; never wider than half the editor. */

@@ -2109,7 +2109,7 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
   private agentSelectTemplate(instance: string): TemplateResult {
     const agents = RunAgentStreamActionHandler.getAgents();
     const label = (a: LiveAgentState): string =>
-      `${a.instance}${a.pendingQuestions > 0 ? ' (asking…)' : a.status === 'running' ? ' (streaming…)' : ' (done)'}`;
+      `${a.instance}${a.pendingQuestions > 0 ? ' (asking…)' : a.status === 'running' ? ' (streaming…)' : ` (${a.status})`}`;
     return html`
       <vscode-single-select
         class="chat-agent-select"
@@ -2136,10 +2136,10 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
     const lastReasoning = [...a.parts].reverse().find((p) => p.kind === 'reasoning');
     return html`
       <div class="chat-run-transcript">
-        <div class="chat-run-agent-head">
+        <div class="chat-run-agent-head ${a.status}">
           <span class="chat-run-dot ${a.status}"></span>
           <span class="chat-run-name" title=${a.instance}>${a.instance}</span>
-          <span class="chat-run-status">${a.pendingQuestions > 0 ? 'asking…' : a.status === 'running' ? 'streaming…' : 'done'}</span>
+          <span class="chat-run-status">${a.pendingQuestions > 0 ? 'asking…' : a.status === 'running' ? 'streaming…' : a.status}</span>
         </div>
         ${a.parts.length === 0 ? html`<div class="chat-run-empty">Waiting for the agent…</div>` : nothing}
         ${a.parts.map((p) => this.partTemplate(p, p === lastReasoning && a.status === 'running'))}
