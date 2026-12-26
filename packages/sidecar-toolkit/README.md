@@ -355,7 +355,9 @@ const input: SidecarProfileInput = {
   read (not JSON, cut short, empty, a folder in its place, JSON that is not an object with a list of steps, or a step that is
   not an object), which may hold steps all the same. The product is given a question of its own: what it does to it changes
   nothing.
-- It answers one of four (`ResumeAnswer`), each with one line for the person, if any:
+- It answers one of four (`ResumeAnswer`), each with one line, if any. The line is shown to the person and to a model alike: it
+  is written below the platform's own line in the output, and a model reads it in the chat tool's replies, the chat's question,
+  a refused resume's error and the fix's task, there as `What the runtime says of the resume: <line>`. Write it for both.
   - `{ resume: 'at-step', step }`: at `step`, a whole number from 0 to the step asked about (a product lowers the step, never
     raises it). The platform's words name it: `from where it stopped` (or failed) at the trace's last step, `at step N` at an
     earlier one, and the output's `Resuming <run> at step N`. Only for a question with a step.
@@ -366,8 +368,12 @@ const input: SidecarProfileInput = {
   - `{ resume: 'none' }`: not at all. No Resume is offered anywhere, no line promises one, and a resume asked for by a step or a
     node (the stepper's, "Rerun from Here") is refused with the product's line as the reason.
 - `cliResumeArgs(runDir, step, resume)` is then given the way answered and its step: the step answered for `at-step`, 0 for
-  `from-start`, and for `by-tool` the step the platform read (0 where it read none). A product without `cliResumeHow` is given
-  `(runDir, step)` alone, as before. A throw there starts nothing, and the person is told why.
+  `from-start`, and for `by-tool` the step the platform read (the step asked about, or 0 where it read none). For `by-tool` that
+  step is no resume point, and 0 there does not mean from the start: read `resume` first. A product without `cliResumeHow` is
+  given `(runDir, step)` alone, as before, and every resume it is asked for is one at `step`. A product that adds `cliResumeHow`
+  writes its `cliResumeArgs` with the third parameter: one that reads only `runDir` and `step` turns each `by-tool` answer into a
+  resume at that step, which for a run whose trace gives no step is `step` 0, a resume from its start the product did not answer.
+  A throw there starts nothing, and the person is told why.
 - Where it is asked, and what each answer says there:
 
   | Place | `at-step` | `from-start` | `by-tool` | `none` |
@@ -377,18 +383,25 @@ const input: SidecarProfileInput = {
   | The chat tool's reply (stopped) | `...; the user can resume it from where it stopped.` or `at step N.` | `... from its start.` | `...; the user can resume it.` | `The run of <workflow> was stopped.` |
   | The chat tool's reply (failed) | `...; after a fix, resume_failed_run resumes it from where it failed.` or `at step N.` | `... from its start.` | `...; after a fix, resume_failed_run resumes it.` | `The user is offered to have it looked at.` |
   | The fix's task | `from where it failed, with what ran before replayed rather than run again.` or `at step N of its queue trace, with what ran up to that step replayed rather than run again.` | `from its start.` (`..., since it failed with no step it can be resumed at.` for a run with no step) | `as its runtime resumes it.` | no resume offered |
-  | The chat's question | `Resume the run of <workflow> from where it failed (<node>)? What ran before is replayed, not run again.` or `Resume the run of <workflow> at step N? It failed in <node>; what ran up to that step is replayed, not run again.` | `Resume the run of <workflow> from its start? It failed in <node>; it runs again from its start.` (`... with no step it can be resumed at.` for a run with no step) | `Resume the run of <workflow>? It failed in <node>. <line>` | not asked: `The failed run cannot be resumed: <line> Ask the user ...` |
-  | The chat's reply | `The run is resuming from where it failed.` or `at step N.` | `... from its start.` | `The run is resuming.` | |
-  | The press (output) | `Resuming <run> at step N` | `Resuming <run> from its start` | `Resuming <run>` | refused: `The run in <run> cannot be resumed. <line>` |
+  | The chat's question | `Resume the run of <workflow> from where it failed (<node>)? What ran before is replayed, not run again.` or `Resume the run of <workflow> at step N? It failed in <node>; what ran up to that step is replayed, not run again.` | `Resume the run of <workflow> from its start? It failed in <node>; it runs again from its start.` (`... with no step it can be resumed at.` for a run with no step) | `Resume the run of <workflow>? It failed in <node>. What the runtime says of the resume: <line>` | not asked: `The failed run cannot be resumed. What the runtime says of the resume: <line> Ask the user ...` |
+  | The chat's reply (the answer at the press) | `The run is resuming from where it failed.` or `at step N.` | `... from its start.` | `The run is resuming.` | `The run was not resumed: ...` |
+  | The press (output) | `Resuming <run> at step N` | `Resuming <run> from its start` | `Resuming <run>` | refused: `The run in <run> cannot be resumed. What the runtime says of the resume: <line>` |
+  | The stepper's resume or "Rerun from Here" at step N, done otherwise (output, below the product's line) | `Step N was asked for; the runtime resumes the run at step M.` | `Step N was asked for; the runtime resumes the run from its start.` | `Step N was asked for; the runtime resumes the run its own way, with no step named.` | refused, as at the press |
 
-  The product's line is written once below the platform's line in the output, both at a stopped run's end and at the press; the
-  chat tool's replies, the chat's question for `by-tool` and the fix's task (`What the runtime says of the resume: <line>`)
-  carry it too.
-- The answer at the press is the one done. Where it is not the one offered when the run ended (another way, or another step), the
-  output says, below the `Resuming` line and the product's: `When the run ended, Resume was offered <words>; its runtime now
-  resumes it as said above.` (`<words>`: `from where it ended`, `at step N`, `from its start`, or `with no step named`). An answer
-  of none at the press of a resume that was offered: nothing runs, and the person is told `The run in <run> can no longer be
-  resumed. <line>`; the chat is told `The run was not resumed: ...`.
+  The product's line is written once below the platform's line in the output, both at a stopped run's end and at the press. The
+  chat tool's replies (stopped and failed, after the table's text), the chat's question for `by-tool`, the chat's reply when the
+  run cannot be resumed, a refused press and the fix's task carry it as `What the runtime says of the resume: <line>`.
+- The answer at the press is the one done, and the chat's reply says it. Where it is not the one offered (another way, or
+  another step), the output says so below the `Resuming` line and the product's, naming where it was offered: `When the run
+  ended, Resume was offered <words>; its runtime now resumes it as said above.` for Resume of a stopped run (`<words>`: `from
+  where it ended`, `at step N`, `from its start`, or `with no step named`), and `The chat's question offered the resume <words>;
+  its runtime now resumes it as said above.` for the chat's resume of a failed run (`from where it failed` for the first). The
+  line is written only where at least one of the two is a product's answer: a product without the field, whose trace gained
+  steps between the run's end and the press, is resumed at the trace's step as before, with no such line. An answer of none at
+  the press of a resume that was offered: nothing runs, and the person is told `The run in <run> can no longer be resumed. What
+  the runtime says of the resume: <line>`; the chat is told `The run was not resumed: ...`.
+- A press claims the run before its first wait: a second press in the same moment (the notice's Resume and the run command, a
+  double press) starts nothing, and is told `A workflow run is starting: wait for it, and stop it first if needed.`
 - Nothing, a throw (in the call or in any read of the answer: a getter, a proxy), a promise or other object with a `then`
   (refused, and a rejection of it handled), a way that is not one of the four, an `at-step` without a whole step from 0 to the
   step asked about (or for a question with no step), or a `line` that is not text: the platform's own rule, as without the field,

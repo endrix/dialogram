@@ -18,6 +18,13 @@ platform API version.
 - **A queue trace whose steps are not objects** (`{"steps":[null]}`, a
   number, a text, a list) made the resume's reading throw, at a stopped
   run's end too. It is a trace that cannot be read.
+- **Two presses at once started two resumes of one run.** The notice's
+  Resume and the run command pressed in the same moment (or any two
+  presses) each passed the check for a run in progress, since a run was
+  known only once its process had started, after the waits on the way
+  (the plan, the resume's step, the CLI). A press now claims the run
+  before its first wait; a second press starts nothing and is told `A
+  workflow run is starting: wait for it, and stop it first if needed.`
 - **A product's line keeps no escape sequence and no bidirectional
   control.** A terminal's escape sequence (CSI, OSC) goes whole, and the
   bidirectional marks, embeddings, overrides and isolates are spaces as
@@ -64,8 +71,22 @@ platform API version.
   the trace gives, and no resume for a run whose trace gives none. A
   product without the field is as before at every place, and
   `cliResumeArgs` is given its two arguments. The chat's resume checks the
-  run can be resumed before it asks the person, and its reply says what
-  happened once the resume's process started or did not. The line is
+  run can be resumed before it asks the person, and its reply says the
+  resume done at the press once the resume's process started, or that it
+  did not start. Where the resume done is not the one offered, the output
+  says so and where it was offered (`When the run ended, Resume was
+  offered ...`, or `The chat's question offered the resume ...`), only
+  where one of the two is a product's answer: a product without the field
+  is as before. A resume asked at a step (the stepper's, "Rerun from
+  Here") that the answer does not do at that step is said by the platform
+  (`Step N was asked for; the runtime resumes the run <at step M | from
+  its start | its own way, with no step named>.`). The product's line is
+  shown to a model as well as to the person: in the chat tool's replies,
+  the chat's question, a refused resume's error and the fix's task it is
+  given as `What the runtime says of the resume: <line>`. For `by-tool`
+  the step `cliResumeArgs` is given is no resume point, and a product that
+  adds `cliResumeHow` reads `resume`; one without the field is given its
+  two arguments. The line is
   written as one line: each line break and other control character is a
   space, and a line longer than 500 characters is cut there and ends in
   `…`.

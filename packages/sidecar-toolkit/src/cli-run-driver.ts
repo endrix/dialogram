@@ -288,6 +288,29 @@ function productLine(r: Resumption | undefined): string | undefined {
 }
 
 /**
+ * The product's line where a model reads it (the chat tool's replies, the
+ * chat's question, a refused resume's error), said as the runtime's, as the
+ * fix's task says it (`fixTask`), so that it does not read as the platform's
+ * own sentence. Empty where there is no line; else it begins with a space.
+ */
+function saidByTheRuntime(line: string | undefined): string {
+    return line ? ` What the runtime says of the resume: ${line}` : '';
+}
+
+/**
+ * Where a resume was offered, for the output's line when the resume done at
+ * the press is another: when the run ended (Resume of a stopped run), or in
+ * the chat's question (the chat's resume of a failed run).
+ */
+type OfferedAt = 'end' | 'chat';
+
+/** The resume done at a press: its answer and the step the trace gave, if any. */
+interface DoneResume {
+    how?: ResumeHow;
+    picked?: number;
+}
+
+/**
  * How a run ended, for a caller waiting on it, with how it is resumed
  * (`resumes`) where the platform asked.
  */
@@ -470,7 +493,8 @@ export interface CliRunDriverConfig {
      *  the `runId` of its live files and of its run log's entry. */
     cliRunArgs?: (run: CliRunRequest) => string[];
     /** The run arguments that resume the run in `runDir` at `step` (the
-     *  product's syntax), by the way `cliResumeHow` answered (`resume`).
+     *  product's syntax). Given `resume`, the way answered, only where
+     *  `cliResumeHow` is given; with `by-tool`, `step` is no resume point.
      *  Without it a run cannot be resumed at a step. See
      *  `SidecarDiagramProfileInput.cliResumeArgs`. */
     cliResumeArgs?: (runDir: string, step: number, resume?: Exclude<ResumeWay, 'none'>) => string[];
@@ -687,6 +711,8 @@ export class CliRunDriver {
     private readonly lastInputValues = new Map<string, string>();
     /** A run is asking for its inputs: another waits for it. */
     private askingForInputs = false;
+    /** The run claimed by a press, from before its first wait until its process starts or it is not started. */
+    private startingRun: { started: boolean } | undefined;
     /** Told once when the run in progress ends: the chat's run waits on it. */
     private readonly runEndListeners = new Set<(end: RunEnd) => void>();
     /** Told when a run's process has started: the chat's run times its wait from there. */
@@ -1775,8 +1801,9 @@ export class CliRunDriver {
         // Checked before the person is asked: they are not asked to agree to what cannot happen.
         const resumes = await this.howItResumes(failed.runDir);
         if (!offers(resumes)) {
-            const why = resumes.how.own ? resumes.why : resumes.how.line;
-            return `The failed run cannot be resumed${why ? `: ${why}` : '.'} Ask the user to run the workflow again once the fix is in.`;
+            // The trace's own words for the platform's rule; the product's line, said as the runtime's.
+            const why = resumes.how.own ? (resumes.why ? `: ${resumes.why}` : '.') : `.${saidByTheRuntime(resumes.how.line)}`;
+            return `The failed run cannot be resumed${why} Ask the user to run the workflow again once the fix is in.`;
         }
         const RESUME = 'Resume';
         const NOT_NOW = 'Not now';
@@ -1789,7 +1816,7 @@ export class CliRunDriver {
                 ? `Resume the run${of} from its start? It failed${where ? ` in ${where}` : ''} with no step it can be resumed at.`
                 : `Resume the run${of} from its start? It failed${where ? ` in ${where}` : ''}; it runs again from its start.`)
             : how.resume === 'by-tool'
-                ? `Resume the run${of}? It failed${where ? ` in ${where}` : ''}.${line ? ` ${line}` : ''}`
+                ? `Resume the run${of}? It failed${where ? ` in ${where}` : ''}.${saidByTheRuntime(line)}`
                 : how.resume === 'at-step' && how.step === resumes.picked
                     ? `Resume the run${of} from where it failed${where ? ` (${where})` : ''}? What ran before is replayed, not run again.`
                     : `Resume the run${of} at step ${how.resume === 'at-step' ? how.step : 0}? It failed${where ? ` in ${where}` : ''}; what ran up to that step is replayed, not run again.`;
@@ -1807,16 +1834,18 @@ export class CliRunDriver {
         // Waited for until its process starts, not to its end: a run can
         // outlast a tool call. Its outcome shows on the diagram, and a new
         // failure is offered for fixing again.
+        const done: DoneResume = {};
         const notStarted = await this.untilItStarts(() => this.runWorkflow({
             sourceUri: failed.sourceUri.toString(),
             workflowName: failed.workflowName,
             resumeFrom: failed.runDir,
             resumeAtLastStep: true
-        }, resumes));
+        }, { resumption: resumes, at: 'chat' }, done));
         if (notStarted !== undefined) {
             return `The run was not resumed: ${notStarted}`;
         }
-        const words = resumeWords(resumes, 'failed');
+        // The resume done at the press, which the product was asked about again: not the one the question offered.
+        const words = done.how ? resumeWords({ how: done.how, picked: done.picked }, 'failed') : undefined;
         return `The run is resuming${words ? ` ${words}` : ''}. `
             + 'Its result will show on the diagram; if it fails again, the user is offered a new fix.';
     }
@@ -1973,7 +2002,7 @@ export class CliRunDriver {
                 workflowName: opts.workflowName,
                 resumeFrom: opts.runDir,
                 resumeAtLastStep: true
-            }, resumes);
+            }, { resumption: resumes, at: 'end' });
         }
     }
 
@@ -2114,7 +2143,7 @@ export class CliRunDriver {
             const words = end.resumes ? resumeWords(end.resumes, 'stopped') : undefined;
             return (end.resumes && offers(end.resumes) && end.runDir
                 ? `${which} was stopped. Its records are in ${end.runDir}; the user can resume it${words ? ` ${words}` : ''}.`
-                : `${which} was stopped.`) + (line ? ` ${line}` : '');
+                : `${which} was stopped.`) + saidByTheRuntime(line);
         }
         if (end.kind === 'failed') {
             const line = productLine(end.resumes);
@@ -2124,7 +2153,7 @@ export class CliRunDriver {
             const after = resumes && !offers(resumes)
                 ? 'The user is offered to have it looked at.'
                 : `The user is offered to have it looked at; after a fix, resume_failed_run resumes it${words ? ` ${words}` : ''}.`;
-            return `${which} failed: ${end.headline}${end.runDir ? ` Its records are in ${end.runDir}.` : ''} ${after}` + (line ? ` ${line}` : '');
+            return `${which} failed: ${end.headline}${end.runDir ? ` Its records are in ${end.runDir}.` : ''} ${after}` + saidByTheRuntime(line);
         }
         const outputs = end.runDir ? await this.runOutputs(end.runDir) : [];
         if (!end.runDir) {
@@ -2282,16 +2311,22 @@ export class CliRunDriver {
 
     /**
      * Runs a workflow, or resumes the run in `args.resumeFrom`. `offered` is
-     * how the door that resumes it offered the resume (Resume of a stopped
-     * run, the chat's resume of a failed run), so that a resume from the
-     * start the product no longer agrees to is told as that. Never rejects
-     * before the run's process starts: what threw on the way is told to the
-     * person and returned as the error (`couldNotStart`).
+     * how the door that resumes it offered the resume, and where (Resume of a
+     * stopped run when it ended, the chat's question for a failed run), so
+     * that a resume the product now answers otherwise is told as that. `done`
+     * is given, before the run's process starts, the resume done: the
+     * product's answer at this press. Never rejects before the run's process
+     * starts: what threw on the way is told to the person and returned as the
+     * error (`couldNotStart`).
      */
-    private async runWorkflow(args?: RunWorkflowArgs, offered?: Resumption): Promise<unknown> {
+    private async runWorkflow(
+        args?: RunWorkflowArgs,
+        offered?: { resumption: Resumption; at: OfferedAt },
+        done?: DoneResume
+    ): Promise<unknown> {
         const run = { started: false };
         try {
-            return await this.runWorkflowOnce(args, offered, run);
+            return await this.runWorkflowOnce(args, offered, run, done ?? {});
         } catch (error) {
             if (run.started) {
                 throw error;
@@ -2299,10 +2334,20 @@ export class CliRunDriver {
             const message = couldNotStart(args, error);
             vscode.window.showErrorMessage(message);
             return { error: message };
+        } finally {
+            if (this.startingRun === run) {
+                this.startingRun = undefined;
+            }
         }
     }
 
-    private async runWorkflowOnce(args: RunWorkflowArgs | undefined, offered: Resumption | undefined, begun: { started: boolean }): Promise<unknown> {
+    private async runWorkflowOnce(
+        args: RunWorkflowArgs | undefined,
+        offeredAt: { resumption: Resumption; at: OfferedAt } | undefined,
+        begun: { started: boolean },
+        done: DoneResume
+    ): Promise<unknown> {
+        const offered = offeredAt?.resumption;
         if (this.activeRun) {
             const runningLabel = this.activeRun.workflowName?.trim() || path.basename(this.activeRun.sourceUri.fsPath);
             // Short enough for the one line of a notification that closes by itself.
@@ -2341,6 +2386,14 @@ export class CliRunDriver {
             CliRunDriver.sayForAMoment(message);
             return { error: message };
         }
+        // Claimed before the first wait: a second press in the same moment
+        // (the notice's Resume and the run command, say) starts no second run.
+        if (this.startingRun) {
+            const message = 'A workflow run is starting: wait for it, and stop it first if needed.';
+            CliRunDriver.sayForAMoment(message);
+            return { error: message };
+        }
+        this.startingRun = begun;
         if (plans && !resuming) {
             this.askingForInputs = true;
             try {
@@ -2478,7 +2531,7 @@ export class CliRunDriver {
             if (!how || how.resume === 'none') {
                 const why = how && !how.own ? how.line : undefined;
                 const error = how && !how.own
-                    ? `The run in ${resumeFrom} ${offered && offers(offered) ? 'can no longer' : 'cannot'} be resumed.${why ? ` ${why}` : ''}`
+                    ? `The run in ${resumeFrom} ${offered && offers(offered) ? 'can no longer' : 'cannot'} be resumed.${saidByTheRuntime(why)}`
                     : offered && offers(offered) && !offered.how.own
                         ? `The run in ${resumeFrom} can no longer be resumed.`
                         : 'error' in resolved ? resolved.error : `The run in ${resumeFrom} cannot be resumed.`;
@@ -2486,6 +2539,10 @@ export class CliRunDriver {
                 return { error };
             }
             const step = how.resume === 'at-step' ? how.step : how.resume === 'from-start' ? 0 : 'step' in resolved ? resolved.step : 0;
+            done.how = how;
+            if ('step' in resolved) {
+                done.picked = resolved.step;
+            }
             // A product without `cliResumeHow` is given the two arguments it always was.
             cliArgs.push(...(this.config.cliResumeHow
                 ? this.config.cliResumeArgs(resumeFrom, step, how.resume)
@@ -2495,9 +2552,19 @@ export class CliRunDriver {
             if (!how.own && how.line !== undefined) {
                 output.appendLine(how.line);
             }
-            if (offered && offers(offered) && !sameResume(offered.how, how)) {
-                const was = resumeWords(offered, 'ended');
-                output.appendLine(`[wf-lang] When the run ended, Resume was offered ${was ?? 'with no step named'}; its runtime now resumes it as said above.`);
+            // Said only where one side is a product's answer: the platform's own
+            // reading twice (a trace that gained steps since) is as it always was.
+            if (offeredAt && offered && offers(offered) && !(offered.how.own && how.own) && !sameResume(offered.how, how)) {
+                const was = resumeWords(offered, offeredAt.at === 'chat' ? 'failed' : 'ended') ?? 'with no step named';
+                output.appendLine(offeredAt.at === 'chat'
+                    ? `[wf-lang] The chat's question offered the resume ${was}; its runtime now resumes it as said above.`
+                    : `[wf-lang] When the run ended, Resume was offered ${was}; its runtime now resumes it as said above.`);
+            }
+            // A step the person named (the stepper's, "Rerun from Here's"): said
+            // where the resume done is not at it, whatever the product's line says.
+            if (!atLastStep && 'step' in resolved && !(how.resume === 'at-step' && how.step === resolved.step)) {
+                output.appendLine(`[wf-lang] Step ${resolved.step} was asked for; the runtime resumes the run ${how.resume === 'at-step'
+                    ? `at step ${how.step}` : how.resume === 'from-start' ? 'from its start' : 'its own way, with no step named'}.`);
             }
         }
 
@@ -2685,6 +2752,9 @@ export class CliRunDriver {
                         output,
                         (child) => {
                             begun.started = true;
+                            if (this.startingRun === begun) {
+                                this.startingRun = undefined;
+                            }
                             this.activeRun = {
                                 sourceUri,
                                 workflowName,

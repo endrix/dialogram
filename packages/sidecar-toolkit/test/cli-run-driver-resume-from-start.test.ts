@@ -521,7 +521,7 @@ describe('what the chat’s run tool is told at a run’s end, and the fix’s t
     it('a stopped run resumed from its start: the reply says so, with no promise of a replay', async () => {
         makeDriver({ fromStart: () => YES });
         const { runDir, said } = await aChatRun('stopped');
-        expect(said).toBe(`The run of top was stopped. Its records are in ${runDir}; the user can resume it from its start. ${LINE}`);
+        expect(said).toBe(`The run of top was stopped. Its records are in ${runDir}; the user can resume it from its start. What the runtime says of the resume: ${LINE}`);
     });
 
     it('a stopped run resumed at a step: the reply is as before, byte for byte', async () => {
@@ -535,7 +535,7 @@ describe('what the chat’s run tool is told at a run’s end, and the fix’s t
         makeDriver({ fromStart: () => YES });
         const { runDir, said } = await aChatRun('failed');
         expect(said).toBe(`The run of top failed: Run failed in a: ValueError: no Its records are in ${runDir}. `
-            + `The user is offered to have it looked at; after a fix, resume_failed_run resumes it from its start. ${LINE}`);
+            + `The user is offered to have it looked at; after a fix, resume_failed_run resumes it from its start. What the runtime says of the resume: ${LINE}`);
     });
 
     it('a failed run resumed at a step, and one that cannot be resumed: the reply is as before, byte for byte', async () => {

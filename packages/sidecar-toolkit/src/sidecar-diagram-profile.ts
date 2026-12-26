@@ -232,14 +232,20 @@ export interface SidecarProfileInput {
     /**
      * The run arguments that resume the run in `runDir` at `step` of its queue
      * trace (the step the stepper shows). Product syntax, so the product says
-     * it; without it the stepper offers no resume. Where the product answers
-     * how a run is resumed (`cliResumeHow`), `resume` is the way answered,
-     * and `step` the step answered for `at-step`, 0 for `from-start`, and for
-     * `by-tool` the step the platform read from the trace (0 where it read
-     * none): the product's tool resumes the run as it says, whatever the
-     * step. Without that field, `resume` is `at-step`. A throw is told to the
-     * person ("The run in <run> could not be resumed: <why>"), and nothing
-     * runs.
+     * it; without it the stepper offers no resume. A product without
+     * `cliResumeHow` is called with these two arguments alone, as it always
+     * was, and every resume it is asked for is one at `step`.
+     *
+     * A product with `cliResumeHow` is given a third, `resume`, the way it
+     * answered, and must read it: `step` is the step answered for `at-step`
+     * and 0 for `from-start`. For `by-tool`, `step` is only the step the
+     * platform read from the trace (the step asked about), or 0 where it
+     * read none: it is no resume point, and 0 there does not mean from the
+     * start. A `cliResumeArgs` that reads only `runDir` and `step` turns every
+     * resume its product answers `by-tool` into one at that step, which for a
+     * run with no step is `step` 0: write it with three parameters when you
+     * add `cliResumeHow`. A throw is told to the person ("The run in <run>
+     * could not be resumed: <why>"), and nothing runs.
      */
     cliResumeArgs?: (runDir: string, step: number, resume?: Exclude<ResumeWay, 'none'>) => string[];
     /**
@@ -251,9 +257,11 @@ export interface SidecarProfileInput {
      * node's last firing for "Rerun from Here"), or, for a resume where the
      * run ended whose trace gives no step, why it gives none (`noStep`:
      * `no-trace`, `no-step`, or `unreadable`, which may hold steps all the
-     * same). Answer one of four (`ResumeAnswer`), each with one line for the
-     * person if you give one, written once in the run's output below the
-     * platform's own line:
+     * same). Answer one of four (`ResumeAnswer`), each with one line if you
+     * give one: written once in the run's output below the platform's own
+     * line, and given to a model too (the chat tool's replies, the chat's
+     * question, a refused resume's error, the fix's task) as `What the
+     * runtime says of the resume: <line>`, so write it for both:
      *
      * - `{ resume: 'at-step', step }`: at `step`, no later than the step
      *   asked about; the platform's lines name that step ("from where it
@@ -262,7 +270,8 @@ export interface SidecarProfileInput {
      *   start", and no replay is promised.
      * - `{ resume: 'by-tool' }`: as your tool resumes it, with no step the
      *   platform names; its lines say only that the run can be resumed, and
-     *   your line says how.
+     *   your line says how. `cliResumeArgs` is then given `resume` `by-tool`
+     *   and a step that is no resume point (see there).
      * - `{ resume: 'none' }`: not at all: no Resume is offered anywhere, no
      *   line promises one, and a resume asked for by a step or a node (the
      *   stepper's, "Rerun from Here") is refused with your line as the reason.
@@ -272,8 +281,13 @@ export interface SidecarProfileInput {
      * task), by the chat's resume of a failed run (its question and its
      * reply), and at each press that starts a resume (Resume, the chat's
      * resume, the stepper's resume, "Rerun from Here"). The answer at the
-     * press is the one done; where it is not the one offered at the run's
-     * end, the output says so below the platform's "Resuming" line.
+     * press is the one done; where it is not the one offered (at the run's
+     * end, or in the chat's question), the output says so below the
+     * platform's "Resuming" line, and the chat's reply says the resume done.
+     * A resume asked for at a step (the stepper's, "Rerun from Here") that
+     * the answer does not do at that step is said by the platform too:
+     * `Step N was asked for; the runtime resumes the run <at step M | from
+     * its start | its own way, with no step named>.`
      * Nothing, a throw, a promise, a way that is not one of the four, an
      * `at-step` without a whole step from 0 to the step asked about (or for
      * a question with no step), or a `line` that is not text: the platform's
