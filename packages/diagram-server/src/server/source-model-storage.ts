@@ -59,6 +59,7 @@ import { relativeToParent, restoreGroupGeometry } from './group-geometry';
 import { clearAround, coversASibling, savedForOtherFrames, settleStructureFrames, unrouteEdgesOf, unstairFrameRoutes } from './structure-frame-geometry';
 import { withBoundaryBusPositions } from './boundary-bus-positions';
 import { withOpenNodePositions } from '../model/open-nodes';
+import { collectEdgeRoutes, collectNodePositions, type LayoutPersistenceMeta } from './layout-snapshot';
 import { PERF_ENABLED, perfNow, GraphLoadPerf, nextBuildCount } from './graph-load-perf';
 import { DEFAULT_DIAGNOSTIC_COLLECTION, DEFAULT_DIAGNOSTIC_SOURCE, DIAGNOSTIC_COLLECTION, DIAGNOSTIC_SOURCE, getGraphDiagnosticsCollection } from './graph-diagnostics';
 import { LoadAbandoned, LoadCancellation } from './load-cancellation';
@@ -660,6 +661,23 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
     }
 
     /**
+     * The places of the model shown, where it is the view of `filePath` and
+     * `networkId`: given by its load, or by its first layout. A model not yet
+     * laid out has none (a node without a place is not collected), and a
+     * layout without them is not usable (`savedLayoutIsUsable`): it is
+     * measured and laid out. `undefined` for another view, or one still shown
+     * on its fallback's layout, which a load reads again as before.
+     */
+    private shownPlacesOf(filePath: string, networkId: string): { positions: Map<string, { x: number; y: number }>; routes: Map<string, { x: number; y: number }[]> } | undefined {
+        const meta = this.modelState?.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as LayoutPersistenceMeta | undefined;
+        const root = this.modelState?.root;
+        if (!meta || !root || meta.workflowFilePath !== filePath || meta.networkId !== networkId || meta.layoutIsFallback === true) {
+            return undefined;
+        }
+        return { positions: collectNodePositions(root), routes: collectEdgeRoutes(root) };
+    }
+
+    /**
      * Build the model again from the document it was last built from. The
      * positions and routes are `current`'s, the ones the diagram has now,
      * where given, and the layout file's otherwise; which bundles are open is
@@ -812,6 +830,17 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         let edgeRoutes = fromCurrent
             ? (current!.routes.size > 0 ? new Map(current!.routes) : undefined)
             : await this.layoutPersistence.loadEdgeRoutes(workflowFilePath, networkId);
+        // An agent-context refresh of the view shown, laid out, whose layout
+        // no file holds (the profile keeps no record, or its write failed):
+        // the places it shows, as a rebuild keeps them. Without them each
+        // such refresh during a run was measured and laid out again.
+        if (!loadedLayoutPositions && opts.agentContextOnly === true) {
+            const shown = this.shownPlacesOf(workflowFilePath, networkId);
+            if (shown) {
+                loadedLayoutPositions = shown.positions;
+                edgeRoutes = shown.routes.size > 0 ? shown.routes : undefined;
+            }
+        }
         let layoutIsFallbacks = false;
         if (!loadedLayoutPositions && fallbackLayout) {
             layoutIsFallbacks = true;
@@ -1819,7 +1848,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // passed each at the step is on its parent's queues (overlay-scope.ts).
             const passedBySignature = new Map<string, { token: unknown } | undefined>();
             if (queueTrace) {
-                for (const { record, passed } of outputEdgesAtStep(edges, queueTrace.queues, instancePath, scoped)) {
+                for (const { record, passed } of outputEdgesAtStep(edges, queueTrace.queues, instancePath, scoped, queueTrace.selectedStep === queueTrace.stepCount - 1)) {
                     for (const signature of signatureCandidatesForOverlay(record as any)) {
                         passedBySignature.set(signature, passed);
                     }

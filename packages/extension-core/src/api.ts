@@ -395,6 +395,9 @@ export interface DiagramRunEnd {
   runDir?: string;
   /** What went wrong, in a line, for a failed run. */
   headline?: string;
+  /** A failed end that was a resume the runtime refused: it made no run,
+   *  and nothing is to be fixed or resumed. Absent otherwise. */
+  resumeRefused?: boolean;
 }
 
 /** A confirmation the platform puts to the person in a diagram's chat (see `DiagramRunHost.confirmInChat`). */

@@ -12,6 +12,7 @@ import { EXECUTION_OVERLAY_ACTION_KIND, type ExecutionOverlayActionPayload, unqu
 import { showExecutionStates, showFiringOutcomes, showLiveRun, type FiringOutcomeState } from './execution-states';
 import { liveFiringError } from './firing-error-line';
 import { releaseChosenRun } from './chosen-run';
+import { keptRunOptions, keptStepOptions } from './kept-step';
 
 export { liveFiringError };
 import { applyRunStopEvent } from './run-stop-state';
@@ -872,11 +873,11 @@ export class RunAgentStreamActionHandler implements IActionHandler {
         }
         // A run started in the editor: the editor follows it, and a run the
         // reader chose is carried by no navigation from now on (chosen-run.ts).
-        // Released at the run's own start and at its driver's word that the
-        // process of a run the person started has started, which comes whether
-        // or not the run's events are ever read. The start the host sends
-        // again to a diagram that opens is no new run.
-        if (payload.replay !== true && events.some(ev => ev?.type === 'run.started' || ev?.type === 'run.process.started')) {
+        // Released at the run's own start, and at its driver's word that the
+        // process made a run whose start its stream never said (`run.made`). A
+        // process that made no run keeps the run the reader chose. The start
+        // the host sends again to a diagram that opens is no new run.
+        if (payload.replay !== true && events.some(ev => ev?.type === 'run.started' || ev?.type === 'run.made')) {
             releaseChosenRun();
         }
         // Permanent, ungated bisection log (deliverable): pairs with the host-side
@@ -1164,7 +1165,10 @@ export class WorkflowGoToErrorActionHandler implements IActionHandler {
                 sourceUri: view.sourceUri,
                 diagramType: this.editorContext.diagramType,
                 networkName: view.workflowName,
-                'wf:navTrail': JSON.stringify(action.trail)
+                'wf:navTrail': JSON.stringify(action.trail),
+                // A view of the same hierarchy: the run chosen and the step on screen are kept (kept-step.ts).
+                ...keptRunOptions(),
+                ...keptStepOptions()
             }
         }) as never);
     }

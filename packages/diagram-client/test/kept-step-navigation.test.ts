@@ -144,3 +144,17 @@ describe('a step into a nested view', () => {
         expect(request.options).not.toHaveProperty('queueTraceStep');
     });
 });
+
+describe('a node\'s view (its synthesis, say), opened in place', () => {
+    it('keeps the run the reader chose and the step on screen, as a drill-down does', () => {
+        (globalThis as any).diagramIdentifier = { clientBehavior: { nestedNavigation: 'in-place' } };
+        const navUi = new WorkflowNavigationUi({ dispatch: vi.fn() } as any, { sourceUri: PARENT, diagramType: 'cal-network-diagram' } as any);
+        (globalThis as any).__calDiagramContext = { workflowName: 'parent', queueTraceStep: 1, queueTraceStepRun: 'r1', chosenRunId: 'r1' };
+        const request = navUi.requestView(CHILD, 'counted', 'c', 'synthesis', 'Synthesis View', 'instance') as any;
+        expect(request.options).toMatchObject({ queueTraceStep: 1, queueTraceStepRun: 'r1', 'wf:runId': 'r1' });
+        (globalThis as any).__calDiagramContext = { workflowName: 'parent' };
+        const plain = navUi.requestView(CHILD, 'counted', 'c', 'synthesis', 'Synthesis View', 'instance') as any;
+        expect(plain.options).not.toHaveProperty('queueTraceStep');
+        expect(plain.options).not.toHaveProperty('wf:runId');
+    });
+});

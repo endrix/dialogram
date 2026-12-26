@@ -144,25 +144,26 @@ const nameOf = (value: unknown): string | undefined => (typeof value === 'string
  * none because that port is in turn wired to the parent's own output
  * boundary (the run's record of that edge says so), the grandparent's, and so
  * on up to the run's root. `passed` is the token, absent where none had
- * passed. An edge whose queue the trace holds, or whose way up the records do
- * not say, is not listed: it is read as before.
+ * passed. An edge whose way up the records do not say (an output its parent
+ * reads nowhere) is listed with nothing passed: nothing says when a token
+ * passed it. At the run's last step (`lastStep`) every token has passed, and
+ * such an edge is not listed: it shows the run's final record, as with no
+ * trace. An edge whose queue the trace holds is read from that queue whatever
+ * is listed here (`edge-tokens.ts`).
  */
 export function outputEdgesAtStep<E extends RecordEnds, Q extends RecordEnds>(
     edges: Record<string, E>,
     queues: readonly Q[],
     path: readonly string[],
-    scoped: boolean
+    scoped: boolean,
+    lastStep: boolean
 ): Array<{ record: E; passed?: { token: unknown } }> {
     if (!scoped || path.length === 0) {
         return [];
     }
-    const sameEnds = (a: RecordEnds, b: RecordEnds): boolean =>
-        nameOf(a.fromEntity) === nameOf(b.fromEntity) && nameOf(a.outPort) === nameOf(b.outPort) && nameOf(a.inPort) === nameOf(b.inPort);
-    const ownQueues = recordsOfInstance(queues, path, scoped);
     const listed: Array<{ record: E; passed?: { token: unknown } }> = [];
     for (const record of Object.values(edgesOfInstance(edges, path, scoped))) {
-        if (!toBoundary(record) || nameOf(record.inPort) === undefined
-            || ownQueues.some(queue => toBoundary(queue) && sameEnds(queue, record))) {
+        if (!toBoundary(record) || nameOf(record.inPort) === undefined) {
             continue;
         }
         let at = path.slice(0, -1);
@@ -182,6 +183,9 @@ export function outputEdgesAtStep<E extends RecordEnds, Q extends RecordEnds>(
                     .find(edge => toBoundary(edge) && nameOf(edge.fromEntity) === from && nameOf(edge.outPort) === port);
             const next = onward ? nameOf(onward.inPort) : undefined;
             if (!onward || next === undefined) {
+                if (!lastStep) {
+                    listed.push({ record });
+                }
                 break;
             }
             from = at[at.length - 1];

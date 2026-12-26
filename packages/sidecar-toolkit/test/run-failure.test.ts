@@ -20,6 +20,12 @@ describe('where a run failed', () => {
         expect(failureHeadline(undefined, 3)).toBe('Run failed: exit code 3');
         expect(failureHeadline({ message: 'x'.repeat(400) }, 1).length).toBeLessThan(200);
     });
+
+    it('says the signal that ended a process with no record of its error, and the record\'s error where there is one', () => {
+        expect(failureHeadline(undefined, 1, 'SIGKILL')).toBe('Run failed: ended by the signal SIGKILL');
+        expect(failureHeadline({ entityInstanceName: 'b' }, 1, 'SIGTERM')).toBe('Run failed in b: ended by the signal SIGTERM');
+        expect(failureHeadline(deep, 1, 'SIGKILL')).toBe('Run failed in x (in m › i): ValueError: deep down');
+    });
 });
 
 describe('the end of the run’s error output', () => {
@@ -60,5 +66,11 @@ describe('the task the chat is asked to start', () => {
         expect(plain.prompt).toContain('- Error: the run exited with code 2');
         expect(plain.prompt).not.toContain('resume_failed_run');
         expect(plain.prompt).not.toContain('```text');
+    });
+
+    it('says the signal that ended the run where its record says no error', () => {
+        const killed = fixTask({ sourceFile: '/w/top.py', failure: undefined, exitCode: 1, signal: 'SIGKILL', stderrTail: '', canResume: false });
+        expect(killed.prompt).toContain('- Error: the run was ended by the signal SIGKILL');
+        expect(killed.prompt).not.toContain('exited with code');
     });
 });

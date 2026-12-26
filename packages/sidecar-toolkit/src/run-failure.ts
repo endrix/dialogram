@@ -48,10 +48,14 @@ export function failureWhere(failure: RunFailure | undefined): string | undefine
     return failure?.entityInstanceName?.trim() || undefined;
 }
 
-/** The first line of the error, short enough for a notification. */
-export function failureHeadline(failure: RunFailure | undefined, exitCode: number): string {
+/**
+ * The first line of the error, short enough for a notification. Where the
+ * run's record says no error, what ended its process: the `signal` that ended
+ * it, else its exit code.
+ */
+export function failureHeadline(failure: RunFailure | undefined, exitCode: number, signal?: string): string {
     const first = failure?.message?.split(/\r?\n/).find(line => line.trim() !== '')?.trim();
-    const error = first ? (first.length > 160 ? `${first.slice(0, 157)}…` : first) : `exit code ${exitCode}`;
+    const error = first ? (first.length > 160 ? `${first.slice(0, 157)}…` : first) : signal ? `ended by the signal ${signal}` : `exit code ${exitCode}`;
     const where = failureWhere(failure);
     return where ? `Run failed in ${where}: ${error}` : `Run failed: ${error}`;
 }
@@ -86,6 +90,8 @@ export function fixTask(opts: {
     sourceFile: string;
     failure: RunFailure | undefined;
     exitCode: number;
+    /** The signal that ended the run's process, where one did. */
+    signal?: string;
     stderrTail: string;
     runDir?: string;
     canResume: boolean;
@@ -105,7 +111,7 @@ export function fixTask(opts: {
     } else if (opts.failure?.entityInstanceName) {
         lines.push(`- Where: node \`${opts.failure.entityInstanceName}\`.`);
     }
-    lines.push(`- Error: ${opts.failure?.message?.trim() || `the run exited with code ${opts.exitCode}`}`);
+    lines.push(`- Error: ${opts.failure?.message?.trim() || (opts.signal ? `the run was ended by the signal ${opts.signal}` : `the run exited with code ${opts.exitCode}`)}`);
     if (opts.runDir) {
         lines.push(`- Run directory: ${opts.runDir} (its run record, logs and intermediate files).`);
     }

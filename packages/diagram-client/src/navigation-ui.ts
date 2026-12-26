@@ -7,7 +7,7 @@ import { VscodeUi } from './vscode-ui';
 import { clientBehavior, commandId, queueTraceVisibleStorageKey } from './profile';
 import { type GraphLoadError } from './graph-load-issue-overlay';
 import { chosenRunOf, chosenRunReleases } from './chosen-run';
-import { keptStepOptions, type ShownStep } from './kept-step';
+import { keptRunOptions, keptStepOptions, type ShownStep } from './kept-step';
 
 const OPEN_DIAGRAM_ARG = 'cal:openDiagram';
 const NETWORK_NAME_ARG = 'cal:networkName';
@@ -717,7 +717,8 @@ export class WorkflowNavigationUi {
                 ? { ...crumb, view, ...(viewLabel ? { viewLabel } : {}), ...(viewOf ? { viewOf } : {}) }
                 : crumb));
         this.noteNavigate(targetSourceUri, workflowName, trail);
-        return this.requestModel(targetSourceUri, workflowName, undefined, trail);
+        // A view of the same hierarchy: the run chosen and the step on screen are kept (kept-step.ts).
+        return this.requestModel(targetSourceUri, workflowName, undefined, trail, keptRunOptions()['wf:runId'], keptStepOptions());
     }
 
     /**

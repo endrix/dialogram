@@ -4,12 +4,12 @@
  * An editor on a run the reader chose keeps asking for it: the host records
  * it as the editor's run, refreshes the editor with it, and patches the
  * file's requests with it for a moment after it was asked (the recent
- * memory). A run's own refreshes do not carry it, so a run started in that
- * editor was drawn while it ran, and once it ended the editor went back to
- * the chosen run with the new run's ends drawn over it. The start of a run of
- * the file, as the run's events say it as it happens, releases that run in
- * every editor whose document is the file: the editor follows the run that
- * started. An editor of another file keeps its run, whatever view it shows.
+ * memory). A run's own refreshes ask for it too (`runRefreshOptions`), while
+ * the editor keeps it. The start of a run of the file, as the run's events
+ * say it as it happens, releases that run in every editor whose document is
+ * the file: the editor follows the run that started. A process that made no
+ * run releases nothing, and its refreshes draw each editor on its own run.
+ * An editor of another file keeps its run, whatever view it shows.
  */
 
 /** What the host keeps of the run each editor asked for. */
@@ -22,12 +22,13 @@ export interface ChosenRunHolder {
 
 /**
  * The events that start a run: the run's own (`run.started`), and its
- * driver's word that the process of a run the person started has started
- * (`run.process.started`), said whether or not the run's own events are
- * ever read (a run that ends before its stream is found, a resume the
- * runtime refuses): a run the person starts takes the view.
+ * driver's word, at the end of a process whose stream never said its start
+ * (a run that ends before its stream is found), that the process made a run
+ * (`run.made`): a run the person starts takes the view once there is one. A
+ * process that made no run (a resume the runtime refused, a program that
+ * could not be run) says neither, and every editor keeps the run it showed.
  */
-const RUN_STARTS = new Set<unknown>(['run.started', 'run.process.started']);
+const RUN_STARTS = new Set<unknown>(['run.started', 'run.made']);
 
 /** Whether a batch of a run's events has a run's start (`RUN_STARTS`). */
 export function startsARun(events: readonly unknown[]): boolean {
@@ -64,5 +65,41 @@ export function releasingAtRunStart(
     return (sourceUri, events) => {
         releaseChosenRunAtStart(sourceUri, events, holder);
         send(sourceUri, events);
+    };
+}
+
+/** What an editor shows, as the host keeps it: the part a run's refresh asks for again. */
+export interface RunRefreshView {
+    shownSourceUri?: string;
+    networkName?: string;
+    navTrail?: string;
+    runId?: string;
+}
+
+/**
+ * The options of a run's own refresh of one editor of its file: the view the
+ * editor shows (its file, workflow and trail, or the run would pull it back to
+ * the root), and the run the reader chose there while the editor keeps it. A
+ * run that is known released it (`releaseChosenRunAtStart`), so the refresh
+ * draws the run; after a process that made no run the editor is drawn on the
+ * run it showed before the press, each editor on its own.
+ */
+export function runRefreshOptions(
+    view: RunRefreshView | undefined,
+    sourceUri: string,
+    kind: 'full' | 'agentContextOnly',
+    networkName: string | undefined,
+    queueTraceVisible: boolean
+): Record<string, string | boolean> {
+    return {
+        sourceUri: view?.shownSourceUri ?? sourceUri,
+        diagramType: 'cal-network-diagram',
+        ...(kind === 'agentContextOnly' ? { agentContextOnly: true } : {}),
+        queueTraceVisible,
+        ...(view?.networkName
+            ? { networkName: view.networkName }
+            : (networkName ? { networkName } : {})),
+        ...(view?.navTrail ? { 'wf:navTrail': view.navTrail } : {}),
+        ...(view?.runId ? { 'wf:runId': view.runId } : {})
     };
 }

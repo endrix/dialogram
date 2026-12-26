@@ -253,11 +253,20 @@ const input: SidecarProfileInput = {
   when the process failed or was stopped. A run whose last event says its status, or that never said it ended (the diagram is told
   `run.stream.closing` then), is told nothing more. A run followed from a terminal is not the driver's child, and its process's
   end is not known to it: nothing is told of it.
-- The diagram is told the start of each run's process the driver starts (a run, a resume from a notice, the stepper or "Rerun
-  from Here"): an event `run.process.started`, as soon as the process is spawned and whether or not the run's own events are
-  ever read. A run the person starts takes the view: the run an editor of the file chose in the run history is released there,
-  as at the run's own `run.started`, and the diagram draws the run that started. A run that only appears in the run log
-  (started elsewhere and not followed) takes no choice away.
+- The diagram is told, at the end of each process the driver starts (a run, a resume from a notice, the stepper or "Rerun from
+  Here") whose stream never said the run's start (`run.started`), that the process made a run: an event `run.made`, before
+  anything of the end is drawn, where the run log has an entry of it or the run root a new folder (and, where the platform can
+  know neither, for every process that started). A run the person starts takes the view once there is a run: the run an editor
+  of the file chose in the run history is released at `run.made` as at `run.started`, and the diagram draws the run. A process
+  that made no run (a resume the runtime refused, one killed before it made its folder, a program that could not be run) is
+  told nothing of the kind, and every editor keeps the run it showed. The process's start (the child's `spawn`, else its first
+  output, else its close) is what the chat's resume waits for. A process that could not be started (its program missing) is
+  told with the system's reason: `The run of <workflow> could not be started: its program could not be run (<reason>).`, or
+  `The run in <run> could not be resumed: its program could not be run (<reason>).` for a resume. A run that only appears in
+  the run log (started elsewhere and not followed) takes no choice away.
+- A failed run whose record says no error is headlined by what ended its process: `Run failed: ended by the signal <signal>`
+  where a signal ended it, else `Run failed: exit code <code>`, in the notice, the platform's end of the run (`runEnded`) and
+  the chat's reply; the fix's task says the same.
 - Closing the window sends the first signal to a run that no press has stopped, and does not wait for it. So do reloading the
   window, quitting VS Code, restarting the extensions (as disabling or updating an extension asks for), and removing the first
   folder of the workspace, which restarts the extensions too: each ends the extension host, which deactivates the extension. The
@@ -452,12 +461,17 @@ A press that starts nothing is told. A product's call on the way from a press to
 is, the run command answers that error, the chat is told it, and nothing rejects. The planner (`planRun`), the output base
 (`runOutputBase`) and `cliResumeHow` were already read so that a throw is none of these.
 
-A resume the runtime refuses is told as one. Its process ends with an error and makes no run (no entry of its run log names it):
-the person is told `The run in <run> could not be resumed: <line>`, `<line>` the runtime's last line of its error output made one
+A resume the runtime refuses is told as one. Its process started, ended by itself (no signal) with an exit code other than
+0, and made no run: no entry of the run log and no new folder in the run root since its start (a runtime writes its line at
+the run's end, so the log alone does not say it). A resume killed outright, or one that failed after it made its folder, is a
+failed run as any other, resumed from the folder it made; where the platform can know neither (no run log and no run root), a
+failed resume is told as any failed run. A refused resume: the person is told `The run in <run> could not be resumed: <line>`, `<line>` the runtime's last line of its error output made one
 line and cut as a product's line is (or `its process ended with exit code N and said nothing.`), with Show Output and nothing
 else: no fix of a run that did not run, and no word of a resume. The run command answers that text as its error, and the
-platform's end of the run (`runEnded`) is `failed` with it as the headline. A first run that fails before it starts is told
-as before.
+platform's end of the run (`runEnded`) is `failed` with it as the headline and `resumeRefused: true`. The chat's wait on the
+run is told `The run of <workflow> was not resumed: <text> The runtime made no run; its output is in the chat's Run tab. Ask
+the user to run the workflow again from its start.` (`<text>` with a full stop where it has no end of its own), and the chat's
+resume tool (`resume_failed_run`) answers `<text>` with the same two sentences and resumes nothing. A first run that fails before it starts is told as before.
 
 ## The six packages
 

@@ -129,7 +129,7 @@ const INNER = ['WF.In-->b.In', 'b.Out-->deep.In', 'b.Out-->e.In', 'deep.Out-->WF
 const DEEP = ['WF.In-->d.In', 'd.Out-->WF.Out'];
 
 /** The view at the end of `trail` at trace step `step` (0-based; none: the last), with the trace `steps` (none: no trace). */
-async function apply(trail: Array<(typeof CRUMBS)[keyof typeof CRUMBS]>, queueIds: string[], step: number | undefined, steps: unknown[] = STEPS, stepOfRun?: string) {
+async function apply(trail: Array<(typeof CRUMBS)[keyof typeof CRUMBS]>, queueIds: string[], step: number | undefined, steps: unknown[] = STEPS, stepOfRun?: string, records: Record<string, unknown> = EDGES) {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'nested-output-edges-'));
     tempDirs.push(dir);
     if (steps.length > 0) {
@@ -139,7 +139,7 @@ async function apply(trail: Array<(typeof CRUMBS)[keyof typeof CRUMBS]>, queueId
     storage.storageOptions = { settingsNamespace: 'wfLang', operationPrefix: 'wfpy' };
     storage.isLiveExecutionGlowEnabled = async () => true;
     storage.tryLoadLatestViewerOverlay = async () => ({
-        runId: 'r', outDir: dir, running: false, active: [], edges: EDGES, sourcePath: '/w/flow.py', workflowName: 'top'
+        runId: 'r', outDir: dir, running: false, active: [], edges: records, sourcePath: '/w/flow.py', workflowName: 'top'
     });
     storage.ensureModelSource = () => ({
         analysis: {
@@ -188,6 +188,13 @@ describe('a nested workflow\'s output edges at a step of a trace that gives them
         expect(size(later.edge['WF.In-->d.In'])).toBe(0);
     });
 
+    it('in a workflow nested in a nested one, read the grandparent\'s queue at a step before the run\'s last too', async () => {
+        const steps = [...STEPS, { ...STEPS[1], step: 3 }];
+        const { edge } = await apply([CRUMBS.top, CRUMBS.i, CRUMBS.deep], DEEP, 1, steps);
+        expect(token(edge['d.Out-->WF.Out'])).toBe('hello a b d');
+        expect(size(edge['d.Out-->WF.Out'])).toBeUndefined();
+    });
+
     it('give the node list each row\'s instance\'s token at the step, as the canvas', async () => {
         const { applied } = await apply([CRUMBS.top], ['a.Out-->i.In'], 0);
         const args = { 'wf:from': 'deep', 'wf:outPort': 'Out', 'wf:to': 'WF', 'wf:inPort': 'Out' };
@@ -207,6 +214,13 @@ describe('a nested workflow\'s output edges at a step of a trace that gives them
         expect(token(edge['deep.Out-->WF.Out'])).toBeUndefined();
         expect(size(edge['deep.Out-->WF.Out'])).toBe(0);
     });
+
+    it('of a trace that gives them a queue, are read from it at a step before its last too', async () => {
+        const held = { ...EARLIER_STEP, queueSizes: EARLIER_STEP.queueSizes.map(q => q.queueId === 'deep.Out-->WF.Out' ? { ...q, size: 1, lastToken: 'held' } : q) };
+        const { edge } = await apply([CRUMBS.top, CRUMBS.i], INNER, 0, [held, STEPS[1]]);
+        expect(token(edge['deep.Out-->WF.Out'])).toBe('held');
+        expect(size(edge['deep.Out-->WF.Out'])).toBe(1);
+    });
 });
 
 /**
@@ -215,6 +229,37 @@ describe('a nested workflow\'s output edges at a step of a trace that gives them
  * shows the same run, and at its last step when it shows another: a step of
  * one run's trace says nothing of another's.
  */
+/**
+ * An output of a nested workflow its parent wires nowhere: the parent has no
+ * queue out of that port, and no record of an edge from it. Nothing says when
+ * a token passed the nested workflow's edge into that output: at a step it
+ * shows no token and no size; at the run's last step, the run's final token.
+ */
+describe('a nested workflow\'s output the parent does not read', () => {
+    const unread = (): { edges: Record<string, unknown>; steps: typeof STEPS } => {
+        const edges = Object.fromEntries(Object.entries(EDGES).filter(([key]) => !key.endsWith('i.Out-->c.In')));
+        const steps = STEPS.map(step => ({ ...step, queueSizes: step.queueSizes.filter(q => q.queueId !== 'i.Out-->c.In') }));
+        return { edges, steps };
+    };
+
+    it('carries nothing at a step before the run\'s last, and shows no size', async () => {
+        const { edges, steps } = unread();
+        const { edge } = await apply([CRUMBS.top, CRUMBS.i], INNER, 0, steps, undefined, edges);
+        expect(token(edge['deep.Out-->WF.Out'])).toBeUndefined();
+        expect(size(edge['deep.Out-->WF.Out'])).toBeUndefined();
+        // The output the parent reads, as before.
+        expect(token(edge['e.Out-->WF.Note'])).toBeUndefined();
+    });
+
+    it('carries the run\'s final token at its last step', async () => {
+        const { edges, steps } = unread();
+        const { edge } = await apply([CRUMBS.top, CRUMBS.i], INNER, 1, steps, undefined, edges);
+        expect(token(edge['deep.Out-->WF.Out'])).toBe('hello a b d');
+        expect(size(edge['deep.Out-->WF.Out'])).toBeUndefined();
+        expect(token(edge['e.Out-->WF.Note'])).toBe('hello a b e');
+    });
+});
+
 describe('a step kept by a navigation', () => {
     it('is the step drawn when the view shows the run it was a step of', async () => {
         const { edge, applied } = await apply([CRUMBS.top, CRUMBS.i], INNER, 0, STEPS, 'r');
@@ -227,6 +272,17 @@ describe('a step kept by a navigation', () => {
         const { root, edge } = await apply([CRUMBS.top, CRUMBS.i], INNER, 0, STEPS, 'another run');
         expect(token(edge['b.Out-->e.In'])).toBe('hello a b');
         expect((root.args as any)['wf:queueTraceStep']).toBe(1);
+    });
+
+    it('kept while a new run takes the view is that run\'s last step at every depth, as the run\'s refreshes ask', async () => {
+        // The reader is at step 0 of run `r0` inside the nested views; the run `r` starts and its records are shown.
+        for (const [trail, queueIds] of [[[CRUMBS.top], ['a.Out-->i.In']], [[CRUMBS.top, CRUMBS.i], INNER], [[CRUMBS.top, CRUMBS.i, CRUMBS.deep], DEEP]] as const) {
+            const kept = await apply([...trail], [...queueIds], 0, STEPS, 'r0');
+            expect((kept.root.args as any)['wf:queueTraceStep'], `${trail.length} deep, the step kept`).toBe(1);
+            // The run's own refreshes ask for no step: the same.
+            const refreshed = await apply([...trail], [...queueIds], undefined, STEPS);
+            expect((refreshed.root.args as any)['wf:queueTraceStep'], `${trail.length} deep, a refresh`).toBe(1);
+        }
     });
 
     it('in a view with nothing at that step, draws that step\'s nothing', async () => {
@@ -242,20 +298,22 @@ describe('outputEdgesAtStep', () => {
     const queues = STEPS[1].queueSizes;
 
     it('lists none for the root, nor for a run that says no instance', () => {
-        expect(outputEdgesAtStep(EDGES as any, queues, [], true)).toEqual([]);
-        expect(outputEdgesAtStep(EDGES as any, queues, ['i'], false)).toEqual([]);
+        expect(outputEdgesAtStep(EDGES as any, queues, [], true, false)).toEqual([]);
+        expect(outputEdgesAtStep(EDGES as any, queues, ['i'], false, false)).toEqual([]);
     });
 
-    it('leaves out an edge whose way up the records do not say', () => {
+    it('lists an edge whose way up the records do not say with nothing passed, but at the run\'s last step', () => {
         const edges = { ...EDGES } as Record<string, any>;
         delete edges['queue:i/deep.Out-->WF.Out'];
-        const listed = outputEdgesAtStep(edges, queues, ['i', 'deep'], true);
-        expect(listed).toEqual([]);
+        const atAStep = outputEdgesAtStep(edges, STEPS[0].queueSizes, ['i', 'deep'], true, false);
+        expect(atAStep.map(entry => [entry.record.queueId, entry.passed])).toEqual([['d.Out-->WF.Out', undefined]]);
+        // At the run's last step every token has passed: the final record, as with no trace.
+        expect(outputEdgesAtStep(edges, queues, ['i', 'deep'], true, true)).toEqual([]);
     });
 
     it('takes the token of whichever of the parent\'s queues out of the port had one, where it fans out', () => {
         const fanned = [...queues, queue('i.Out-->x.In', 'top', [], 1)];
-        const listed = outputEdgesAtStep(EDGES as any, fanned, ['i'], true);
+        const listed = outputEdgesAtStep(EDGES as any, fanned, ['i'], true, false);
         expect(listed.map(entry => [entry.record.inPort, entry.passed])).toEqual([
             ['Out', { token: 'hello a b d' }],
             ['Note', { token: 'hello a b e' }]

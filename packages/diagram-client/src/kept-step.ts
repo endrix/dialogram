@@ -10,6 +10,11 @@
  * that step where the view shows the same run, and the last step of any
  * other, since a step of one run's trace says nothing of another's.
  *
+ * Every way into a view of the same hierarchy keeps it, and the run the
+ * reader chose (`keptRunOptions`): a double click on an instance, a crumb,
+ * a row of the outline, Go to Error, a node's view (its synthesis, say). A
+ * picker that changes the root asks for neither.
+ *
  * The bar records the step drawn in the diagram's context
  * (`__calDiagramContext`) when it draws a model with the stepper shown, and
  * only then: with the trace hidden, a navigation asks for no step.
@@ -40,4 +45,14 @@ export function shownStep(): ShownStep | undefined {
 /** The options of a model request that keep the step on screen; none when no step is shown. */
 export function keptStepOptions(): Partial<ShownStep> {
     return shownStep() ?? {};
+}
+
+/**
+ * The options of a model request that keep the run the reader chose
+ * (`wf:runId`): none where the latest run is shown, or the choice was
+ * released by a run's start (`chosen-run.ts`).
+ */
+export function keptRunOptions(): { 'wf:runId'?: string } {
+    const run = context()?.chosenRunId;
+    return typeof run === 'string' && run.trim() !== '' ? { 'wf:runId': run.trim() } : {};
 }

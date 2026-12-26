@@ -14,23 +14,52 @@ platform API version.
   whose own events the platform did not read, such as one that ended
   before its event stream was found, or a resume the runtime refused: the
   new run was not shown until it was picked. The choice is now released
-  when the run's process starts: the run driver tells the diagram
-  `run.process.started`, the host and the diagram release the chosen run
-  there as at the run's own `run.started`, and the run history says the
-  run drawn. A run that only appears in the run log, started elsewhere,
-  takes no choice away.
+  once there is a run: at the run's own `run.started`, or, where its
+  stream never said its start, at the end of its process when the process
+  made a run (an entry of the run log, or a new folder in the run root):
+  the run driver tells the diagram `run.made` before anything of the end
+  is drawn, the host and the diagram release the chosen run there as at
+  `run.started`, and the run history says the run drawn. Where the
+  platform can know no run (no run log and no run root), a process that
+  started takes the view at its end. A process that made no run (a resume
+  the runtime refused, a resume killed before it made its folder, a
+  program that could not be run) releases nothing: every editor of the
+  file keeps the run it showed before the press, since a run's own
+  refreshes of an editor now ask for the run the editor keeps, as its
+  other refreshes do (they asked for none, and the end of the process drew
+  the latest run of the log). A process that could not
+  be started is told as that, with the system's reason: `The run of
+  <workflow> could not be started: its program could not be run
+  (<reason>).`, or for a resume `The run in <run> could not be resumed: its
+  program could not be run (<reason>).` A run that only appears in the run
+  log, started elsewhere, takes no choice away.
+- **A run ended by a signal is told by the signal.** A run or a resume
+  whose process a signal ended, with no error in its record, was headlined
+  `Run failed: exit code 1`, an exit code it never had. It is now `Run
+  failed: ended by the signal <signal>` (or `Run failed in <node>: ...`)
+  in the notice, the platform's end of the run and the chat's reply, and
+  the fix's task says `the run was ended by the signal <signal>`. A run
+  that exited with a code is told by its code, as before.
 
 ### Fixed
 
 - **The step of the trace is kept across a navigation.** Going into a
   nested view, or back out by the breadcrumb, put the stepper on the run's
   last step: the reader was at step 1 and was shown another moment of the
-  run with no word. A step into the hierarchy and a crumb back out now ask
-  for the step on screen and name the run it is a step of
-  (`queueTraceStepRun`); the view is drawn at that step where it shows
-  that run, and at its last step where it shows another. A view with
-  nothing at that step shows nothing. With the trace hidden nothing
-  changes.
+  run with no word. Every way into a view of the same hierarchy now asks
+  for the step on screen and names the run it is a step of
+  (`queueTraceStepRun`), and carries the run the reader chose: a double
+  click on a nested workflow, a crumb, a row of the outline, Go to Error,
+  and a node's view (its synthesis, say). The view is drawn at that step
+  where it shows that run, and at its last step where it shows another. A
+  view with nothing at that step shows nothing. A picker that changes the
+  root (another workflow of the file, a caller, an ancestor already in the
+  trail included) asks for no step. A run
+  that starts while the reader is at a step takes the view at every depth:
+  its refreshes ask for no step, and each view shows the new run's last
+  step. A nested workflow of another file opened as that file, in an
+  editor of its own, shows that file's own runs: no step is kept there.
+  With the trace hidden nothing changes.
 - **The first opening of a view with no saved layout draws it laid out.**
   The first opening of a nested view loads it twice: the reader's load,
   and the server's own once it has found the view's callers. A load put
@@ -46,13 +75,31 @@ platform API version.
   of the model it saved; a first layout whose model a load replaced while
   it ran is neither saved nor sent; and the server's own load of a view
   not laid out yet is measured first, as the first opening is, and laid
-  out.
+  out. Such a load of a view already laid out (the run's agent-context
+  refreshes) keeps the places the view shows where no layout file holds
+  them (the profile keeps no record, or its write failed): it is not
+  measured again, and its nodes do not go back to the origin. A view
+  still shown on the layout of the workflow it is an instance of reads
+  that layout again, as before.
 - **A resume the runtime refuses is told as one.** Its process ended with
   an error and made no run, and the person was told `Run failed: exit
   code 1` with an offer to fix it. It is now `The run in <run> could not
   be resumed: <line>`, the runtime's last line of its error output made
-  one line and cut as a product's line is, with Show Output alone. A first
-  run that fails before it starts is told as before.
+  one line and cut as a product's line is, with Show Output alone. A
+  resume was refused only when its process started, ended by itself (no
+  signal) with an exit code other than 0, and made no run: no entry of the
+  run log and no new folder in the run root since its start (a runtime
+  writes its line at the run's end). A resume killed outright, or one that
+  failed after it made its folder, is a failed run as before, resumed from
+  the folder it made. Where the platform can know neither (no run log and
+  no run root), a failed resume is told as any failed run. Every reader of
+  a refused resume's end says the refusal and nothing of a fix or a
+  resume: the chat's wait on the run (`The run of <workflow> was not
+  resumed: ... The runtime made no run; its output is in the chat's Run
+  tab. Ask the user to run the workflow again from its start.`), the
+  chat's resume tool, which no longer resumes that run, and the platform's
+  end of the run (`DiagramRunEnd.resumeRefused`). A first run that fails
+  before it starts is told as before.
 - **A nested workflow's output edges at a step of the trace.** A runtime
   may give a nested workflow's output port no queue of its own: the firing
   inside that makes a token puts it on the parent's queue.
@@ -64,8 +111,10 @@ platform API version.
   nothing, and no queue size; where that port is in turn wired to the
   parent's own output boundary (the run's record of that edge says so),
   what the grandparent's queues had, and so on up to the run's root. The
-  node list reads each row the same way. A trace that holds a queue for
-  such an edge is read from it as before.
+  node list reads each row the same way. Where no way up is recorded (an
+  output its parent reads nowhere), such an edge shows no token and no
+  size at a step, and the run's final token at the run's last step. A
+  trace that holds a queue for such an edge is read from it as before.
 - **A run that left no record is shown as one.** A runtime can give up
   writing a run's record at a stop at once and write what the record would
   have said in the run's entry of its run log (`recordWritten: false`).
