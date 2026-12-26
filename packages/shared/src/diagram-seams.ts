@@ -78,6 +78,72 @@ export interface GraphSourceAnalysis {
         navigationTrail?: Array<{ sourceUri: string; workflowName: string; workflowInstanceName?: string }>
     ): string | undefined;
     normalizeWorkflowReferenceName(value: string | undefined): string | undefined;
+    /**
+     * How the node a run's recorded error names is drawn, read from the error
+     * as the record wrote it (every field kept): `stopped` where the run's stop
+     * interrupted that firing, `failed` otherwise. Absent, or any other answer
+     * (or a throw), is `failed`, as every such node was drawn before.
+     */
+    overlayErrorStatus?(error: Readonly<Record<string, unknown>>): 'failed' | 'stopped' | undefined;
+    /**
+     * The firings that did not end well, read from a run's record as the
+     * runtime wrote it (every field kept), each by its instance path from the
+     * run's root. The server places each as it places a firing's end from the
+     * run's events, and the client draws it the same way, so that a node is
+     * drawn the same before a window reload and after it. Absent, a throw, an
+     * answer that is not a list, and each entry that is not of the shape (an
+     * empty path, a status other than `failed` or `stopped`, an `error` that is
+     * not text) give nothing: never a guess ({@link recordedFiringOutcomesOf}).
+     */
+    overlayFiringOutcomes?(record: Readonly<Record<string, unknown>>): readonly RecordedFiringOutcome[] | undefined;
+}
+
+/** A firing that did not end well, as a product reads it from a run's record. */
+export interface RecordedFiringOutcome {
+    /** The firing's instance path from the run's root. */
+    instancePath: string[];
+    status: 'failed' | 'stopped';
+    /** The firing's error, as the product would show it. */
+    error?: string;
+}
+
+/**
+ * The firings that did not end well, as `analysis` reads them from `record`:
+ * only the entries of the shape, and none at all where the product has no
+ * such reading, throws, or answers anything but a list.
+ */
+export function recordedFiringOutcomesOf(
+    analysis: Pick<GraphSourceAnalysis, 'overlayFiringOutcomes'> | undefined,
+    record: Readonly<Record<string, unknown>>
+): RecordedFiringOutcome[] {
+    let given: unknown;
+    try {
+        given = typeof analysis?.overlayFiringOutcomes === 'function' ? analysis.overlayFiringOutcomes(record) : undefined;
+    } catch {
+        return [];
+    }
+    if (!Array.isArray(given)) {
+        return [];
+    }
+    const kept: RecordedFiringOutcome[] = [];
+    for (const entry of given as unknown[]) {
+        if (!entry || typeof entry !== 'object') {
+            continue;
+        }
+        const { instancePath, status, error } = entry as Record<string, unknown>;
+        if (!Array.isArray(instancePath) || instancePath.length === 0
+            || !instancePath.every(part => typeof part === 'string' && part.trim() !== '')) {
+            continue;
+        }
+        if (status !== 'failed' && status !== 'stopped') {
+            continue;
+        }
+        if (error !== undefined && typeof error !== 'string') {
+            continue;
+        }
+        kept.push({ instancePath: [...instancePath as string[]], status, ...(typeof error === 'string' ? { error } : {}) });
+    }
+    return kept;
 }
 
 /**
@@ -601,7 +667,11 @@ export interface DiagramClientAssets {
     localResourceRoots?: string[];
 }
 
-export type ExecutionNodeStatus = 'idle' | 'running' | 'succeeded' | 'failed';
+/**
+ * A node's state in a run or a report. `stopped`: its firing was interrupted
+ * by the run's stop (neither a success nor a failure).
+ */
+export type ExecutionNodeStatus = 'idle' | 'running' | 'succeeded' | 'failed' | 'stopped';
 export interface ExecutionNodeState {
     /** The node's id in the graph document the producer emitted (kept on
      *  the diagram's node as `wf:graphNodeId`), or the diagram's own id for
@@ -646,7 +716,8 @@ export interface ExecutionOverlaySink {
      * showed: an empty list takes them all off. Unlike the events, the states
      * are kept and shown again on a diagram opened after they were published.
      * A node draws its state with the run overlay's classes (`running` the
-     * turning ring, `succeeded` green, `failed` red, `idle` nothing), matched
+     * turning ring, `succeeded` green, `failed` red, `stopped` the colour of
+     * a warning, `idle` nothing), matched
      * by node id in whatever view the diagram shows.
      */
     publish(sourceUri: string, states: ExecutionNodeState[]): void;
@@ -660,6 +731,12 @@ export interface ExecutionOverlayActionPayload {
     states?: ExecutionNodeState[];
     /** Opaque consumer-defined stream events (e.g. agent token stream). */
     events?: unknown[];
+    /**
+     * `true`: the events are the run's history, sent again to a diagram that
+     * opens or reloads, not events that happen now. A run's start among them
+     * is not a new run (it releases no run the reader chose).
+     */
+    replay?: boolean;
 }
 
 /**

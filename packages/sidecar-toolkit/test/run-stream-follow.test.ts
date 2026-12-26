@@ -57,6 +57,42 @@ describe('RunStreamForwarder', () => {
         }
     });
 
+    it("tells how the run's process ended after a run's end that said no status, and only then", () => {
+        const cases: Array<[RunStreamEvent, 'succeeded' | 'failed' | 'stopped' | undefined, RunStreamEvent | undefined]> = [
+            [{ seq: 2, type: 'run.finished' }, 'failed', { type: 'run.process.ended', status: 'failed' }],
+            [{ seq: 2, type: 'run.finished' }, 'stopped', { type: 'run.process.ended', status: 'stopped' }],
+            [{ seq: 2, type: 'run.finished' }, 'succeeded', { type: 'run.process.ended', status: 'succeeded' }],
+            [{ seq: 2, type: 'run.finished' }, undefined, undefined],
+            [{ seq: 2, type: 'run.finished', status: 'succeeded' }, 'failed', undefined],
+            [{ seq: 2, type: 'run.stream.closing', reason: 'x' }, 'failed', undefined]
+        ];
+        for (const [end, processEnded, told] of cases) {
+            const fake = fakeSource();
+            const emitted: RunStreamEvent[] = [];
+            const forwarder = new RunStreamForwarder({ discoveryFilePath: '/x', emit: (e) => emitted.push(...e), createSource: fake.createSource });
+            forwarder.start();
+            fake.send({ seq: 1, type: 'run.started' });
+            fake.send(end);
+            forwarder.stop('gone');
+            if (processEnded) {
+                forwarder.tellProcessEnd(processEnded);
+                forwarder.tellProcessEnd(processEnded);
+            }
+            expect(emitted).toEqual([{ seq: 1, type: 'run.started' }, end, ...(told ? [told] : [])]);
+        }
+    });
+
+    it('closes a run that did not say it ended, whatever its process said', () => {
+        const fake = fakeSource();
+        const emitted: RunStreamEvent[] = [];
+        const forwarder = new RunStreamForwarder({ discoveryFilePath: '/x', emit: (e) => emitted.push(...e), createSource: fake.createSource });
+        forwarder.start();
+        fake.send({ seq: 1, type: 'run.started' });
+        forwarder.stop('gone');
+        forwarder.tellProcessEnd('failed');
+        expect(emitted.slice(1)).toEqual([{ type: 'run.stream.closing', reason: 'gone' }]);
+    });
+
     it('tells a listening port from a refused one, and both from no answer', async () => {
         const server = net.createServer().listen(0, '127.0.0.1');
         await new Promise((r) => server.once('listening', r));

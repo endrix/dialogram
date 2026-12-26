@@ -29,10 +29,10 @@ function eventType(event: unknown): unknown {
     return event && typeof event === 'object' ? (event as { type?: unknown }).type : undefined;
 }
 
-/** The run said it ended. */
+/** The run said it ended, or its driver said how its process ended (`run.process.ended`). */
 function endsTheRun(event: unknown): boolean {
     const type = eventType(event);
-    return type === 'run.finished' || type === 'run.stream.closing';
+    return type === 'run.finished' || type === 'run.stream.closing' || type === 'run.process.ended';
 }
 
 /** An event after which a run's stop no longer stands: the run ended, or another started. */
@@ -158,7 +158,8 @@ export class ExecutionOverlayRegistry implements ExecutionOverlaySink {
      *    would leave the client's runActive false and the bar diverging from the
      *    never-closed case, so the anchor is retained on purpose. The run's
      *    end (`run.finished`, `run.stream.closing`) is kept past the cap, as
-     *    the window's one entry over it, for the same reason.
+     *    the window's one entry over it, for the same reason, and so is how
+     *    the run's process ended (`run.process.ended`), one more.
      * The window is rebuilt as a new array (no in-place mutation of the stored one).
      */
     private appendToReplayBuffer(sourceUri: string, events: unknown[]): void {
@@ -182,9 +183,12 @@ export class ExecutionOverlayRegistry implements ExecutionOverlaySink {
             } else if (next.length < EXECUTION_EVENT_REPLAY_LIMIT) {
                 next.push(event);
             } else if (endsTheRun(event)) {
-                // The end is kept past the cap, once: without it a webview that
-                // opens after a long run is told the run still runs.
-                if (endsTheRun(next[next.length - 1])) {
+                // The end is kept past the cap, once, and how the run's process ended
+                // once beside it: without them a webview that opens after a long run
+                // is told the run still runs.
+                const last = next[next.length - 1];
+                const processEnd = (e: unknown): boolean => eventType(e) === 'run.process.ended';
+                if (endsTheRun(last) && processEnd(last) === processEnd(event)) {
                     next[next.length - 1] = event;
                 } else {
                     next.push(event);

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { forwardExecutionOverlayEvents } from '../src/extension/diagram/execution-overlay-bridge';
+import { forwardExecutionOverlayEvents, forwardOverlayBatch } from '../src/extension/diagram/execution-overlay-bridge';
 import { EXECUTION_OVERLAY_ACTION_KIND } from '@dialogram/shared';
 
 /**
@@ -58,5 +58,31 @@ describe('execution-overlay bridge → webview forwarding', () => {
         expect(ok).toBe(false);
         expect(connector.delivered).toHaveLength(0);
         expect(reasons[0]).toContain('[wf-lang');
+    });
+
+    it('marks a batch the host sends again to a diagram that opens as replayed, and a live batch as nothing', () => {
+        const connector = makeConnectorStub([]);
+        forwardExecutionOverlayEvents(connector, 'client-1', uri, events, undefined, { replay: true });
+        forwardExecutionOverlayEvents(connector, 'client-1', uri, events);
+        forwardExecutionOverlayEvents(connector, 'client-1', uri, events, undefined, { replay: false });
+        expect(connector.delivered.map(action => action.replay)).toEqual([true, undefined, undefined]);
+        expect('replay' in connector.delivered[1]).toBe(false);
+    });
+
+    it('sends a batch to each diagram of the file, marked replayed when it is the run\'s history sent again', () => {
+        const connector = makeConnectorStub([]);
+        forwardOverlayBatch(connector, ['client-1', 'client-2'], uri, events, 'replay');
+        forwardOverlayBatch(connector, ['client-1'], uri, events, 'live');
+        expect(connector.delivered.map(action => action.replay)).toEqual([true, true, undefined]);
+        const warned: unknown[] = [];
+        const warn = console.warn;
+        console.warn = (...args: unknown[]) => void warned.push(args[0]);
+        try {
+            forwardOverlayBatch(connector, [], uri, events, 'live');
+        } finally {
+            console.warn = warn;
+        }
+        expect(connector.delivered).toHaveLength(3);
+        expect(String(warned[0])).toContain('no open diagram');
     });
 });

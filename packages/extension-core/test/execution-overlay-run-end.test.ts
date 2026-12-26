@@ -36,6 +36,15 @@ describe('the end of a run in the replay window', () => {
         expect(ends).toEqual([{ type: 'run.stream.closing', reason: 'finished' }]);
     });
 
+    it("keeps how the run's process ended beside the run's end, both in their order", () => {
+        const reg = new ExecutionOverlayRegistry();
+        reg.emitEvents(URI, [{ type: 'run.started' }]);
+        reg.emitEvents(URI, Array.from({ length: EXECUTION_EVENT_REPLAY_LIMIT + 5 }, () => ({ type: 'agent.message.delta', instance: 'a', delta: 'x' })));
+        reg.emitEvents(URI, [{ type: 'run.finished' }, { type: 'run.process.ended', status: 'failed' }]);
+
+        expect(reg.replayEvents(URI).slice(-2)).toEqual([{ type: 'run.finished' }, { type: 'run.process.ended', status: 'failed' }]);
+    });
+
     it('is as before for a run within the window: every event in its order', () => {
         const reg = new ExecutionOverlayRegistry();
         reg.emitEvents(URI, [{ type: 'run.started' }, { type: 'agent.message.start', instance: 'a' }, { type: 'run.finished' }]);

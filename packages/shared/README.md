@@ -72,6 +72,9 @@ Everything is exported from the package root.
 | Adjust the webview client | `ProductClientBehavior` |
 | Name a view of your own server, so that a refresh keeps its viewport | `VIEWPORT_KEY_ARG` |
 | Open and close a node in place | `ToggleNodeOpenOperation` |
+| Say, from a run's record, the firings that did not end well, and check the answer | `GraphSourceAnalysis.overlayFiringOutcomes`, `RecordedFiringOutcome`, `recordedFiringOutcomesOf` |
+| Say why a node's firing failed, from the events or the record | `WorkflowDiagramMetadata.FIRING_ERROR`, `WorkflowDiagramMetadata.RECORDED_FIRING_ERROR` |
+| Tell a batch of a run's history sent again from events that happen now | `ExecutionOverlayActionPayload.replay` |
 
 Each module is also a path of its own, `@dialogram/shared/diagram-seams` for instance.
 

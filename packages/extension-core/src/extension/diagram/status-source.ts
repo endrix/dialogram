@@ -39,7 +39,7 @@ export interface StatusSourceHost {
     setStatusMessage(message: string): void;
 }
 
-const STATUSES: ReadonlySet<ExecutionNodeStatus> = new Set<ExecutionNodeStatus>(['idle', 'running', 'succeeded', 'failed']);
+const STATUSES: ReadonlySet<ExecutionNodeStatus> = new Set<ExecutionNodeStatus>(['idle', 'running', 'succeeded', 'failed', 'stopped']);
 
 /**
  * The states in what `collect` returned. The function crosses the extension
@@ -68,7 +68,7 @@ export function statesFromCollect(value: unknown): ExecutionNodeState[] {
     return states;
 }
 
-/** `Coverage: 3 succeeded, 22 failed, 7 running`: what was shown, in a line. */
+/** `Coverage: 3 succeeded, 22 failed, 1 stopped, 7 running`: what was shown, in a line. */
 export function summarizeStates(label: string, states: readonly ExecutionNodeState[]): string {
     const counts = new Map<ExecutionNodeStatus, number>();
     for (const state of states) {
@@ -76,7 +76,7 @@ export function summarizeStates(label: string, states: readonly ExecutionNodeSta
             counts.set(state.status, (counts.get(state.status) ?? 0) + 1);
         }
     }
-    const order: ExecutionNodeStatus[] = ['succeeded', 'failed', 'running'];
+    const order: ExecutionNodeStatus[] = ['succeeded', 'failed', 'stopped', 'running'];
     const parts = order.filter(status => counts.has(status)).map(status => `${counts.get(status)} ${status}`);
     return `${label}: ${parts.length > 0 ? parts.join(', ') : 'nothing to show'}`;
 }

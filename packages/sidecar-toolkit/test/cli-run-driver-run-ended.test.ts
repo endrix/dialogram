@@ -48,6 +48,7 @@ vi.mock('../src/run-event-stream-client.js', () => ({
 }));
 
 import { CliRunDriver, type CliRunDriverConfig, type RunEndNotice } from '../src/cli-run-driver';
+import { RunStreamForwarder } from '../src/run-stream-forwarder';
 
 const RUN_CMD = 'test.ended.runWorkflow';
 const STOP_CMD = 'test.ended.stop';
@@ -178,4 +179,24 @@ describe('the end of a run, told to the platform', () => {
         expect(ends).toEqual([]);
         expect(events).toEqual(['told Workflow run finished.']);
     });
+});
+
+describe("how the run's process ended, told to its stream", () => {
+    // The diagram reads by it a firing whose end never came, where the run's own
+    // last event says no status (`RunStreamForwarder.stop`).
+    for (const [exit, said] of [[0, 'succeeded'], [1, 'failed'], ['stop', 'stopped']] as const) {
+        it(`is ${said} for a run that ${exit === 'stop' ? 'the person stops' : `exits ${exit}`}`, async () => {
+            const told = vi.spyOn(RunStreamForwarder.prototype, 'tellProcessEnd');
+            next.exit = exit;
+            makeDriver();
+            const running = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${topFile()}`, workflowName: 'top' });
+            if (exit === 'stop') {
+                await new Promise(resolve => setTimeout(resolve, 20));
+                await vscode.commands.executeCommand(STOP_CMD);
+            }
+            await running;
+            expect(told.mock.calls.map(call => call[0])).toEqual([said]);
+            told.mockRestore();
+        });
+    }
 });

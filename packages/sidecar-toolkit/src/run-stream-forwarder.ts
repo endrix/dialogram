@@ -36,12 +36,18 @@ export interface RunStreamForwarderOptions {
     createSource?: (options: RunEventStreamClientOptions) => RunStreamSource;
 }
 
+/** How a run's process ended, as the driver that started it saw it. */
+export type RunProcessEnd = 'succeeded' | 'failed' | 'stopped';
+
 export class RunStreamForwarder {
     private source: RunStreamSource | undefined;
     private batch: RunStreamEvent[] = [];
     private flushTimer: ReturnType<typeof setInterval> | undefined;
     private lastSeq = 0;
     private ended = false;
+    /** The run's `run.finished` gave no `status`: how its process ended is told at the stop. */
+    private finishedWithoutStatus = false;
+    private processEndTold = false;
     private stopped = false;
 
     constructor(private readonly opts: RunStreamForwarderOptions) {}
@@ -90,6 +96,22 @@ export class RunStreamForwarder {
         }
     }
 
+    /**
+     * Tell the diagram how the run's process ended (`run.process.ended`), as
+     * the driver that started it read it, once the stream is stopped: the
+     * diagram reads by it a firing whose own end never came. Told only after a
+     * `run.finished` that said no status, and once: a run whose end said its
+     * status is not read again, and one that never said it ended was closed by
+     * `stop`.
+     */
+    tellProcessEnd(processEnded: RunProcessEnd): void {
+        if (!this.stopped || !this.finishedWithoutStatus || this.processEndTold) {
+            return;
+        }
+        this.processEndTold = true;
+        this.opts.emit([{ type: 'run.process.ended', status: processEnded }]);
+    }
+
     /** Hand the batch over now. */
     flush(): void {
         if (this.batch.length === 0) {
@@ -113,6 +135,7 @@ export class RunStreamForwarder {
         }
         if (event.type === 'run.finished' || event.type === 'run.stream.closing') {
             this.ended = true;
+            this.finishedWithoutStatus = event.type === 'run.finished' && typeof event.status !== 'string';
         }
         this.opts.onEvent?.(event);
         this.batch.push(event);

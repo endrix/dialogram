@@ -361,6 +361,10 @@ before the profile's families.
   (`storageOptions.runOutputDirSettingKey`, `runOutputDir` by default). A relative one is under the folder
   `storageOptions.runOutputBase(file)` gives, else under the file's own folder: a product with a run driver of its own gives the
   same function to both, or the diagram reads runs from another folder than its runs are written to.
+- An editor on a run the reader chose keeps asking for it, until a run of its file starts: the run's start, as the events emitted
+  for the file say it (`run.started`), releases the run each editor of that file asked for, and the editor follows the new run. An
+  editor of another file that shows the file in place keeps its run. The run's history sent again to a diagram that opens carries
+  `replay: true` and releases nothing.
 - A product that calls the API of the installed extension passes data and functions only. `serverModules`,
   `serverDiagramModule` and `edits.operationModules` hold classes: they work only in a product that bundles the platform.
 

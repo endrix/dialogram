@@ -11,7 +11,7 @@
  * needs no `@dialogram/extension-core` dependency; the shell annotates the
  * result as `DiagramProfile` at the assignment site.
  */
-import type { DiagramClientAssets, DiagramCommandIds, EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, NodePictureBase, NodePictureSpec, ProductClientBehavior, ReadOnlyParameter } from '@dialogram/shared';
+import type { DiagramClientAssets, DiagramCommandIds, EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, NodePictureBase, NodePictureSpec, ProductClientBehavior, ReadOnlyParameter, RecordedFiringOutcome } from '@dialogram/shared';
 import * as vscode from 'vscode';
 import { DEFAULT_EXPORT_OP, invokeSidecarOp } from './sidecar-graph-export.js';
 import { createSourceReferenceContext } from './chat-source-reference.js';
@@ -256,6 +256,26 @@ export interface SidecarProfileInput {
      * run is stopped as without it. See `WorkflowStopStages`.
      */
     runStop?: WorkflowStopStages;
+    /**
+     * How the node a run's recorded error names is drawn (the record's
+     * `run.wf-viewer.json` error, every field as the runtime wrote it):
+     * `'stopped'` where the run's stop interrupted that firing, `'failed'`
+     * otherwise. Product words, so the product reads them. Left out, every
+     * such node is drawn failed, as before.
+     */
+    recordedErrorStatus?: (error: Readonly<Record<string, unknown>>) => 'failed' | 'stopped' | undefined;
+    /**
+     * The firings of a run that did not end well, read from the run's record
+     * (`run.wf-viewer.json`, every field as the runtime wrote it), each by its
+     * instance path from the run's root, as the run's events name a firing.
+     * The diagram draws each on its node as it draws a firing's end from the
+     * run's events, so a node says the same before a window reload and after
+     * it. Left out, a throw, an answer that is not a list, and each entry not
+     * of the shape (an empty path, a status other than `failed` or `stopped`,
+     * an `error` that is not text) give nothing: the record's error alone
+     * marks a node, as before.
+     */
+    recordedFiringOutcomes?: (record: Readonly<Record<string, unknown>>) => readonly RecordedFiringOutcome[] | undefined;
     /**
      * The arguments of a new run of a diagram, after the CLI's own prefix and
      * in the product's syntax, for a CLI whose `run` is not the workflow
@@ -696,7 +716,9 @@ function sidecarRuntimeConfig(input: ResolvedSidecarProfileInput): SidecarRuntim
         createNodeBehavior: input.createNodeBehavior,
         createNodeVariants: input.createNodeVariants,
         navigation: input.navigation,
-        documentErrorsToProblems: input.documentErrorsToProblems
+        documentErrorsToProblems: input.documentErrorsToProblems,
+        recordedErrorStatus: input.recordedErrorStatus,
+        recordedFiringOutcomes: input.recordedFiringOutcomes
     };
 }
 

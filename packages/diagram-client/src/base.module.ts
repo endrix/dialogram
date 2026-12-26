@@ -73,7 +73,7 @@ import { GraphStatusView } from './graph-status';
 import { RunAgentStreamActionHandler } from './editing-action-handlers';
 import { ContainedMovementRestrictor } from './contained-movement-restrictor';
 import { NodeSizePreservingBoundsApplicator } from './node-size-preserving-bounds-applicator';
-import { ExecutionStatesFeedbackCommand } from './execution-states';
+import { ExecutionStatesFeedbackCommand, FiringOutcomePostprocessor } from './execution-states';
 import { NodePictureRedrawStartup, RedrawPicturesCommand } from './node-picture-redraw';
 import { SelectionTraceFeedbackCommand, SelectionTraceListener } from './selection-trace';
 import { DiagramPngExporter, DiagramSvgExporter } from './diagram-picture';
@@ -267,4 +267,10 @@ export const diagramBaseModule = new ContainerModule((bind, unbind, isBound, reb
     // (see selection-focus.ts).
     bind(SelectionFocusPostprocessor).toSelf().inSingletonScope();
     bind(TYPES.IVNodePostprocessor).toService(SelectionFocusPostprocessor);
+
+    // A node that carries a firing's outcome is drawn with that outcome's
+    // class only, after the platform has copied the model's classes onto it
+    // (see FiringOutcomePostprocessor in execution-states.ts).
+    bind(FiringOutcomePostprocessor).toSelf().inSingletonScope();
+    bind(TYPES.IVNodePostprocessor).toService(FiringOutcomePostprocessor);
 });

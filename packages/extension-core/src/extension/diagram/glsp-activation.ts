@@ -28,7 +28,8 @@ import { registerWorkflowEditorProvider } from './diagram-editor-provider';
 import { centerKeepingZoom } from './viewport-commands';
 import type { DiagramViewRecord, WorkflowEditorProvider } from './diagram-editor-provider';
 import { ExecutionOverlayRegistry } from './execution-overlay';
-import { forwardExecutionOverlayEvents, forwardExecutionOverlayStates, type ExecutionOverlayWebviewSink } from './execution-overlay-bridge';
+import { forwardExecutionOverlayStates, forwardOverlayBatch, type ExecutionOverlayWebviewSink } from './execution-overlay-bridge';
+import { releasingAtRunStart } from './run-start-release';
 import { registerStatusSource } from './status-source';
 import { OutlineHost } from './outline-host';
 import { openabilityOf, registerMarkedSources } from './marked-sources-vscode';
@@ -228,7 +229,7 @@ function clearPending<T>(map: Map<string, T>, rawUri: string): void {
     map.delete(rawUri);
 }
 
-function rememberRecentNavigation(
+export function rememberRecentNavigation(
     state: GlspActivationState,
     sourceUri: string,
     patch: { networkName?: string; navTrail?: string; runId?: string }
@@ -244,7 +245,15 @@ function rememberRecentNavigation(
     putPending(state.recentNavigationBySourceUri, key, next);
 }
 
-function getRecentNavigation(
+/** Forget the run the recent memory of `sourceUri` adds to its requests; its view is kept. */
+export function forgetRecentRun(state: GlspActivationState, sourceUri: string): void {
+    const existing = getPending(state.recentNavigationBySourceUri, sourceUri);
+    if (existing?.runId !== undefined) {
+        putPending(state.recentNavigationBySourceUri, normalizeSourceUriKey(sourceUri), { ...existing, runId: undefined });
+    }
+}
+
+export function getRecentNavigation(
     state: GlspActivationState,
     sourceUri: string
 ): { networkName?: string; navTrail?: string; runId?: string } | undefined {
@@ -279,7 +288,7 @@ function parseNavigateSymbolArg(value: unknown): string | undefined {
  * State scoped to a single {@link activateGlspIntegration} call, threaded through
  * the helper functions that previously read/wrote module-level singletons.
  */
-interface GlspActivationState {
+export interface GlspActivationState {
     /** See {@link GlspIntegrationHandle.setRunQuestionHandler}. */
     runQuestionHandler?: RunQuestionHandler;
     /** See {@link GlspIntegrationHandle.setChatTaskHandler}. */
@@ -1122,20 +1131,15 @@ export async function activateGlspIntegration(
         const clientIds = onlyClientId !== undefined ? [onlyClientId] : editorProvider.getClientIdsForDocumentUri(uri);
         // eslint-disable-next-line no-console
         console.log(`[wf-lang overlay] host: bridge ${origin} uri=${uri} events=${events.length} clientId=${clientIds.join(',') || 'undefined'}`);
-        const sink = glspVscodeConnector as unknown as ExecutionOverlayWebviewSink;
-        for (const clientId of clientIds.length > 0 ? clientIds : [undefined]) {
-            forwardExecutionOverlayEvents(sink, clientId, uri, events, reason => {
-                // UNGATED on purpose: a dropped batch (no diagram registered yet for the
-                // source URI when the batch is emitted) is the one place a run's events
-                // can vanish silently. Keep it visible so the next live run bisects.
-                // eslint-disable-next-line no-console
-                console.warn(reason);
-            });
-        }
+        forwardOverlayBatch(glspVscodeConnector as unknown as ExecutionOverlayWebviewSink, clientIds, uri, events, origin);
     };
-    const executionOverlaySubscription = executionOverlay.onDidEmitEvents((uri, events) => {
-        sendOverlayBatch(uri, events, 'live');
-    });
+    // A run that starts: each editor of its file follows it, the run the
+    // reader chose there released (run-start-release.ts), before the batch
+    // goes out and before the run's first refresh.
+    const executionOverlaySubscription = executionOverlay.onDidEmitEvents(releasingAtRunStart({
+        releaseChosenRun: file => editorProvider.releaseChosenRun(file),
+        forgetRecentRun: file => forgetRecentRun(state, file)
+    }, (uri, events) => sendOverlayBatch(uri, events, 'live')));
     // The node states (a status source's, or a driver's) go to the diagram as
     // the whole set on every change, over the same ungated path as the events.
     // Unlike the events they are kept, so a diagram that registers later gets

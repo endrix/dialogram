@@ -20,7 +20,7 @@ import { RequestModelAction, SaveModelAction } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { URI } from 'vscode-uri';
 import { instanceLayoutFor, type LayoutTarget, viewKey } from './layout-target';
-import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, indexRunStops, isAnotherMachinesPath, parseRunStops, picturesShown, reloadOfRequestId, RUN_STOPS_FILE, trailInstancePath, type LoadProgress, type RunStopsIndex } from '@dialogram/shared';
+import { instanceNodeInView, instanceNodesOf, normalizeLoadProgress, recordedFiringOutcomesOf, type RecordedFiringOutcome, parseNodeActions, indexRunStops, parseRunStops, isAnotherMachinesPath, picturesShown, reloadOfRequestId, RUN_STOPS_FILE, trailInstancePath, type GraphSourceAnalysis, type InstanceViewElement, type LoadProgress, type RunStopsIndex } from '@dialogram/shared';
 import { fileIdentity, sameIdentity, type FileIdentity } from './same-file';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
@@ -1850,6 +1850,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 console.log(`[WorkflowSourceModelStorage] applyViewerOverlay: no overlay found for workflowFile=${workflowFilePath} workflow=${workflowName}`);
                 // Clear any stale glow state left from a previous cycle.
                 this.clearExecutionGlowState(root);
+                if ((root as any).args) {
+                    delete (root as any).args['wf:runViewPath'];
+                }
                 walkGEdges(root, clearEdgeOverlay);
                 return undefined;
             }
@@ -1918,37 +1921,48 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // last crumb, and the run's root a crumb on the way to it, so the view is under it.
             const viewInstancePath = fromRunRoot(trailInstancePath(navigationTrail), runRootAt) ?? trailInstancePath(navigationTrail);
             const tokensOfEdge = tokensIn(viewInstancePath);
+            // The client places a firing's own end (an instance path from the run's root)
+            // in this view by it, as the error and the active instances are placed here.
+            (root as any).args['wf:runViewPath'] = viewInstancePath;
 
             // What runs, in this view: an instance with a path from the run's root is
-            // placed as a failure is, on the node of the view it is in (itself, or the
-            // nested workflow holding it), and on none when it is not under the view: a
-            // node there named like it is another instance, waiting. One with no path
-            // is matched by name, as the product reads it; only such a name is looked
-            // for in the nested workflows when no node of the view has it.
+            // placed as a failure is, on the one node of the view that is it, or the
+            // member of an open node's frame that is it, or the closed node holding it
+            // (`instanceNodeInView`), and on none when it is not under the view: a
+            // node named like it elsewhere is another instance. One with no path is
+            // matched by name, as the product reads it, among the view's own nodes
+            // only (never a member of an open node's frame, nor a boundary node);
+            // only such a name is looked for in the nested workflows when no node of
+            // the view has it.
             const activeEntries = Array.isArray(overlay.active) ? overlay.active : overlay.active ? [overlay.active] : [];
-            const placedNames: string[] = [];
+            const placedActive = new Set<unknown>();
             const namedOnly: string[] = [];
             for (const entry of activeEntries) {
                 // Read as the error's path is below, so both meet the view's path alike.
                 const activePath = Array.isArray(entry?.entityInstancePath)
                     ? entry.entityInstancePath.filter((part): part is string => typeof part === 'string' && part.trim() !== '')
                     : [];
-                const name = activePath.length > 0
-                    ? nodeInView(activePath, viewInstancePath)
-                    : analysis?.resolveOverlayActiveEntityName(entry, workflowName, navigationTrail);
-                if (typeof name === 'string') {
-                    (activePath.length > 0 ? placedNames : namedOnly).push(name);
+                if (activePath.length > 0) {
+                    const placed = instanceNodeInView(root as unknown as InstanceViewElement, activePath, viewInstancePath);
+                    if (placed) {
+                        placedActive.add(placed.node);
+                    }
+                } else {
+                    const name = analysis?.resolveOverlayActiveEntityName(entry, workflowName, navigationTrail);
+                    if (typeof name === 'string') {
+                        namedOnly.push(name);
+                    }
                 }
             }
-            const activeNames = [...placedNames, ...namedOnly];
-            const activeNameSet = new Set(activeNames);
+            const ownNodes = new Set<unknown>(instanceNodesOf(root as unknown as InstanceViewElement));
+            const activeNameSet = new Set(namedOnly);
             const matchedActiveNames = new Set<string>();
 
             // Decide which CSS class to apply for the active entity:
             // - Running + liveGlowEnabled → cal-node-active (animated green glow)
             // - Not running → no active glow (state clears when run terminates)
             // - liveGlowEnabled disabled + running → skip glow entirely
-            const activeGlowClass = activeNames.length > 0
+            const activeGlowClass = placedActive.size > 0 || namedOnly.length > 0
                 ? (overlay.running
                     ? (liveGlowEnabled ? 'cal-node-active' : undefined)
                     : undefined)
@@ -1968,12 +1982,35 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             const errorPath = showsLastStep && Array.isArray(rawErrorPath)
                 ? rawErrorPath.filter((part): part is string => typeof part === 'string' && part.trim() !== '')
                 : [];
-            const errorLocation = errorPath.length > 0 ? errorInView(errorPath, viewInstancePath) : undefined;
-            const errorEntityName = errorPath.length > 0
-                ? errorLocation?.nodeName
-                : showsLastStep && typeof overlay.error?.entityInstanceName === 'string'
-                    ? overlay.error.entityInstanceName.trim()
-                    : undefined;
+            const errorPlaced = errorPath.length > 0
+                ? instanceNodeInView(root as unknown as InstanceViewElement, errorPath, viewInstancePath)
+                : undefined;
+            // An error with no path is matched by its name among the view's own nodes.
+            const errorEntityName = errorPath.length === 0 && showsLastStep && typeof overlay.error?.entityInstanceName === 'string'
+                ? overlay.error.entityInstanceName.trim() || undefined
+                : undefined;
+            // How the node the error names is drawn: as the product reads the error
+            // (a firing the run's stop interrupted is stopped), failed otherwise.
+            const errorStopped = (!!errorPlaced || !!errorEntityName) && this.recordedErrorIsStop(analysis, overlay.error);
+            // The firings that did not end well, as the product reads them from
+            // the record (`overlayFiringOutcomes`), each placed as the client
+            // places a firing's end from the run's events: on the node of the
+            // view that is its instance, the member of an open node's frame that
+            // is it, or the closed node holding it, and nowhere else. A node that
+            // holds a failed firing and a stopped one is failed. The client draws
+            // the mark as it draws a firing's end (see its execution-states).
+            // At an earlier step of the trace no firing had ended yet.
+            // Each node's end from the record, with its error: on a closed node
+            // that holds several, a failed one, and its error.
+            const recordedOutcomeOf = new Map<unknown, RecordedFiringOutcome>();
+            if (showsLastStep && overlay.record) {
+                for (const outcome of recordedFiringOutcomesOf(analysis, overlay.record)) {
+                    const placed = instanceNodeInView(root as unknown as InstanceViewElement, outcome.instancePath, viewInstancePath);
+                    if (placed && recordedOutcomeOf.get(placed.node)?.status !== 'failed') {
+                        recordedOutcomeOf.set(placed.node, outcome);
+                    }
+                }
+            }
             if (errorPath.length > 0) {
                 (root as any).args['wf:errorPath'] = errorPath;
             } else {
@@ -2013,12 +2050,13 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 if (element instanceof GNode && element.type !== WorkflowDiagramTypes.NODE_GROUP) {
                     const args = element.args as Record<string, unknown> | undefined;
                     const nodeIdentityCandidates = analysis?.buildOverlayNodeIdentityCandidates(args) ?? [];
-                    const matchesActive = activeNames.length > 0
-                        && !!activeGlowClass
+                    const own = ownNodes.has(element);
+                    const matchesActive = !!activeGlowClass
                         && !!activeMetadataKey
-                        && nodeIdentityCandidates.some(candidate => activeNameSet.has(candidate));
-                    const matchesError = !!errorEntityName
-                        && nodeIdentityCandidates.includes(errorEntityName);
+                        && (placedActive.has(element)
+                            || (own && nodeIdentityCandidates.some(candidate => activeNameSet.has(candidate))));
+                    const matchesError = errorPlaced?.node === (element as unknown)
+                        || (!!errorEntityName && own && nodeIdentityCandidates.includes(errorEntityName));
 
                     if (matchesActive && activeGlowClass && activeMetadataKey) {
                         element.args = element.args || {};
@@ -2033,18 +2071,29 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                         }
                         console.log(`[WorkflowSourceModelStorage] glow applied: active=${matchedName} candidates=${JSON.stringify(nodeIdentityCandidates)} class=${activeGlowClass} cssClasses=${JSON.stringify(element.cssClasses)}`);
                     }
-                    if (matchesError && errorEntityName) {
+                    const recordedOutcome = recordedOutcomeOf.get(element);
+                    if (recordedOutcome) {
                         element.args = element.args || {};
-                        (element.args as any)[WorkflowDiagramMetadata.IS_ERRORED] = true;
-                        if (errorLocation && errorLocation.within.length > 0) {
+                        (element.args as any)[WorkflowDiagramMetadata.RECORDED_FIRING_OUTCOME] = recordedOutcome.status;
+                        if (recordedOutcome.error !== undefined) {
+                            (element.args as any)[WorkflowDiagramMetadata.RECORDED_FIRING_ERROR] = recordedOutcome.error;
+                        }
+                    }
+                    if (matchesError) {
+                        element.args = element.args || {};
+                        const [errorArg, errorClass] = errorStopped
+                            ? [WorkflowDiagramMetadata.IS_STOPPED, 'cal-node-stopped']
+                            : [WorkflowDiagramMetadata.IS_ERRORED, 'cal-node-error'];
+                        (element.args as any)[errorArg] = true;
+                        if (errorPlaced && errorPlaced.within.length > 0) {
                             // The failure is inside this node, this far down.
-                            (element.args as any)['wf:errorWithin'] = errorLocation.within;
+                            (element.args as any)['wf:errorWithin'] = errorPlaced.within;
                         }
                         const cssClasses = Array.isArray(element.cssClasses) ? element.cssClasses : [];
-                        if (!cssClasses.includes('cal-node-error')) {
-                            element.cssClasses = [...cssClasses, 'cal-node-error'];
+                        if (!cssClasses.includes(errorClass)) {
+                            element.cssClasses = [...cssClasses, errorClass];
                         }
-                        console.log(`[WorkflowSourceModelStorage] error applied: error=${errorEntityName} candidates=${JSON.stringify(nodeIdentityCandidates)} cssClasses=${JSON.stringify(element.cssClasses)}`);
+                        console.log(`[WorkflowSourceModelStorage] error applied: error=${errorEntityName ?? errorPath.join('/')} candidates=${JSON.stringify(nodeIdentityCandidates)} cssClasses=${JSON.stringify(element.cssClasses)}`);
                     }
                 }
                 const children = element.children as any[] | undefined;
@@ -2311,6 +2360,22 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
      * clear ↔ reapply window is synchronous and no other handler can observe
      * the model without the active-glow styling.
      */
+    private recordedErrorIsStop(
+        analysis: GraphSourceAnalysis | undefined,
+        error: { recorded?: Readonly<Record<string, unknown>> } | undefined
+    ): boolean {
+        if (!error || typeof analysis?.overlayErrorStatus !== 'function') {
+            return false;
+        }
+        try {
+            return analysis.overlayErrorStatus(error.recorded ?? {}) === 'stopped';
+        } catch (e) {
+            // The product's reading failed: the node is drawn failed, as without one.
+            console.warn(`[WorkflowSourceModelStorage] the product's reading of a run's error failed: ${e instanceof Error ? e.message : String(e)}`);
+            return false;
+        }
+    }
+
     private clearExecutionGlowState(root: GModelRoot): void {
         const visit = (element: any): void => {
             if (element instanceof GNode) {
@@ -2319,10 +2384,13 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     delete args[WorkflowDiagramMetadata.IS_EXECUTING];
                     delete args[WorkflowDiagramMetadata.IS_FINISHED];
                     delete args[WorkflowDiagramMetadata.IS_ERRORED];
+                    delete args[WorkflowDiagramMetadata.IS_STOPPED];
+                    delete args[WorkflowDiagramMetadata.RECORDED_FIRING_OUTCOME];
+                    delete args[WorkflowDiagramMetadata.RECORDED_FIRING_ERROR];
                 }
                 if (Array.isArray(element.cssClasses)) {
                     element.cssClasses = element.cssClasses.filter(
-                        (c: string) => c !== 'cal-node-active' && c !== 'cal-node-finished' && c !== 'cal-node-error'
+                        (c: string) => c !== 'cal-node-active' && c !== 'cal-node-finished' && c !== 'cal-node-error' && c !== 'cal-node-stopped'
                     );
                 }
             }
@@ -2584,6 +2652,13 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             rootArgs['wf:selectedRunId'] = selectedRunId;
         } else {
             delete rootArgs['wf:selectedRunId'];
+        }
+        // Chosen: the run the request named (one of the view's, `runChosenFor`)
+        // or the instance's past run; the latest run is shown, never chosen.
+        if (selectedRunId && (recordedRun || preferredRunId)) {
+            rootArgs[WorkflowDiagramMetadata.SELECTED_RUN_CHOSEN] = true;
+        } else {
+            delete rootArgs[WorkflowDiagramMetadata.SELECTED_RUN_CHOSEN];
         }
         (root as any).args = rootArgs;
     }
@@ -2923,7 +2998,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         sourcePath?: string;
         workflowName?: string;
         active?: Array<{ entityInstanceName?: string; entityInstancePath?: string[] }>;
-        error?: { entityInstanceName?: string; entityInstancePath?: string[]; message?: string };
+        error?: { entityInstanceName?: string; entityInstancePath?: string[]; message?: string; recorded?: Readonly<Record<string, unknown>> };
+        /** The record as the runtime wrote it, every field: the product reads its firings' ends from it. */
+        record?: Readonly<Record<string, unknown>>;
     } | undefined> {
         const vscode = await import('vscode');
         const fs = await import('fs/promises');
@@ -2967,7 +3044,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             sourcePath?: string;
             workflowName?: string;
             active?: Array<{ entityInstanceName?: string; entityInstancePath?: string[] }>;
-            error?: { entityInstanceName?: string; entityInstancePath?: string[]; message?: string };
+            error?: { entityInstanceName?: string; entityInstancePath?: string[]; message?: string; recorded?: Readonly<Record<string, unknown>> };
+            record?: Readonly<Record<string, unknown>>;
         };
 
         // The overlay `overlay` (a file's JSON) is, for this view: undefined when it is not one, or
@@ -3032,7 +3110,10 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     ...(Array.isArray(errorRaw.entityInstancePath)
                         ? { entityInstancePath: errorRaw.entityInstancePath.filter((p: unknown): p is string => typeof p === 'string') }
                         : {}),
-                    message: typeof errorRaw.message === 'string' ? errorRaw.message : undefined
+                    message: typeof errorRaw.message === 'string' ? errorRaw.message : undefined,
+                    // The error as the record wrote it, every field: the product reads
+                    // from it how its node is drawn (`overlayErrorStatus`).
+                    recorded: { ...errorRaw } as Readonly<Record<string, unknown>>
                 }
                 : undefined;
 
@@ -3044,7 +3125,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 ...(typeof overlay.sourcePath === 'string' ? { sourcePath: overlay.sourcePath } : {}),
                 ...(typeof overlay.workflowName === 'string' ? { workflowName: overlay.workflowName } : {}),
                 active,
-                ...(error ? { error } : {})
+                ...(error ? { error } : {}),
+                record: overlay as Readonly<Record<string, unknown>>
             };
         };
 

@@ -19,9 +19,6 @@
  *    the diagram had a model is drawn once it has one.
  */
 import 'reflect-metadata';
-import { readFileSync } from 'node:fs';
-import * as path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Messenger } from 'vscode-messenger-webview';
 import type { ExecutionNodeState } from '@dialogram/shared';
@@ -37,6 +34,7 @@ import {
     ExecutionStatesFeedbackAction,
     ExecutionStatesFeedbackCommand,
     applyExecutionStates,
+    nodeRunState,
     showExecutionStates,
     shownExecutionStates,
     __resetExecutionStatesForTests
@@ -142,7 +140,8 @@ describe('how a state is drawn', () => {
             idle: undefined,
             running: 'cal-node-active',
             succeeded: 'cal-node-finished',
-            failed: 'cal-node-error'
+            failed: 'cal-node-error',
+            stopped: 'cal-node-stopped'
         });
     });
 
@@ -221,10 +220,11 @@ describe('how a state is drawn', () => {
         expect(verified.cssClasses).toContain('cal-node-finished');
     });
 
-    it('through classes the node views turn into the ring, the green and the red', () => {
-        const views = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/views.ts'), 'utf8');
-        for (const cssClass of Object.values(EXECUTION_STATUS_CLASS).filter(Boolean)) {
-            expect(views).toContain(`cssClasses.includes('${cssClass}')`);
+    it('through classes the node views turn into the ring, the green, the red and the stop', () => {
+        // The node views read a node's run state by nodeRunState.
+        const word: Record<string, string> = { running: 'running', succeeded: 'succeeded', failed: 'failed', stopped: 'stopped' };
+        for (const [status, cssClass] of Object.entries(EXECUTION_STATUS_CLASS)) {
+            expect(nodeRunState({ args: {}, cssClasses: cssClass ? [cssClass] : [] }).word).toBe(word[status]);
         }
     });
 });

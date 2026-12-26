@@ -2429,11 +2429,14 @@ export class CliRunDriver {
             });
             streamForwarder.start();
         };
-        const stopStream = (): void => {
+        /** Stop following the run's stream; the forwarder stopped, to tell how the run's process ended. */
+        const stopStream = (): RunStreamForwarder | undefined => {
             this.ideRunKeys.delete(sourceUri.toString());
+            const stopped = streamForwarder;
             streamForwarder?.stop();
             streamForwarder = undefined;
             this.stopElicitSocket();
+            return stopped;
         };
 
         // The end of what the run wrote to stderr -- its traceback, when it fails.
@@ -2520,7 +2523,12 @@ export class CliRunDriver {
         if (refreshTimer) {
             clearInterval(refreshTimer);
         }
-        stopStream();
+        // How the run's process ended is told to its stream once it is read below
+        // (`tellProcessEnd`): the diagram reads by it a firing whose end never came,
+        // where the run's own last event says no status. After a press of Stop it is
+        // read from how the run ended and what its record says; otherwise from the
+        // Stop asked, then the exit code.
+        const stoppedStream = stopStream();
         if (endedRun) {
             clearInterval(endedRun.idTimer);
             // The id, if it is learned only now, before the files that say it are taken away; then its record.
@@ -2542,6 +2550,7 @@ export class CliRunDriver {
             const record = runDir ? await this.readRunRecordError(runDir) : 'none';
             const end = endOfASignalledRun(closed, endedRun.stopSignalsSent ?? [], record);
             if (end === 'stopped') {
+                stoppedStream?.tellProcessEnd('stopped');
                 output.append('[wf-lang] Run stopped by user request.\n');
                 await refreshDiagram(true);
                 const resumable = Boolean(this.config.cliResumeArgs && runDir)
@@ -2563,11 +2572,13 @@ export class CliRunDriver {
                 exitCode = closed.code !== null && closed.code !== 0 ? closed.code : 1;
             }
         } else if (stopRequested) {
+            stoppedStream?.tellProcessEnd('stopped');
             this.tellRunEnd({ kind: 'stopped' }, { sourceUri, workflowName });
             vscode.window.showInformationMessage('Workflow run canceled.');
             return { ok: false, canceled: true };
         }
 
+        stoppedStream?.tellProcessEnd(exitCode !== 0 ? 'failed' : 'succeeded');
         if (exitCode !== 0) {
             // Show where it failed on the diagram, then say so -- and, with a
             // chat behind the diagram, offer to have it looked at.

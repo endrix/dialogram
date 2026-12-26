@@ -687,6 +687,24 @@
 .chat-run-agent-head.failed .chat-run-status {
   color: var(--vscode-errorForeground, #f14c4c);
 }
+/* An agent whose last firing was stopped: the colour Stop has while a run is stopping. */
+.chat-run-dot.stopped {
+  background: var(--vscode-editorWarning-foreground, #cca700);
+}
+.chat-run-agent-head.stopped .chat-run-status {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
+/* The first line of the error of a last firing that failed or was stopped, as text. */
+.chat-run-error {
+  font-size: 12px;
+  margin: 2px 0 6px;
+  color: var(--vscode-errorForeground, #f14c4c);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat-run-agent-head.stopped + .chat-run-error {
+  color: var(--vscode-editorWarning-foreground, #cca700);
+}
 .chat-run-name {
   font-weight: 600;
   overflow: hidden;

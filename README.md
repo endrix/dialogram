@@ -565,7 +565,9 @@ full.
 
 `overlay.publish(sourceUri, states)` sets the node states the diagram shows
 (the whole set; `[]` takes them off): `running` draws the turning ring,
-`succeeded` green, `failed` red, the classes a live run draws with. They are
+`succeeded` green, `failed` red, `stopped` (a firing the run's stop
+interrupted) in the colour of a warning, the classes a live run draws with.
+A node says its state in a word a screen reader reads. They are
 kept, matched by node id in whatever view is shown, and drawn again when the
 editor reopens. A profile whose states come from a report rather than a run
 (a coverage table, a list of checks) declares a `statusSource` instead of a

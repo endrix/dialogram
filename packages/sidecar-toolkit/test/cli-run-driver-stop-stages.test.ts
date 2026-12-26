@@ -75,6 +75,7 @@ vi.mock('../src/run-event-stream-client.js', () => ({
 
 import { CliRunDriver, runFromChatCommandId, type CliRunDriverConfig, type RunEndNotice } from '../src/cli-run-driver';
 import type { WorkflowStopStages } from '../src/process-control';
+import { RunStreamForwarder } from '../src/run-stream-forwarder';
 
 const RUN_CMD = 'test.stages.runWorkflow';
 const STOP_CMD = 'test.stages.stop';
@@ -555,4 +556,30 @@ describe('stages that cannot be used', () => {
         await run.running;
         expect(told.at(-1)?.message).toBe('Workflow run canceled.');
     });
+});
+
+describe("how a run a stop by stages signalled ended, told to its stream", () => {
+    // Read as the end told to the person is: a run that ended by itself after the
+    // press is not said stopped to the diagram either.
+    const rows: Array<[string, typeof leaves.record, [number | null, NodeJS.Signals | null], string]> = [
+        ['exits 0 after the press', 'no-error', [0, null], 'succeeded'],
+        ['ends by the signal, its record saying no error', 'no-error', [null, 'SIGINT'], 'succeeded'],
+        ['fails by itself after the press', 'own-error', [1, null], 'failed'],
+        ['ends by a signal the stop did not send', 'none', [null, 'SIGSEGV'], 'failed'],
+        ['ends by the signal sent', 'stopped', [null, 'SIGINT'], 'stopped'],
+        ['exits 128 + the signal sent', 'stopped', [130, null], 'stopped']
+    ];
+    for (const [how, record, [code, signal], said] of rows) {
+        it(`is ${said} for a run that ${how}`, async () => {
+            const told = vi.spyOn(RunStreamForwarder.prototype, 'tellProcessEnd');
+            makeDriver({ runStop: TWICE, cliResumeArgs: RESUME_ARGS });
+            leaves.record = record;
+            const run = await startRun();
+            await press();
+            run.child.emit('close', code, signal);
+            await run.running;
+            expect(told.mock.calls.map(call => call[0])).toEqual([said]);
+            told.mockRestore();
+        });
+    }
 });

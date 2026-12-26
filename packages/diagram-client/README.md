@@ -78,6 +78,73 @@ which GLSP's webview widget makes it. Without it nothing is drawn. The offscreen
 measuring layer (`${clientId}_hidden`) and the hover layer (`sprotty-popup`) are
 made when the page has none.
 
+**An agent's firing, as a run driver says it.** The Running agents strip
+and the chat's run view read a run's events: `agent.message.start` (with
+`fire`, the firing's number) starts a firing, and `agent.message.end` ends
+it. Its `outcome` decides how it is shown: `ended` done, `failed`, `stopped`;
+without one it knows, `stopReason` `error` is failed and `cancelled`
+stopped; where neither decides, an end with an `error` is failed and one
+without is done. `error` is shown as text with a firing that failed or was
+stopped: its first line with text on it, as a terminal would have left it
+(no escape sequences, no control characters, what follows a lone carriage
+return over what came before, no characters that turn the order of text).
+An end whose `fire` is below the firing running is not shown; a start with
+no `fire` forgets the last number. `run.finished` with `status` `failed` or
+`stopped`, or the stream closing before the run's end, leaves a firing still
+running stopped; any other end of the run leaves it done, and where that end
+said no status, a later `run.process.ended` (the platform's run driver, with
+how the run's process ended) turns it stopped when the process failed or was
+stopped.
+
+**A firing's end, on its node.** A firing that ended failed or stopped is
+drawn so on its node as soon as its end comes, while others still run: the
+fold gives it, by its `instance` (an instance path from the run's root,
+joined by `/`), to the painter of the published states, which places it on
+the one node of the view that is that instance, or the member of an open
+node's frame that is it, or the closed node that holds it
+(`instanceNodeInView`, by the view's path from the run's root, the root's
+`wf:runViewPath`, which the server sets, and each node's name as it
+navigates, `wf:entityInstanceName` or its label); never on a boundary node, and
+nowhere in a view with no such path. It puts the outcome on the node as an
+arg of its own (`cal:firingOutcome`) and takes nothing else off: the node is
+drawn with the outcome over its other run states while the arg is on
+(`nodeRunState`, and `FiringOutcomePostprocessor`, which takes the hidden
+classes off the drawing after the platform has copied the model's classes
+onto it), and with them, as they then are, once it is off: when the agent
+fires again, or a run starts. Where the record and the firing's end
+disagree, the firing's end is drawn. Each node says its name and its run
+state (`writer: failed`) in an SVG title, which a screen reader reads. A
+failed firing's title says why on a line of its own (`writer: failed.` and the
+error's first line with text, as a terminal leaves it, cut to 160 characters):
+the end event's `error`, kept with the outcome as `cal:firingError`, or the
+record's as `cal:recordedFiringError`, whichever goes with the end drawn
+(`firingErrorOf`, `nodeRunState`'s `error`). A stopped firing says no reason.
+
+**A firing's end from the run's record.** A window reload forgets the run's
+events. Where the product reads, from the run's record, the firings that did
+not end well (a sidecar profile's `recordedFiringOutcomes`), the server places
+each as above and puts it on its node as `cal:recordedFiringOutcome`, and the
+node is drawn with it as with a firing's end from the events
+(`firingOutcomeOf`, read by `nodeRunState` and the postprocessor): the same
+before a reload and after it. A node's end from the events, while the window
+has one, is drawn over the record's. The fold hands the run the window last
+saw start to the painter (`showLiveRun`), which puts it on the root
+(`cal:liveRun`): a record draws its ends only when it is that run's
+(`wf:viewerOverlayRunId`), or, for a run whose start gave no id, once that run
+is no longer going; so a run's start hides the ends of an earlier run's record.
+
+**The run a navigation carries.** The bar says the run the view shows
+(`wf:selectedRunId`, for the run picker and the stepper) and, when the server
+says it was asked for (`wf:selectedRunChosen`), the chosen run
+(`chosenRunId`, also on `__calDiagramContext`). A step into a nested view, a
+crumb and the caller and workflow pickers carry the chosen run only: the
+latest run, sent as if chosen, would keep the editor on it when the next run
+comes, since the host refreshes an editor with the run it asked for. A run
+that starts in the editor releases the chosen run (`releaseChosenRun`, on a
+batch with `run.started` that is not a `replay`): the crumbs and pickers read
+it when they are used (`chosenRunOf`), so a navigation after the start
+carries none, and a model that names a chosen run again is carried again.
+
 **The bottom of the canvas.** A strip docked under the canvas takes its room
 from it, never from the drawing. A page that docks a pane of its own sets
 `--workflow-wf-nav-height` to the pane's height and makes the canvas element

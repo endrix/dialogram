@@ -6,6 +6,7 @@ import { inject, injectable } from 'inversify';
 import { VscodeUi } from './vscode-ui';
 import { clientBehavior, commandId, queueTraceVisibleStorageKey } from './profile';
 import { type GraphLoadError } from './graph-load-issue-overlay';
+import { chosenRunOf, chosenRunReleases } from './chosen-run';
 
 const OPEN_DIAGRAM_ARG = 'cal:openDiagram';
 const NETWORK_NAME_ARG = 'cal:networkName';
@@ -48,6 +49,8 @@ type RootArgs = {
     'wf:partial'?: boolean;
     'wf:rootWorkflows'?: string[];
     'wf:selectedRunId'?: string;
+    /** `true` when the run shown is the one asked for (`SELECTED_RUN_CHOSEN`). */
+    'wf:selectedRunChosen'?: boolean;
     'wf:selectedWorkflow'?: string;
     'wf:runtimeProfile'?: string;
     'wf:namespace'?: string;
@@ -118,6 +121,15 @@ type RenderMeta = {
     runtimeProfile?: string;
     selected: string;
     selectedRunId?: string;
+    /**
+     * The run shown when the reader chose it (`wf:selectedRunChosen`): the one
+     * a navigation carries. The latest run, shown because none was chosen, is
+     * not carried, or it would keep the editor on it when the next run comes.
+     * Read through `chosenRunOf`: a run started in the editor releases it.
+     */
+    chosenRunId?: string;
+    /** `chosenRunReleases()` when the model was drawn. */
+    releasesAtDraw?: number;
     queueTrace?: QueueTraceMeta;
 };
 
@@ -354,6 +366,7 @@ export class WorkflowNavigationUi {
         const selectedRunId = typeof args['wf:selectedRunId'] === 'string' && args['wf:selectedRunId'].trim() !== ''
             ? args['wf:selectedRunId'].trim()
             : undefined;
+        const chosenRunId = args['wf:selectedRunChosen'] === true ? selectedRunId : undefined;
         if (!selected) {
             return;
         }
@@ -383,6 +396,8 @@ export class WorkflowNavigationUi {
                 runtimeProfile: typeof args['wf:runtimeProfile'] === 'string' ? args['wf:runtimeProfile'] : undefined,
                 namespaceName: args['wf:namespace'],
                 selectedRunId,
+                // The run a step into a nested view carries.
+                chosenRunId,
                 queueTraceVisible: isQueueTraceVisible(),
                 // The run a "Rerun from here" resumes: the one the overlay shows.
                 runDir: resumable ? runDir : undefined
@@ -421,6 +436,8 @@ export class WorkflowNavigationUi {
             runtimeProfile,
             selected,
             selectedRunId,
+            chosenRunId,
+            releasesAtDraw: chosenRunReleases(),
             queueTrace: this.queueTraceBySourceUri.get(sourceUri)
         });
 
@@ -509,7 +526,7 @@ export class WorkflowNavigationUi {
         // The breadcrumb trail lives in its own always-visible floating overlay
         // on the canvas (bottom-left), so it stays visible regardless of the
         // property panel.
-        this.renderBreadcrumbOverlay(sourceUri, stack, meta.selectedRunId);
+        this.renderBreadcrumbOverlay(sourceUri, stack, meta);
 
         // Queue-trace, runs, workflow-switch and caller pickers live in a
         // floating button stack (bottom-right, above the chat FAB).
@@ -560,7 +577,7 @@ export class WorkflowNavigationUi {
     private buildBreadcrumbEl(
         sourceUri: string,
         stack: NavigationCrumb[],
-        selectedRunId?: string
+        drawn: Pick<RenderMeta, 'chosenRunId' | 'releasesAtDraw'> = {}
     ): HTMLDivElement {
         const crumb = document.createElement('div');
         crumb.className = 'workflow-wf-breadcrumbs';
@@ -588,8 +605,9 @@ export class WorkflowNavigationUi {
                 const nextTrail = stack.slice(0, idx + 1);
                 const next = nextTrail[nextTrail.length - 1];
                 this.setStack(next.sourceUri, nextTrail);
+                const chosenRunId = chosenRunOf(drawn);
                 if (next.sourceUri === currentSourceKey || navigatesInPlace()) {
-                    void this.actionDispatcher.dispatch(this.requestModel(next.sourceUri, next.workflowName, undefined, nextTrail, selectedRunId));
+                    void this.actionDispatcher.dispatch(this.requestModel(next.sourceUri, next.workflowName, undefined, nextTrail, chosenRunId));
                     return;
                 }
                 void this.actionDispatcher.dispatch(
@@ -599,7 +617,7 @@ export class WorkflowNavigationUi {
                             [OPEN_DIAGRAM_ARG]: true,
                             [NETWORK_NAME_ARG]: next.workflowName,
                             [NAV_TRAIL_ARG]: this.serializeTrail(nextTrail),
-                            ...(selectedRunId ? { [RUN_ID_ARG]: selectedRunId } : {})
+                            ...(chosenRunId ? { [RUN_ID_ARG]: chosenRunId } : {})
                         }
                     })
                 );
@@ -619,7 +637,7 @@ export class WorkflowNavigationUi {
     private renderBreadcrumbOverlay(
         sourceUri: string,
         stack: NavigationCrumb[],
-        selectedRunId?: string
+        drawn: Pick<RenderMeta, 'chosenRunId' | 'releasesAtDraw'>
     ): void {
         if (!this.breadcrumbEl) {
             const overlay = document.createElement('div');
@@ -633,7 +651,7 @@ export class WorkflowNavigationUi {
             this.breadcrumbEl.hidden = true;
             return;
         }
-        this.breadcrumbEl.replaceChildren(this.buildBreadcrumbEl(sourceUri, stack, selectedRunId));
+        this.breadcrumbEl.replaceChildren(this.buildBreadcrumbEl(sourceUri, stack, drawn));
         this.breadcrumbEl.hidden = false;
     }
 
@@ -854,7 +872,7 @@ export class WorkflowNavigationUi {
         this.setStoredEntryWorkflow(sourceUri, picked);
         const nextTrail = [{ sourceUri, workflowName: picked }];
         this.setStack(sourceUri, nextTrail);
-        void this.actionDispatcher.dispatch(this.requestModel(sourceUri, picked, undefined, nextTrail, meta.selectedRunId));
+        void this.actionDispatcher.dispatch(this.requestModel(sourceUri, picked, undefined, nextTrail, chosenRunOf(meta)));
     }
 
     private async pickParentWorkflow(sourceUri: string, stack: NavigationCrumb[], meta: RenderMeta): Promise<void> {
@@ -885,7 +903,7 @@ export class WorkflowNavigationUi {
             // editor's own document: a view of this editor, shown in place.
             if (existingParentIndex >= 0 || selectedParent.sourceUri === editorRoot) {
                 this.setStack(sourceUri, nextTrail);
-                void this.actionDispatcher.dispatch(this.requestModel(selectedParent.sourceUri, selectedParent.workflowName, undefined, nextTrail, meta.selectedRunId));
+                void this.actionDispatcher.dispatch(this.requestModel(selectedParent.sourceUri, selectedParent.workflowName, undefined, nextTrail, chosenRunOf(meta)));
                 return;
             }
             // A caller in another file is a root of its own: its own editor, and
@@ -903,7 +921,7 @@ export class WorkflowNavigationUi {
         }
         this.setStack(selectedParent.sourceUri, nextTrail);
         if (selectedParent.sourceUri === sourceUri) {
-            void this.actionDispatcher.dispatch(this.requestModel(sourceUri, selectedParent.workflowName, undefined, nextTrail, meta.selectedRunId));
+            void this.actionDispatcher.dispatch(this.requestModel(sourceUri, selectedParent.workflowName, undefined, nextTrail, chosenRunOf(meta)));
             return;
         }
         void this.actionDispatcher.dispatch(
@@ -913,7 +931,7 @@ export class WorkflowNavigationUi {
                     [OPEN_DIAGRAM_ARG]: true,
                     [NETWORK_NAME_ARG]: selectedParent.workflowName,
                     [NAV_TRAIL_ARG]: this.serializeTrail(nextTrail),
-                    ...(meta.selectedRunId ? { [RUN_ID_ARG]: meta.selectedRunId } : {})
+                    ...(chosenRunOf(meta) ? { [RUN_ID_ARG]: chosenRunOf(meta) } : {})
                 }
             })
         );

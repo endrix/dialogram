@@ -9,6 +9,7 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { inject, injectable } from 'inversify';
+import type { RecordedFiringOutcome } from '@dialogram/shared';
 
 /** The kinds of definition create-node can produce. */
 /**
@@ -277,6 +278,10 @@ export interface SidecarRuntimeConfig {
      * errors stay in the diagram's overlay, as they always have.
      */
     documentErrorsToProblems?: boolean;
+    /** The product's reading of a run's recorded error (`SidecarProfileInput.recordedErrorStatus`). */
+    recordedErrorStatus?: (error: Readonly<Record<string, unknown>>) => 'failed' | 'stopped' | undefined;
+    /** The product's reading of a run's record for its firings' ends (`SidecarProfileInput.recordedFiringOutcomes`). */
+    recordedFiringOutcomes?: (record: Readonly<Record<string, unknown>>) => readonly RecordedFiringOutcome[] | undefined;
     operationKinds: { createEntityPort: string; deleteEntityPort: string };
     /** Op prefixes this runtime accepts when rewriting foreign-prefixed ops
      *  (replaces the hardcoded product-prefix literal check). */

@@ -212,4 +212,15 @@ describe('the answer, checked', () => {
             { nodeId: 'c', status: 'idle' }
         ])).toBe('Checks: 2 failed');
     });
+
+    it('takes a stopped node, and says it in the summary', () => {
+        expect(statesFromCollect([{ nodeId: 'a', status: 'stopped', detail: 'interrupted' }])).toEqual([
+            { nodeId: 'a', status: 'stopped', detail: 'interrupted' }
+        ]);
+        expect(summarizeStates('Checks', [
+            { nodeId: 'a', status: 'failed' },
+            { nodeId: 'b', status: 'stopped' },
+            { nodeId: 'c', status: 'succeeded' }
+        ] as never)).toBe('Checks: 1 succeeded, 1 failed, 1 stopped');
+    });
 });
