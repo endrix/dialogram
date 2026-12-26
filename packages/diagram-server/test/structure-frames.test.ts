@@ -179,7 +179,9 @@ describe('the frames of an if and a loop', () => {
             ['loop-member-inside', 0, 60, 0],
             ['loop-member-inside', 0, 30, 20],
             ['branch', 1, 40, 10],
-            ['loop-in-loop', 0, 60, 0],
+            // 30 and not 60: a drag of 60 puts `first` over the inner loop's
+            // frame, a place the editor refuses and an opening corrects.
+            ['loop-in-loop', 0, 30, 0],
             ['branch-in-loop', 0, 30, 20],
             ['loop-two-members', 1, 0, 10],
             ['loop-two-members', 0, 60, 0]
@@ -226,8 +228,15 @@ describe('the frames of an if and a loop', () => {
                 const record = dragged(collectNodePositions(laid), node, dx, dy);
                 const key = nodeLayoutKeyOf(node)!;
                 const put = record.get(key)!;
-                // Out of the band and the padding, and no further.
+                // Out of the band and the padding, and no further; a pixel on
+                // past another member's very place, which two nodes at one
+                // point would make a record never placed.
                 const edge = { x: Math.max(put.x, armAt.x + padding.left), y: Math.max(put.y, armAt.y + padding.top) };
+                const places = new Set(members(laid).filter(n => n.parent === arm && n !== node).map(n => `${absolute(n).x},${absolute(n).y}`));
+                while (places.has(`${edge.x},${edge.y}`)) {
+                    edge.x += 1;
+                    edge.y += 1;
+                }
                 const wanted = new Map([...keyed(laid)].map(([k, at]) => [k, at]));
                 for (const moved of [node, ...nodes(node).filter(n => n !== node)]) {
                     const k = nodeLayoutKeyOf(moved)!;

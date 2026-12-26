@@ -13,7 +13,7 @@ import { stableNodeId as stableNodeIdOf, stableNodeIds, stablePortNames } from '
 import { canOpen, openNodes, openScopeId, startsOpen } from './open-nodes';
 import { compressAutomaton, type OpenRuns } from './automaton-compress';
 import { listColumns, listRowOf, type ListColumns, type ListMember } from './list-rows';
-import { picturePlanOf, pictureRoomOf, typedForPicture, type PictureOptions } from './node-pictures';
+import { picturePlanOf, pictureRoomOf, typedForPicture, type PictureOptions, type PortTyping } from './node-pictures';
 import { NodePictureRule, pictureNameColumnAtMost, takesPictureRoom } from '@dialogram/shared';
 import { armMinimum, armPadding, controlFrameGeometry, controlFrameTitle, controlsHolding, elkMinimum, elkPadding, frameLayoutOf, FRAME_PIN_LABEL_CLASS, framePinLabelBox, INWARD_PORT_ARG, inwardFramePorts, pinNameRoom, StructureFrameRule } from './structure-frames';
 
@@ -27,6 +27,12 @@ export type PyGraphPort = {
     name: string;
     direction: 'in' | 'out';
     type?: string;
+    /**
+     * The extension of the file the port carries, as its producer says it
+     * apart from the type (`.png`, with `type` `File`). Read with the type
+     * where a picture's port types are matched (`NodePictureSpec.portTypes`).
+     */
+    ext?: string;
     role?: string;
     /**
      * `west` or `east`: the producer placing the port with its bundle rather
@@ -466,21 +472,24 @@ export class GraphGModelSource {
             }
         }
 
-        // The types of the output ports wired to each input port, for a node
-        // that shows a picture only when what it is given is one
-        // (`NodePictureSpec.portTypes`).
+        // The types of the output ports wired to each input port, and their
+        // extensions, for a node that shows a picture only when what it is
+        // given is one (`NodePictureSpec.portTypes`).
         const pictures = options?.pictures;
-        const feedingTypes = new Map<string, Array<string | undefined>>();
+        const feedingTypes = new Map<string, PortTyping[]>();
         if (pictures) {
-            const portTypeOf = new Map<string, string | undefined>();
+            const portTypeOf = new Map<string, PortTyping>();
             for (const node of doc.graph.nodes) {
                 for (const port of node.ports ?? []) {
-                    portTypeOf.set(port.id, port.type);
+                    portTypeOf.set(port.id, { type: port.type, ext: port.ext });
                 }
             }
             for (const edge of doc.graph.edges) {
                 const types = feedingTypes.get(edge.to) ?? [];
-                types.push(portTypeOf.get(edge.from));
+                const typing = portTypeOf.get(edge.from);
+                if (typing) {
+                    types.push(typing);
+                }
                 feedingTypes.set(edge.to, types);
             }
         }

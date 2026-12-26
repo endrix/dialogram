@@ -1,9 +1,11 @@
 import { Operation } from '@eclipse-glsp/protocol';
-import { GModelRecordingCommand, GModelSerializer, ModelState, OperationHandler, type Command, type MaybePromise } from '@eclipse-glsp/server';
+import { GModelSerializer, ModelState, OperationHandler, type Command, type MaybePromise } from '@eclipse-glsp/server';
 import { inject, injectable } from 'inversify';
 import { PORT_ORDER_DECLARED, PORT_ORDER_FREE, PORT_ORDER_OPTION } from '../server/elk-layout-engine';
 import type { DefaultLayout } from '../server/storage-runtime-options';
 import { WORKFLOW_LAYOUT_BOUNDARY_FLOW_OPERATION_KIND, WorkflowLayoutBoundaryFlowOperationHandler } from './layout-boundary-flow-handler';
+import { LayoutRecordingCommand } from '../server/layout-recording-command';
+import { LayoutPersistenceService } from '../services/layout-persistence-service';
 
 /**
  * Two layouts beside Layout Diagram, measured on the speculation flow of
@@ -62,11 +64,14 @@ abstract class WorkflowLayoutTunedOperationHandler extends OperationHandler {
     @inject(WorkflowLayoutBoundaryFlowOperationHandler)
     protected boundaryFlow!: WorkflowLayoutBoundaryFlowOperationHandler;
 
+    @inject(LayoutPersistenceService)
+    protected layoutPersistence!: LayoutPersistenceService;
+
     /** The graph options this layout adds for its run. */
     protected abstract graphOptions(): Record<string, string>;
 
     override createCommand(operation: WorkflowLayoutTunedOperation): MaybePromise<Command | undefined> {
-        return new GModelRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation));
+        return new LayoutRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation), this.layoutPersistence);
     }
 
     private async executeOperation(operation: WorkflowLayoutTunedOperation): Promise<void> {

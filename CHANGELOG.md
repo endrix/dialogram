@@ -26,7 +26,11 @@ platform API version.
   says it. A node of an `inputs` family whose port types say no picture is
   drawn as a normal node until a picture reaches its inputs at the run or
   step shown, then grows once and keeps its room for as long as the editor
-  is open (`growOnFirstPicture: false` turns that off). Such a node grows to hold the picture, never past `k`
+  is open (`growOnFirstPicture: false` turns that off). The port types
+  are read with each port's extension, where the producer gives it apart
+  from the type (`"type": "File", "ext": ".png"`), without case and with or
+  without its leading dot (`.PNG`, `png`), so that such a node has its
+  room from the first drawing. Such a node grows to hold the picture, never past `k`
   normal node widths (140 pixels) on either side, `k` 2 by default and 1.5
   to 3 as the product sets it (`scale`, clamped); the picture keeps its
   aspect and is never scaled up. The picture sits in the middle of the
@@ -997,6 +1001,56 @@ platform API version.
   unpacked, 18 files to 16).
 
 ### Fixed
+
+- **Nothing lies over the frame of an `if` or a loop, or over a node
+  whose picture grew it.** An edge with no saved route (a connection an
+  edit added) was drawn slanted from port to port until one of its ends
+  moved: every edge a record does not route is now routed once the client
+  has measured, in the one write of the record that load makes, and a view
+  showing its fallback's layout routes it without writing. A top-level node
+  dropped onto an open frame is refused, as a drop out of an arm is. A
+  record that already holds a node over a frame (a drop an earlier version
+  took) opens with the node at the nearest free place beside the frame,
+  its edges routed again, and the record written with it. A frame that a
+  member's drop grows moves what it would cover to the nearest free place
+  beside it, at the top level and in an arm, and the drop saves where it
+  went. A node whose picture arrives during a run grows where it stands; a
+  growth over a neighbour is now answered as a node that opens is
+  (`toggleLayout`): the view is laid out again and saved, or, making room,
+  the nodes stacked under it move down and those beside it move right by
+  what it grew, and the record is written; a later opening that grows it
+  again moves nothing and writes nothing. A member at the top or left of
+  its arm could not be dragged sideways: GLSP's grid rounded its place into
+  the arm's padding (32 and 8, off the 10-pixel grid) and the restrictor
+  refused the whole drag; the grid now stops at a container's padding
+  (`ContainedGridSnapper`). The routing of the edges a record does not
+  route changes no route it holds, one that shares a port with the new
+  edge included: only an edge crossing a node the load moved out of a
+  frame's way is routed again. A group's pins are put back where the
+  routes the record holds end (a pin whose piece inside has no route, from
+  the edge outside), and a group with a route leaving on the right is as
+  wide as that route says, not as its left inset mirrored. A selection
+  moved by the arrow keys moves as one, checked against what stays, each
+  node in its own container, and is refused whole, across arms too; a node
+  whose frame is selected with it moves with the frame and keeps its place
+  inside it. The record is no longer written again with the same bytes at
+  each opening of a graph that has no saved route, and it keeps the last
+  point of a route that ends half a pixel off its last bend. A member's
+  drop draws its groups as the next opening draws them, and a member
+  dropped past its arm's top no longer lands on the very place of another
+  member (which made the record read as never placed). An undo or a redo
+  of a move, a route or a layout writes the record as the diagram then
+  draws it: before, the model went back and the record kept the undone
+  places, which the next opening drew. A layout change is undone or redone
+  only in the view it was made in, and only while that view's drawing is
+  the one it was made on: in another instance of a nested workflow shown
+  in place, or after the source changed on disk, an undo used to move
+  whatever stood at the same place in the drawing and write that view a
+  record, or throw; it now does nothing, says why in a warning, and stays
+  the change to undo, which acts once its view is shown again. A move in a
+  view shown on its fallback's layout writes the whole drawing, not the
+  moved node alone. The routes the diagram asks for again once a drop has
+  landed, when they change nothing, are no longer an undo of their own.
 
 - **The frames of an `if` and a loop are laid out round what they hold,
   and drawn as a container is.** A member listed after its `if` or loop

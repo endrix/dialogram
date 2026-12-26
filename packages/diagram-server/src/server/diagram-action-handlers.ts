@@ -79,6 +79,7 @@ import {
     snapshotEdgeRoutesById,
     snapshotNodePositionsById
 } from './layout-snapshot';
+import { LayoutRecordingCommand } from './layout-recording-command';
 
 /**
  * Custom ModelSubmissionHandler - minimal logging version.
@@ -386,25 +387,44 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
             }
         }
 
-        // 1d) Route the bus edges a saved layout had no route for
+        // 1d) Route the edges a saved layout had no route for
         // (`unroutedEdgeIds`, noted on load). The bootstrap above runs only
-        // when NO route was saved; with some saved, a bus edge on a layout
-        // saved before buses, or one a toggle drew, would stay a straight line
-        // from port to port. Those still without a route are routed, once.
-        const unroutedEdgeIds = layoutMeta?.unroutedEdgeIds;
-        if (layoutMeta && unroutedEdgeIds && unroutedEdgeIds.length > 0 && layoutMeta.hasPersistedLayout && layoutMeta.hasClientBounds) {
+        // when NO route was saved; with some saved, a connection added since,
+        // a bus edge on a layout saved before buses, or one a toggle drew,
+        // would stay a straight line from port to port. Those still without a
+        // route are routed, once.
+        // A load that moved a node out of a frame's way writes the record
+        // with its place: the reroute below writes it with the routes, in
+        // one write, or, when no edge is to be routed, a write of its own.
+        const unroutedEdgeIds = layoutMeta?.unroutedEdgeIds ?? [];
+        const placesMoved = layoutMeta?.placesMoved === true;
+        const movedNodeIds = layoutMeta?.movedNodeIds ?? [];
+        if (layoutMeta && (unroutedEdgeIds.length > 0 || placesMoved) && layoutMeta.hasPersistedLayout && layoutMeta.hasClientBounds) {
             layoutMeta.unroutedEdgeIds = undefined;
+            layoutMeta.placesMoved = undefined;
+            layoutMeta.movedNodeIds = undefined;
             modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
             const stillUnrouted = unroutedEdgeIds.filter(id => {
                 const edge: any = modelState.index.find(id);
                 return edge && !(Array.isArray(edge.routingPoints) && edge.routingPoints.length >= 2);
             });
+            if (stillUnrouted.length === 0 && placesMoved && layoutMeta.unroutedEdgesUnsaved !== true) {
+                try {
+                    await persistLayout(modelState, this.layoutPersistence, { noteInMeta: false });
+                } catch (error) {
+                    console.warn('[WorkflowModelSubmissionHandler] Saving the places moved out of a frame failed:', error);
+                }
+            }
             if (stillUnrouted.length > 0) {
                 try {
                     await this.rerouteHandler.runReroute({
                         kind: WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND,
                         isOperation: true,
                         elementIds: stillUnrouted,
+                        // No node moved but those the load moved out of a
+                        // frame's way: a route the record holds is routed
+                        // again only where one of them now covers it.
+                        movedNodeIds,
                         source: 'changeBounds',
                         preview: layoutMeta.unroutedEdgesUnsaved === true
                     });
@@ -1733,7 +1753,7 @@ export class WorkflowLayoutOperationHandler extends OperationHandler {
             console.warn('[WorkflowLayoutOperationHandler] Could not execute layout operation. No LayoutEngine is bound!');
             return undefined;
         }
-        return new GModelRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation));
+        return new LayoutRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation), this.layoutPersistence);
     }
     
     protected async executeOperation(operation: LayoutOperation): Promise<void> {

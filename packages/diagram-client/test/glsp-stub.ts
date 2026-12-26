@@ -108,6 +108,8 @@ export const TYPES = {
     MouseListener: Symbol.for('stub.MouseListener'),
     IEdgeRouter: Symbol.for('stub.IEdgeRouter'),
     IMovementRestrictor: Symbol.for('stub.IMovementRestrictor'),
+    ISnapper: Symbol.for('stub.ISnapper'),
+    Grid: Symbol.for('stub.Grid'),
     IFeedbackActionDispatcher: Symbol.for('stub.IFeedbackActionDispatcher'),
     IContextMenuItemProvider: Symbol.for('stub.IContextMenuItemProvider'),
     Action: Symbol.for('stub.Action')

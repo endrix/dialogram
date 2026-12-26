@@ -78,7 +78,7 @@ export interface PicturePlan {
 
 type PlanNode = {
     meta?: Record<string, unknown>;
-    ports: Array<{ id: string; name: string; direction: 'in' | 'out'; type?: string }>;
+    ports: Array<{ id: string; name: string; direction: 'in' | 'out'; type?: string; ext?: string }>;
 };
 
 /** A value as an annotation argument carries it: a string literal's quotes taken off. */
@@ -177,24 +177,38 @@ export function picturePlanOf(node: PlanNode, options: PictureOptions | undefine
     return undefined;
 }
 
+/** A port's type and the extension its producer gives apart from it. */
+export type PortTyping = { type?: string; ext?: string };
+
+/** An extension as a producer may write it (`.PNG`, `png`), as one form: no leading dot, lower case. */
+function extensionForm(text: string): string {
+    return text.replace(/^\./, '').toLowerCase();
+}
+
 /**
  * Whether an `inputs` node keeps a room from the first drawing: with
  * `portTypes`, when the type of one of its input ports, or of an output
- * port wired to one, contains one of them; an empty list matches nothing;
- * absent (a producer's `meta.picture`), always. `feeding(portId)` gives the
- * types of the ports wired to an input.
+ * port wired to one, contains one of them, or the extension the producer
+ * gives such a port apart from its type (`ext`) is one of them, read
+ * without case and with or without its leading dot (`.PNG`, `png` and
+ * `.png` alike; a type is matched as it is written); an empty list matches
+ * nothing; absent (a producer's `meta.picture`), always. `feeding(portId)`
+ * gives the typing of the ports wired to an input.
  */
 export function typedForPicture(
     node: PlanNode,
     portTypes: readonly string[] | undefined,
-    feeding: (portId: string) => readonly (string | undefined)[]
+    feeding: (portId: string) => readonly PortTyping[]
 ): boolean {
     if (!portTypes) {
         return true;
     }
-    const matches = (type: string | undefined): boolean =>
-        typeof type === 'string' && portTypes.some(wanted => wanted !== '' && type.includes(wanted));
-    return node.ports.some(port => port.direction === 'in' && (matches(port.type) || feeding(port.id).some(matches)));
+    const wanted = portTypes.filter(type => type !== '');
+    const extensions = new Set(wanted.map(extensionForm).filter(form => form !== ''));
+    const matches = ({ type, ext }: PortTyping): boolean =>
+        (typeof type === 'string' && wanted.some(form => type.includes(form)))
+        || (typeof ext === 'string' && extensions.has(extensionForm(ext)));
+    return node.ports.some(port => port.direction === 'in' && (matches(port) || feeding(port.id).some(matches)));
 }
 
 /** The files the graph's nodes name for a picture, for the storage to read their headers before the transform. */

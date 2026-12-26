@@ -83,11 +83,16 @@ export function takeClientBounds(root: any): void {
  * (`WorkflowSourceModelStorage.loadSourceModelDocument`), with a record that
  * holds `positions` and `routes`, and lists what it is asked to write.
  */
-export async function openThroughStorage(doc: PyGraphDocument, positions?: Map<string, Point>, routes?: Map<string, Point[]>): Promise<{ root: any; storage: any; written: string[] }> {
+export async function openThroughStorage(
+    doc: PyGraphDocument, positions?: Map<string, Point>, routes?: Map<string, Point[]>, how?: { fallback?: boolean }
+): Promise<{ root: any; storage: any; written: string[] }> {
     const { WorkflowSourceModelStorage } = await import('../src/server/diagram-glsp-module');
     const storage: any = new (WorkflowSourceModelStorage as any)();
     storage.injectedModelSource = { getGraph: async () => JSON.parse(JSON.stringify(doc)) };
-    storage.storageOptions = { settingsNamespace: 'x', operationPrefix: 'x' };
+    // A view shown in place inside another workflow, with no layout of its
+    // own: the record is its fallback's, the workflow's own (`how.fallback`).
+    const fallback = how?.fallback === true;
+    storage.storageOptions = { settingsNamespace: 'x', operationPrefix: 'x', ...(fallback ? { nestedNavigation: 'in-place' } : {}) };
     const state = new Map<unknown, unknown>();
     let root: any;
     const ids = (): GModelIndex => {
@@ -105,8 +110,8 @@ export async function openThroughStorage(doc: PyGraphDocument, positions?: Map<s
     const written: string[] = [];
     const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
     storage.layoutPersistence = new Proxy({
-        loadLayout: async () => positions ? new Map([...positions].map(([k, v]) => [k, { ...v }])) : undefined,
-        loadEdgeRoutes: async () => routes ? new Map([...routes].map(([k, v]) => [k, copy(v)])) : undefined,
+        loadLayout: async (_file: string, id: string) => positions && !(fallback && id.includes('/')) ? new Map([...positions].map(([k, v]) => [k, { ...v }])) : undefined,
+        loadEdgeRoutes: async (_file: string, id: string) => routes && !(fallback && id.includes('/')) ? new Map([...routes].map(([k, v]) => [k, copy(v)])) : undefined,
         loadPortBuses: async () => undefined,
         loadPortOrders: async () => undefined,
         loadUnwrittenStates: async () => undefined
@@ -118,7 +123,11 @@ export async function openThroughStorage(doc: PyGraphDocument, positions?: Map<s
     storage.applyAgentContextToNodes = async () => undefined;
     storage.attachWorkflowRunHistory = async () => undefined;
     storage.getWorkflowCallerReferences = async () => [];
-    await storage.loadSourceModelDocument({ options: {} }, 'file:///w/flow.src');
+    const name = String(doc?.graph?.id ?? 'workflow').replace(/^wf:/, '');
+    const options = fallback
+        ? { 'wf:navTrail': JSON.stringify([{ sourceUri: 'file:///w/top.src', workflowName: 'top' }, { sourceUri: 'file:///w/flow.src', workflowName: name, workflowInstanceName: 'b2' }]) }
+        : {};
+    await storage.loadSourceModelDocument({ options }, 'file:///w/flow.src');
     return { get root() { return root; }, storage, written };
 }
 

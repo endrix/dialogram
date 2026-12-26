@@ -2,7 +2,6 @@ import { Operation } from '@eclipse-glsp/protocol';
 import {
     GEdge,
     GGraph,
-    GModelRecordingCommand,
     GNode,
     GPort,
     ModelState,
@@ -17,6 +16,7 @@ import { portAnchor } from '@dialogram/shared';
 import { GModelSerializer } from '@eclipse-glsp/server';
 import { routeOrthogonal, type RouterConnector, type RouterObstacle } from '../routing/libavoid-router';
 import { persistLayout } from '../server/layout-snapshot';
+import { LayoutRecordingCommand } from '../server/layout-recording-command';
 
 /**
  * A transition of an automaton has no route: the client draws it from where
@@ -64,6 +64,15 @@ export interface WorkflowRerouteEdgesAvoidOverlapsOperation extends Operation {
      * - 'changeBounds': reroute triggered by ChangeBounds (e.g. keyboard nudge)
      */
     source?: 'client' | 'changeBounds';
+    /**
+     * The nodes that moved, when the caller knows them: only an edge one of
+     * them now covers is routed besides those named. Without it they are
+     * read off the named edges' ends. A load names the edges its record has
+     * no route for, and an edge without a route says nothing of what moved:
+     * read off it, both its ends would count as moved, and every route
+     * through a frame or a group at either end would be routed again.
+     */
+    movedNodeIds?: string[];
     /** Client clock at dispatch — end-to-end timing only. */
     clientDispatchedAt?: number;
     /** Which client path armed this reroute. */
@@ -94,8 +103,13 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
     protected layoutPersistence!: LayoutPersistenceService;
 
     override createCommand(operation: WorkflowRerouteEdgesAvoidOverlapsOperation): MaybePromise<Command | undefined> {
+        // The routes the diagram asks for once a drop has landed are one
+        // edit with the drop (command-stack.ts, `CommandThatMayJoin`).
+        const role = operation.trigger === 'finished' && !operation.preview ? 'routesAfterADrop' as const : undefined;
         if (!this.timeReroute) {
-            return new GModelRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation));
+            const command = new LayoutRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation), this.layoutPersistence);
+            command.role = role;
+            return command;
         }
         // GModelRecordingCommand deep-clones and JSON-diffs the WHOLE model around
         // doExecute, so the gap between `inner` and `command` below is pure
@@ -104,11 +118,12 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
         const transit = operation.clientDispatchedAt ? arrivedAt - operation.clientDispatchedAt : undefined;
         let innerMs = 0;
         const timing: RerouteTiming = { routeMs: 0, router: 'none', anchorMs: 0, persistMs: 0 };
-        const cmd = new GModelRecordingCommand(this.modelState, this.serializer, async () => {
+        const cmd = new LayoutRecordingCommand(this.modelState, this.serializer, async () => {
             const t = Date.now();
             await this.executeOperation(operation, timing);
             innerMs = Date.now() - t;
-        });
+        }, this.layoutPersistence);
+        cmd.role = role;
         const originalExecute = cmd.execute.bind(cmd);
         (cmd as any).execute = async () => {
             const t = Date.now();
@@ -990,8 +1005,8 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
         // dragged node is an endpoint of every one of its incident edges, so derive
         // the candidate moved nodes from those edges' endpoints (also accept node
         // ids / movedElements when present, e.g. serpentine / preview).
-        const movedNodeIds = new Set<string>();
-        for (const id of selectedIds) {
+        const movedNodeIds = new Set<string>(Array.isArray(operation.movedNodeIds) ? operation.movedNodeIds : []);
+        for (const id of Array.isArray(operation.movedNodeIds) ? [] : selectedIds) {
             const el = this.modelState.index.find(id);
             if (el instanceof GEdge) {
                 for (const nid of this.movedEndpointNodeIds(el)) { movedNodeIds.add(nid); }

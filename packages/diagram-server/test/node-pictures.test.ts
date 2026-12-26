@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { GEdge, GModelRoot, GNode, GPort } from '@eclipse-glsp/server';
+import { GEdge, GModelIndex, GModelRoot, GNode, GPort } from '@eclipse-glsp/server';
 import {
     fitPicture,
     isAnotherMachinesPath,
@@ -34,6 +34,8 @@ import { GraphGModelSource, type PyGraphDocument } from '../src/model/graph-gmod
 import { picturePathsOf, picturePlanOf, resolvePicturePath, type PictureOptions } from '../src/model/node-pictures';
 import { __forgetPictureFacts, applyNodePictures, pictureFactsOf, picturesArrived, type PictureFileSystem } from '../src/server/node-picture-facts';
 import { WorkflowSourceModelStorage } from '../src/server/source-model-storage';
+import { collectNodePositions, nodeLayoutKeyOf } from '../src/server/layout-snapshot';
+import { WORKFLOW_LAYOUT_PERSISTENCE_KEY } from '@dialogram/shared';
 
 const tempDirs: string[] = [];
 afterEach(async () => {
@@ -429,6 +431,57 @@ describe('the transform of a graph', () => {
         expect(nodes.get('report').size).toEqual(plain.get('report').size);
         // A node of no picture family is as it was.
         expect(nodes.get('paint').size).toEqual(plain.get('paint').size);
+    });
+
+    it('reads the extension a producer gives a port apart from its type, on the input or on the output wired to it', () => {
+        const source = new GraphGModelSource({ settingsNamespace: 'x', operationPrefix: 'x', nodeFamilies: FAMILIES });
+        const room = (doc: PyGraphDocument, label: string): NodePictureRoom | undefined =>
+            nodesOf(source.transform(doc, { pictures: OPTIONS() }).graph).get(label).args[WorkflowDiagramMetadata.PICTURE_ROOM];
+        const ports = (doc: PyGraphDocument, label: string): any[] => (doc.graph.nodes as any[]).find(n => n.label === label).ports;
+        // `"type": "File", "ext": ".png"`: the output wired to the display says a picture.
+        const wired = documentOf();
+        ports(wired, 'paint')[1].type = 'File';
+        ports(wired, 'paint')[1].ext = '.png';
+        expect(room(wired, 'shown')?.inputs).toEqual(['In']);
+        // The display's own input says it.
+        const own = documentOf();
+        ports(own, 'paint')[1].type = 'File';
+        ports(own, 'shown')[0].ext = '.png';
+        expect(room(own, 'shown')?.inputs).toEqual(['In']);
+        // An extension of no picture, or none, keeps no room: drawn as a node until a picture reaches it.
+        const html = documentOf();
+        ports(html, 'paint')[1].type = 'File';
+        ports(html, 'paint')[1].ext = '.html';
+        expect(room(html, 'shown')).toBeUndefined();
+        const none = documentOf();
+        ports(none, 'paint')[1].type = 'File';
+        expect(room(none, 'shown')).toBeUndefined();
+    });
+
+    it('reads an extension without case and with or without its leading dot, and a type as it is written', () => {
+        const source = new GraphGModelSource({ settingsNamespace: 'x', operationPrefix: 'x', nodeFamilies: FAMILIES });
+        const room = (doc: PyGraphDocument, label: string): NodePictureRoom | undefined =>
+            nodesOf(source.transform(doc, { pictures: OPTIONS() }).graph).get(label).args[WorkflowDiagramMetadata.PICTURE_ROOM];
+        const ports = (doc: PyGraphDocument, label: string): any[] => (doc.graph.nodes as any[]).find(n => n.label === label).ports;
+        for (const ext of ['.PNG', 'png', 'PNG', '.Png']) {
+            const wired = documentOf();
+            ports(wired, 'paint')[1].type = 'File';
+            ports(wired, 'paint')[1].ext = ext;
+            expect(room(wired, 'shown')?.inputs, `wired ${ext}`).toEqual(['In']);
+            const own = documentOf();
+            ports(own, 'paint')[1].type = 'File';
+            ports(own, 'shown')[0].ext = ext;
+            expect(room(own, 'shown')?.inputs, `own ${ext}`).toEqual(['In']);
+        }
+        // An extension that only begins as one does is no match.
+        const longer = documentOf();
+        ports(longer, 'paint')[1].type = 'File';
+        ports(longer, 'paint')[1].ext = '.pngx';
+        expect(room(longer, 'shown')).toBeUndefined();
+        // A type keeps its own rule: `.PNG` in a type is not `.png`.
+        const typed = documentOf();
+        ports(typed, 'paint')[1].type = 'File[.PNG]';
+        expect(room(typed, 'shown')).toBeUndefined();
     });
 
     it('reads the producer first: `meta.picture: false` keeps none, an object asks for one at its aspect', () => {
@@ -1041,5 +1094,194 @@ describe('a whole load of a diagram whose viewer a picture reaches', () => {
         expect(shown.args[WorkflowDiagramMetadata.PICTURE]).toMatchObject({ state: 'image', path: path.join(dir, 'out', 'painted.png') });
         // Once grown, no more refreshes.
         expect(dispatched).toHaveLength(1);
+    });
+});
+
+describe('a viewer whose room grows over the node beside it', () => {
+    type Point = { x: number; y: number };
+    type Box = Point & { width: number; height: number };
+    const boxOf = (node: any): Box => ({ ...node.position, ...node.size });
+    const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+    const topNodes = (root: any): any[] => (root.children ?? []).filter((child: any) => child instanceof GNode);
+    const overlaps = (root: any): string[] => {
+        const found: string[] = [];
+        const held = topNodes(root);
+        held.forEach((a, i) => held.slice(i + 1).forEach(b => {
+            if (overlap(boxOf(a), boxOf(b))) {
+                found.push(`${a.id} / ${b.id}`);
+            }
+        }));
+        return found;
+    };
+
+    /**
+     * An editor of `flow.src` whose record holds `positions`, with the run's
+     * picture on the edge into `shown`: a load finds it and asks for the
+     * drawing again (`refresh`), and that drawing grows the room.
+     */
+    async function editor(dir: string, positions: Map<string, Point> | undefined, toggleLayout?: 'make-room', shownBy: string[] = ['shown']) {
+        const flow = path.join(dir, 'src', 'flow.src');
+        const storage: any = new (WorkflowSourceModelStorage as any)();
+        // Each viewer named is fed by `paint`, whose token is the picture.
+        const graph = (): PyGraphDocument => {
+            const doc = plainDocument();
+            if (shownBy.includes('report')) {
+                (doc.graph as any).edges.push({ id: 'e3', from: 'p:paint:out', to: 'p:report:in', scope: 'root' });
+            }
+            return doc;
+        };
+        storage.injectedModelSource = { getGraph: async () => graph() };
+        storage.storageOptions = {
+            settingsNamespace: 'x', operationPrefix: 'x', nodeFamilies: FAMILIES, nodePictures: SPECS,
+            nodePictureBase: () => dir, ...(toggleLayout ? { toggleLayout } : {})
+        };
+        let root: any;
+        const state = new Map<unknown, unknown>();
+        const ids = (): GModelIndex => {
+            const at = new GModelIndex();
+            at.indexRoot(root);
+            return at;
+        };
+        storage.modelState = {
+            set: (k: unknown, v: unknown) => state.set(k, v), get: (k: unknown) => state.get(k), updateRoot: (r: unknown) => { root = r; }, get root() { return root; },
+            index: { get: (id: string) => ids().find(id), find: (id: string) => ids().find(id), findByClass: (id: string) => ids().find(id) }
+        };
+        const written: string[] = [];
+        storage.layoutPersistence = new Proxy({
+            loadLayout: async () => positions ? new Map([...positions].map(([k, v]) => [k, { ...v }])) : undefined,
+            loadEdgeRoutes: async () => undefined, loadPortBuses: async () => undefined, loadPortOrders: async () => undefined, loadUnwrittenStates: async () => undefined
+        } as Record<string, unknown>, { get: (target, name: string) => name in target ? target[name] : () => { written.push(name); } });
+        storage.publishGraphDiagnostics = async () => undefined;
+        storage.applyAgentContextToNodes = async () => undefined;
+        storage.attachWorkflowRunHistory = async () => undefined;
+        storage.getWorkflowCallerReferences = async () => [];
+        storage.applyViewerOverlayToEdges = async (gmodel: any) => {
+            const ports = new Set(shownBy.flatMap(name => (nodesOf(gmodel).get(name).children ?? []).map((child: any) => child.id)));
+            const visit = (element: any): void => {
+                if (ports.has(element.targetId)) {
+                    element.args = { ...(element.args ?? {}), [WorkflowDiagramMetadata.VIEWER_LAST_TOKEN]: 'out/painted.png' };
+                }
+                (element.children ?? []).forEach(visit);
+            };
+            visit(gmodel);
+            return { runId: 'r1', outDir: dir, tokenOf: () => undefined };
+        };
+        const dispatched: any[] = [];
+        storage.actionDispatcher = { dispatch: (action: any) => { dispatched.push(action); } };
+        // The drawing that finds the picture, then the one it asks for.
+        await storage.loadSourceModelDocument({ options: {} }, `file://${flow}`);
+        const small = boxOf(nodesOf(root).get('shown'));
+        expect(dispatched).toHaveLength(1);
+        await storage.loadSourceModelDocument(dispatched[0], `file://${flow}`);
+        return { root, small, meta: state.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as any, written, storage };
+    }
+
+    /** A record with `report` 64 under `shown`, as a layout stacks two nodes. */
+    async function project(): Promise<{ dir: string; record: Map<string, Point> }> {
+        const dir = await tempDir();
+        await fs.mkdir(path.join(dir, 'src'));
+        await fs.mkdir(path.join(dir, 'out'));
+        await fs.writeFile(path.join(dir, 'src', 'flow.src'), '');
+        await fs.writeFile(path.join(dir, 'out', 'painted.png'), pngHeader(640, 640));
+        const { root, small } = await editor(dir, undefined);
+        const at: Record<string, Point> = { photo: { x: 0, y: 0 }, paint: { x: 300, y: 0 }, shown: { x: 600, y: 0 }, report: { x: 600, y: small.height + 64 } };
+        const record = new Map<string, Point>(topNodes(root).map(node => [nodeLayoutKeyOf(node)!, at[node.args[WorkflowDiagramMetadata.ENTITY_NAME]]]));
+        return { dir, record };
+    }
+
+    it('lays the view out again, as for a new node, and saves it (relayout, the default)', async () => {
+        const { dir, record } = await project();
+        const { root, small, meta } = await editor(dir, record);
+        const grown = boxOf(nodesOf(root).get('shown'));
+        expect(grown.height).toBeGreaterThan(small.height + 64);
+        // The submission's first layout runs, and saves what it draws.
+        expect(meta.hasPersistedLayout).toBe(false);
+        expect(meta.hasPersistedEdgeRoutes).toBe(false);
+    });
+
+    it('is laid out again and saved by the submit that follows the client\'s measuring (relayout)', async () => {
+        const { WorkflowModelSubmissionHandler } = await import('../src/server/diagram-action-handlers');
+        const { WorkflowElkLayoutEngine } = await import('../src/server/elk-layout-engine');
+        const { WorkflowLayoutConfigurator } = await import('../src/server/layout-configurator');
+        const { DefaultElementFilter } = await import('@eclipse-glsp/layout-elk');
+        const ELK = (await import('elkjs/lib/elk.bundled.js')).default;
+        const { ServerLayoutKind } = await import('@eclipse-glsp/server');
+        const { dir, record } = await project();
+        const { root, meta, storage } = await editor(dir, record);
+        expect(overlaps(root)).not.toEqual([]);
+        meta.hasClientBounds = true;
+        const writes: Array<Map<string, Point>> = [];
+        const persistence = new Proxy({ loadLayout: async () => undefined } as Record<string, unknown>, {
+            get: (target, name: string) => name in target ? target[name]
+                : async (...args: unknown[]) => { if (name === 'saveLayoutImmediate' || name === 'saveLayout') { writes.push(args[2] as Map<string, Point>); } }
+        });
+        const handler: any = new WorkflowModelSubmissionHandler();
+        handler.layoutEngine = new WorkflowElkLayoutEngine(() => new (ELK as any)({ algorithms: ['layered'] }), new DefaultElementFilter(), new WorkflowLayoutConfigurator(), storage.modelState);
+        handler.diagramConfiguration = { layoutKind: ServerLayoutKind.MANUAL, needsClientLayout: true, animatedUpdate: false };
+        handler.modelState = storage.modelState;
+        handler.serializer = { createSchema: () => ({}) };
+        handler.commandStack = { isDirty: false };
+        handler.requestModelAction = { requestId: 'r1' };
+        handler.layoutPersistence = persistence;
+        handler.rerouteHandler = { runReroute: async () => undefined };
+        handler.agentEditSignal = { isPending: () => false, consumePending: () => false, markPending: () => undefined, noteSourceReloaded: () => undefined };
+        await handler.submitModelDirectly();
+        const shown = root.children.find((c: any) => c.id === nodesOf(root).get('shown').id);
+        expect(boxOf(shown).height).toBeGreaterThan(300);
+        expect(overlaps(storage.modelState.root)).toEqual([]);
+        // Saved as drawn, once.
+        expect(writes).toHaveLength(1);
+        expect(writes[0]).toEqual(collectNodePositions(storage.modelState.root));
+        expect(storage.modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY).didInitialLayout).toBe(true);
+    });
+
+    it('makes room for two rooms grown in one drawing, one stacked on the other (make-room), or lays out once (relayout)', async () => {
+        const { dir, record } = await project();
+        const two = await editor(dir, record, 'make-room', ['shown', 'report']);
+        expect(boxOf(nodesOf(two.root).get('report')).height).toBeGreaterThan(300);
+        expect(overlaps(two.root)).toEqual([]);
+        expect(two.meta.placesMoved).toBe(true);
+        const relaid = await editor(dir, record, undefined, ['shown', 'report']);
+        expect(relaid.meta.hasPersistedLayout).toBe(false);
+    });
+
+    it('moves what it covers out of its way and writes the record with it (make-room), and a later opening keeps it', async () => {
+        const { dir, record } = await project();
+        const { root, meta, written } = await editor(dir, record, 'make-room');
+        expect(overlaps(root)).toEqual([]);
+        const shown = boxOf(nodesOf(root).get('shown'));
+        const report = boxOf(nodesOf(root).get('report'));
+        // Stacked under it, pushed down by what it grew, the gap kept; the rest where the record has them.
+        expect(report.y - (shown.y + shown.height)).toBe(64);
+        expect(report.x).toBe(600);
+        expect(boxOf(nodesOf(root).get('paint'))).toMatchObject({ x: 300, y: 0 });
+        expect(meta.hasPersistedLayout).toBe(true);
+        expect(meta.placesMoved).toBe(true);
+        expect(written).toEqual([]);
+
+        // A node beside it on the right moves right by what it grew in width.
+        const besideIt = new Map(record);
+        const reportKey = nodeLayoutKeyOf(nodesOf(root).get('report'))!;
+        besideIt.set(reportKey, { x: 600 + 140 + 40, y: 0 });
+        const right = await editor(dir, besideIt, 'make-room');
+        expect(overlaps(right.root)).toEqual([]);
+        const grownBeside = boxOf(nodesOf(right.root).get('shown'));
+        expect(boxOf(nodesOf(right.root).get('report'))).toMatchObject({ x: grownBeside.x + grownBeside.width + 40, y: 0 });
+
+        // A node the small room already lay over, neither under it nor beside it: no column
+        // moves it, and it still goes beside the grown room.
+        const under = new Map(record);
+        under.set(reportKey, { x: 600 + 40, y: 30 });
+        const covered = await editor(dir, under, 'make-room');
+        expect(overlaps(covered.root)).toEqual([]);
+
+        // The record as the submission writes it: drawn small first, grown again, nothing moves.
+        const kept = collectNodePositions(root);
+        for (const mode of ['make-room', undefined] as const) {
+            const later = await editor(dir, kept, mode);
+            expect(collectNodePositions(later.root)).toEqual(kept);
+            expect(later.meta.hasPersistedLayout).toBe(true);
+            expect(later.meta.placesMoved).toBeUndefined();
+        }
     });
 });
