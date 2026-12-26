@@ -691,6 +691,23 @@ platform API version.
   an argument to one run only by resuming it at step 0 with an allowance its
   `cliResumeArgs` took once, and a run with no queue trace to resume from
   had to be run in a terminal, where the diagram did not follow it.
+- **The step a resume starts at, from the product.** The platform reads the
+  step a resume starts at from the run's queue trace alone, and a product
+  may know that a resume of a given run can only start at an earlier one,
+  because the run's files hold its later steps only in part. A sidecar
+  profile now takes `cliResumeStep(runDir, step)`, beside `cliResumeArgs`:
+  given the run's folder and the step picked, it answers `{ step, line? }`
+  (`ResumeStepAnswer`). The step answered is the one `cliResumeArgs` is
+  given and the one the output's `Resuming <run> at step N` names, and the
+  product's line is written once, right below that line. Every resume asks:
+  Resume of a stopped run, the chat's resume of a failed run, the stepper's
+  resume and "Rerun from Here". An answer is taken only when its step is a
+  whole number from 0 to the step picked (a product lowers the step, never
+  raises it) and its line, if any, is text; nothing, a throw or any other
+  answer leaves the step picked, says nothing more, and never fails the
+  resume. Before, a product could only lower the step inside
+  `cliResumeArgs`, and the output's line named a step the resume did not
+  start at.
 
 ### Changed
 

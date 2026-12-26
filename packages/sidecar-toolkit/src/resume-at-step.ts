@@ -56,3 +56,49 @@ export async function resumeStepFor(runDir: string, request: ResumeRequest): Pro
     }
     return { step };
 }
+
+/**
+ * A product's answer to the step a resume starts at (`cliResumeStep`): the
+ * step, no later than the one the platform picked, and one line for the
+ * person, if any.
+ */
+export interface ResumeStepAnswer {
+    step: number;
+    line?: string;
+}
+
+/**
+ * The step a resume of the run in `runDir` starts at, and the product's line:
+ * `picked`, the step the platform read from the run's queue trace, unless the
+ * product (`ask`) answers an earlier one. An answer without a `step` that is a
+ * whole number from 0 to `picked` (none, a number alone, a list, a promise),
+ * one whose `line` is given and is not text, or a throw, leaves `picked` and
+ * no line: the seam never fails a resume. A line that holds nothing but
+ * spaces is no line.
+ */
+export function productResumeStep(
+    runDir: string,
+    picked: number,
+    ask: ((runDir: string, step: number) => unknown) | undefined
+): ResumeStepAnswer {
+    let answer: unknown;
+    try {
+        answer = ask?.(runDir, picked);
+    } catch {
+        return { step: picked };
+    }
+    if (!answer || typeof answer !== 'object') {
+        return { step: picked };
+    }
+    const { step, line } = answer as { step?: unknown; line?: unknown };
+    if (typeof step !== 'number' || !Number.isInteger(step) || step < 0 || step > picked) {
+        return { step: picked };
+    }
+    if (line === undefined) {
+        return { step };
+    }
+    if (typeof line !== 'string') {
+        return { step: picked };
+    }
+    return { step, ...(line.trim() !== '' ? { line } : {}) };
+}
