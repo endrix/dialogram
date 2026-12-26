@@ -1,0 +1,132 @@
+{
+  "version": "1.1",
+  "graph": {
+    "id": "graph:loop-chain",
+    "nodes": [
+      {
+        "id": "control:1",
+        "kind": "loop",
+        "label": "loop",
+        "scope": "scope:root",
+        "ports": [
+          {
+            "id": "port:control:1:iter",
+            "name": "iter",
+            "direction": "in",
+            "type": "iterable",
+            "role": "control"
+          },
+          {
+            "id": "port:control:1:item",
+            "name": "item",
+            "direction": "out",
+            "type": "any",
+            "role": "control"
+          },
+          {
+            "id": "port:control:1:out",
+            "name": "out",
+            "direction": "out",
+            "type": "any",
+            "role": "control"
+          }
+        ],
+        "body": "scope:2",
+        "meta": {
+          "controlKind": "loop",
+          "iterable": "subjects"
+        }
+      },
+      {
+        "id": "node:scope:2:painter",
+        "kind": "internal",
+        "label": "painter",
+        "type": "Painter",
+        "scope": "scope:2",
+        "ports": [
+          {
+            "id": "port:node:scope:2:painter:In",
+            "name": "In",
+            "direction": "in",
+            "type": "int",
+            "role": "data"
+          },
+          {
+            "id": "port:node:scope:2:painter:Out",
+            "name": "Out",
+            "direction": "out",
+            "type": "int",
+            "role": "data"
+          }
+        ]
+      },
+      {
+        "id": "node:scope:2:poster",
+        "kind": "internal",
+        "label": "poster",
+        "type": "Poster",
+        "scope": "scope:2",
+        "ports": [
+          {
+            "id": "port:node:scope:2:poster:In",
+            "name": "In",
+            "direction": "in",
+            "type": "int",
+            "role": "data"
+          },
+          {
+            "id": "port:node:scope:2:poster:Out",
+            "name": "Out",
+            "direction": "out",
+            "type": "int",
+            "role": "data"
+          }
+        ]
+      }
+    ],
+    "edges": [
+      {
+        "id": "edge:port:control:1:item->port:node:scope:2:painter:In",
+        "from": "port:control:1:item",
+        "to": "port:node:scope:2:painter:In",
+        "scope": "scope:2"
+      },
+      {
+        "id": "edge:port:node:scope:2:painter:Out->port:node:scope:2:poster:In",
+        "from": "port:node:scope:2:painter:Out",
+        "to": "port:node:scope:2:poster:In",
+        "scope": "scope:2"
+      }
+    ],
+    "subgraphs": [
+      {
+        "id": "scope:root",
+        "kind": "root",
+        "parent": null,
+        "controlNodeId": null,
+        "children": [
+          "scope:2"
+        ],
+        "nodes": [
+          "control:1"
+        ],
+        "edges": []
+      },
+      {
+        "id": "scope:2",
+        "kind": "loop-body",
+        "parent": "scope:root",
+        "controlNodeId": "control:1",
+        "children": [],
+        "nodes": [
+          "node:scope:2:painter",
+          "node:scope:2:poster"
+        ],
+        "edges": [
+          "edge:port:control:1:item->port:node:scope:2:painter:In",
+          "edge:port:node:scope:2:painter:Out->port:node:scope:2:poster:In"
+        ]
+      }
+    ]
+  }
+}

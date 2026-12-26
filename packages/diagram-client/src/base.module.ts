@@ -74,6 +74,7 @@ import { RunAgentStreamActionHandler } from './editing-action-handlers';
 import { ContainedMovementRestrictor } from './contained-movement-restrictor';
 import { NodeSizePreservingBoundsApplicator } from './node-size-preserving-bounds-applicator';
 import { ExecutionStatesFeedbackCommand } from './execution-states';
+import { NodePictureRedrawStartup, RedrawPicturesCommand } from './node-picture-redraw';
 import { SelectionTraceFeedbackCommand, SelectionTraceListener } from './selection-trace';
 import { DiagramPngExporter, DiagramSvgExporter } from './diagram-picture';
 import { SelectionFocusPostprocessor } from './selection-focus';
@@ -249,6 +250,11 @@ export const diagramBaseModule = new ContainerModule((bind, unbind, isBound, reb
     // Draws the published node states, as feedback the dispatcher re-applies
     // to every model (see execution-states.ts).
     configureCommand(context, ExecutionStatesFeedbackCommand);
+
+    // A node's picture is drawn once its copy is made (node-picture-thumbnails.ts):
+    // the diagram is drawn again then, as it stands.
+    configureCommand(context, RedrawPicturesCommand);
+    bindAsService(context, TYPES.IDiagramStartup, NodePictureRedrawStartup);
 
     // The selection's path (`clientBehavior.selectionTrace`), drawn as feedback
     // re-applied to every model (see selection-trace.ts). The listener reads the

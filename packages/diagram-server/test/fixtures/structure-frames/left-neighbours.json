@@ -1,0 +1,216 @@
+{
+ "version": "1",
+ "graph": {
+  "id": "inw",
+  "nodes": [
+   {
+    "id": "n:body",
+    "kind": "internal",
+    "label": "body",
+    "type": "Step",
+    "scope": "s:2",
+    "ports": [
+     {
+      "id": "port:n:body:In",
+      "name": "In",
+      "direction": "in",
+      "type": "int",
+      "role": "data"
+     },
+     {
+      "id": "port:n:body:Out",
+      "name": "Out",
+      "direction": "out",
+      "type": "int",
+      "role": "data"
+     }
+    ]
+   },
+   {
+    "id": "n:b2",
+    "kind": "internal",
+    "label": "b2",
+    "type": "Step",
+    "scope": "s:2",
+    "ports": [
+     {
+      "id": "port:n:b2:In",
+      "name": "In",
+      "direction": "in",
+      "type": "int",
+      "role": "data"
+     },
+     {
+      "id": "port:n:b2:Out",
+      "name": "Out",
+      "direction": "out",
+      "type": "int",
+      "role": "data"
+     }
+    ]
+   },
+   {
+    "id": "c:1",
+    "kind": "loop",
+    "label": "loop",
+    "scope": "root",
+    "ports": [
+     {
+      "id": "port:c:1:iter",
+      "name": "iter",
+      "direction": "in",
+      "type": "iterable",
+      "role": "control"
+     },
+     {
+      "id": "port:c:1:item",
+      "name": "item",
+      "direction": "out",
+      "type": "any",
+      "role": "control"
+     },
+     {
+      "id": "port:c:1:out",
+      "name": "out",
+      "direction": "out",
+      "type": "any",
+      "role": "control"
+     }
+    ],
+    "meta": {
+     "controlKind": "loop",
+     "iterable": "[1, 2, 3]"
+    }
+   },
+   {
+    "id": "n:l1",
+    "kind": "internal",
+    "label": "l1",
+    "type": "Step",
+    "scope": "root",
+    "ports": [
+     {
+      "id": "port:n:l1:In",
+      "name": "In",
+      "direction": "in",
+      "type": "int",
+      "role": "data"
+     },
+     {
+      "id": "port:n:l1:Out",
+      "name": "Out",
+      "direction": "out",
+      "type": "int",
+      "role": "data"
+     }
+    ]
+   },
+   {
+    "id": "n:l2",
+    "kind": "internal",
+    "label": "l2",
+    "type": "Step",
+    "scope": "root",
+    "ports": [
+     {
+      "id": "port:n:l2:In",
+      "name": "In",
+      "direction": "in",
+      "type": "int",
+      "role": "data"
+     },
+     {
+      "id": "port:n:l2:Out",
+      "name": "Out",
+      "direction": "out",
+      "type": "int",
+      "role": "data"
+     }
+    ]
+   },
+   {
+    "id": "n:after",
+    "kind": "internal",
+    "label": "after",
+    "type": "Step",
+    "scope": "root",
+    "ports": [
+     {
+      "id": "port:n:after:In",
+      "name": "In",
+      "direction": "in",
+      "type": "int",
+      "role": "data"
+     },
+     {
+      "id": "port:n:after:Out",
+      "name": "Out",
+      "direction": "out",
+      "type": "int",
+      "role": "data"
+     }
+    ]
+   }
+  ],
+  "edges": [
+   {
+    "id": "edge:port:n:l1:Out->port:c:1:iter",
+    "from": "port:n:l1:Out",
+    "to": "port:c:1:iter",
+    "scope": "root"
+   },
+   {
+    "id": "edge:port:n:l2:Out->port:n:b2:In",
+    "from": "port:n:l2:Out",
+    "to": "port:n:b2:In",
+    "scope": "s:2"
+   },
+   {
+    "id": "edge:port:c:1:item->port:n:body:In",
+    "from": "port:c:1:item",
+    "to": "port:n:body:In",
+    "scope": "s:2"
+   },
+   {
+    "id": "edge:port:n:body:Out->port:n:after:In",
+    "from": "port:n:body:Out",
+    "to": "port:n:after:In",
+    "scope": "root"
+   },
+   {
+    "id": "edge:port:n:b2:Out->port:n:after:In",
+    "from": "port:n:b2:Out",
+    "to": "port:n:after:In",
+    "scope": "root"
+   }
+  ],
+  "subgraphs": [
+   {
+    "id": "root",
+    "kind": "root",
+    "parent": null,
+    "controlNodeId": null,
+    "children": [
+     "s:2"
+    ],
+    "nodes": [
+     "c:1",
+     "n:l1",
+     "n:l2",
+     "n:after"
+    ]
+   },
+   {
+    "id": "s:2",
+    "kind": "loop-body",
+    "parent": "root",
+    "controlNodeId": "c:1",
+    "children": [],
+    "nodes": [
+     "n:body",
+     "n:b2"
+    ]
+   }
+  ]
+ }
+}

@@ -100,6 +100,14 @@ a product that loads the platform late) and `@dialogram/sidecar-toolkit/python-t
 - The setting `<settingsNamespace>.sidecarCommand` is read before `sidecarCommandDefault`. Declare it in your `package.json`.
 - A product with no sidecar sets `readOnly: true`, `graphAcquisition: 'cli-plan'` and `cliGraphArgs`: the tool named in
   `cliCommandDefault` prints the graph, and the diagram takes no edits.
+- `nodePictures` (shared `NodePictureSpec`) is passed to the platform as `storageOptions.nodePictures`: the families whose nodes
+  show a picture, from a file their definition names or from the file a run hands them. See
+  [`@dialogram/extension-core`](https://www.npmjs.com/package/@dialogram/extension-core).
+- `nodePictureBase` (shared `NodePictureBase`) is the folder a relative picture path is read from. With `nodePictures` and no
+  `nodePictureBase`, the profile gives `runPictureBase`: the run root of the file shown (`resolveRunRoot`, where the CLI starts)
+  for a path the graph names, and for a run's token the folder the run ran in, as its record says it (`run.wf-run.json`,
+  `cwd`, an absolute path), or the run root when the record says none. A record that is not a regular file or holds more than
+  `RUN_RECORD_BYTES_AT_MOST` (1 MiB) says none; its answer is kept while its modification time and size stay the same.
 
 ## How a run is stopped
 

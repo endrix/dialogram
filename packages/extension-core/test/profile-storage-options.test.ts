@@ -11,6 +11,12 @@
  */
 import { describe, expect, it } from 'vitest';
 import { composeStorageRuntimeOptions } from '../src/extension/diagram/profile-storage-options';
+import * as nodeFs from 'node:fs/promises';
+import * as nodeOs from 'node:os';
+import * as nodePath from 'node:path';
+import { WorkflowDiagramMetadata } from '@dialogram/shared';
+import { GraphGModelSource } from '@dialogram/diagram-server/model/graph-gmodel-source';
+import { WorkflowSourceModelStorage } from '@dialogram/diagram-server/server/source-model-storage';
 
 describe('composeStorageRuntimeOptions', () => {
     it("carries the profile's storage options through unchanged", () => {
@@ -76,5 +82,52 @@ describe('composeStorageRuntimeOptions', () => {
         const composed = composeStorageRuntimeOptions({ storageOptions: { settingsNamespace: 'demo', operationPrefix: 'demo', keepLayoutRecord: false } });
         expect(composed?.keepLayoutRecord).toBe(false);
         expect(composeStorageRuntimeOptions({ storageOptions: { settingsNamespace: 'demo', operationPrefix: 'demo' } })).not.toHaveProperty('keepLayoutRecord');
+    });
+});
+
+// ── The families the pictures read ──────────────────────────────────────────
+
+describe('a profile whose families are in its client behaviour, with pictures and no node list', () => {
+    const families = [{ annotation: 'holder', color: '#4fa97a' }];
+    const profile = {
+        storageOptions: { nodePictures: [{ family: 'holder', from: 'argument' as const, argument: { annotation: 'holder', name: 'file' } }] },
+        clientBehavior: { nodeFamilies: families }
+    };
+
+    it('hands the server the client\'s families', () => {
+        expect(composeStorageRuntimeOptions(profile as any)?.clientNodeFamilies).toEqual(families);
+        // Without pictures and without a node list, as before: none.
+        expect(composeStorageRuntimeOptions({ storageOptions: {}, clientBehavior: { nodeFamilies: families } } as any)?.clientNodeFamilies).toBeUndefined();
+    });
+
+    it('draws a source of such a family with the room of its picture', async () => {
+        const dir = await nodeFs.realpath(await nodeFs.mkdtemp(nodePath.join(nodeOs.tmpdir(), 'profile-pictures-')));
+        try {
+            const u32 = (n: number): number[] => [(n >>> 24) & 0xff, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+            await nodeFs.writeFile(nodePath.join(dir, 'photo.png'), new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, ...u32(512), ...u32(512), 8, 6, 0, 0, 0, 0, 0, 0, 0]));
+            const options = composeStorageRuntimeOptions(profile as any)!;
+            const storage: any = new (WorkflowSourceModelStorage as any)();
+            storage.storageOptions = options;
+            const doc: any = {
+                version: '1',
+                graph: {
+                    id: 'g',
+                    nodes: [{
+                        id: 'n:photo', kind: 'task', label: 'photo', type: 'Photo', scope: 'root',
+                        ports: [{ id: 'p:out', name: 'out', direction: 'out', type: 'File' }],
+                        meta: { definitionAnnotations: [{ name: 'holder', arguments: [{ name: 'file', value: '"photo.png"' }] }] }
+                    }],
+                    edges: [],
+                    subgraphs: [{ id: 'root', kind: 'workflow' }]
+                }
+            };
+            const pictures = await storage.pictureOptionsOf(doc, nodePath.join(dir, 'flow.src'));
+            const model: any = new GraphGModelSource(options as any).transform(doc, { pictures });
+            const node = model.graph.children.find((child: any) => child.args?.[WorkflowDiagramMetadata.ENTITY_NAME] === 'photo');
+            expect(node.args[WorkflowDiagramMetadata.PICTURE_ROOM]).toMatchObject({ path: nodePath.join(dir, 'photo.png') });
+            expect(node.size.width).toBeGreaterThan(140);
+        } finally {
+            await nodeFs.rm(dir, { recursive: true, force: true });
+        }
     });
 });

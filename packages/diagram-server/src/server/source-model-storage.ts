@@ -8,10 +8,11 @@ import 'reflect-metadata';
 
 import {
     ActionDispatcher,
+    ClientId,
     GModelRoot,
+    GModelElement,
     GNode,
     GEdge,
-    GModelIndex,
     ModelState,
     SourceModelStorage
 } from '@eclipse-glsp/server';
@@ -19,7 +20,7 @@ import { RequestModelAction, SaveModelAction } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { URI } from 'vscode-uri';
 import { instanceLayoutFor, type LayoutTarget, viewKey } from './layout-target';
-import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, indexRunStops, parseRunStops, reloadOfRequestId, RUN_STOPS_FILE, trailInstancePath, type LoadProgress, type RunStopsIndex } from '@dialogram/shared';
+import { errorInView, nodeInView, normalizeLoadProgress, parseNodeActions, indexRunStops, isAnotherMachinesPath, parseRunStops, picturesShown, reloadOfRequestId, RUN_STOPS_FILE, trailInstancePath, type LoadProgress, type RunStopsIndex } from '@dialogram/shared';
 import { fileIdentity, sameIdentity, type FileIdentity } from './same-file';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
@@ -55,6 +56,7 @@ import { LoadProgressReporter, counted, isBackgroundLoad } from './load-progress
 import { convertToGModelRoot } from './gmodel-convert';
 import { applyPersistedEdgeRoutes } from '../routing/persisted-edge-routes';
 import { relativeToParent, restoreGroupGeometry } from './group-geometry';
+import { clearAround, coversASibling, savedForOtherFrames, settleStructureFrames, unrouteEdgesOf, unstairFrameRoutes } from './structure-frame-geometry';
 import { withBoundaryBusPositions } from './boundary-bus-positions';
 import { withOpenNodePositions } from '../model/open-nodes';
 import { PERF_ENABLED, perfNow, GraphLoadPerf, nextBuildCount } from './graph-load-perf';
@@ -78,6 +80,8 @@ import {
     deriveTrailFallback as sharedDeriveTrailFallback
 } from './graph-load-request-options';
 import { DIAGRAM_MODEL_SOURCE } from './model-source-token';
+import { applyNodePictures, NODE_PICTURE_SINK, pictureFactsOfAll, picturesArrived, type NodePictureSink } from './node-picture-facts';
+import { picturePathsOf, type PictureOptions } from '../model/node-pictures';
 import { asksForKeptView, buildFailed, firstBuildError, staleDocument } from './stale-graph';
 import { DEFAULT_RUN_OUTPUT_DIR_SETTING_KEY, runOutputFolders } from './run-output-folder';
 
@@ -359,6 +363,28 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
     @inject(STORAGE_RUNTIME_OPTIONS)
     @optional()
     protected storageOptions?: StorageRuntimeOptions;
+
+    /** Where the host hears which picture files this client's model shows (node-picture-facts.ts). */
+    @inject(NODE_PICTURE_SINK)
+    @optional()
+    protected pictureSink?: NodePictureSink;
+
+    @inject(ClientId)
+    @optional()
+    protected clientId?: string;
+
+    /** Whether this session has told the host of pictures: it is told again when there are none any more. */
+    private toldPictures = false;
+    /** The files named by nodes that were drawn in the square room of a picture not known yet, in this session. */
+    private readonly squareRooms = new Set<string>();
+    /** By file shown, the graph's node ids whose inputs a picture has reached in this session. */
+    private readonly grownRooms = new Map<string, Set<string>>();
+    /**
+     * By file shown, the model's ids of the nodes whose room grows at the
+     * next drawing, with their size before: that drawing makes room for
+     * them, as for a node that opens (`toggleLayout`).
+     */
+    private readonly roomsGrowing = new Map<string, Map<string, { width: number; height: number }>>();
 
     /** The product's name, for the Problems panel; absent, the platform's `workflow`. */
     @inject(DIAGNOSTIC_SOURCE)
@@ -809,13 +835,23 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // The families are the product's; without them every external node
         // renders in the default family.
         const graphTransform = new GraphGModelSource(this.storageOptions);
-        const diagramModel = graphTransform.transform(withUnwrittenStates(doc, heldStates), { portBuses: portBusStateOf(portBuses) });
+        // The nodes that show a picture, and the sizes of the files the graph
+        // names for one, read before the transform sizes their rooms.
+        const pictures = await this.pictureOptionsOf(doc, workflowFilePath);
+        // The rooms this drawing grows: a load before found their pictures.
+        const growing = this.roomsGrowing.get(workflowFilePath) ?? new Map<string, { width: number; height: number }>();
+        this.roomsGrowing.delete(workflowFilePath);
+        const diagramModel = graphTransform.transform(withUnwrittenStates(doc, heldStates), {
+            portBuses: portBusStateOf(portBuses),
+            ...(pictures ? { pictures } : {})
+        });
         perf?.mark('transform');
         // The port orders the file keeps for its definitions (a Free Ports
         // layout, an untangle applied), drawn once the model is built (below):
         // the routes saved with them end on those rows. A view drawn from its
         // fallback's layout takes the fallback's; a rebuild keeps the order
-        // drawn now, as it keeps the positions (an undo is not saved).
+        // drawn now, as it keeps the positions: what is drawn is newer than
+        // the file until its save lands (a move's is debounced).
         let portOrders = await this.layoutPersistence.loadPortOrders(
             layoutIsFallbacks && fallbackLayout ? fallbackLayout.filePath : workflowFilePath);
         if (fromCurrent && this.modelState?.root) {
@@ -902,12 +938,17 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // A graph that grows keeps the places it has and gets places for the
         // rest; any other is laid out afresh for want of one.
         const grows = graphGrows(doc as any);
+        // A record saved for the frames of an `if` or a loop as an earlier
+        // version drew them is laid out again whole, as one that misses a
+        // node is: put back, it lays the frames over their neighbours.
+        const framesRedrawn = loadedLayoutPositions !== undefined && !fromCurrent
+            && savedForOtherFrames((diagramModel as any).graph, doc as any, loadedLayoutPositions);
         const hasPersistedLayout = savedLayoutIsUsable(
             loadedLayoutPositions !== undefined,
             unpositionedNodeCount,
             countCoincidentNodes(loadedLayoutPositions?.values() ?? []),
             grows ? totalNodeCount - unpositionedNodeCount : undefined
-        );
+        ) && !framesRedrawn;
         const hasPersistedEdgeRoutesEffective = hasPersistedLayout && hasPersistedEdgeRoutes;
 
         // Where every handler that saves this view's layout saves it.
@@ -1047,27 +1088,64 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // A reopened layout skips the layout run, and a group's size and the
         // ports on its frame come from that run alone: recover them from the
         // saved positions and routes before the routes are snapped to ports.
+        let framed = false;
+        const cleared: GNode[] = [];
         if (hasPersistedLayout) {
             restoreGroupGeometry(gmodelRoot as any, edgeRoutes);
+            // A node whose room grew where it stands, over its neighbours, is
+            // a node that opened: the view is laid out again as for a new
+            // node and saved (the submission's first layout), or, making
+            // room, what it covers goes beside it and the record is written
+            // with it. A view showing its fallback's layout makes room unsaved.
+            const grownOver = this.grownOver(gmodelRoot, growing);
+            if (grownOver.length > 0) {
+                const meta = this.modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as Record<string, unknown> | undefined;
+                if (meta && this.storageOptions?.toggleLayout !== 'make-room' && !layoutIsFallbacks) {
+                    meta['hasPersistedLayout'] = false;
+                    meta['hasPersistedEdgeRoutes'] = false;
+                    this.modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, meta);
+                } else {
+                    grownOver.forEach(node => clearAround(node, growing.get(String(node.id))!, { moved: cleared }));
+                }
+            }
+            // And the frames of an `if` or a loop, from their members' places,
+            // as the layout that saved them left them; a member dragged
+            // inside its arm keeps the place it was dragged to. A node the
+            // record puts over a frame (a drop an earlier version took, a
+            // frame an edit grew) goes beside it, and the record is written
+            // with its new place once the client has measured.
+            framed = settleStructureFrames(gmodelRoot as any, false, { moved: cleared });
+            if (cleared.length > 0) {
+                const meta = this.modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as Record<string, unknown> | undefined;
+                if (meta) {
+                    meta['placesMoved'] = true;
+                    meta['movedNodeIds'] = cleared.map(node => String(node.id));
+                    meta['unroutedEdgesUnsaved'] = layoutIsFallbacks;
+                    this.modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, meta);
+                }
+            }
         }
         if (hasPersistedLayout && edgeRoutes && edgeRoutes.size > 0) {
-            const unrouted = applyPersistedEdgeRoutes(gmodelRoot, edgeRoutes);
-            // A bus edge the saved routes do not cover would be drawn straight,
-            // port to port: a layout saved before buses has routes for the
-            // members only, and a toggle draws other edges than were saved.
-            // Routed once the client has measured; see the submission handler.
-            // Only edges at a bus: any other edge without a route was added
-            // since, or cleared on purpose, and is left as it was.
-            const index = new GModelIndex();
-            index.indexRoot(gmodelRoot);
-            const atBus = (id: string): boolean => {
-                const edge: any = index.find(id);
-                return [edge?.sourceId, edge?.targetId].some(end =>
-                    typeof (index.find(end) as any)?.args?.[WorkflowDiagramMetadata.PORT_BUS_GROUP] === 'string');
-            };
-            // In a graph that grows every edge without a route is a new one:
-            // the wires of the nodes it gained.
-            const unroutedEdgeIds = grows ? unrouted : unrouted.filter(atBus);
+            const squared = new Set<string>();
+            const unrouted = applyPersistedEdgeRoutes(gmodelRoot, edgeRoutes, squared);
+            // The edges of a node moved out of a frame's way are routed again,
+            // as a move routes them, not put back onto their ports.
+            unrouted.push(...unrouteEdgesOf(gmodelRoot, cleared).filter(id => !unrouted.includes(id)));
+            // In a frame, members stand nearer than two stubs: a route put
+            // onto a port that moved goes straight across, not by a stair.
+            // A route whose ports did not move is drawn as it was saved,
+            // a stair a person drew in it included.
+            if (framed && squared.size > 0) {
+                unstairFrameRoutes(gmodelRoot as any, squared);
+            }
+            // An edge the saved routes do not cover would be drawn straight,
+            // port to port, slanted wherever its ports are not level, until
+            // one of its ends is moved: a connection added by an edit of the
+            // source, the wires of the nodes a graph gained, a bus edge on a
+            // layout saved before buses or drawn by a toggle. Each is routed
+            // once the client has measured, as the layout routes an edge;
+            // see the submission handler.
+            const unroutedEdgeIds = unrouted;
             const meta = this.modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as Record<string, unknown> | undefined;
             if (meta && unroutedEdgeIds.length > 0) {
                 meta['unroutedEdgeIds'] = unroutedEdgeIds;
@@ -1092,6 +1170,34 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             recordedRun
         );
         perf?.mark('ov:viewer');
+        // What each picture node shows now: the file it names, or the token the
+        // run left on an edge into it, as the overlay just put it there.
+        // A token is read from the folder the run ran in (`NodePictureBase`).
+        let picturesGrew = false;
+        if (pictures || this.toldPictures) {
+            const runBase = pictures ? await this.pictureBaseOf(workflowFilePath, appliedOverlay?.outDir) : undefined;
+            const shown = pictures ? await applyNodePictures(gmodelRoot as any, runBase) : [];
+            this.tellPictures(shown);
+            // A node that takes its room once a picture reaches it: drawn
+            // again with it, once, when one has (after this model is in).
+            if (pictures?.candidates && pictures.candidates.size > 0) {
+                const grown = this.grownRoomsOf(workflowFilePath);
+                for (const key of await picturesArrived(gmodelRoot as any, pictures.candidates, runBase)) {
+                    if (!grown.has(key)) {
+                        grown.add(key);
+                        picturesGrew = true;
+                        const sizes = this.roomsGrowing.get(workflowFilePath) ?? new Map<string, { width: number; height: number }>();
+                        for (const [id, candidate] of pictures.candidates) {
+                            const size = candidate.key === key ? this.nodeOf(gmodelRoot, id)?.size : undefined;
+                            if (size) {
+                                sizes.set(id, { width: size.width, height: size.height });
+                            }
+                        }
+                        this.roomsGrowing.set(workflowFilePath, sizes);
+                    }
+                }
+            }
+        }
         await this.attachNodeList(gmodelRoot, doc, appliedOverlay, workflowFilePath, navigationTrail, recordedRun, askedRunId);
         perf?.mark('ov:nodeList');
         await this.applyAgentContextToNodes(
@@ -1122,6 +1228,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         if (deferCallerDiscovery && workflowName) {
             this.scheduleDeferredCallerDiscovery(sourceUri, workflowFilePath, workflowName, workflowRelationshipInfo, opts);
         }
+        if (picturesGrew) {
+            this.dispatchPictureRoomRefresh(sourceUri, opts);
+        }
         const nodeCount = Array.isArray(doc?.graph?.nodes) ? doc.graph.nodes.length : 0;
         const edgeCount = Array.isArray(doc?.graph?.edges) ? doc.graph.edges.length : 0;
         perf?.done({ nodes: nodeCount, edges: edgeCount });
@@ -1129,6 +1238,142 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // single open triggers more than one build (a redundant rebuild would print `#2` right after
         // `#1` for the same file). Layout/reroute cost lands on the separate `layout` line.
         perf?.emitOpenBreadcrumb(nextBuildCount(workflowFilePath), { nodes: nodeCount, edges: edgeCount });
+    }
+
+    /**
+     * What the transform is told of pictures, or nothing when no node of the
+     * graph can show one: the profile lists no family for it and no node's
+     * producer asks for one, or the reader turned pictures off for the file
+     * (`NODE_PICTURES_VIEW_OPTION`). Nothing, the model is as it was before
+     * pictures.
+     */
+    private async pictureOptionsOf(doc: any, workflowFilePath: string): Promise<PictureOptions | undefined> {
+        const specs = (this.storageOptions?.nodePictures ?? []).filter(spec => !!spec && typeof spec.family === 'string');
+        const nodes = Array.isArray(doc?.graph?.nodes) ? doc.graph.nodes : [];
+        const asked = nodes.some((node: any) => node?.meta?.['picture'] && typeof node.meta['picture'] === 'object');
+        if (specs.length === 0 && !asked) {
+            return undefined;
+        }
+        if (!picturesShown(doc?.viewOptions)) {
+            return undefined;
+        }
+        const options: PictureOptions = {
+            specs,
+            // The families the client draws, as the node list reads them:
+            // a product may keep them in its client behaviour alone.
+            families: this.storageOptions?.clientNodeFamilies ?? this.storageOptions?.nodeFamilies ?? [],
+            base: await this.pictureBaseOf(workflowFilePath),
+            grown: this.grownRoomsOf(workflowFilePath),
+            candidates: new Map()
+        };
+        try {
+            const files = picturePathsOf(nodes, options);
+            const facts = await pictureFactsOfAll(files, options.base);
+            const sizes = new Map<string, { width: number; height: number }>();
+            for (const [file, found] of facts) {
+                if (found.width && found.height) {
+                    sizes.set(file, { width: found.width, height: found.height });
+                }
+            }
+            // A file a node names that is not a picture with a size at a
+            // drawing (missing: a run writes it) keeps the square room it
+            // had then, for as long as this session lasts: the run that
+            // writes it moves nothing. A new editor sizes it by the file.
+            for (const file of files) {
+                if (!sizes.has(file)) {
+                    this.squareRooms.add(file);
+                } else if (this.squareRooms.has(file)) {
+                    sizes.delete(file);
+                }
+            }
+            return { ...options, sizes, facts };
+        } catch {
+            return options;
+        }
+    }
+
+    /**
+     * The folder a relative picture path of `file`'s diagram is read from:
+     * the product's (`nodePictureBase`), for a path the graph names, or for a
+     * token of the run that wrote `runFolder`; else, or when it gives none, a
+     * relative one or one on another machine, the folder of `file`.
+     */
+    private async pictureBaseOf(file: string, runFolder?: string): Promise<string> {
+        const home = path.dirname(file);
+        const named = this.storageOptions?.nodePictureBase;
+        if (typeof named !== 'function') {
+            return home;
+        }
+        try {
+            const base = await named(runFolder ? { file, runFolder } : { file });
+            if (typeof base === 'string' && path.isAbsolute(base) && !isAnotherMachinesPath(base, home)) {
+                return base;
+            }
+        } catch (error) {
+            console.warn('[dialogram] the folder of relative picture paths could not be found:', error);
+        }
+        return home;
+    }
+
+    /** The nodes of `root` named in `ids` that lie over a node beside them. */
+    private grownOver(root: GModelElement, ids: ReadonlyMap<string, unknown>): GNode[] {
+        return [...ids.keys()].map(id => this.nodeOf(root, id)).filter((node): node is GNode => !!node && coversASibling(node));
+    }
+
+    /** The node of `root` whose id is `id`. */
+    private nodeOf(root: GModelElement, id: string): GNode | undefined {
+        if (root instanceof GNode && String(root.id) === id) {
+            return root;
+        }
+        for (const child of root.children ?? []) {
+            const found = this.nodeOf(child, id);
+            if (found) {
+                return found;
+            }
+        }
+        return undefined;
+    }
+
+    /** The graph's node ids of `file` whose inputs a picture has reached in this session. */
+    private grownRoomsOf(file: string): Set<string> {
+        let grown = this.grownRooms.get(file);
+        if (!grown) {
+            grown = new Set();
+            this.grownRooms.set(file, grown);
+        }
+        return grown;
+    }
+
+    /**
+     * Draw the diagram once more, as the load that found a picture reaching
+     * a node that had no room asked it (its step, its run): that node now
+     * takes its room. Quiet, as the refreshes of a run are.
+     */
+    private dispatchPictureRoomRefresh(sourceUri: string, opts: Record<string, unknown>): void {
+        const dispatcher = this.actionDispatcher;
+        if (!dispatcher) {
+            return;
+        }
+        const refreshAction = RequestModelAction.create({
+            requestId: `refresh-live-overlay-pictures-${Math.round(perfNow())}`,
+            options: { ...opts, sourceUri }
+        });
+        void Promise.resolve(dispatcher.dispatch(refreshAction)).catch(err => {
+            console.warn('[WorkflowSourceModelStorage] Failed to dispatch the refresh of a picture room', err);
+        });
+    }
+
+    /** Tell the host which picture files this client's model shows now: those it may hand the webview. */
+    private tellPictures(paths: string[]): void {
+        if (!this.pictureSink || !this.clientId) {
+            return;
+        }
+        try {
+            this.pictureSink(this.clientId, paths);
+            this.toldPictures = paths.length > 0;
+        } catch (error) {
+            console.warn('[dialogram] could not publish the pictures shown:', error);
+        }
     }
 
     /**

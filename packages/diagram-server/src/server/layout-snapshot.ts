@@ -30,10 +30,14 @@ export interface LayoutPersistenceMeta {
     sizeMeasurePassCount?: number;
     lastClientNodeSizes?: Record<string, { width: number; height: number }>;
     rerouteEdgeIds?: string[];
-    /** Bus edges the saved routes did not cover on load, routed once the client has measured. */
+    /** Edges the saved routes did not cover on load, routed once the client has measured. */
     unroutedEdgeIds?: string[];
-    /** Route `unroutedEdgeIds` without saving: the view shows its fallback's layout. */
+    /** Route `unroutedEdgeIds`, and keep `placesMoved`, without saving: the view shows its fallback's layout. */
     unroutedEdgesUnsaved?: boolean;
+    /** The load moved a node the record put over a frame: the record is written once the client has measured. */
+    placesMoved?: boolean;
+    /** The nodes that load moved: the only ones whose new place may route an edge it does not list. */
+    movedNodeIds?: string[];
     /** The graph grows a step at a time (`graph.meta.incremental`): new nodes go beside their neighbours. */
     incremental?: boolean;
     /**

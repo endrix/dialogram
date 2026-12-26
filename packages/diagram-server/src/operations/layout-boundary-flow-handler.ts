@@ -1,6 +1,5 @@
 import { LayoutOperation, Operation } from '@eclipse-glsp/protocol';
 import {
-    GModelRecordingCommand,
     LayoutEngine,
     ModelState,
     OperationHandler,
@@ -24,6 +23,7 @@ import {
     snapshotEdgeRoutesById,
     snapshotNodePositionsById
 } from '../server/layout-snapshot';
+import { LayoutRecordingCommand } from '../server/layout-recording-command';
 
 export const WORKFLOW_LAYOUT_BOUNDARY_FLOW_OPERATION_KIND = 'dialogram.layoutBoundaryFlow' as const;
 
@@ -63,7 +63,7 @@ export class WorkflowLayoutBoundaryFlowOperationHandler extends OperationHandler
             console.warn('[WorkflowLayoutBoundaryFlowOperationHandler] Could not execute layout operation. No LayoutEngine is bound!');
             return undefined;
         }
-        return new GModelRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation));
+        return new LayoutRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation), this.layoutPersistence);
     }
 
     /** The whole layout, for a handler that sets the graph's options first (see layout-tuned-handler.ts). */

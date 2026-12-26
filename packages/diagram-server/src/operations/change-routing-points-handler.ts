@@ -3,7 +3,6 @@ import 'reflect-metadata';
 import { ChangeRoutingPointsOperation, type ElementAndRoutingPoints } from '@eclipse-glsp/protocol';
 import {
     GEdge,
-    GModelRecordingCommand,
     ModelState,
     OperationHandler,
     type Command,
@@ -15,6 +14,7 @@ import { LayoutPersistenceService } from '../services/layout-persistence-service
 import { WorkflowDiagramConstants, WorkflowDiagramTypes, portSide } from '@dialogram/shared';
 import { GModelSerializer } from '@eclipse-glsp/server';
 import { persistLayout } from '../server/layout-snapshot';
+import { LayoutRecordingCommand } from '../server/layout-recording-command';
 
 @injectable()
 export class WorkflowChangeRoutingPointsOperationHandler extends OperationHandler {
@@ -30,7 +30,7 @@ export class WorkflowChangeRoutingPointsOperationHandler extends OperationHandle
     protected layoutPersistence!: LayoutPersistenceService;
 
     override createCommand(operation: ChangeRoutingPointsOperation): MaybePromise<Command | undefined> {
-        return new GModelRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation));
+        return new LayoutRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation), this.layoutPersistence);
     }
 
     private simplifyRoutingPoints(points: { x: number; y: number }[]): { x: number; y: number }[] {

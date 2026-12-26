@@ -14,6 +14,7 @@ import {
     type SidecarProfileInput
 } from '../src/sidecar-diagram-profile';
 import type { CreateNodeStrings, CreateNodeBehavior } from '../src/server/sidecar-runtime-config';
+import { runPictureBase } from '../src/picture-base';
 
 const CREATE_NODE_STRINGS: CreateNodeStrings = {
     newTypeNamePrompt: () => 'New class name',
@@ -114,6 +115,15 @@ describe('createSidecarDiagramProfile', () => {
         // unset, the platform accepts any file — right for a profile that cannot
         // say what its sources are called, wrong for this builder, which can.
         expect(p.sourceExtensions).toEqual([baseInput().sourceExtension]);
+    });
+
+    it('gives the platform the folder of relative picture paths where the CLI works, when its nodes show pictures', () => {
+        const spec = [{ family: 'holder', from: 'argument' as const, argument: { annotation: 'holder', name: 'file' } }];
+        expect(createSidecarDiagramProfile(baseInput({ nodePictures: spec })).storageOptions?.nodePictureBase).toBe(runPictureBase);
+        const own = (): string => '/mine';
+        expect(createSidecarDiagramProfile(baseInput({ nodePictures: spec, nodePictureBase: own })).storageOptions?.nodePictureBase).toBe(own);
+        // No pictures, no base: the profile says nothing more than before.
+        expect(createSidecarDiagramProfile(baseInput()).storageOptions?.nodePictureBase).toBeUndefined();
     });
 
     it('accepts several source extensions, the first being the one new files take', () => {

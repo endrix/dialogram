@@ -1,0 +1,91 @@
+{
+  "version": "1.1",
+  "graph": {
+    "id": "graph:empty-loop",
+    "nodes": [
+      {
+        "id": "control:1",
+        "kind": "loop",
+        "label": "loop",
+        "scope": "scope:root",
+        "ports": [
+          {
+            "id": "port:control:1:iter",
+            "name": "iter",
+            "direction": "in",
+            "type": "iterable",
+            "role": "control"
+          },
+          {
+            "id": "port:control:1:item",
+            "name": "item",
+            "direction": "out",
+            "type": "any",
+            "role": "control"
+          },
+          {
+            "id": "port:control:1:out",
+            "name": "out",
+            "direction": "out",
+            "type": "any",
+            "role": "control"
+          }
+        ],
+        "body": "scope:2",
+        "meta": {
+          "controlKind": "loop",
+          "iterable": "[]"
+        }
+      },
+      {
+        "id": "node:scope:root:alone",
+        "kind": "internal",
+        "label": "alone",
+        "type": "Alone",
+        "scope": "scope:root",
+        "ports": [
+          {
+            "id": "port:node:scope:root:alone:In",
+            "name": "In",
+            "direction": "in",
+            "type": "int",
+            "role": "data"
+          },
+          {
+            "id": "port:node:scope:root:alone:Out",
+            "name": "Out",
+            "direction": "out",
+            "type": "int",
+            "role": "data"
+          }
+        ]
+      }
+    ],
+    "edges": [],
+    "subgraphs": [
+      {
+        "id": "scope:root",
+        "kind": "root",
+        "parent": null,
+        "controlNodeId": null,
+        "children": [
+          "scope:2"
+        ],
+        "nodes": [
+          "control:1",
+          "node:scope:root:alone"
+        ],
+        "edges": []
+      },
+      {
+        "id": "scope:2",
+        "kind": "loop-body",
+        "parent": "scope:root",
+        "controlNodeId": "control:1",
+        "children": [],
+        "nodes": [],
+        "edges": []
+      }
+    ]
+  }
+}
