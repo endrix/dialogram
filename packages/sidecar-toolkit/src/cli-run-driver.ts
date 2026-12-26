@@ -1092,6 +1092,31 @@ export class CliRunDriver {
         };
     }
 
+    /**
+     * A run the process made and the run log has no line for (its runtime
+     * killed before it wrote one): a record of its folder, as of a run that
+     * was not stopped, so that the history lists it (as failed) by its id and
+     * its workflow. A run whose workflow is not known is not listed; a record
+     * that cannot be written is left out.
+     */
+    private static async recordUnloggedRun(folder: string, run: { sourcePath: string; startedAtMs: number; workflowName?: string }): Promise<void> {
+        if (!run.workflowName) {
+            return;
+        }
+        try {
+            await appendRunStop(path.join(path.dirname(folder), RUN_STOPS_FILE), {
+                sourcePath: run.sourcePath,
+                startedAtMs: run.startedAtMs,
+                stoppedAtMs: Date.now(),
+                runId: path.basename(folder),
+                workflowName: run.workflowName,
+                stopped: false
+            });
+        } catch {
+            // No record: the history lists the run by the tool's record alone.
+        }
+    }
+
     private static recorded(run: ActiveWorkflowRun, record: RunStopRecord): void {
         run.stopRecordedAtMs = record.stoppedAtMs;
         if (record.runId !== undefined) {
@@ -3113,9 +3138,19 @@ export class CliRunDriver {
         if (exitCode !== 0) {
             // Show where it failed on the diagram, then say so -- and, with a
             // chat behind the diagram, offer to have it looked at.
+            // A run's run is the run log's, or else the folder it made (a runtime
+            // killed before its line still leaves it), a first run's as a resume's.
+            const runDir = made.folder;
+            if (logged === undefined && runDir !== undefined) {
+                // Recorded as failed, so that the history lists it as the latest
+                // run and the refresh draws it, not the log's older one.
+                await CliRunDriver.recordUnloggedRun(runDir, {
+                    sourcePath: sourceUri.fsPath,
+                    startedAtMs: runStartedAtMs,
+                    workflowName: endedRun?.workflowName ?? endedRun?.liveWorkflowName ?? workflowName
+                });
+            }
             await refreshDiagram(true);
-            // A resume's run is the run log's, or else the folder it made; a run's, the run log's, as before.
-            const runDir = resuming ? made.folder : logged;
             // A resume the runtime refused: its process started (one that could
             // not start is told above), ended by itself with an error (an exit
             // code: a process a signal ended has none), and made no run. Said as

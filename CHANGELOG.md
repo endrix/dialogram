@@ -43,6 +43,14 @@ platform API version.
 
 ### Fixed
 
+- **A first run killed before its line of the run log is drawn as its own
+  run.** The run driver took the run log's latest run for a first run whose
+  runtime was killed before it wrote its line, and the end of the process
+  drew that older run. A first run's run is now the folder it made, as a
+  resume's is, and the driver records it in the run root's
+  `dialogram-run-stops.jsonl` as a run that was not stopped, so that the
+  run history lists it, as failed, and the refresh draws it.
+
 - **The step of the trace is kept across a navigation.** Going into a
   nested view, or back out by the breadcrumb, put the stepper on the run's
   last step: the reader was at step 1 and was shown another moment of the
@@ -162,6 +170,21 @@ platform API version.
   the other controls are, in every answer of `cliResumeHow`.
 
 ### Added
+
+- **Add to Diagram on a catalog's rows.** A provider may give a definition
+  a placement (`DefinitionItem.place`, a palette row's element type and
+  arguments) and refuse one (`canPlace`, with a reason); both are optional,
+  and `contract` stays 1. A product that names its diagram editor and the
+  profile's new `commands.placeDefinition` to its catalog
+  (`DefinitionCatalogOptions.placement`) gets the command `addToDiagram`
+  on the rows (context value `definition.placeable`), which puts the
+  definition on the diagram editor in front by its palette's create
+  operation, at a free place in sight; the product's create handler writes
+  it, asks what it must and offers undo, and takes the instance name it
+  would offer without asking. A row that is no definition, no diagram in
+  front, a diagram not drawn yet, a read-only view and the provider's
+  refusal are each said in a notice. See the proposal's "Add to Diagram, as
+  built".
 
 - **How a run is resumed, from the product.** The platform decided what
   to say of a resume (the offer on a stopped run's notice, the run's end

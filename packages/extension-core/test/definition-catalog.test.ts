@@ -39,6 +39,7 @@ const vscodeApi = vi.hoisted(() => {
         found: [] as Array<{ base: string; pattern: string; exclude: unknown }>,
         opened: [] as Array<{ uri: string; options: any }>,
         inputs: [] as Array<string | undefined>,
+        told: [] as string[],
         progress: 0,
         trustGranted: emitter(),
         foldersChanged: emitter(),
@@ -94,6 +95,9 @@ const vscodeApi = vi.hoisted(() => {
             showInputBox: async () => state.inputs.shift(),
             registerCustomEditorProvider: () => ({ dispose: () => undefined }),
             showErrorMessage: async () => undefined,
+            showInformationMessage: async (text: string) => void state.told.push(text),
+            /** The tab in front, for "Add to Diagram": none until a test puts one. */
+            tabGroups: { activeTabGroup: { viewColumn: 1, activeTab: undefined as any } },
             showTextDocument: async (uri: any, options: any) => void state.opened.push({ uri: uri.toString(), options }),
             /** A dark theme; 3 and 4 are the high-contrast ones. */
             activeColorTheme: { kind: 2 },
@@ -172,7 +176,10 @@ vi.mock('vscode', async () => {
         TreeItem,
         ThemeIcon,
         ThemeColor,
-        TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 }
+        TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
+        TabInputCustom: class {
+            constructor(public readonly uri: any, public readonly viewType: string) {}
+        }
     };
 });
 
@@ -496,7 +503,7 @@ describe('the tree', () => {
         const provider = fakeProvider({ 'file:///ws/a/one.def': [{ id: 'w', kind: 'agent', name: 'Writer' }] });
         register(provider, { contextKey: 'product.catalog', commands: { refresh: 'product.refreshDefinitions' } });
         expect([...state.commands.keys()].sort()).toEqual([
-            `${VIEW}.clearFilter`, `${VIEW}.filter`, `${VIEW}.groupBy`, `${VIEW}.reveal`, 'product.refreshDefinitions'
+            `${VIEW}.addToDiagram`, `${VIEW}.clearFilter`, `${VIEW}.filter`, `${VIEW}.groupBy`, `${VIEW}.reveal`, 'product.refreshDefinitions'
         ]);
         await state.commands.get('product.refreshDefinitions')!();
         expect(state.contexts.get('product.catalog.state')).toBe('ready');
@@ -2431,5 +2438,71 @@ describe('the icons of the rows', () => {
             await without.handle.refresh();
             expect(iconOfRow((await treeItems())[0])).toBe('codicon pulse');
         });
+    });
+});
+
+describe('Add to Diagram on the rows', () => {
+    const placed = { elementTypeId: 'node:task', args: { type: 'merge' } };
+    const provider = () => fakeProvider({
+        'file:///ws/a/one.def': [
+            { id: 't', kind: 'task', name: 'merge', place: placed },
+            { id: 'f', kind: 'tool', name: 'fetch' }
+        ]
+    });
+    const placement = { viewType: 'product.diagram', command: 'product.placeDefinition' };
+    const rowsOf = async (view: any, parent?: unknown) => view.options.treeDataProvider.getChildren(parent);
+
+    afterEach(() => {
+        state.told.length = 0;
+        api.window.tabGroups.activeTabGroup.activeTab = undefined;
+    });
+
+    it('marks a row whose definition has a placement, only where the product named its diagram; the others are as before', async () => {
+        const { handle } = register(provider(), { placement } as any);
+        await handle.refresh();
+        expect((await treeItems()).map(item => `${item.label}: ${item.contextValue}`))
+            .toEqual(['Tasks: definitionKind', 'merge: definition.placeable', 'Tools: definitionKind', 'fetch: definition']);
+        handle.dispose();
+        const { handle: plain } = register(provider());
+        await plain.refresh();
+        expect((await treeItems()).map(item => item.contextValue)).toEqual(['definitionKind', 'definition', 'definitionKind', 'definition']);
+    });
+
+    it('is a command of the view, `<view>.addToDiagram`, which sends the row\'s placement to the diagram in front', async () => {
+        const requests: any[] = [];
+        state.commands.set('product.placeDefinition', (request: any) => {
+            requests.push(request);
+            return request.step === 'target'
+                ? { ok: true, target: { uri: 'file:///ws/a/flow.py', documentUri: 'file:///ws/a/flow.py', view: 'main', readOnly: false } }
+                : { ok: true };
+        });
+        const { handle, view } = register(provider(), { placement } as any);
+        await handle.refresh();
+        api.window.tabGroups.activeTabGroup.activeTab = { input: new (vscode as any).TabInputCustom(vscode.Uri.parse('file:///ws/a/flow.py'), 'product.diagram') };
+        const merge = (await rowsOf(view, (await rowsOf(view))[0]))[0];
+        await state.commands.get(`${VIEW}.addToDiagram`)!(merge);
+        expect(state.told).toEqual([]);
+        expect(requests.map(request => request.step)).toEqual(['target', 'place']);
+        expect(requests[1]).toEqual({ step: 'place', documentUri: 'file:///ws/a/flow.py', viewColumn: 1, label: "'merge'", placement: placed });
+    });
+
+    it('takes the selected row when given none (a keybinding), and says so of a row that is no definition', async () => {
+        const { handle, view } = register(provider(), { placement } as any);
+        await handle.refresh();
+        view.selection = [(await rowsOf(view))[0]];
+        await state.commands.get(`${VIEW}.addToDiagram`)!();
+        view.selection = [(await rowsOf(view, (await rowsOf(view))[0]))[0]];
+        await state.commands.get(`${VIEW}.addToDiagram`)!();
+        expect(state.told).toEqual([
+            'Add to Diagram adds a definition: choose the row of a definition in the tree.',
+            "Open a diagram first: Add to Diagram puts 'merge' on the diagram in front."
+        ]);
+    });
+
+    it('says to open a diagram where none of the product is in front', async () => {
+        const { handle, view } = register(provider(), { placement } as any);
+        await handle.refresh();
+        await state.commands.get(`${VIEW}.addToDiagram`)!((await rowsOf(view, (await rowsOf(view))[0]))[0]);
+        expect(state.told).toEqual(["Open a diagram first: Add to Diagram puts 'merge' on the diagram in front."]);
     });
 });

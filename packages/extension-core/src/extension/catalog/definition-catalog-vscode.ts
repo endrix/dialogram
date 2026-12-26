@@ -25,6 +25,7 @@ import {
     type CatalogSnapshot,
     type CatalogState
 } from './catalog-model';
+import { addToDiagram, type DefinitionPlacementOptions } from './add-to-diagram';
 
 /** The commands of the view, by id. Each one the manifest names in a menu must be one of these. */
 export interface DefinitionCatalogCommands {
@@ -41,6 +42,12 @@ export interface DefinitionCatalogCommands {
     groupBy: string;
     /** Opens the source of a row's definition or problem. Default `<viewId>.reveal`. */
     reveal: string;
+    /**
+     * Puts a row's definition on the diagram editor in front, as the palette
+     * creates it (see {@link DefinitionCatalogOptions.placement}); given no
+     * row, the selected one. Default `<viewId>.addToDiagram`.
+     */
+    addToDiagram: string;
 }
 
 export interface DefinitionCatalogOptions {
@@ -82,6 +89,16 @@ export interface DefinitionCatalogOptions {
      * change reloads, or registers again.
      */
     iconFolders?: readonly vscode.Uri[];
+    /**
+     * "Add to Diagram": the view type of the product's diagram editor and the
+     * platform's place command (the profile's `commands.placeDefinition`).
+     * With it, a row whose definition has a `place` has the context value
+     * `definition.placeable` (or `definitionWithoutSource.placeable`), for the
+     * manifest's menus (`viewItem =~ /\.placeable$/`), and the command
+     * `addToDiagram` puts it on the diagram editor in front. Without it, the
+     * rows are as before and the command says that the view gives no node.
+     */
+    placement?: DefinitionPlacementOptions;
 }
 
 export interface DefinitionCatalogHandle {
@@ -390,6 +407,7 @@ export function registerDefinitionCatalog(
         clearFilter: `${viewId}.clearFilter`,
         groupBy: `${viewId}.groupBy`,
         reveal: `${viewId}.reveal`,
+        addToDiagram: `${viewId}.addToDiagram`,
         ...(options.commands ?? {})
     };
     const keyPrefix = options.contextKey ?? viewId;
@@ -398,6 +416,7 @@ export function registerDefinitionCatalog(
         return unsupportedCatalog(context, viewId, commands, keyPrefix, fault);
     }
     const untrustedWelcome = welcomesUntrusted(context, viewId, keyPrefix);
+    const placement = options.placement;
     const groupingKey = `dialogram.definitionCatalog.${viewId}.groupBy`;
     const storedGrouping = context.workspaceState?.get<CatalogGrouping>(groupingKey);
     let grouping: CatalogGrouping = storedGrouping && GROUPINGS.includes(storedGrouping) ? storedGrouping : 'kind';
@@ -570,7 +589,7 @@ export function registerDefinitionCatalog(
                         placeOf(definition.location?.uri, definition.location?.line)
                     ].filter(Boolean).join(', ')
                 };
-                item.contextValue = definition.location ? 'definition' : 'definitionWithoutSource';
+                item.contextValue = `${definition.location ? 'definition' : 'definitionWithoutSource'}${placement && definition.place ? '.placeable' : ''}`;
                 if (definition.location) {
                     item.command = { command: commands.reveal, title: 'Open Definition', arguments: [node] };
                 }
@@ -856,7 +875,24 @@ export function registerDefinitionCatalog(
         vscode.commands.registerCommand(commands.groupBy, (next?: unknown) => {
             setGrouping(next === 'kind' || next === 'project' ? next : grouping === 'kind' ? 'project' : 'kind');
         }),
-        vscode.commands.registerCommand(commands.reveal, (node?: unknown) => openSource(node))
+        vscode.commands.registerCommand(commands.reveal, (node?: unknown) => openSource(node)),
+        vscode.commands.registerCommand(commands.addToDiagram, async (node?: unknown) => {
+            // From a menu (the menu key included), the row; given none (a keybinding), the row selected.
+            const row = (node as CatalogNode | undefined) ?? treeView.selection?.[0];
+            await addToDiagram(row, provider, placement, {
+                frontTab: () => {
+                    const group = vscode.window.tabGroups?.activeTabGroup;
+                    const input = group?.activeTab?.input;
+                    if (!(input instanceof vscode.TabInputCustom)) {
+                        return undefined;
+                    }
+                    return { viewType: input.viewType, documentUri: input.uri.toString(), viewColumn: group.viewColumn };
+                },
+                executeCommand: (command, request) => Promise.resolve(vscode.commands.executeCommand(command, request)),
+                projects: () => indexer.snapshot().projects.map(project => project.project),
+                tell: text => void vscode.window.showInformationMessage(text)
+            });
+        })
     );
 
     flushChanges();

@@ -1,0 +1,147 @@
+// "Add to Diagram" from a catalog of definitions, in the diagram: where the
+// node goes (a free place in sight, never on a node, never at the origin),
+// the create operation sent (the palette's, with the catalog's mark), the
+// refusal of a read-only view, and what the host is told of the view.
+import { describe, expect, it } from 'vitest';
+import { CreateNodeOperation } from '@eclipse-glsp/protocol';
+import { PLACED_FROM_CATALOG_ARG, PlaceDefinitionAction, WorkflowDiagramMetadata } from '@dialogram/shared';
+import { GAP, NODE_SIZE, freePlace, nodeSizeOf } from '../src/free-place';
+import { overlaps, type Rect } from '../src/fit-geometry';
+import { PlaceDefinitionActionHandler, placeOn, takenBoxes, viewStateOf, visibleArea } from '../src/place-definition-handler';
+
+const node = (x: number, y: number, width = 150, height = 60) => ({ x, y, width, height });
+/** The room a node placed at `at` takes, its gap around it. */
+const room = (at: { x: number; y: number }, size: { width: number; height: number }): Rect =>
+    ({ x: at.x - GAP, y: at.y - GAP, width: size.width + 2 * GAP, height: size.height + 2 * GAP });
+const inside = (box: Rect, area: Rect) =>
+    box.x >= area.x && box.y >= area.y && box.x + box.width <= area.x + area.width && box.y + box.height <= area.y + area.height;
+
+describe('the free place a definition is put at', () => {
+    const visible = { x: 0, y: 0, width: 1000, height: 600 };
+
+    it('is the middle of what is in sight when nothing is there', () => {
+        const at = freePlace(visible, [], NODE_SIZE);
+        // The middle is 425, 270; the grid's step is 20 here, and of two places as near, the higher.
+        expect(at).toEqual({ x: 420, y: 260 });
+    });
+
+    it('is the free place nearest the middle, clear of every node by the gap, and in sight', () => {
+        const taken = [node(400, 250), node(600, 250), node(400, 100)];
+        const at = freePlace(visible, taken, NODE_SIZE);
+        expect(taken.some(box => overlaps(room(at, NODE_SIZE), box))).toBe(false);
+        expect(inside({ ...at, ...NODE_SIZE }, visible)).toBe(true);
+        // Nearer the middle than any other free place on the grid would be is the rule; it is near it.
+        expect(Math.hypot(at.x - 425, at.y - 270)).toBeLessThan(300);
+    });
+
+    it('is to the right of everything when nothing in sight is free, level with the top, never on a node', () => {
+        const taken = [node(0, 0, 1000, 600)];
+        const at = freePlace(visible, taken, NODE_SIZE);
+        expect(at).toEqual({ x: 1060, y: 0 });
+        expect(taken.some(box => overlaps({ ...at, ...NODE_SIZE }, box))).toBe(false);
+    });
+
+    it('is a margin in, never the origin, with nothing drawn and no canvas measured', () => {
+        expect(freePlace(undefined, [], NODE_SIZE)).toEqual({ x: GAP, y: GAP });
+        expect(freePlace({ x: -500, y: -500, width: 10, height: 10 }, [], NODE_SIZE)).toEqual({ x: -470, y: -470 });
+    });
+
+    it('is on the grid in sight, wherever the view is scrolled', () => {
+        const at = freePlace({ x: 1234, y: -567, width: 800, height: 500 }, [], NODE_SIZE);
+        expect(Math.abs(at.x % 10)).toBe(0);
+        expect(Math.abs(at.y % 10)).toBe(0);
+        expect(inside({ ...at, ...NODE_SIZE }, { x: 1234, y: -567, width: 800, height: 500 })).toBe(true);
+    });
+
+    it('takes the size of the drawing\'s nodes, or a task node\'s with none', () => {
+        expect(nodeSizeOf([])).toEqual(NODE_SIZE);
+        expect(nodeSizeOf([node(0, 0, 100, 40), node(0, 0, 140, 50), node(0, 0, 300, 200)])).toEqual({ width: 140, height: 50 });
+    });
+});
+
+/** A root as the diagram has it: its viewport, its measured canvas, its top-level children. */
+function rootOf(children: Array<{ type: string; bounds?: Rect }>, extra: Record<string, unknown> = {}) {
+    return {
+        type: 'graph',
+        scroll: { x: 100, y: 50 },
+        zoom: 2,
+        canvasBounds: { x: 0, y: 0, width: 800, height: 600 },
+        children,
+        args: {},
+        ...extra
+    };
+}
+
+describe('the diagram\'s part of it', () => {
+    it('reads the nodes and frames of the top level, never a wire', () => {
+        const root = rootOf([
+            { type: 'node:actor', bounds: node(10, 10) },
+            { type: 'frame:if', bounds: node(300, 10, 400, 300) },
+            { type: 'edge', bounds: node(0, 0, 900, 900) },
+            { type: 'node:actor' }
+        ]);
+        expect(takenBoxes(root)).toEqual([node(10, 10), node(300, 10, 400, 300)]);
+    });
+
+    it('takes what is in sight in the model\'s units, less the floating panels', () => {
+        const root = rootOf([]);
+        expect(visibleArea(root, () => [])).toEqual({ x: 100, y: 50, width: 400, height: 300 });
+        // A panel down the right third: the free part is the left two thirds.
+        expect(visibleArea(root, () => [{ x: 600, y: 0, width: 200, height: 600 }])).toEqual({ x: 100, y: 50, width: 300, height: 300 });
+        expect(visibleArea({ ...root, canvasBounds: { x: 0, y: 0, width: -1, height: -1 } }, () => [])).toBeUndefined();
+    });
+
+    it('places in sight, clear of the nodes', () => {
+        const nodes = [node(200, 150), node(320, 200)];
+        const root = rootOf(nodes.map(bounds => ({ type: 'node:actor', bounds })));
+        const at = placeOn(root, () => []);
+        expect(nodes.some(box => overlaps(room(at, NODE_SIZE), box))).toBe(false);
+        expect(inside({ ...at, ...NODE_SIZE }, { x: 100, y: 50, width: 400, height: 300 })).toBe(true);
+    });
+
+    it('tells the host the file, the graph and whether the view takes a node', () => {
+        expect(viewStateOf(rootOf([], { args: { sourceUri: 'file:///w/a.py', 'wf:workflowFile': '/w/b.py', 'wf:workflowName': 'top' } })))
+            .toEqual({ sourceUri: 'file:///w/a.py', workflowFile: '/w/b.py', view: 'top', readOnly: false });
+        expect(viewStateOf(rootOf([], { args: { [WorkflowDiagramMetadata.READ_ONLY_VIEW]: true } }))).toEqual({ readOnly: true });
+        expect(viewStateOf(undefined)).toEqual({ readOnly: false });
+    });
+});
+
+describe('the place action', () => {
+    function handlerOn(root: unknown) {
+        const sent: unknown[] = [];
+        const handler = new PlaceDefinitionActionHandler();
+        (handler as any).editorContext = { modelRoot: root };
+        (handler as any).actionDispatcher = { dispatch: async (action: unknown) => void sent.push(action) };
+        const told: string[] = [];
+        (handler as any).tell = (text: string) => void told.push(text);
+        return { handler, sent, told };
+    }
+
+    it('sends the palette\'s create operation, with the catalog\'s mark, at the free place', () => {
+        const root = rootOf([{ type: 'node:actor', bounds: node(250, 150) }]);
+        const { handler, sent } = handlerOn(root);
+        handler.handle(PlaceDefinitionAction.create('node:actor', { type: 'Up' }, "'Up'"));
+        expect(sent).toHaveLength(1);
+        const operation = sent[0] as CreateNodeOperation;
+        expect(operation.kind).toBe(CreateNodeOperation.KIND);
+        expect(operation.elementTypeId).toBe('node:actor');
+        expect(operation.args).toEqual({ type: 'Up', [PLACED_FROM_CATALOG_ARG]: true });
+        expect(operation.location).toEqual(placeOn(root));
+        expect(operation.location).not.toEqual({ x: 0, y: 0 });
+    });
+
+    it('sends nothing on a read-only view', () => {
+        const { handler, sent, told } = handlerOn(rootOf([], { args: { [WorkflowDiagramMetadata.READ_ONLY_VIEW]: true } }));
+        handler.handle(PlaceDefinitionAction.create('node:actor', { type: 'Up' }, "'Up'"));
+        expect(sent).toEqual([]);
+        expect(told).toEqual(["The diagram in front shows a view that takes no new node: 'Up' is not added."]);
+    });
+
+    it('takes no other action', () => {
+        const { handler, sent } = handlerOn(rootOf([]));
+        handler.handle({ kind: PlaceDefinitionAction.KIND, elementTypeId: '', args: {}, label: 'x' });
+        handler.handle({ kind: 'other' });
+        expect(sent).toEqual([]);
+    });
+});

@@ -149,6 +149,7 @@ vi.mock('../src/run-event-stream-client.js', () => ({
 
 import { CliRunDriver, runFromChatCommandId, resumeFailedRunCommandId, type CliRunDriverConfig } from '../src/cli-run-driver';
 import { PRODUCT_LINE_MAX } from '../src/resume-at-step';
+import { RUN_STOPS_FILE, indexRunStops, parseRunStops } from '@dialogram/shared';
 
 const RUN_CMD = 'test.refusedResume.runWorkflow';
 
@@ -535,13 +536,35 @@ describe('a run ended by a signal', () => {
         expect(tasks[0].prompt).toContain('- Error: the run was ended by the signal SIGTERM');
     });
 
-    it('after it made its folder, with no line in the run log, takes the view and is told as before: no run to resume', async () => {
+    it('after it made its folder, with no line in the run log, takes the view, and its run is that folder, listed as failed', async () => {
         runtime.firstRunFails = 'killed-with-a-folder';
         const file = topFile();
+        // An older run of the log: the killed run is drawn, not that one.
+        const root = path.join(path.dirname(file), 'wf-out');
+        fs.mkdirSync(path.join(root, 'r0'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'run-log.jsonl'), `${JSON.stringify({
+            runId: 'r0', workflowName: 'top', sourcePath: file, startedAt: '2020-01-01T00:00:00.000Z', finishedAt: '2020-01-01T00:00:01.000Z'
+        })}\n`);
         await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', inputs: {} });
+        const made = runtime.started.at(-1)!;
+        const runId = made[made.indexOf('--run-id') + 1];
         expect(releases()).toEqual(['run.made']);
-        expect(ended.at(-1)).toMatchObject({ outcome: 'failed', headline: 'Run failed: ended by the signal SIGTERM' });
-        expect(ended.at(-1)).not.toHaveProperty('runDir');
+        expect(ended.at(-1)).toMatchObject({ outcome: 'failed', headline: 'Run failed: ended by the signal SIGTERM', runDir: path.join(root, runId) });
+        // The history lists it by the platform's record, the latest, as failed: the run the refresh draws.
+        const index = indexRunStops(parseRunStops(fs.readFileSync(path.join(root, RUN_STOPS_FILE), 'utf-8')));
+        expect(index.listedByRecord).toEqual([expect.objectContaining({ runId, workflowName: 'top', stopped: false, sourcePath: file })]);
+    });
+
+    it('with its line in the run log, or with no folder made, has nothing recorded by the platform', async () => {
+        runtime.firstRunFails = 'with-a-run';
+        const logged = topFile();
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${logged}`, workflowName: 'top', inputs: {} });
+        expect(ended.at(-1)).toMatchObject({ outcome: 'failed', runDir: path.join(path.dirname(logged), 'wf-out', 'r1') });
+        expect(fs.existsSync(path.join(path.dirname(logged), 'wf-out', RUN_STOPS_FILE))).toBe(false);
+        runtime.firstRunFails = 'killed';
+        const file = topFile();
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', inputs: {} });
+        expect(fs.existsSync(path.join(path.dirname(file), 'wf-out', RUN_STOPS_FILE))).toBe(false);
     });
 
     it('a run that exited with a code is told by its code, as before', async () => {
