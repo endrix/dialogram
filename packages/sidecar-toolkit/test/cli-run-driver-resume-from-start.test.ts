@@ -22,7 +22,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
-import { resetRegisteredCommands } from './vscode-mock';
+import { resetRegisteredCommands, resetWorkspace } from './vscode-mock';
 
 /** Every run started: its arguments and its child. */
 const started = vi.hoisted(() => [] as Array<{ args: string[]; child: any; runDir?: string }>);
@@ -64,7 +64,7 @@ vi.mock('../src/process-control.js', async (importOriginal) => {
                 startedAt: now, finishedAt: now, outDir: runDir
             }) + '\n');
             fs.writeFileSync(path.join(runDir, 'run.wf-run.json'), JSON.stringify(plain.ends === 'stopped'
-                ? { error: { message: 'KeyboardInterrupt' } }
+                ? { error: { message: 'interrupted: the run was stopped' } }
                 : { error: { message: 'ValueError: no', entityInstanceName: 'a', entityInstancePath: ['a'] } }));
             const trace = path.join(runDir, 'run.wf-queues.json');
             if (plain.trace === 'no-step') {
@@ -91,7 +91,8 @@ vi.mock('../src/run-event-stream-client.js', () => ({
     RunEventStreamClient: class { constructor(_o: unknown) {} start(): void {} stop(): void {} }
 }));
 
-import { CliRunDriver, resumeFailedRunCommandId, type CliRunDriverConfig } from '../src/cli-run-driver';
+import { CliRunDriver, resumeFailedRunCommandId, runFromChatCommandId, type CliRunDriverConfig } from '../src/cli-run-driver';
+import { fixTask } from '../src/run-failure';
 
 const RUN_CMD = 'test.fromStart.runWorkflow';
 const STOP_CMD = 'test.fromStart.stop';
@@ -105,12 +106,19 @@ let answers: Record<string, string>;
 let skew: number;
 /** Each run folder the product's `cliResumeFromStart` was asked about. */
 let askedFromStart: string[];
+/** Why its trace gave no step, as the product was told each time. */
+let fromStartReasons: unknown[];
 /** Each run folder and step the product's `cliResumeStep` was asked about. */
 let askedStep: Array<[string, number]>;
 const originals: Record<string, any> = {};
 const tempDirs: string[] = [];
 
-function makeDriver(product: { fromStart?: (runDir: string) => unknown; step?: (runDir: string, step: number) => unknown } = {}) {
+function makeDriver(product: {
+    fromStart?: (runDir: string, reason: unknown) => unknown;
+    step?: (runDir: string, step: number) => unknown;
+    config?: Record<string, unknown>;
+    host?: Record<string, unknown>;
+} = {}) {
     const config = {
         settingsNamespace: 'fromStartTest', customEditorViewType: 'fromStart.diagram',
         cliCommandSettingKey: 'cliCommand', cliCommandDefault: 'fake-cli', cliPythonModule: undefined,
@@ -125,9 +133,10 @@ function makeDriver(product: { fromStart?: (runDir: string) => unknown; step?: (
         runStop: { signals: ['SIGINT', 'SIGINT'] },
         cliResumeArgs: RESUME_ARGS,
         ...(product.fromStart ? {
-            cliResumeFromStart: (runDir: string) => {
+            cliResumeFromStart: (runDir: string, reason: unknown) => {
                 askedFromStart.push(runDir);
-                return product.fromStart!(runDir);
+                fromStartReasons.push(reason);
+                return product.fromStart!(runDir, reason);
             }
         } : {}),
         ...(product.step ? {
@@ -135,7 +144,8 @@ function makeDriver(product: { fromStart?: (runDir: string) => unknown; step?: (
                 askedStep.push([runDir, step]);
                 return product.step!(runDir, step);
             }
-        } : {})
+        } : {}),
+        ...product.config
     } as unknown as CliRunDriverConfig;
     const driver = new CliRunDriver(config, {
         overlay: { publish: () => {}, emitEvents: () => {} },
@@ -144,7 +154,8 @@ function makeDriver(product: { fromStart?: (runDir: string) => unknown; step?: (
             show: () => {},
             append: (text: string) => void lines.push(...text.split('\n').filter(Boolean)),
             appendLine: (line: string) => void lines.push(line)
-        }
+        },
+        ...product.host
     } as any);
     driver.registerCommands({ subscriptions: [] } as any);
     return driver;
@@ -206,6 +217,7 @@ beforeEach(() => {
     told = [];
     answers = {};
     askedFromStart = [];
+    fromStartReasons = [];
     askedStep = [];
     skew = 0;
     const realNow = Date.now.bind(Date);
@@ -222,6 +234,7 @@ beforeEach(() => {
 });
 afterEach(() => {
     vi.restoreAllMocks();
+    resetWorkspace();
     for (const [kind, original] of Object.entries(originals)) {
         (vscode.window as any)[kind] = original;
     }
@@ -231,23 +244,26 @@ afterEach(() => {
 });
 
 const NO_STEP: Array<typeof plain.trace> = ['none', 'no-step', 'unreadable'];
+/** What the product is told of each: why the trace gives no step. */
+const REASON: Record<string, string> = { none: 'no-trace', 'no-step': 'no-step', unreadable: 'unreadable' };
 
 describe('a stopped run whose trace gives no step, where the product says it resumes from its start', () => {
     for (const trace of NO_STEP) {
-        it(`(${trace === 'none' ? 'no trace' : trace === 'no-step' ? 'a trace with no step' : 'a trace that is not JSON'}) is offered Resume, which gives the product step 0, says the run is resumed from its start (no step named), and writes the product’s line once below`, async () => {
+        it(`(${trace === 'none' ? 'no trace' : trace === 'no-step' ? 'a trace with no step' : 'a trace that is not JSON'}) is offered Resume from its start, which gives the product step 0, says the run is resumed from its start (no step named), and writes the product’s line once below`, async () => {
             plain.trace = trace;
             makeDriver({ fromStart: () => YES });
             const runDir = await aStop();
             expect(notice()).toEqual({
                 kind: 'information',
-                message: 'The run of top was stopped. It can be resumed from where it stopped.',
+                message: 'The run of top was stopped. It can be resumed from its start.',
                 items: ['Resume', 'Show Output']
             });
-            expect(lines).toContain(`[wf-lang] The stopped run wrote its records in ${runDir}; it can be resumed from where it stopped.`);
+            expect(lines).toContain(`[wf-lang] The stopped run wrote its records in ${runDir}; it can be resumed from its start.`);
             const args = await theResume();
             expect(args.slice(args.indexOf('--resume-from'))).toEqual(['--resume-from', runDir, '--at-step', '0']);
-            // Asked when the run ended, for the notice, and again at the resume.
+            // Asked when the run ended, for the notice, and again at the resume, told why there is no step.
             expect(askedFromStart).toEqual([runDir, runDir]);
+            expect(fromStartReasons).toEqual([REASON[trace], REASON[trace]]);
             const at = lines.indexOf(`[wf-lang] Resuming ${path.basename(runDir)} from its start`);
             expect(at).toBeGreaterThanOrEqual(0);
             expect(lines[at + 1]).toBe(LINE);
@@ -285,23 +301,32 @@ describe('a stopped run whose trace gives no step, where the product says it res
 
 describe('the chat’s resume of a failed run whose trace gives no step', () => {
     for (const trace of NO_STEP) {
-        it(`(${trace}) resumes it at step 0 where the product says so`, async () => {
+        it(`(${trace}) resumes it at step 0 where the product says so, asking the person to resume it from its start`, async () => {
             plain.trace = trace;
             makeDriver({ fromStart: () => YES });
             const { runDir, said } = await aChatResumeOfAFailure();
-            expect(said).toMatch(/^The run is resuming/);
+            expect(told.find(t => t.message.startsWith("The chat's fix"))).toEqual({
+                kind: 'information',
+                message: "The chat's fix is in. Resume the run of top from its start? It failed in a with no step it can be resumed at.",
+                items: ['Resume', 'Not now']
+            });
+            expect(said).toBe('The run is resuming from its start. Its result will show on the diagram; if it fails again, the user is offered a new fix.');
             const args = await theResume();
             expect(stepOf(args)).toBe('0');
-            expect(askedFromStart).toEqual([runDir]);
+            // Asked at the failed run's end (for the fix's task), before the person is asked, and at the resume.
+            expect(askedFromStart).toEqual([runDir, runDir, runDir]);
+            expect(fromStartReasons).toEqual([REASON[trace], REASON[trace], REASON[trace]]);
             const at = lines.indexOf(`[wf-lang] Resuming ${path.basename(runDir)} from its start`);
             expect(lines[at + 1]).toBe(LINE);
         });
     }
 
-    it('without the field: as before, the resume is refused with the trace’s reason and nothing runs', async () => {
+    it('without the field: the person is not asked, the chat is told why, and nothing runs', async () => {
         makeDriver();
-        const { runDir } = await aChatResumeOfAFailure();
-        await vi.waitFor(() => expect(told.map(t => t.message)).toContain(`The run in ${runDir} has no queue trace to resume from.`));
+        const { runDir, said } = await aChatResumeOfAFailure();
+        expect(said).toBe(`The failed run cannot be resumed: The run in ${runDir} has no queue trace to resume from. `
+            + 'Ask the user to run the workflow again once the fix is in.');
+        expect(told.filter(t => t.message.startsWith("The chat's fix"))).toEqual([]);
         await settle();
         expect(resumes()).toEqual([]);
     });
@@ -361,13 +386,16 @@ describe('any answer but the stated yes: no Resume, as before, and nothing fails
         expect(unhandled).toEqual([]);
     });
 
-    for (const [what, answer] of NOT_YES.slice(0, 4)) {
-        it(`${what}: the chat’s resume of a failed run is refused as before`, async () => {
+    for (const [what, answer] of NOT_YES) {
+        it(`${what}: the chat’s resume of a failed run is refused before the person is asked`, async () => {
             makeDriver({ fromStart: answer });
-            const { runDir } = await aChatResumeOfAFailure();
-            await vi.waitFor(() => expect(told.map(t => t.message)).toContain(`The run in ${runDir} has no queue trace to resume from.`));
+            const { runDir, said } = await aChatResumeOfAFailure();
+            expect(said).toBe(`The failed run cannot be resumed: The run in ${runDir} has no queue trace to resume from. `
+                + 'Ask the user to run the workflow again once the fix is in.');
+            expect(told.filter(t => t.message.startsWith("The chat's fix"))).toEqual([]);
             await settle();
             expect(resumes()).toEqual([]);
+            expect(unhandled).toEqual([]);
         });
     }
 });
@@ -397,6 +425,8 @@ describe('a run whose trace gives a step, or that only a step or a node names', 
         plain.trace = 'steps';
         makeDriver({ fromStart: () => YES });
         const runDir = await aStop();
+        expect(notice()!.message).toBe('The run of top was stopped. It can be resumed from where it stopped.');
+        expect(lines).toContain(`[wf-lang] The stopped run wrote its records in ${runDir}; it can be resumed from where it stopped.`);
         const args = await theResume();
         expect(stepOf(args)).toBe('3');
         expect(resumingLines()).toEqual([`[wf-lang] Resuming ${path.basename(runDir)} at step 3`]);
@@ -404,10 +434,13 @@ describe('a run whose trace gives a step, or that only a step or a node names', 
         expect(lines).not.toContain(LINE);
     });
 
-    it('a failed run with steps, resumed by the chat: not asked', async () => {
+    it('a failed run with steps, resumed by the chat: not asked; the question and the reply are those of a resume where it failed, as before', async () => {
         plain.trace = 'steps';
         makeDriver({ fromStart: () => YES });
-        await aChatResumeOfAFailure();
+        const { said } = await aChatResumeOfAFailure();
+        expect(told.find(t => t.message.startsWith("The chat's fix"))!.message)
+            .toBe("The chat's fix is in. Resume the run of top from where it failed (a)? What ran before is replayed, not run again.");
+        expect(said).toBe('The run is resuming from where it failed. Its result will show on the diagram; if it fails again, the user is offered a new fix.');
         const args = await theResume();
         expect(stepOf(args)).toBe('3');
         expect(askedFromStart).toEqual([]);
@@ -437,11 +470,13 @@ describe('a run whose trace gives a step, or that only a step or a node names', 
         expect(askedFromStart).toEqual([]);
     });
 
-    it('a failed run whose trace a runtime made that cannot resume at a step, resumed by the chat: not asked, refused as before', async () => {
+    it('a failed run whose trace a runtime made that cannot resume at a step, resumed by the chat: the product is not asked, nor the person, and the chat is told why', async () => {
         plain.trace = 'steps-without-journal';
         makeDriver({ fromStart: () => YES });
-        const { runDir } = await aChatResumeOfAFailure();
-        await vi.waitFor(() => expect(told.map(t => t.message)).toContain(`The run in ${runDir} was made by a runtime that cannot resume at a step.`));
+        const { runDir, said } = await aChatResumeOfAFailure();
+        expect(said).toBe(`The failed run cannot be resumed: The run in ${runDir} was made by a runtime that cannot resume at a step. `
+            + 'Ask the user to run the workflow again once the fix is in.');
+        expect(told.filter(t => t.message.startsWith("The chat's fix"))).toEqual([]);
         await settle();
         expect(askedFromStart).toEqual([]);
         expect(resumes()).toEqual([]);
@@ -457,10 +492,273 @@ describe('a run whose trace gives a step, or that only a step or a node names', 
             const file = topFile();
             await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
             const runDir = started[0].runDir!;
+            // Asked once at the failed run's end, for the fix's task.
+            expect(askedFromStart).toEqual([runDir]);
             const result = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', resumeFrom: runDir, ...request });
             expect(result).toEqual({ error: `The run in ${runDir} has no queue trace to resume from.` });
-            expect(askedFromStart).toEqual([]);
+            expect(askedFromStart).toEqual([runDir]);
             expect(resumes()).toEqual([]);
         });
     }
+});
+
+describe('what the chat’s run tool is told at a run’s end, and the fix’s task', () => {
+    /** The chat's `run_workflow` on `top`, stopped or failed; what it was told. */
+    async function aChatRun(ends: 'stopped' | 'failed'): Promise<{ runDir: string; said: string }> {
+        plain.ends = ends;
+        const file = topFile();
+        const saying = vscode.commands.executeCommand(runFromChatCommandId(RUN_CMD), { file, workflowName: 'top', waitSeconds: 30 }) as Promise<string>;
+        await vi.waitFor(() => expect(started.length).toBe(1));
+        if (ends === 'stopped') {
+            skew += 1000;
+            await vscode.commands.executeCommand(STOP_CMD);
+            started[0].child.emit('close', null, 'SIGINT');
+        }
+        return { runDir: started[0].runDir!, said: await saying };
+    }
+
+    it('a stopped run resumed from its start: the reply says so, with no promise of a replay', async () => {
+        makeDriver({ fromStart: () => YES });
+        const { runDir, said } = await aChatRun('stopped');
+        expect(said).toBe(`The run of top was stopped. Its records are in ${runDir}; the user can resume it from its start.`);
+    });
+
+    it('a stopped run resumed at a step: the reply is as before, byte for byte', async () => {
+        plain.trace = 'steps';
+        makeDriver({ fromStart: () => YES });
+        const { runDir, said } = await aChatRun('stopped');
+        expect(said).toBe(`The run of top was stopped. Its records are in ${runDir}; the user can resume it from where it stopped.`);
+    });
+
+    it('a failed run resumed from its start: the reply says the fix’s resume resumes it from its start', async () => {
+        makeDriver({ fromStart: () => YES });
+        const { runDir, said } = await aChatRun('failed');
+        expect(said).toBe(`The run of top failed: Run failed in a: ValueError: no Its records are in ${runDir}. `
+            + 'The user is offered to have it looked at; after a fix, resume_failed_run resumes it from its start.');
+    });
+
+    it('a failed run resumed at a step, and one that cannot be resumed: the reply is as before, byte for byte', async () => {
+        plain.trace = 'steps';
+        makeDriver({ fromStart: () => YES });
+        const { runDir, said } = await aChatRun('failed');
+        expect(said).toBe(`The run of top failed: Run failed in a: ValueError: no Its records are in ${runDir}. `
+            + 'The user is offered to have it looked at; after a fix, resume_failed_run resumes it from where it failed.');
+    });
+
+    for (const [what, trace, words] of [
+        ['from its start', 'none', 'from its start, since it failed with no step it can be resumed at.'],
+        ['at a step', 'steps', 'from where it failed, with what ran before replayed rather than run again.']
+    ] as const) {
+        it(`the task a failed run’s "Fix with AI" gives the chat says the resume is ${what}`, async () => {
+            plain.trace = trace;
+            plain.ends = 'failed';
+            const tasks: Array<{ prompt: string }> = [];
+            makeDriver({ fromStart: () => YES, host: { startChatTask: async (task: { prompt: string }) => (tasks.push(task), true) } });
+            answers['Run failed'] = 'Fix with AI';
+            const file = topFile();
+            await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+            await vi.waitFor(() => expect(tasks).toHaveLength(1));
+            expect(tasks[0].prompt).toContain(`whether to resume the run ${words} Do not ask them yourself first.`);
+        });
+    }
+
+    it('the fix’s task says which resume the tool offers', () => {
+        const base = { sourceFile: '/w/top.py', failure: { message: 'no' }, exitCode: 1, stderrTail: '', runDir: '/w/r1', canResume: true };
+        expect(fixTask(base).prompt).toContain('whether to resume the run from where it failed, with what ran before replayed rather than run again. Do not ask them yourself first.');
+        const fromStart = fixTask({ ...base, fromItsStart: true }).prompt;
+        expect(fromStart).toContain('whether to resume the run from its start, since it failed with no step it can be resumed at. Do not ask them yourself first.');
+        expect(fromStart).not.toContain('replayed');
+    });
+});
+
+describe('a resume offered from its start that the product no longer agrees to', () => {
+    for (const [what, second] of [
+        ['no', () => undefined],
+        ['a throw', () => { throw new Error('gone'); }]
+    ] as const) {
+        it(`yes at the stop, ${what} at Resume: the person is told it can no longer be resumed from its start, and nothing runs`, async () => {
+            let n = 0;
+            makeDriver({ fromStart: () => (++n === 1 ? YES : second()) });
+            const runDir = await aStop();
+            await vi.waitFor(() => expect(told.filter(t => t.kind === 'error').map(t => t.message))
+                .toEqual([`The run in ${runDir} can no longer be resumed from its start.`]));
+            await settle();
+            expect(resumes()).toEqual([]);
+        });
+
+        it(`yes when the chat asks, ${what} at the resume: the chat is told so, and nothing runs`, async () => {
+            let n = 0;
+            // Asked at the failed run's end, before the person is asked, and at the resume.
+            makeDriver({ fromStart: () => (++n <= 2 ? YES : second()) });
+            const { runDir, said } = await aChatResumeOfAFailure();
+            expect(said).toBe(`The run was not resumed: The run in ${runDir} can no longer be resumed from its start.`);
+            expect(told.filter(t => t.kind === 'error').map(t => t.message)).toContain(`The run in ${runDir} can no longer be resumed from its start.`);
+            await settle();
+            expect(resumes()).toEqual([]);
+        });
+    }
+
+    it('the stepper’s and the palette’s resume of such a run say its trace’s reason, as before: they were offered nothing', async () => {
+        plain.ends = 'failed';
+        makeDriver({ fromStart: () => undefined });
+        const file = topFile();
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+        const runDir = started[0].runDir!;
+        const result = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', resumeFrom: runDir, resumeAtLastStep: true });
+        expect(result).toEqual({ error: `The run in ${runDir} has no queue trace to resume from.` });
+    });
+});
+
+describe('a product call on the way from the press to the process that throws', () => {
+    let unhandled: unknown[];
+    const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+    beforeEach(() => {
+        unhandled = [];
+        process.on('unhandledRejection', onUnhandled);
+    });
+    afterEach(() => {
+        process.off('unhandledRejection', onUnhandled);
+    });
+
+    /** `cliResumeArgs` that throws once `fail.now` is set, with a message of two lines and a terminal's colour. */
+    const fail = { now: false };
+    const throwingResumeArgs = (dir: string, step: number) => {
+        if (fail.now) {
+            throw new Error('\n  the \u001b[31mresume\u001b[0m arguments\u202E failed  \nsecond line');
+        }
+        return RESUME_ARGS(dir, step);
+    };
+    const WHY = 'the resume arguments  failed';
+    beforeEach(() => {
+        fail.now = false;
+    });
+
+    for (const trace of ['steps', 'none'] as const) {
+        it(`at Resume of a stopped run (${trace === 'steps' ? 'at a step' : 'from its start'}): nothing runs, the person is told why in one line, nothing rejects`, async () => {
+            plain.trace = trace;
+            makeDriver({ fromStart: () => YES, config: { cliResumeArgs: throwingResumeArgs } });
+            fail.now = true;
+            const runDir = await aStop();
+            await vi.waitFor(() => expect(told.filter(t => t.kind === 'error').map(t => t.message))
+                .toEqual([`The run in ${runDir} could not be resumed: ${WHY}`]));
+            await settle();
+            expect(resumes()).toEqual([]);
+            expect(unhandled).toEqual([]);
+        });
+
+        it(`at the chat’s resume of a failed run (${trace === 'steps' ? 'at a step' : 'from its start'}): the chat is told it was not resumed, and why`, async () => {
+            plain.trace = trace;
+            makeDriver({ fromStart: () => YES, config: { cliResumeArgs: throwingResumeArgs } });
+            fail.now = true;
+            const { runDir, said } = await aChatResumeOfAFailure();
+            expect(said).toBe(`The run was not resumed: The run in ${runDir} could not be resumed: ${WHY}`);
+            expect(told.filter(t => t.kind === 'error').map(t => t.message)).toContain(`The run in ${runDir} could not be resumed: ${WHY}`);
+            await settle();
+            expect(resumes()).toEqual([]);
+            expect(unhandled).toEqual([]);
+        });
+    }
+
+    it('at the run command (the stepper, "Rerun from Here", the palette): the command answers the error, and does not reject', async () => {
+        plain.trace = 'steps';
+        plain.ends = 'failed';
+        makeDriver({ config: { cliResumeArgs: throwingResumeArgs } });
+        const file = topFile();
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+        const runDir = started[0].runDir!;
+        fail.now = true;
+        for (const request of [{ atStep: 2 }, { resumeAtActor: 'a' }, { resumeAtLastStep: true }]) {
+            told.length = 0;
+            const result = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', resumeFrom: runDir, ...request });
+            expect(result).toEqual({ error: `The run in ${runDir} could not be resumed: ${WHY}` });
+            expect(told.filter(t => t.kind === 'error').map(t => t.message)).toEqual([`The run in ${runDir} could not be resumed: ${WHY}`]);
+        }
+        expect(resumes()).toEqual([]);
+        expect(unhandled).toEqual([]);
+    });
+
+    it('a product’s `cliRunArgs` that throws: a run is not started, and a resume is not resumed, each told why', async () => {
+        plain.trace = 'steps';
+        plain.ends = 'failed';
+        const runArgs = (run: { file: string; outDir: string }) => {
+            if (fail.now) {
+                throw new Error('no arguments');
+            }
+            return ['run', run.file, '--out-dir', run.outDir];
+        };
+        makeDriver({ config: { cliRunArgs: runArgs } });
+        const file = topFile();
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+        const runDir = started[0].runDir!;
+        fail.now = true;
+        expect(await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' }))
+            .toEqual({ error: 'The run of top could not be started: no arguments' });
+        expect(await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', resumeFrom: runDir, atStep: 1 }))
+            .toEqual({ error: `The run in ${runDir} could not be resumed: no arguments` });
+        expect(started).toHaveLength(1);
+        expect(unhandled).toEqual([]);
+    });
+
+    for (const [what, thrown, why] of [
+        ['an error with no message', new Error(''), 'no reason was given'],
+        ['an error of spaces and line breaks', new Error(' \n\t\n'), 'no reason was given'],
+        ['a text', 'plain text\nmore', 'plain text'],
+        ['an object whose text cannot be read', { toString(): string { throw new Error('no text'); } }, 'no reason was given'],
+        ['a line of 600 characters', new Error('y'.repeat(600)), 'y'.repeat(500) + '…']
+    ] as const) {
+        it(`a throw of ${what}: told as "${why.length > 40 ? why.slice(0, 20) + '…' : why}"`, async () => {
+            makeDriver({ config: { cliRunArgs: () => { throw thrown; } } });
+            const file = topFile();
+            expect(await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}` }))
+                .toEqual({ error: `The run could not be started: ${why}` });
+            expect(told.filter(t => t.kind === 'error').map(t => t.message)).toEqual([`The run could not be started: ${why}`]);
+            expect(started).toEqual([]);
+            expect(unhandled).toEqual([]);
+        });
+    }
+
+    it('the chat’s run tool is told the same', async () => {
+        makeDriver({ config: { cliRunArgs: () => { throw new Error('no arguments'); } } });
+        const file = topFile();
+        const said = await vscode.commands.executeCommand(runFromChatCommandId(RUN_CMD), { file, workflowName: 'top', waitSeconds: 1 });
+        expect(said).toBe('The run did not start: The run of top could not be started: no arguments');
+        expect(unhandled).toEqual([]);
+    });
+
+    it('a throw after the run’s process started is not told as a run that could not start: it rejects, as before', async () => {
+        makeDriver({
+            fromStart: () => YES,
+            host: {
+                output: {
+                    show: () => {},
+                    append: (text: string) => {
+                        if (text.includes('Run stopped by user request.')) {
+                            throw new Error('the output is gone');
+                        }
+                        lines.push(...text.split('\n').filter(Boolean));
+                    },
+                    appendLine: (line: string) => void lines.push(line)
+                }
+            }
+        });
+        const file = topFile();
+        const running = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+        await vi.waitFor(() => expect(started.length).toBe(1));
+        skew += 1000;
+        await vscode.commands.executeCommand(STOP_CMD);
+        started[0].child.emit('close', null, 'SIGINT');
+        await expect(running).rejects.toThrow('the output is gone');
+        expect(told.filter(t => /could not be (started|resumed)/.test(t.message))).toEqual([]);
+    });
+
+    it('a product’s `runOutputBase` that throws was already taken as none: the run starts, in the file’s own folder', async () => {
+        plain.ends = 'failed';
+        vscode.workspace.getConfiguration = (() => ({ get: (key: string, fallback: unknown) => (key === 'runOutputDir' ? 'runs' : fallback) })) as any;
+        makeDriver({ config: { runOutputBase: () => { throw new Error('no folder'); } } });
+        const file = topFile();
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+        expect(started).toHaveLength(1);
+        expect(path.dirname(started[0].runDir!)).toBe(path.join(path.dirname(file), 'runs'));
+        expect(unhandled).toEqual([]);
+    });
 });

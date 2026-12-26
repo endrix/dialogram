@@ -12,26 +12,28 @@ const ask = (answer: unknown) => () => answer;
 
 describe('reading a product’s answer to a resume from the start', () => {
     it('takes the yes, with its line or none, as step 0', () => {
-        expect(productResumeFromStart('/r', ask({ fromStart: true, line: 'why' }))).toEqual({ step: 0, line: 'why' });
-        expect(productResumeFromStart('/r', ask({ fromStart: true }))).toEqual({ step: 0 });
-        expect(productResumeFromStart('/r', ask({ fromStart: true, line: undefined }))).toEqual({ step: 0 });
+        expect(productResumeFromStart('/r', 'no-trace', ask({ fromStart: true, line: 'why' }))).toEqual({ step: 0, line: 'why' });
+        expect(productResumeFromStart('/r', 'no-trace', ask({ fromStart: true }))).toEqual({ step: 0 });
+        expect(productResumeFromStart('/r', 'no-trace', ask({ fromStart: true, line: undefined }))).toEqual({ step: 0 });
     });
 
-    it('asks with the run’s folder', () => {
+    it('asks with the run’s folder and why its trace gives no step', () => {
         const asked: unknown[][] = [];
-        productResumeFromStart('/runs/r1', (...args: unknown[]) => void asked.push(args));
-        expect(asked).toEqual([['/runs/r1']]);
+        for (const reason of ['no-trace', 'no-step', 'unreadable'] as const) {
+            productResumeFromStart('/runs/r1', reason, (...args: unknown[]) => void asked.push(args));
+        }
+        expect(asked).toEqual([['/runs/r1', 'no-trace'], ['/runs/r1', 'no-step'], ['/runs/r1', 'unreadable']]);
     });
 
     it('makes the line one line, cut, and no line where it is spaces alone', () => {
-        expect(productResumeFromStart('/r', ask({ fromStart: true, line: 'a\nb\u0000c' }))).toEqual({ step: 0, line: 'a b c' });
-        expect(productResumeFromStart('/r', ask({ fromStart: true, line: 'x'.repeat(PRODUCT_LINE_MAX + 1) })))
+        expect(productResumeFromStart('/r', 'no-trace', ask({ fromStart: true, line: 'a\nb\u0000c' }))).toEqual({ step: 0, line: 'a b c' });
+        expect(productResumeFromStart('/r', 'no-trace', ask({ fromStart: true, line: 'x'.repeat(PRODUCT_LINE_MAX + 1) })))
             .toEqual({ step: 0, line: 'x'.repeat(PRODUCT_LINE_MAX) + '…' });
-        expect(productResumeFromStart('/r', ask({ fromStart: true, line: ' \n\t' }))).toEqual({ step: 0 });
+        expect(productResumeFromStart('/r', 'no-trace', ask({ fromStart: true, line: ' \n\t' }))).toEqual({ step: 0 });
     });
 
     it('is no without a product', () => {
-        expect(productResumeFromStart('/r', undefined)).toBeUndefined();
+        expect(productResumeFromStart('/r', 'no-trace', undefined)).toBeUndefined();
     });
 
     const refused: Array<[string, unknown]> = [
@@ -42,16 +44,16 @@ describe('reading a product’s answer to a resume from the start', () => {
     ];
     for (const [what, answer] of refused) {
         it(`is no for ${what}`, () => {
-            expect(productResumeFromStart('/r', ask(answer))).toBeUndefined();
+            expect(productResumeFromStart('/r', 'no-trace', ask(answer))).toBeUndefined();
         });
     }
 
     it('is no for a throw in the call or in the reading', () => {
-        expect(productResumeFromStart('/r', () => { throw new Error('x'); })).toBeUndefined();
-        expect(productResumeFromStart('/r', ask({ get fromStart(): boolean { throw new Error('x'); } }))).toBeUndefined();
-        expect(productResumeFromStart('/r', ask({ fromStart: true, get line(): string { throw new Error('x'); } }))).toBeUndefined();
-        expect(productResumeFromStart('/r', ask(new Proxy({}, { get() { throw new Error('x'); } })))).toBeUndefined();
-        expect(productResumeFromStart('/r', ask({ fromStart: true, get then(): unknown { throw new Error('x'); } }))).toBeUndefined();
+        expect(productResumeFromStart('/r', 'no-trace', () => { throw new Error('x'); })).toBeUndefined();
+        expect(productResumeFromStart('/r', 'no-trace', ask({ get fromStart(): boolean { throw new Error('x'); } }))).toBeUndefined();
+        expect(productResumeFromStart('/r', 'no-trace', ask({ fromStart: true, get line(): string { throw new Error('x'); } }))).toBeUndefined();
+        expect(productResumeFromStart('/r', 'no-trace', ask(new Proxy({}, { get() { throw new Error('x'); } })))).toBeUndefined();
+        expect(productResumeFromStart('/r', 'no-trace', ask({ fromStart: true, get then(): unknown { throw new Error('x'); } }))).toBeUndefined();
     });
 });
 
@@ -67,17 +69,17 @@ describe('a thenable', () => {
     });
 
     it('is no, a promise’s rejection handled', async () => {
-        expect(productResumeFromStart('/r', ask(Promise.reject(new Error('later'))))).toBeUndefined();
-        expect(productResumeFromStart('/r', ask(Promise.resolve({ fromStart: true })))).toBeUndefined();
+        expect(productResumeFromStart('/r', 'no-trace', ask(Promise.reject(new Error('later'))))).toBeUndefined();
+        expect(productResumeFromStart('/r', 'no-trace', ask(Promise.resolve({ fromStart: true })))).toBeUndefined();
         await new Promise(resolve => setTimeout(resolve, 20));
         expect(unhandled).toEqual([]);
     });
 
     it('is no, whatever it holds, its then called once to handle a rejection', () => {
         let called = 0;
-        expect(productResumeFromStart('/r', ask({ fromStart: true, then: () => void called++ }))).toBeUndefined();
+        expect(productResumeFromStart('/r', 'no-trace', ask({ fromStart: true, then: () => void called++ }))).toBeUndefined();
         expect(called).toBe(1);
         const fn = Object.assign(() => undefined, { fromStart: true });
-        expect(productResumeFromStart('/r', ask(fn))).toBeUndefined();
+        expect(productResumeFromStart('/r', 'no-trace', ask(fn))).toBeUndefined();
     });
 });

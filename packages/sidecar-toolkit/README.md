@@ -352,9 +352,14 @@ const input: SidecarProfileInput = {
   Nothing, a throw (in the call, or in any read of the answer: a getter, a proxy), an answer without such a `step` (a number alone,
   a list), a promise or any other object with a `then` (refused, and a rejection of it handled), or a `line` that is not text: the
   step picked, and nothing more is said. The seam never fails a resume. Each field of the answer is read once. A step of -0 is 0.
-- The line is written as one line: each line break and other control character (U+0000 to U+001F, U+007F to U+009F, U+2028,
-  U+2029) is a space, runs of spaces are kept, and a line longer than 500 characters (counted by code point,
-  so a character is never cut in two) is cut there and ends in `…`. A line that is then spaces alone is no line.
+- The line is written as one line. A terminal's escape sequence goes whole: a CSI (`ESC [` or U+009B, its parameter bytes
+  0x30 to 0x3F, its intermediate bytes 0x20 to 0x2F and its final byte 0x40 to 0x7E) and an OSC (`ESC ]` or U+009D, then
+  anything but a control up to its end, BEL, `ESC \` or U+009C). Of a sequence that is not whole (a CSI with no final byte, an
+  OSC with no end) only its introducer goes, as a space, and the rest is kept as text. Then each line break and other control
+  character is a space: U+0000 to U+001F, U+007F to U+009F, U+2028, U+2029, and the bidirectional controls (U+061C, U+200E,
+  U+200F, U+202A to U+202E, U+2066 to U+2069), so that the line cannot reorder the text after it. Runs of spaces are kept,
+  and a line longer than 500 characters (counted by code point, so a character is never cut in two) is cut there and ends in
+  `…`. A line that is then spaces alone is no line. A line of `cliResumeFromStart` is made one line the same way.
 - It is called once at each resume, on the extension host, before the run starts: keep it quick. It is not asked whether a run can
   be resumed at all (a stopped run's offer to resume it), only where. A run whose trace gives no step is the next field's.
 
@@ -373,17 +378,22 @@ from its start, the product says so for that run:
 const input: SidecarProfileInput = {
     // ...
     cliResumeArgs: (runDir, step) => ['resume', runDir, '--step', String(step)],
-    cliResumeFromStart: runDir => resumesFromItsStart(runDir)
+    cliResumeFromStart: (runDir, reason) => resumesFromItsStart(runDir, reason)
         ? { fromStart: true, line: 'It stopped in its first firings: resumed from its start, with its own inputs.' }
         : undefined
 };
 ```
 
-- `cliResumeFromStart(runDir)` is given the run's folder, and answers `{ fromStart: true, line? }` (`ResumeFromStartAnswer`) for a
-  run its tool resumes from its start, with one line for the person, if any.
+- `cliResumeFromStart(runDir, reason)` is given the run's folder and why its trace gives no step (`NoStepReason`): `no-trace`,
+  there is no trace; `no-step`, the trace has no step; `unreadable`, the trace cannot be read (not JSON, cut short, empty, a
+  folder in its place, JSON that is not an object with a list of steps, or a step that is not an object). A trace that cannot be
+  read may hold steps all the same: for `unreadable`, answer yes only where the product's own files say the run has no step to
+  lose, since a resume from the start runs again what those steps ran. It answers `{ fromStart: true, line? }`
+  (`ResumeFromStartAnswer`) for a run its tool resumes from its start, with one line for the person, if any.
 - It is asked only for a run whose trace gives no step, and only at the doors that resume a run where it stopped or failed: when a
-  stopped run ends, to offer Resume on its notice and in its output's line, and when Resume is pressed; and when the chat resumes a
-  failed run. The stepper's resume and "Rerun from Here" name a step or a node of a trace and are not offered for a run with no step
+  stopped run ends, to offer Resume on its notice and in its output's line, and when Resume is pressed; when a failed run ends, to
+  tell the chat's fix which resume it offers; and when the chat resumes a failed run, before the person is asked, and when the
+  resume starts. The stepper's resume and "Rerun from Here" name a step or a node of a trace and are not offered for a run with no step
   (the stepper shows no trace, and the node's menu has no "Rerun from Here"); a request of theirs for such a run is refused as
   before, without asking. A run whose trace gives a step, or whose trace a runtime made that cannot resume at a step, is not asked.
 - A yes takes the path of every other resume: `cliResumeArgs` is given step 0, and the product's line is written once below the
@@ -391,12 +401,28 @@ const input: SidecarProfileInput = {
   product's tool may be given none (a resume from a checkpoint, say): the product's line says how its tool resumes the run. A
   resume at a step, step 0 of the stepper included, still says `Resuming <run> at step N`. `cliResumeStep` is not asked: the
   start cannot be lowered.
+- Every message that offers such a resume says it is one from its start, and promises no replay: the stopped run's notice (`The
+  run of <workflow> was stopped. It can be resumed from its start.`), its output's line (`...; it can be resumed from its
+  start.`), the chat's question (`Resume the run of <workflow> from its start? It failed in <node> with no step it can be resumed
+  at.`), the chat tool's reply (`The run is resuming from its start. ...`), the run tool's reply at a stopped or failed run's end,
+  and the fix's task. One fact read once at each door says which resume it is; a resume at a step keeps its words.
+- The chat's resume checks that the run can be resumed before it asks the person: a run that cannot be is not offered, and the
+  chat is told why (`The failed run cannot be resumed: <reason> ...`). Its reply waits for the resume's process to start, and says
+  what happened: that it is resuming, or that it was not resumed and why.
+- A yes when the run ends and a no (or a throw) when Resume is pressed, or after the person agreed in the chat: nothing runs, and
+  the person is told `The run in <run> can no longer be resumed from its start.`
 - Only `fromStart: true` is a yes. Nothing, a throw (in the call or in any read of the answer), a promise or other object with a
   `then` (refused, and a rejection of it handled), `fromStart` that is anything but `true`, or a `line` that is not text: the run is
   not offered Resume, as without the field, the notice and the output say what they said before, and nothing fails.
 - It is a field of its own, not `cliResumeStep` asked with no step picked: a product that gives `cliResumeStep` answers how far a
   resume of a run with steps can go, and an answer of 0 there would have made every run with no trace resumable without the product
   having said so. A product that gives neither, or `cliResumeStep` alone, offers nothing more.
+
+A press that starts nothing is told. A product's call on the way from a press to the run's process that throws (`cliRunArgs`,
+`cliResumeArgs`), or a process that cannot be spawned, starts no run: the person is told `The run in <run> could not be resumed:
+<why>` (or `The run of <workflow> could not be started: <why>`), `<why>` the error's first line made one line as a product's line
+is, the run command answers that error, the chat is told it, and nothing rejects. The planner (`planRun`), the output base
+(`runOutputBase`), `cliResumeStep` and `cliResumeFromStart` were already read so that a throw is none of these.
 
 ## The six packages
 

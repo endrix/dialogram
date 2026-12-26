@@ -50,7 +50,7 @@ import { resolveRunRoot } from './run-root.js';
 import { registerPythonAnalysisPaths } from './python-analysis-paths-host.js';
 import { registerNewSourceFileCommand } from './new-source-file-command.js';
 import { createCliStatusSource, type SidecarStatusSourceInput } from './cli-status-source.js';
-import type { ResumeFromStartAnswer, ResumeStepAnswer } from './resume-at-step.js';
+import type { NoStepReason, ResumeFromStartAnswer, ResumeStepAnswer } from './resume-at-step.js';
 import {
     CliRunDriver,
     plannedRunOf,
@@ -254,11 +254,20 @@ export interface SidecarProfileInput {
     cliResumeStep?: (runDir: string, step: number) => ResumeStepAnswer | undefined;
     /**
      * Whether the run in `runDir` can be resumed from its start, asked only
-     * for a run whose queue trace gives no step (none, one with no step, one
-     * that cannot be read), which is otherwise not offered Resume, and only
+     * for a run whose queue trace gives no step, which is otherwise not
+     * offered Resume, with why it gives none (`reason`): there is no trace
+     * (`no-trace`), the trace has no step (`no-step`), or the trace cannot be
+     * read (`unreadable`), which may hold steps all the same. For the third,
+     * answer yes only where the product's own files say the run has no step
+     * to lose: a resume from the start runs again what those steps ran. Asked only
      * at the doors that resume a run where it stopped or failed: Resume of a
      * stopped run (asked when the run ends, to offer it, and again when it
-     * is pressed) and the chat's resume of a failed run. The stepper's
+     * is pressed), a failed run's end (to tell the chat's fix which resume
+     * it offers) and the chat's resume of a failed run (before the person
+     * is asked, and again when it starts). Every message that offers it
+     * says the run is resumed from its start, with no replay promised. A
+     * yes taken back when the resume starts is told as "can no longer be
+     * resumed from its start". The stepper's
      * resume and "Rerun from Here" name a step or a node of the trace and
      * never ask. Answer `{ fromStart: true, line? }` to offer it: the resume
      * then takes the path of every other, `cliResumeArgs` given step 0, the
@@ -270,7 +279,7 @@ export interface SidecarProfileInput {
      * fails. `cliResumeStep` is not asked for such a resume: step 0 cannot be
      * lowered. Called at each such end and resume, so keep it quick.
      */
-    cliResumeFromStart?: (runDir: string) => ResumeFromStartAnswer | undefined;
+    cliResumeFromStart?: (runDir: string, reason: NoStepReason) => ResumeFromStartAnswer | undefined;
     /**
      * How Stop stops a run, for a CLI that stops in steps of its own on a
      * signal, as on a terminal's Ctrl-C pressed once and then again. Left
@@ -1237,8 +1246,9 @@ export function resumeFailedRunTool(runWorkflowCommandId: string): RegistryChatT
     return {
         name: RESUME_TOOL,
         description:
-            'After fixing the cause of a failed workflow run, offer the user to resume that run from where it failed. '
-            + 'The user is asked to confirm in this chat (do not ask them yourself first); what ran before the failure is replayed, not run again. '
+            'After fixing the cause of a failed workflow run, offer the user to resume that run: from where it failed, '
+            + 'with what ran before the failure replayed rather than run again, or from its start where the run left no step to resume at. '
+            + 'The user is asked to confirm in this chat (do not ask them yourself first), in words that say which of the two it is. '
             + 'Call it once the fix is applied to the files -- not before, and not to start a new run.',
         inputSchema: { type: 'object', properties: {} },
         handler: async (file) => {
