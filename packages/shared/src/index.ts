@@ -40,6 +40,7 @@ export * from './transition-label';
 export * from './prompt-words';
 export * from './edit-outcome';
 export * from './definition-catalog';
+export * from './read-only-parameters';
 // The shapes of an automaton's transitions; `Box` and `Point` under names
 // that say whose they are.
 export {

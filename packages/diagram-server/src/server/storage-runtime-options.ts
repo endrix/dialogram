@@ -1,4 +1,4 @@
-import type { EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, NodePictureBase, NodePictureSpec } from '@dialogram/shared';
+import type { EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, NodePictureBase, NodePictureSpec, ReadOnlyParameter } from '@dialogram/shared';
 import type { RunOutputBase } from './run-output-folder';
 /**
  * Neutral runtime options the source-model storage (and tool palette) need.
@@ -125,6 +125,18 @@ export interface StorageRuntimeOptions {
      * process.
      */
     keepLayoutRecord?: boolean;
+    /**
+     * The parameters of a node a person is to see and not edit in the
+     * property panel, read from the node's metadata as the producer gave it
+     * (its `meta`), each with the reason it cannot be edited there
+     * (`ReadOnlyParameter`). They go on the node's `READ_ONLY_PARAMETERS`
+     * argument, apart from its parameters, which a paste and an edit write
+     * back. Called for every node; nothing or an empty list for most.
+     * Synchronous, and given a copy of the metadata: a function that throws
+     * leaves that node without them, said in one line for the graph
+     * (`model/product-read-only-parameters.ts`); a Promise gives nothing.
+     */
+    readOnlyParameters?: (meta: Readonly<Record<string, unknown>>) => readonly ReadOnlyParameter[] | undefined;
     /**
      * The setting, under `settingsNamespace`, that names the folder the runs
      * of a file go to (the run driver's `runOutputDirSettingKey`). Absent,

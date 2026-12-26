@@ -4,6 +4,7 @@ import { BoundaryPortGeometry, estimatePinLabelSize, estimateTextSize, headerHei
 import { normalizeViewOptionGroups, VIEW_OPTIONS_ARG } from '@dialogram/shared';
 import { nodeFamilyName, resolveNodeFamily } from '@dialogram/shared';
 import { isBoundaryNodeKind } from '@dialogram/shared';
+import { ProductReadOnlyParameters } from './product-read-only-parameters';
 import * as path from 'node:path';
 import { findLoopEdges } from './feedback-edges';
 import { arrangeGroupRows, framePin, groupLayoutOptions, isGroupRow, rootRankOptions, settleFrames, splitEdgesAtGroups } from './group-edges';
@@ -424,6 +425,9 @@ export class GraphGModelSource {
         // are buses of the unit's ports, whose ids are their own and in no
         // producer's namespace, so the ids hold for both.
         const stableIds = stableNodeIds(doc.graph.nodes);
+        // The product's read-only parameters, read so that a fault of its function leaves
+        // a node without them, said once at the end, and never the graph undrawn.
+        const productReadOnly = new ProductReadOnlyParameters(this.storageOptions?.readOnlyParameters);
         // The network is named by the producer's nodes: a bus bundling the
         // unit's ports is named after the bundle.
         const producerNodes = doc.graph.nodes;
@@ -1064,6 +1068,14 @@ export class GraphGModelSource {
                     gnode.args = {
                         ...(gnode.args ?? {}),
                         [WorkflowDiagramMetadata.ENTITY_DEFINITION_PARAMETERS]: node.meta['definitionParams']
+                    };
+                }
+                // What the product shows of the node's parameters and keeps out of the panel's edits.
+                const shownOnly = productReadOnly.of(node.id, node.meta);
+                if (shownOnly.length > 0) {
+                    gnode.args = {
+                        ...(gnode.args ?? {}),
+                        [WorkflowDiagramMetadata.READ_ONLY_PARAMETERS]: shownOnly
                     };
                 }
                 if (node.meta['definitionAnnotations']) {
@@ -1973,6 +1985,7 @@ export class GraphGModelSource {
             args: Object.keys(graphArgs).length > 0 ? graphArgs : undefined,
             ...(rankOptions ? { layoutOptions: rankOptions } : {})
         };
+        productReadOnly.end();
         return { graph };
     }
 
