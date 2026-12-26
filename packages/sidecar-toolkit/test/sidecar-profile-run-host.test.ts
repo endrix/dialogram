@@ -195,7 +195,7 @@ describe('the folder a relative run-output setting is read from', () => {
     });
 });
 
-describe('the step a resume starts at', () => {
+describe('how a run is resumed', () => {
     const context = { workspaceState: { get: () => undefined, update: async () => undefined }, subscriptions: [] } as any;
 
     function driverConfig(overrides: Partial<SidecarProfileInput>): any {
@@ -205,31 +205,17 @@ describe('the step a resume starts at', () => {
     }
 
     it('is asked of the product that answers it', () => {
-        const cliResumeStep = (_runDir: string, step: number) => ({ step: step - 1 });
-        expect(driverConfig({ cliResumeStep }).cliResumeStep).toBe(cliResumeStep);
+        const cliResumeHow = () => ({ resume: 'by-tool' as const });
+        expect(driverConfig({ cliResumeHow }).cliResumeHow).toBe(cliResumeHow);
     });
 
-    it('is the platform’s for a product that does not: the driver is not told of one', () => {
-        expect('cliResumeStep' in driverConfig({})).toBe(false);
-    });
-});
-
-describe('whether a run with no step resumes from its start', () => {
-    const context = { workspaceState: { get: () => undefined, update: async () => undefined }, subscriptions: [] } as any;
-
-    function driverConfig(overrides: Partial<SidecarProfileInput>): any {
-        constructed.length = 0;
-        createSidecarDiagramProfile({ ...input(), ...overrides } as SidecarProfileInput).runDriver!(context, platformHost() as any);
-        return constructed[0].config;
-    }
-
-    it('is asked of the product that answers it', () => {
-        const cliResumeFromStart = (_runDir: string) => ({ fromStart: true as const });
-        expect(driverConfig({ cliResumeFromStart }).cliResumeFromStart).toBe(cliResumeFromStart);
+    it('is the platform’s own rule for a product that does not: the driver is not told of one', () => {
+        expect('cliResumeHow' in driverConfig({})).toBe(false);
     });
 
-    it('is no for a product that does not, even one that gives the step a resume starts at: the driver is not told of one', () => {
-        expect('cliResumeFromStart' in driverConfig({})).toBe(false);
-        expect('cliResumeFromStart' in driverConfig({ cliResumeStep: (_runDir: string, step: number) => ({ step }) })).toBe(false);
+    it('the two seams it replaces are not handed on, whatever a product still gives', () => {
+        const config = driverConfig({ cliResumeStep: () => ({ step: 0 }), cliResumeFromStart: () => ({ fromStart: true }) } as any);
+        expect('cliResumeStep' in config).toBe(false);
+        expect('cliResumeFromStart' in config).toBe(false);
     });
 });

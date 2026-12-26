@@ -16,16 +16,15 @@ export interface ResumeRequest {
  * (`no-trace`), the trace has no step (`no-step`), or the trace cannot be
  * read (`unreadable`: not JSON, cut short, empty, a folder, JSON that is not
  * an object with a list of steps, or a step that is not an object), which may
- * hold steps all the same. A product asked whether such a run is resumed from
- * its start (`cliResumeFromStart`) is given it.
+ * hold steps all the same. A product asked how such a run is resumed
+ * (`cliResumeHow`) is given it.
  */
 export type NoStepReason = 'no-trace' | 'no-step' | 'unreadable';
 
 /**
  * A step to resume at, or why there is none. `noStep` marks a run whose
  * queue trace gives no step at all, and says why. Such a run may still be
- * resumed from its start where its product says so
- * (`productResumeFromStart`).
+ * resumed where its product says how (`productResumeHow`).
  */
 export type ResumeStep = { step: number } | { error: string; noStep?: NoStepReason };
 
@@ -95,16 +94,6 @@ function unreadable(runDir: string): ResumeStep {
     return { error: `The run in ${runDir} has a queue trace that cannot be read.`, noStep: 'unreadable' };
 }
 
-/**
- * A product's answer to the step a resume starts at (`cliResumeStep`): the
- * step, no later than the one the platform picked, and one line for the
- * person, if any.
- */
-export interface ResumeStepAnswer {
-    step: number;
-    line?: string;
-}
-
 /** The most characters of a product's line the run's output takes: a longer line is cut there, and ends in `…`. */
 export const PRODUCT_LINE_MAX = 500;
 
@@ -141,108 +130,105 @@ export function oneLine(text: string): string | undefined {
 }
 
 /**
- * The step a resume of the run in `runDir` starts at, and the product's line:
- * `picked`, the step the platform read from the run's queue trace, unless the
- * product (`ask`) answers an earlier one. An answer without a `step` that is a
- * whole number from 0 to `picked` (none, a number alone, a list), one whose
- * `line` is given and is not text, a thenable (refused, and a rejection of it
- * handled), or a throw anywhere in the call or in the reading of the answer,
- * leaves `picked` and no line: the seam never fails a resume. The line is
- * made one line (`oneLine`); a line that is then spaces alone is no line. A
- * step of -0 is 0.
+ * What the platform asks a product about a resume of a run (`cliResumeHow`):
+ * the step it read from the run's queue trace (`step`: the trace's last step
+ * for a resume where the run ended, the stepper's step, or the step before a
+ * node's last firing for "Rerun from Here"), or, for a resume where the run
+ * ended whose trace gives no step, why it gives none (`noStep`).
  */
-export function productResumeStep(
-    runDir: string,
-    picked: number,
-    ask: ((runDir: string, step: number) => unknown) | undefined
-): ResumeStepAnswer {
-    try {
-        return readAnswer(ask?.(runDir, picked), picked);
-    } catch {
-        return { step: picked };
-    }
-}
+export type ResumeQuestion = { step: number } | { noStep: NoStepReason };
 
-/** The answer read, each field once; it may throw, and the caller gives `picked` then. */
-function readAnswer(answer: unknown, picked: number): ResumeStepAnswer {
-    if (!answer || typeof answer !== 'object') {
-        return { step: picked };
-    }
-    const then = (answer as { then?: unknown }).then;
-    if (typeof then === 'function') {
-        // A promise is no answer: the step is needed now. Its rejection is
-        // handled, so that the host logs no unhandled one.
-        then.call(answer, undefined, () => undefined);
-        return { step: picked };
-    }
-    const { step, line } = answer as { step?: unknown; line?: unknown };
-    if (typeof step !== 'number' || !Number.isInteger(step) || step < 0 || step > picked) {
-        return { step: picked };
-    }
-    const at = step === 0 ? 0 : step;
-    if (line === undefined) {
-        return { step: at };
-    }
-    if (typeof line !== 'string') {
-        return { step: picked };
-    }
-    const said = oneLine(line);
-    return { step: at, ...(said !== undefined ? { line: said } : {}) };
+/**
+ * A product's answer to how a run is resumed (`cliResumeHow`), one of four,
+ * each with one line for the person if the product gives one:
+ *
+ * - `at-step`: at `step`, a whole number from 0 to the step asked about
+ *   (never later): the runtime replays the firings up to it and runs the
+ *   rest. Only for a question with a step.
+ * - `from-start`: from its start; the product's tool is given step 0.
+ * - `by-tool`: by the product's tool, as it resumes the run, with no step the
+ *   platform names: it says no word of its own about where the run restarts
+ *   or what is replayed, and the product's line says it.
+ * - `none`: not at all: no Resume is offered, and the line, if any, says why.
+ */
+export type ResumeAnswer =
+    | { resume: 'at-step'; step: number; line?: string }
+    | { resume: 'from-start'; line?: string }
+    | { resume: 'by-tool'; line?: string }
+    | { resume: 'none'; line?: string };
+
+/** The four ways of an answer. */
+export type ResumeWay = ResumeAnswer['resume'];
+
+/**
+ * An answer as the platform takes it. `own` where the product gave none the
+ * platform takes (no field, nothing, a throw, a promise, a malformed answer):
+ * the platform's own rule from the trace then stands, as without the field: a
+ * run with a step is resumed at that step, one without is not resumed.
+ */
+export type ResumeHow = ResumeAnswer & { own?: true };
+
+/** The platform's own rule: at the step the trace gives, or not at all. */
+function ownRule(question: ResumeQuestion): ResumeHow {
+    return 'step' in question ? { resume: 'at-step', step: question.step, own: true } : { resume: 'none', own: true };
 }
 
 /**
- * A product's answer to whether a run whose queue trace gives no step can be
- * resumed from its start (`cliResumeFromStart`): `fromStart: true`, and one
- * line for the person, if any.
+ * How the run in `runDir` is resumed, as its product (`ask`) answers
+ * `question` (`ResumeAnswer`), read each field once: the line made one line
+ * (`oneLine`; a line that is then spaces alone is no line), a step of -0
+ * read as 0. No product, no answer, a thenable (refused, and a rejection of
+ * it handled), a throw anywhere in the call or in the reading, a way that is
+ * not one of the four, an `at-step` without a whole step from 0 to the step
+ * asked about or for a question with no step, or a `line` that is not text:
+ * the platform's own rule (`own`), and nothing fails. The product is given a
+ * question of its own, so that what it does to it changes nothing here.
  */
-export interface ResumeFromStartAnswer {
-    fromStart: true;
-    line?: string;
-}
-
-/**
- * Whether the run in `runDir`, whose queue trace gives no step for `reason`,
- * is resumed from its start, as its product (`ask`, given both) says: step 0 and the product's line
- * where the answer is `fromStart: true` with a `line` that is text or none,
- * the line made one line as `productResumeStep` makes it. Anything else (no
- * product, no answer, a thenable, whose rejection is handled, a throw
- * anywhere in the call or in the reading of the answer) is undefined: the
- * run is not resumed, and nothing fails.
- */
-export function productResumeFromStart(
+export function productResumeHow(
     runDir: string,
-    reason: NoStepReason,
-    ask: ((runDir: string, reason: NoStepReason) => unknown) | undefined
-): ResumeStepAnswer | undefined {
+    question: ResumeQuestion,
+    ask: ((runDir: string, question: ResumeQuestion) => unknown) | undefined
+): ResumeHow {
+    if (!ask) {
+        return ownRule(question);
+    }
     try {
-        return readFromStart(ask?.(runDir, reason));
+        const given: ResumeQuestion = 'step' in question ? { step: question.step } : { noStep: question.noStep };
+        return readHow(ask(runDir, given), question) ?? ownRule(question);
     } catch {
-        return undefined;
+        return ownRule(question);
     }
 }
 
-/** The answer read, each field once; it may throw, and the caller gives undefined then. */
-function readFromStart(answer: unknown): ResumeStepAnswer | undefined {
+/** The answer read, each field once; undefined where it is none the platform takes. It may throw. */
+function readHow(answer: unknown, question: ResumeQuestion): ResumeHow | undefined {
     if (!answer || typeof answer !== 'object') {
         return undefined;
     }
     const then = (answer as { then?: unknown }).then;
     if (typeof then === 'function') {
-        // A promise is no answer: the notice is shown now. Its rejection is
-        // handled, so that the host logs no unhandled one.
+        // A promise is no answer: the notice is shown, or the run started,
+        // now. Its rejection is handled, so that the host logs no unhandled one.
         then.call(answer, undefined, () => undefined);
         return undefined;
     }
-    const { fromStart, line } = answer as { fromStart?: unknown; line?: unknown };
-    if (fromStart !== true) {
+    const { resume, step, line } = answer as { resume?: unknown; step?: unknown; line?: unknown };
+    if (line !== undefined && typeof line !== 'string') {
         return undefined;
     }
-    if (line === undefined) {
-        return { step: 0 };
+    const said = typeof line === 'string' ? oneLine(line) : undefined;
+    const withLine = said !== undefined ? { line: said } : {};
+    switch (resume) {
+        case 'at-step':
+            if (!('step' in question) || typeof step !== 'number' || !Number.isInteger(step) || step < 0 || step > question.step) {
+                return undefined;
+            }
+            return { resume, step: step === 0 ? 0 : step, ...withLine };
+        case 'from-start':
+        case 'by-tool':
+        case 'none':
+            return { resume, ...withLine };
+        default:
+            return undefined;
     }
-    if (typeof line !== 'string') {
-        return undefined;
-    }
-    const said = oneLine(line);
-    return { step: 0, ...(said !== undefined ? { line: said } : {}) };
 }

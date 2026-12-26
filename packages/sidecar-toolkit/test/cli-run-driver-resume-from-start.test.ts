@@ -1,20 +1,20 @@
 /**
  * A run whose queue trace gives no step (no trace, a trace with no step, a
- * trace that cannot be read) is resumed from its start where the product says
- * it can be (`cliResumeFromStart`), asked with the run's folder only for such
- * a run, and only at the doors that resume a run where it stopped or failed:
- * Resume of a stopped run and the chat's resume of a failed run. The answer
- * taken is `{ fromStart: true }`, with one line for the person if the product
- * gives one; the resume then takes the path of every other, step 0 given to
- * `cliResumeArgs` and named in the driver's own "Resuming" line, the
- * product's line written once below it.
+ * trace that cannot be read) is resumed from its start where the product
+ * answers so (`cliResumeHow`, `{ resume: 'from-start' }`), asked with the
+ * run's folder and why the trace gives no step (`{ noStep }`) only at the
+ * doors that resume a run where it stopped or failed: Resume of a stopped
+ * run and the chat's resume of a failed run. The resume then takes the path
+ * of every other, step 0 given to `cliResumeArgs`, the driver's own
+ * "Resuming" line saying "from its start", the product's line written once
+ * below it.
  *
- * Anything else (no field, nothing, a throw anywhere in the call or in the
- * reading, a promise, any other answer) is no: the run is not offered Resume,
- * as before, and nothing fails. A product that gives `cliResumeStep` alone
- * offers nothing more. A run whose trace gives a step never asks, and the
- * stepper's resume and "Rerun from Here", which name a step or a node of the
- * trace, never ask.
+ * Anything the platform does not take (no field, nothing, a throw anywhere in
+ * the call or in the reading, a promise, a malformed answer) is its own rule:
+ * the run is not offered Resume, as before, and nothing fails. A run whose
+ * trace gives a step is asked with that step, and the stepper's resume and
+ * "Rerun from Here", which name a step or a node of the trace, ask nothing of
+ * a run whose trace gives none.
  */
 import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
@@ -98,17 +98,17 @@ const RUN_CMD = 'test.fromStart.runWorkflow';
 const STOP_CMD = 'test.fromStart.stop';
 const RESUME_ARGS = (dir: string, step: number) => ['--resume-from', dir, '--at-step', String(step)];
 const LINE = 'The run stopped in its first firings: it is resumed from its start, with its own inputs.';
-const YES = { fromStart: true, line: LINE };
+const YES = { resume: 'from-start', line: LINE };
 
 let lines: string[];
 let told: Array<{ kind: string; message: string; items: string[] }>;
 let answers: Record<string, string>;
 let skew: number;
-/** Each run folder the product's `cliResumeFromStart` was asked about. */
+/** Each run folder the product's `cliResumeHow` was asked about with no step. */
 let askedFromStart: string[];
 /** Why its trace gave no step, as the product was told each time. */
 let fromStartReasons: unknown[];
-/** Each run folder and step the product's `cliResumeStep` was asked about. */
+/** Each run folder and step the product's `cliResumeHow` was asked about. */
 let askedStep: Array<[string, number]>;
 const originals: Record<string, any> = {};
 const tempDirs: string[] = [];
@@ -132,17 +132,16 @@ function makeDriver(product: {
         elicitSocket: false,
         runStop: { signals: ['SIGINT', 'SIGINT'] },
         cliResumeArgs: RESUME_ARGS,
-        ...(product.fromStart ? {
-            cliResumeFromStart: (runDir: string, reason: unknown) => {
-                askedFromStart.push(runDir);
-                fromStartReasons.push(reason);
-                return product.fromStart!(runDir, reason);
-            }
-        } : {}),
-        ...(product.step ? {
-            cliResumeStep: (runDir: string, step: number) => {
-                askedStep.push([runDir, step]);
-                return product.step!(runDir, step);
+        // One question: `fromStart` answers it for a run whose trace gives no step, `step` for one that gives a step.
+        ...(product.fromStart || product.step ? {
+            cliResumeHow: (runDir: string, question: { step?: number; noStep?: unknown }) => {
+                if ('noStep' in question) {
+                    askedFromStart.push(runDir);
+                    fromStartReasons.push(question.noStep);
+                    return product.fromStart?.(runDir, question.noStep);
+                }
+                askedStep.push([runDir, question.step!]);
+                return product.step?.(runDir, question.step!);
             }
         } : {}),
         ...product.config
@@ -267,13 +266,15 @@ describe('a stopped run whose trace gives no step, where the product says it res
             const at = lines.indexOf(`[wf-lang] Resuming ${path.basename(runDir)} from its start`);
             expect(at).toBeGreaterThanOrEqual(0);
             expect(lines[at + 1]).toBe(LINE);
-            expect(lines.filter(line => line === LINE)).toHaveLength(1);
+            // Once below the stopped run's end line, and once below the "Resuming" line.
+            expect(lines.filter(line => line === LINE)).toHaveLength(2);
+            expect(lines[lines.indexOf(`[wf-lang] The stopped run wrote its records in ${runDir}; it can be resumed from its start.`) + 1]).toBe(LINE);
             expect(resumingLines()).toEqual([`[wf-lang] Resuming ${path.basename(runDir)} from its start`]);
         });
     }
 
     it('a yes without a line: step 0, nothing more said', async () => {
-        makeDriver({ fromStart: () => ({ fromStart: true }) });
+        makeDriver({ fromStart: () => ({ resume: 'from-start' }) });
         const runDir = await aStop();
         const args = await theResume();
         expect(stepOf(args)).toBe('0');
@@ -283,15 +284,15 @@ describe('a stopped run whose trace gives no step, where the product says it res
     });
 
     it('the product’s line is made one line, as the step’s line is', async () => {
-        makeDriver({ fromStart: () => ({ fromStart: true, line: 'one\ntwo\u0000' + 'x'.repeat(600) }) });
+        makeDriver({ fromStart: () => ({ resume: 'from-start', line: 'one\ntwo\u0000' + 'x'.repeat(600) }) });
         const runDir = await aStop();
         await theResume();
         const at = lines.indexOf(`[wf-lang] Resuming ${path.basename(runDir)} from its start`);
         expect(lines[at + 1]).toBe(('one two ' + 'x'.repeat(600)).slice(0, 500) + '…');
     });
 
-    it('`cliResumeStep` is not asked for step 0: the start is no step to lower', async () => {
-        makeDriver({ fromStart: () => YES, step: () => ({ step: 0, line: 'from the step seam' }) });
+    it('a run with no step is never asked about with a step', async () => {
+        makeDriver({ fromStart: () => YES, step: () => ({ resume: 'at-step', step: 0, line: 'from the step seam' }) });
         await aStop();
         await theResume();
         expect(askedStep).toEqual([]);
@@ -332,22 +333,22 @@ describe('the chat’s resume of a failed run whose trace gives no step', () => 
     });
 });
 
-/** Every answer that is not the stated yes. */
+/** Every answer the platform does not take, for a run whose trace gives no step: its own rule, no Resume. */
 const NOT_YES: Array<[string, () => unknown]> = [
     ['nothing', () => undefined],
     ['null', () => null],
     ['true alone', () => true],
-    ['fromStart false', () => ({ fromStart: false, line: LINE })],
-    ['fromStart a truthy string', () => ({ fromStart: 'yes', line: LINE })],
-    ['fromStart 1', () => ({ fromStart: 1 })],
-    ['a step of 0 (the step seam’s answer)', () => ({ step: 0, line: LINE })],
-    ['a line that is not text', () => ({ fromStart: true, line: 42 })],
-    ['a list', () => [true, LINE]],
+    ['a way it does not know', () => ({ resume: 'later', line: LINE })],
+    ['a way that is not text', () => ({ resume: 1 })],
+    ['at a step, for a run with no step', () => ({ resume: 'at-step', step: 0, line: LINE })],
+    ['the replaced seam’s yes', () => ({ fromStart: true, line: LINE })],
+    ['a line that is not text', () => ({ resume: 'from-start', line: 42 })],
+    ['a list', () => ['from-start', LINE]],
     ['a promise of a yes', () => Promise.resolve(YES)],
     ['a thenable yes', () => ({ ...YES, then: (_ok: unknown, _no: unknown) => undefined })],
     ['a throw', () => { throw new Error('the product could not tell'); }],
-    ['a fromStart getter that throws', () => ({ get fromStart(): boolean { throw new Error('no read'); }, line: LINE })],
-    ['a line getter that throws', () => ({ fromStart: true, get line(): string { throw new Error('no read'); } })],
+    ['a resume getter that throws', () => ({ get resume(): string { throw new Error('no read'); }, line: LINE })],
+    ['a line getter that throws', () => ({ resume: 'from-start', get line(): string { throw new Error('no read'); } })],
     ['a then getter that throws', () => ({ ...YES, get then(): unknown { throw new Error('no read'); } })],
     ['a proxy whose every read throws', () => new Proxy({}, { get() { throw new Error('no read'); } })]
 ];
@@ -410,8 +411,8 @@ describe('a product without the field is as before', () => {
         expect(resumes()).toEqual([]);
     });
 
-    it('one that gives `cliResumeStep` alone offers no Resume for a run with no step, and is not asked', async () => {
-        makeDriver({ step: () => ({ step: 0, line: LINE }) });
+    it('one that answers only for a run with steps offers no Resume for a run with no step', async () => {
+        makeDriver({ step: () => ({ resume: 'at-step', step: 0, line: LINE }) });
         await aStop();
         expect(notice()!.items).toEqual(['Show Output']);
         expect(askedStep).toEqual([]);
@@ -520,7 +521,7 @@ describe('what the chat’s run tool is told at a run’s end, and the fix’s t
     it('a stopped run resumed from its start: the reply says so, with no promise of a replay', async () => {
         makeDriver({ fromStart: () => YES });
         const { runDir, said } = await aChatRun('stopped');
-        expect(said).toBe(`The run of top was stopped. Its records are in ${runDir}; the user can resume it from its start.`);
+        expect(said).toBe(`The run of top was stopped. Its records are in ${runDir}; the user can resume it from its start. ${LINE}`);
     });
 
     it('a stopped run resumed at a step: the reply is as before, byte for byte', async () => {
@@ -534,7 +535,7 @@ describe('what the chat’s run tool is told at a run’s end, and the fix’s t
         makeDriver({ fromStart: () => YES });
         const { runDir, said } = await aChatRun('failed');
         expect(said).toBe(`The run of top failed: Run failed in a: ValueError: no Its records are in ${runDir}. `
-            + 'The user is offered to have it looked at; after a fix, resume_failed_run resumes it from its start.');
+            + `The user is offered to have it looked at; after a fix, resume_failed_run resumes it from its start. ${LINE}`);
     });
 
     it('a failed run resumed at a step, and one that cannot be resumed: the reply is as before, byte for byte', async () => {
@@ -565,7 +566,7 @@ describe('what the chat’s run tool is told at a run’s end, and the fix’s t
     it('the fix’s task says which resume the tool offers', () => {
         const base = { sourceFile: '/w/top.py', failure: { message: 'no' }, exitCode: 1, stderrTail: '', runDir: '/w/r1', canResume: true };
         expect(fixTask(base).prompt).toContain('whether to resume the run from where it failed, with what ran before replayed rather than run again. Do not ask them yourself first.');
-        const fromStart = fixTask({ ...base, fromItsStart: true }).prompt;
+        const fromStart = fixTask({ ...base, resume: { way: 'from-start', noStep: true } }).prompt;
         expect(fromStart).toContain('whether to resume the run from its start, since it failed with no step it can be resumed at. Do not ask them yourself first.');
         expect(fromStart).not.toContain('replayed');
     });
@@ -576,12 +577,12 @@ describe('a resume offered from its start that the product no longer agrees to',
         ['no', () => undefined],
         ['a throw', () => { throw new Error('gone'); }]
     ] as const) {
-        it(`yes at the stop, ${what} at Resume: the person is told it can no longer be resumed from its start, and nothing runs`, async () => {
+        it(`yes at the stop, ${what} at Resume: the person is told it can no longer be resumed, and nothing runs`, async () => {
             let n = 0;
             makeDriver({ fromStart: () => (++n === 1 ? YES : second()) });
             const runDir = await aStop();
             await vi.waitFor(() => expect(told.filter(t => t.kind === 'error').map(t => t.message))
-                .toEqual([`The run in ${runDir} can no longer be resumed from its start.`]));
+                .toEqual([`The run in ${runDir} can no longer be resumed.`]));
             await settle();
             expect(resumes()).toEqual([]);
         });
@@ -591,8 +592,8 @@ describe('a resume offered from its start that the product no longer agrees to',
             // Asked at the failed run's end, before the person is asked, and at the resume.
             makeDriver({ fromStart: () => (++n <= 2 ? YES : second()) });
             const { runDir, said } = await aChatResumeOfAFailure();
-            expect(said).toBe(`The run was not resumed: The run in ${runDir} can no longer be resumed from its start.`);
-            expect(told.filter(t => t.kind === 'error').map(t => t.message)).toContain(`The run in ${runDir} can no longer be resumed from its start.`);
+            expect(said).toBe(`The run was not resumed: The run in ${runDir} can no longer be resumed.`);
+            expect(told.filter(t => t.kind === 'error').map(t => t.message)).toContain(`The run in ${runDir} can no longer be resumed.`);
             await settle();
             expect(resumes()).toEqual([]);
         });

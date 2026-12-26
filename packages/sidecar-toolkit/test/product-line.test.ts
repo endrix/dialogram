@@ -1,6 +1,5 @@
 /**
- * A product's line, at either seam (`cliResumeStep`, `cliResumeFromStart`),
- * is written as one line of the run's output: an escape sequence of a
+ * A product's line, in each of the four answers of `cliResumeHow`, is written as one line of the run's output: an escape sequence of a
  * terminal goes whole (a CSI, `ESC [` or U+009B, its parameter and
  * intermediate bytes and its final byte; an OSC, `ESC ]` or U+009D, up to its
  * BEL, `ESC \` or U+009C), and every other control character, the
@@ -10,11 +9,13 @@
  * space, and what follows it is kept as text.
  */
 import { describe, expect, it } from 'vitest';
-import { productResumeFromStart, productResumeStep } from '../src/resume-at-step';
+import { productResumeHow } from '../src/resume-at-step';
 
 const SEAMS: Array<[string, (line: string) => string | undefined]> = [
-    ['cliResumeStep', line => productResumeStep('/r', 3, () => ({ step: 1, line })).line],
-    ['cliResumeFromStart', line => productResumeFromStart('/r', 'no-trace', () => ({ fromStart: true, line }))?.line]
+    ['an answer at a step', line => productResumeHow('/r', { step: 3 }, () => ({ resume: 'at-step', step: 1, line })).line],
+    ['an answer from the start', line => productResumeHow('/r', { noStep: 'no-trace' }, () => ({ resume: 'from-start', line })).line],
+    ['an answer by the tool', line => productResumeHow('/r', { step: 3 }, () => ({ resume: 'by-tool', line })).line],
+    ['an answer of none', line => productResumeHow('/r', { noStep: 'no-step' }, () => ({ resume: 'none', line })).line]
 ];
 
 for (const [seam, lineOf] of SEAMS) {

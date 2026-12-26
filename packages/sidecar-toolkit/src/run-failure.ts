@@ -56,6 +56,30 @@ export function failureHeadline(failure: RunFailure | undefined, exitCode: numbe
     return where ? `Run failed in ${where}: ${error}` : `Run failed: ${error}`;
 }
 
+/**
+ * How the fix's resume resumes a failed run, where its product answered
+ * (`cliResumeHow`): where it failed, at an earlier step of its queue trace,
+ * from its start (`noStep` where the trace gave no step), or as the
+ * product's tool resumes it, with no step said (`by-tool`); and the
+ * product's line, if it gave one.
+ */
+export type FixResume = ({ way: 'where-it-failed' } | { way: 'at-step'; step: number } | { way: 'from-start'; noStep?: boolean } | { way: 'by-tool' })
+    & { line?: string };
+
+/** What the fix's task says the resume tool offers, after "whether to resume the run ". */
+function resumeOffered(resume: FixResume | undefined): string {
+    switch (resume?.way) {
+        case 'at-step':
+            return `at step ${resume.step} of its queue trace, with what ran up to that step replayed rather than run again.`;
+        case 'from-start':
+            return resume.noStep ? 'from its start, since it failed with no step it can be resumed at.' : 'from its start.';
+        case 'by-tool':
+            return 'as its runtime resumes it.';
+        default:
+            return 'from where it failed, with what ran before replayed rather than run again.';
+    }
+}
+
 /** The chat task that asks the agent for the cause and a fix. */
 export function fixTask(opts: {
     workflowName?: string;
@@ -65,8 +89,8 @@ export function fixTask(opts: {
     stderrTail: string;
     runDir?: string;
     canResume: boolean;
-    /** The run has no step to resume at, and its product resumes it from its start. */
-    fromItsStart?: boolean;
+    /** How the resume resumes it, where its product answered; where it failed otherwise. */
+    resume?: FixResume;
 }): FixTask {
     const workflow = opts.workflowName ? `\`${opts.workflowName}\` (${opts.sourceFile})` : opts.sourceFile;
     const path = opts.failure?.entityInstancePath?.filter(part => part.trim() !== '') ?? [];
@@ -94,10 +118,11 @@ export function fixTask(opts: {
         lines.push(
             '',
             `Once the fix is applied, call the \`${RESUME_TOOL}\` tool: it asks the user, here in the chat, whether to resume the run `
-                + (opts.fromItsStart
-                    ? 'from its start, since it failed with no step it can be resumed at. Do not ask them yourself first.'
-                    : 'from where it failed, with what ran before replayed rather than run again. Do not ask them yourself first.')
+                + `${resumeOffered(opts.resume)} Do not ask them yourself first.`
         );
+        if (opts.resume?.line !== undefined) {
+            lines.push(`What the runtime says of the resume: ${opts.resume.line}`);
+        }
     }
     const where = failureWhere(opts.failure);
     return {
