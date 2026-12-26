@@ -237,8 +237,12 @@ const input: SidecarProfileInput = {
   it. The product's line is written once, right below that line. Every resume asks, through each of its doors: Resume of a stopped
   run, the chat's resume of a failed run, the stepper's resume and "Rerun from Here".
 - An answer is taken only when its `step` is a whole number from 0 to the step picked: a product lowers the step, never raises it.
-  Nothing, a throw, an answer without such a `step` (a number alone, a list, a promise among them), or a `line` that is not text:
-  the step picked, and nothing more is said. The seam never fails a resume. A `line` of spaces alone is no line.
+  Nothing, a throw (in the call, or in any read of the answer: a getter, a proxy), an answer without such a `step` (a number alone,
+  a list), a promise or any other object with a `then` (refused, and a rejection of it handled), or a `line` that is not text: the
+  step picked, and nothing more is said. The seam never fails a resume. Each field of the answer is read once. A step of -0 is 0.
+- The line is written as one line: each line break and other control character (U+0000 to U+001F, U+007F to U+009F, U+2028,
+  U+2029) is a space, runs of spaces are kept, and a line longer than 500 characters (counted by code point,
+  so a character is never cut in two) is cut there and ends in `…`. A line that is then spaces alone is no line.
 - It is called once at each resume, on the extension host, before the run starts: keep it quick. It is not asked whether a run can
   be resumed at all (a stopped run's offer to resume it), only where.
 

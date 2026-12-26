@@ -77,7 +77,12 @@ import { CliRunDriver, resumeFailedRunCommandId, type CliRunDriverConfig } from 
 
 const RUN_CMD = 'test.productStep.runWorkflow';
 const STOP_CMD = 'test.productStep.stop';
-const RESUME_ARGS = (dir: string, step: number) => ['--resume-from', dir, '--at-step', String(step)];
+/** Each step `cliResumeArgs` was given, as given (a `-0` stays `-0` here). */
+const givenSteps: number[] = [];
+const RESUME_ARGS = (dir: string, step: number) => {
+    givenSteps.push(step);
+    return ['--resume-from', dir, '--at-step', String(step)];
+};
 
 let lines: string[];
 let told: Array<{ kind: string; message: string }>;
@@ -195,6 +200,7 @@ beforeEach(() => {
     told = [];
     answers = {};
     asked = [];
+    givenSteps.length = 0;
     skew = 0;
     const realNow = Date.now.bind(Date);
     vi.spyOn(Date, 'now').mockImplementation(() => realNow() + skew);
@@ -326,5 +332,104 @@ describe('the product’s answer', () => {
         const { runDir, args } = await resumeOfAStop();
         expect(stepOf(args)).toBe('3');
         expect(resumingLines()).toEqual([`[wf-lang] Resuming ${path.basename(runDir)} at step 3`]);
+    });
+});
+
+/** The resume of each door, for the rows that hold every door. */
+const DOORS: Array<[string, () => Promise<{ runDir: string; args: string[] }>, number]> = [
+    ['Resume of a stopped run', resumeOfAStop, 3],
+    ['the chat’s resume of a failed run', chatResumeOfAFailure, 3],
+    ['the stepper’s resume at a step', () => stepperResume(2), 2],
+    ['"Rerun from Here"', rerunFromHere, 2]
+];
+
+describe('an answer whose reading throws: the step picked, at every door, and the run resumes', () => {
+    const throwing: Array<[string, () => unknown]> = [
+        ['a step getter that throws', () => ({ get step(): number { throw new Error('no step'); }, line: LINE })],
+        ['a line getter that throws', () => ({ step: 1, get line(): string { throw new Error('no line'); } })],
+        ['a proxy whose every read throws', () => new Proxy({}, { get() { throw new Error('no read'); } })],
+        ['a then getter that throws', () => ({ step: 1, line: LINE, get then(): unknown { throw new Error('no then'); } })]
+    ];
+    for (const [what, answer] of throwing) {
+        for (const [door, resume, picked] of DOORS) {
+            it(`${what}, at ${door}`, async () => {
+                makeDriver(answer);
+                const { runDir, args } = await resume();
+                expect(stepOf(args)).toBe(String(picked));
+                expect(resumingLines()).toEqual([`[wf-lang] Resuming ${path.basename(runDir)} at step ${picked}`]);
+                expect(lines).not.toContain(LINE);
+                // Nothing of the throw is shown (a failed run's own error is the door's).
+                expect(told.filter(t => /no (step|line|read|then)/.test(t.message))).toEqual([]);
+                expect(lines.some(each => /no (step|line|read|then)/.test(each))).toBe(false);
+            });
+        }
+    }
+});
+
+describe('a promise for an answer', () => {
+    let unhandled: unknown[];
+    const onUnhandled = (reason: unknown) => void unhandled.push(reason);
+    beforeEach(() => {
+        unhandled = [];
+        process.on('unhandledRejection', onUnhandled);
+    });
+    afterEach(() => {
+        process.off('unhandledRejection', onUnhandled);
+    });
+
+    it('that rejects is refused, and its rejection is handled', async () => {
+        makeDriver(() => Promise.reject(new Error('the product failed later')));
+        const { runDir, args } = await resumeOfAStop();
+        expect(stepOf(args)).toBe('3');
+        expect(resumingLines()).toEqual([`[wf-lang] Resuming ${path.basename(runDir)} at step 3`]);
+        // Long enough for Node to have said an unhandled rejection.
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(unhandled).toEqual([]);
+    });
+
+    it('of any thenable is refused, the step not taken from it', async () => {
+        let thenCalled = 0;
+        makeDriver(() => ({ step: 1, line: LINE, then: (_ok: unknown, _no: unknown) => void thenCalled++ }));
+        const { args } = await resumeOfAStop();
+        expect(stepOf(args)).toBe('3');
+        expect(lines).not.toContain(LINE);
+        expect(thenCalled).toBe(1);
+    });
+});
+
+describe('the product’s line is one line', () => {
+    async function lineWritten(line: unknown): Promise<string[]> {
+        makeDriver(() => ({ step: 1, line }));
+        const { runDir, args } = await resumeOfAStop();
+        expect(stepOf(args)).toBe('1');
+        const at = lines.indexOf(`[wf-lang] Resuming ${path.basename(runDir)} at step 1`);
+        expect(at).toBeGreaterThanOrEqual(0);
+        return lines.slice(at + 1).filter(each => each !== '' && !each.startsWith('[wf-lang]'));
+    }
+
+    it('a line break or another control character is a space each, runs of spaces kept', async () => {
+        expect(await lineWritten('one\ntwo \u001b[31mred\u0000')).toEqual(['one two  [31mred ']);
+    });
+
+    it('so are a carriage return, a tab, DEL, a C1 character and the line and paragraph separators', async () => {
+        expect(await lineWritten('a\r\nb\tc\u007fd\u0085e\u2028f\u2029g')).toEqual(['a  b c d e f g']);
+    });
+
+    it(`is cut at ${500} characters, with a mark that it was cut`, async () => {
+        const [written] = await lineWritten('x'.repeat(100_000));
+        expect(written).toBe('x'.repeat(500) + '…');
+    });
+
+    it('a line of control characters alone is no line', async () => {
+        expect(await lineWritten('\n\t\u0000 ')).toEqual([]);
+    });
+});
+
+describe('a step of -0', () => {
+    it('is passed as 0', async () => {
+        makeDriver(() => ({ step: -0 }));
+        await resumeOfAStop();
+        expect(givenSteps).toHaveLength(1);
+        expect(Object.is(givenSteps[0], 0)).toBe(true);
     });
 });

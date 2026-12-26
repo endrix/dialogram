@@ -705,7 +705,11 @@ platform API version.
   whole number from 0 to the step picked (a product lowers the step, never
   raises it) and its line, if any, is text; nothing, a throw or any other
   answer leaves the step picked, says nothing more, and never fails the
-  resume. Before, a product could only lower the step inside
+  resume: a throw in any read of the answer (a getter, a proxy) too, and a
+  promise or other thenable is refused with its rejection handled. The
+  line is written as one line: each line break and other control
+  character is a space, and a line longer than 500 characters is cut there
+  and ends in `…`. Before, a product could only lower the step inside
   `cliResumeArgs`, and the output's line named a step the resume did not
   start at.
 
