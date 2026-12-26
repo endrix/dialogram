@@ -8,6 +8,19 @@ platform API version.
 
 ### Fixed
 
+- **A nested workflow's output edges at a step of the trace.** A runtime
+  may give a nested workflow's output port no queue of its own: the firing
+  inside that makes a token puts it on the parent's queue.
+  The trace then holds no queue for the nested workflow's edges
+  into its output boundary, and at every step the diagram drew them with
+  the run's final token, so at a step before the nested workflow had run
+  its output edges were drawn as carried. At a step such an edge now shows
+  what its parent's queues out of that port had been given by then, or
+  nothing, and no queue size; where that port is in turn wired to the
+  parent's own output boundary (the run's record of that edge says so),
+  what the grandparent's queues had, and so on up to the run's root. The
+  node list reads each row the same way. A trace that holds a queue for
+  such an edge is read from it as before.
 - **A run that left no record is shown as one.** A runtime can give up
   writing a run's record at a stop at once and write what the record would
   have said in the run's entry of its run log (`recordWritten: false`).

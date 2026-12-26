@@ -113,3 +113,81 @@ export function fromRunRoot(path: readonly string[], prefix: readonly string[]):
     }
     return path.slice(prefix.length);
 }
+
+/** The ends of a run record: the node and port it comes from, the node and port it goes to. */
+export interface RecordEnds {
+    fromEntity?: unknown;
+    outPort?: unknown;
+    toEntity?: unknown;
+    inPort?: unknown;
+    lastToken?: unknown;
+}
+
+/** Whether a record names no node it goes to: its edge ends at the workflow's output boundary. */
+const toBoundary = (record: RecordEnds): boolean => typeof record.toEntity !== 'string' || record.toEntity.trim() === '';
+
+/** A record's port or node name, or none. */
+const nameOf = (value: unknown): string | undefined => (typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined);
+
+/**
+ * At a trace step, the output edges of the nested instance at `path` that the
+ * trace holds no queue for, and the token each had passed by then.
+ *
+ * A runtime may give a nested workflow's output port no queue of its own: the
+ * firing inside that makes a token puts it on the parent's queues out of that
+ * port. The trace then holds no queue for the instance's edges into its
+ * output boundary, and the run's final record of such an edge would paint it
+ * as carried at a step no token had reached it. Each such edge
+ * passes what the parent's queues out of the instance's port were given, so
+ * it is read there: the parent's queue from the instance (`fromEntity`, its
+ * name) and that port (`outPort`, the edge's `inPort`); where the parent has
+ * none because that port is in turn wired to the parent's own output
+ * boundary (the run's record of that edge says so), the grandparent's, and so
+ * on up to the run's root. `passed` is the token, absent where none had
+ * passed. An edge whose queue the trace holds, or whose way up the records do
+ * not say, is not listed: it is read as before.
+ */
+export function outputEdgesAtStep<E extends RecordEnds, Q extends RecordEnds>(
+    edges: Record<string, E>,
+    queues: readonly Q[],
+    path: readonly string[],
+    scoped: boolean
+): Array<{ record: E; passed?: { token: unknown } }> {
+    if (!scoped || path.length === 0) {
+        return [];
+    }
+    const sameEnds = (a: RecordEnds, b: RecordEnds): boolean =>
+        nameOf(a.fromEntity) === nameOf(b.fromEntity) && nameOf(a.outPort) === nameOf(b.outPort) && nameOf(a.inPort) === nameOf(b.inPort);
+    const ownQueues = recordsOfInstance(queues, path, scoped);
+    const listed: Array<{ record: E; passed?: { token: unknown } }> = [];
+    for (const record of Object.values(edgesOfInstance(edges, path, scoped))) {
+        if (!toBoundary(record) || nameOf(record.inPort) === undefined
+            || ownQueues.some(queue => toBoundary(queue) && sameEnds(queue, record))) {
+            continue;
+        }
+        let at = path.slice(0, -1);
+        let from = path[path.length - 1];
+        let port = nameOf(record.inPort);
+        for (;;) {
+            const out = recordsOfInstance(queues, at, scoped)
+                .filter(queue => nameOf(queue.fromEntity) === from && nameOf(queue.outPort) === port);
+            if (out.length > 0) {
+                const carried = out.find(queue => Object.prototype.hasOwnProperty.call(queue, 'lastToken') && queue.lastToken !== undefined);
+                listed.push(carried ? { record, passed: { token: carried.lastToken } } : { record });
+                break;
+            }
+            const onward = at.length === 0
+                ? undefined
+                : Object.values(edgesOfInstance(edges, at, scoped))
+                    .find(edge => toBoundary(edge) && nameOf(edge.fromEntity) === from && nameOf(edge.outPort) === port);
+            const next = onward ? nameOf(onward.inPort) : undefined;
+            if (!onward || next === undefined) {
+                break;
+            }
+            from = at[at.length - 1];
+            at = at.slice(0, -1);
+            port = next;
+        }
+    }
+    return listed;
+}

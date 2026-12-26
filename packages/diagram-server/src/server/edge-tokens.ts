@@ -10,7 +10,10 @@
  * its signature (the ends' entity and port names): the first AST path with
  * a record gives the run's final token, a signature match overrides it. At a
  * trace step, an edge the trace knows shows the token it carried then, or
- * none; an edge the trace does not know keeps the final token.
+ * none; an edge with no queue of its own whose tokens the trace holds on
+ * other queues (`passedBySignature`: a nested workflow's edge into its output
+ * boundary) shows the token that had passed it then, or none, and no queue
+ * size; any other edge the trace does not know keeps the final token.
  */
 
 export interface EdgeTokenSources {
@@ -23,6 +26,12 @@ export interface EdgeTokenSources {
     queueBySignature: Map<string, number>;
     queueTokenByAstPath: Map<string, unknown>;
     queueTokenBySignature: Map<string, unknown>;
+    /**
+     * At a trace step: the edges with no queue of their own whose tokens the
+     * trace holds on other queues, by every signature their records answer
+     * to, and the token that had passed each then (`undefined`: none had).
+     */
+    passedBySignature?: Map<string, { token: unknown } | undefined>;
     /** Whether a trace step is shown. */
     atTrace: boolean;
     astPathCandidates(args: Record<string, unknown> | undefined): string[];
@@ -78,6 +87,16 @@ export function edgeTokensOf(sources: EdgeTokenSources): (args: Record<string, u
         if (!hasQueueToken && signature && sources.queueTokenBySignature.has(signature)) {
             queueToken = sources.queueTokenBySignature.get(signature);
             hasQueueToken = queueToken !== undefined;
+        }
+
+        // A step is shown and the edge has no queue: it is drawn with what had
+        // passed it then, and no size.
+        if (sources.atTrace && queueSize === undefined && sources.passedBySignature) {
+            const passedAs = sources.signatureCandidates(args).find(candidate => sources.passedBySignature!.has(candidate));
+            if (passedAs !== undefined) {
+                const passed = sources.passedBySignature.get(passedAs);
+                return passed ? { shown: { token: passed.token } } : {};
+            }
         }
 
         // A step is shown and the trace knows this edge: it is drawn as it

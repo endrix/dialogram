@@ -42,7 +42,7 @@ import {
 import { GraphGModelSource } from '../model/graph-gmodel-source';
 import { buildNodeList, type OverlayTokenOf } from './node-list';
 import { edgeTokensOf } from './edge-tokens';
-import { edgesOfInstance, fromRunRoot, instancePathOf, recordsOfInstance, runRootPrefix, saysInstances } from './overlay-scope';
+import { edgesOfInstance, fromRunRoot, instancePathOf, outputEdgesAtStep, recordsOfInstance, runRootPrefix, saysInstances } from './overlay-scope';
 import { recordedRunOfTrail, recordedUnitAt, recordedUnitsOf, type RecordedRunOfView } from './recorded-run';
 import { FileMemo } from '../services/file-memo';
 import { portBusStateOf } from '../model/port-bundles';
@@ -1749,7 +1749,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
      * The rule for the edges of one workflow instance of a run, from that
      * instance's records alone (overlay-scope.ts): what each edge last
      * carried, or its queue at the trace's step when the run's queue trace is
-     * given. Whether the run records its instances apart is decided once,
+     * given (for an edge into the instance's output boundary with no queue of
+     * its own, what its parent's queues out of that port had been given). Whether the run records its instances apart is decided once,
      * over both files. Each instance's rule is made once.
      */
     private edgeTokenRule(
@@ -1814,6 +1815,17 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 }
             }
 
+            // The instance's edges into its output boundary that have no queue: what had
+            // passed each at the step is on its parent's queues (overlay-scope.ts).
+            const passedBySignature = new Map<string, { token: unknown } | undefined>();
+            if (queueTrace) {
+                for (const { record, passed } of outputEdgesAtStep(edges, queueTrace.queues, instancePath, scoped)) {
+                    for (const signature of signatureCandidatesForOverlay(record as any)) {
+                        passedBySignature.set(signature, passed);
+                    }
+                }
+            }
+
             const tokens = edgeTokensOf({
                 overlayEdges,
                 overlayBySignature,
@@ -1821,6 +1833,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 queueBySignature,
                 queueTokenByAstPath,
                 queueTokenBySignature,
+                passedBySignature,
                 atTrace: queueTrace !== undefined,
                 astPathCandidates: astPathCandidatesForEdge,
                 signatureCandidates: signatureCandidatesForEdge
