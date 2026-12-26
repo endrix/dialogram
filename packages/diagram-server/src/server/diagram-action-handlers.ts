@@ -197,6 +197,16 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
      * kept as a state of the session.
      */
     async submitQuietly(reason?: DirtyStateChangeReason): Promise<Action[]> {
+        // A view with no saved layout, not laid out and not measured yet, is
+        // measured first, as its first opening is: the first layout runs on
+        // the sizes the diagram reports. Such a model comes from a request of
+        // the storage's own made during that opening, which read the layout
+        // file before the opening's layout was saved; submitted as it was,
+        // it put every node at the origin until a layout by hand.
+        const layoutMeta = this.modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as LayoutPersistenceMeta | undefined;
+        if (this.diagramConfiguration.needsClientLayout && layoutMeta && awaitsFirstLayout(layoutMeta)) {
+            return this.submitModel(reason);
+        }
         return this.submitLaidOut(reason, true);
     }
 
@@ -214,6 +224,8 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         // We do this even though layoutKind is MANUAL, but only once per session
         // and we persist the result immediately so further edits won't trigger layout.
         const layoutMeta = modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as LayoutPersistenceMeta | undefined;
+        // The model this submit is for: a load can replace it while it is laid out.
+        const submitted = modelState.root;
 
         if (
             layoutEngine &&
@@ -246,6 +258,15 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
                 this.agentEditSignal?.consumePending();
             } catch (error) {
                 console.error('[WorkflowModelSubmissionHandler] Initial layout failed:', error);
+            }
+            // Replaced while it was laid out (by the storage's own request made
+            // during this opening): this submit is for a model no longer
+            // shown, and sends nothing. The model that replaced it is measured
+            // and laid out by its own submit (`submitQuietly`); sent from here,
+            // it went out with no place for any node.
+            if (modelState.root !== submitted) {
+                console.log('[WorkflowModelSubmissionHandler] The model was replaced while it was laid out; its own submit lays out the new one:', layoutMeta.networkId);
+                return [];
             }
         } else {
         }
@@ -483,7 +504,14 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
      * and persistence — no divergence between them.
      */
     private async runBoundaryFlowAndPersist(modelState: ModelState, layoutEngine: LayoutEngine): Promise<void> {
-        await runBoundaryFlowLayout(modelState.root, layoutEngine);
+        const laidOut = modelState.root;
+        await runBoundaryFlowLayout(laidOut, layoutEngine);
+        // A load replaced the model while it was laid out: the places are the
+        // model's that is gone, and the one shown now has none. Nothing is
+        // saved; the model shown is laid out by its own submit.
+        if (modelState.root !== laidOut) {
+            return;
+        }
         // From now on, treat it as persisted.
         await persistLayout(modelState, this.layoutPersistence, { layoutPerformed: true });
     }
@@ -1052,6 +1080,15 @@ interface BoundsPassResult {
     /** A node reported a zero/partial size — never treat such a pass as "stable". */
     sawInvalidMeasurement: boolean;
     nodes: BoundsPassNodeEntry[];
+}
+
+/**
+ * Whether a loaded view still waits for its first layout and for the sizes it
+ * runs on: no saved layout, none run, none measured.
+ */
+export function awaitsFirstLayout(meta: Pick<LayoutPersistenceMeta,
+    'hasPersistedLayout' | 'didInitialLayout' | 'hasClientBounds' | 'allowInitialLayoutPersistence'>): boolean {
+    return !meta.hasPersistedLayout && !meta.didInitialLayout && !meta.hasClientBounds && meta.allowInitialLayoutPersistence;
 }
 
 /**

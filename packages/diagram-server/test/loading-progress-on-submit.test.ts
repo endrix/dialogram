@@ -2,7 +2,7 @@ import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import { StatusAction } from '@eclipse-glsp/protocol';
 import { GEdge, GGraph, GNode, GPort, ServerLayoutKind } from '@eclipse-glsp/server';
-import { WORKFLOW_LAYOUT_PERSISTENCE_KEY, WorkflowDiagramTypes, type LoadingUpdate } from '@dialogram/shared';
+import { WORKFLOW_LAYOUT_PERSISTENCE_KEY, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramTypes, type LoadingUpdate } from '@dialogram/shared';
 import {
     WorkflowComputedBoundsActionHandler,
     WorkflowModelSubmissionHandler,
@@ -184,6 +184,122 @@ describe('the end of a wait', () => {
         await expect(handler.submitModelDirectly()).rejects.toBe(failure);
 
         expect(told.at(-1)).toEqual({ state: 'done' });
+    });
+});
+
+describe('a request nobody is waiting on, for a view not laid out yet', () => {
+    // The first opening of a view with no saved layout loads it twice: the
+    // reader's load, and the storage's own once it has found the view's
+    // callers. When the second read the layout file before the first one's
+    // layout was saved, its model had no place for any node, and its quiet
+    // submit sent it as it was: every node at the origin, the boundary ports
+    // behind a node, until a layout by hand.
+    const notLaidOut = { ...firstOpen, hasClientBounds: false };
+
+    it('asks the diagram for its sizes, so that the first layout runs on it', async () => {
+        const { handler, order } = submitHarness(notLaidOut);
+        handler.modelFactory = { createModel: () => undefined };
+
+        const actions = await handler.submitQuietly();
+
+        expect(actions.map((action: { kind: string }) => action.kind)).toContain('requestBounds');
+        expect(order).toEqual(['model made']);
+    });
+
+    it('says nothing of a wait, as before', async () => {
+        const { handler, told } = submitHarness(notLaidOut);
+        handler.modelFactory = { createModel: () => undefined };
+        (handler.loadProgress as LoadProgressReporter).say({ message: 'Reading top.fir' });
+
+        await handler.submitQuietly();
+
+        expect(told).toEqual([{ state: 'progress', message: 'Reading top.fir' }]);
+    });
+
+    it('is submitted as it is when the view has its layout, or its sizes', async () => {
+        for (const meta of [{ ...laidOut, hasClientBounds: false }, { ...notLaidOut, didInitialLayout: true }]) {
+            const { handler } = submitHarness(meta);
+            handler.modelFactory = { createModel: () => undefined };
+
+            const actions = await handler.submitQuietly();
+
+            expect(actions.map((action: { kind: string }) => action.kind)).not.toContain('requestBounds');
+        }
+    });
+
+    it('is submitted as it is where no first layout is to be saved, or the diagram does not measure', async () => {
+        const kept = submitHarness({ ...notLaidOut, allowInitialLayoutPersistence: false });
+        kept.handler.modelFactory = { createModel: () => undefined };
+        expect((await kept.handler.submitQuietly()).map((action: { kind: string }) => action.kind)).not.toContain('requestBounds');
+
+        // A diagram the server lays out alone: submitted quietly, its wait not ended.
+        const unmeasured = submitHarness(notLaidOut);
+        unmeasured.handler.modelFactory = { createModel: () => undefined };
+        unmeasured.handler.diagramConfiguration = { ...unmeasured.handler.diagramConfiguration, needsClientLayout: false };
+        (unmeasured.handler.loadProgress as LoadProgressReporter).say({ message: 'Reading top.fir' });
+        expect((await unmeasured.handler.submitQuietly()).map((action: { kind: string }) => action.kind)).not.toContain('requestBounds');
+        expect(unmeasured.told).toEqual([{ state: 'progress', message: 'Reading top.fir' }]);
+    });
+});
+
+describe('the first layout of a model a load replaces while it runs', () => {
+    // The reader's load and the storage's own (after the view's callers were
+    // found) can overlap: the second replaced the model while the first
+    // one's layout ran. The layout went to the first model, and its end saved
+    // and sent the second, which had no place for any node: every node at the
+    // origin, saved so, and the second's own measuring found a saved layout
+    // and kept it. The layout of a model replaced while it ran is now neither
+    // saved nor sent: the model that replaced it is measured and laid out by
+    // its own submit.
+    function replacedWhileLaidOut(replace: boolean) {
+        const { handler, order } = submitHarness({ ...firstOpen });
+        const store = new Map<string, unknown>();
+        const state = handler.modelState;
+        const meta = state.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY);
+        store.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, meta);
+        store.set(WORKFLOW_NETWORK_MODEL_KEY, { documentUri: 'file:///w/top.fir', workflowName: 'Top' });
+        state.get = (key: string) => store.get(key);
+        state.set = (key: string, value: unknown) => store.set(key, value);
+        const saved: string[] = [];
+        handler.layoutPersistence = {
+            loadLayout: async () => undefined,
+            saveLayoutImmediate: async (_file: string, networkId: string) => { saved.push(networkId); }
+        };
+        // The prototype's own layout and save, on a layout engine that a load interrupts.
+        delete handler.runBoundaryFlowAndPersist;
+        handler.loadProgress = undefined;
+        const next = GGraph.builder().id('root').build();
+        handler.layoutEngine = {
+            layout: async () => {
+                order.push('layout');
+                if (replace) {
+                    state.root = next;
+                    store.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, { ...firstOpen, hasClientBounds: false });
+                }
+            }
+        };
+        return { handler, order, saved, store };
+    }
+
+    it('saves nothing and sends nothing', async () => {
+        const { handler, order, saved, store } = replacedWhileLaidOut(true);
+
+        const actions = await handler.submitModelDirectly();
+
+        expect(actions).toEqual([]);
+        expect(saved).toEqual([]);
+        expect(order).toEqual(['layout']);
+        // The model that replaced it still waits for its own first layout.
+        expect(store.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY)).toMatchObject({ hasPersistedLayout: false, didInitialLayout: false });
+    });
+
+    it('is saved and sent as before when no load replaced it', async () => {
+        const { handler, order, saved } = replacedWhileLaidOut(false);
+
+        await handler.submitModelDirectly();
+
+        expect(saved).toEqual(['Top']);
+        expect(order).toEqual(['layout', 'reroute', 'model made']);
     });
 });
 

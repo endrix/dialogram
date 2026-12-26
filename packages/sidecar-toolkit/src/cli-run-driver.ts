@@ -316,7 +316,13 @@ interface DoneResume {
  */
 type RunEnd =
     | { kind: 'clean'; runDir?: string }
-    | { kind: 'failed'; headline: string; runDir?: string; resumes?: Resumption; noRecord?: boolean }
+    | {
+        kind: 'failed'; headline: string; runDir?: string; resumes?: Resumption; noRecord?: boolean;
+        /** `refused`: a resume the runtime refused, which made no run (`refusedResume`);
+         *  `not-started`: a process that could not be started (`processNotStarted`).
+         *  Either way there is nothing to fix and nothing to resume. */
+        cause?: 'refused' | 'not-started';
+    }
     | { kind: 'stopped'; runDir?: string; resumes?: Resumption; noRecord?: boolean };
 
 /**
@@ -341,6 +347,82 @@ function couldNotStart(args: RunWorkflowArgs | undefined, error: unknown): strin
     }
     const name = typeof args?.workflowName === 'string' && args.workflowName.trim() ? args.workflowName.trim() : undefined;
     return `The run${name ? ` of ${name}` : ''} could not be started: ${reason}`;
+}
+
+/**
+ * What the person is told when the runtime refused the resume of the run in
+ * `resumeFrom`: its process started, ended by itself (no signal) with an exit
+ * code other than 0, and made no run (`madeRunFolder`). The reason
+ * is the runtime's last line of its error output, made one line and cut as a
+ * product's line is (`oneLine`), or, where it said nothing, its exit code.
+ */
+export function refusedResume(resumeFrom: string, stderrTail: string, exitCode: number): string {
+    const last = stderrTail.split(/\r\n|[\n\r\u0085\u2028\u2029]/).reverse().map(line => oneLine(line)?.trim()).find(line => !!line);
+    return `The run in ${resumeFrom} could not be resumed: ${last ?? `its process ended with exit code ${exitCode} and said nothing.`}`;
+}
+
+/** `text` ended as a sentence, so that another can follow it: a full stop where it has no end of its own. */
+function asSentence(text: string): string {
+    const kept = text.trimEnd();
+    return /[.!?\u2026]$/.test(kept) ? kept : `${kept}.`;
+}
+
+/**
+ * What the person is told when the process of a run, or of the resume of the
+ * run in `args.resumeFrom`, could not be started (its program missing, not
+ * allowed to run): the system's reason. Never said as a resume the runtime
+ * refused: no runtime ran.
+ */
+export function processNotStarted(args: RunWorkflowArgs | undefined, error: unknown): string {
+    let reason: string | undefined;
+    try {
+        const text = error instanceof Error ? error.message : String(error);
+        const first = String(text).split(/\r\n|[\n\r\u0085\u2028\u2029]/).find(line => line.trim() !== '');
+        reason = first === undefined ? undefined : oneLine(first)?.trim();
+    } catch {
+        reason = undefined;
+    }
+    const why = `its program could not be run (${reason || 'the system gave no reason'}).`;
+    const resumeFrom = typeof args?.resumeFrom === 'string' && args.resumeFrom.trim() ? args.resumeFrom.trim() : undefined;
+    if (resumeFrom) {
+        return `The run in ${resumeFrom} could not be resumed: ${why}`;
+    }
+    const name = typeof args?.workflowName === 'string' && args.workflowName.trim() ? args.workflowName.trim() : undefined;
+    return `The run${name ? ` of ${name}` : ''} could not be started: ${why}`;
+}
+
+/**
+ * The folders in the run root `root`, by name, or `undefined` where there is
+ * no such folder to read.
+ */
+async function runFoldersIn(root: string): Promise<Set<string> | undefined> {
+    try {
+        const entries = await fs.readdir(root, { withFileTypes: true });
+        return new Set(entries.filter(entry => entry.isDirectory()).map(entry => entry.name));
+    } catch {
+        return undefined;
+    }
+}
+
+/**
+ * The folder a run made in the run root `root` since `before` was read, the
+ * one written last where there are more. `knowable` where the platform can
+ * know whether a run was made there: the root was there before or after (a
+ * run log is in it).
+ */
+async function madeRunFolder(root: string, before: Set<string> | undefined): Promise<{ knowable: boolean; folder?: string }> {
+    const after = await runFoldersIn(root);
+    const knowable = before !== undefined || after !== undefined;
+    const made = [...(after ?? [])].filter(name => !before?.has(name));
+    if (made.length === 0) {
+        return { knowable };
+    }
+    const written = await Promise.all(made.map(async name => ({
+        name,
+        atMs: await fs.stat(path.join(root, name)).then(stat => stat.mtimeMs, () => 0)
+    })));
+    written.sort((a, b) => b.atMs - a.atMs);
+    return { knowable, folder: path.join(root, written[0].name) };
 }
 
 /** What the chat's `run_workflow` tool passes: the file, and optionally the workflow, its inputs and how long to wait. */
@@ -632,6 +714,8 @@ export interface RunEndNotice {
     outcome: 'clean' | 'failed' | 'stopped';
     runDir?: string;
     headline?: string;
+    /** A resume the runtime refused: it made no run, and nothing is to be fixed or resumed. */
+    resumeRefused?: boolean;
 }
 
 /** Subscription handle returned by the driver's live-overlay APIs. */
@@ -739,6 +823,8 @@ export class CliRunDriver {
     /** The last failed run of each workflow file (by fsPath), until it runs clean. */
     private readonly failedRuns = new Map<string, { sourceUri: vscode.Uri; workflowName?: string; runDir: string; failure?: RunFailure }>();
     private lastFailedFile: string | undefined;
+    /** What the person was told of the last resume the runtime refused, by the run it resumed (`refusedResume`). */
+    private readonly refusedResumes = new Map<string, string>();
     /** Per-entity agent-tool overrides; mutated by the config commands and read
      *  when building run args. Persisted through `config.overrideState`. */
     private readonly agentToolOverrides = new Map<string, AgentToolEntitySettings>();
@@ -1769,28 +1855,50 @@ export class CliRunDriver {
     }
 
 
+    /**
+     * Starts the run's process and resolves with its exit code. `onSpawn` is
+     * given the child as soon as it is made; `started` is told once its
+     * process has started (the child's `spawn`), and `notStarted`, with the
+     * system's error, when it could not be (an `error` before that). A child
+     * that says nothing of its start (not a Node child process) has started
+     * by its first output or its close without an error before.
+     */
     private async spawnRun(
         inv: WorkflowCliInvocation,
         output: vscode.OutputChannel,
         onSpawn?: (child: cp.ChildProcessWithoutNullStreams) => void,
         wasStopRequested?: () => boolean,
         onStderr?: (text: string) => void,
-        onClose?: (code: number | null, signal: NodeJS.Signals | null) => void
+        onClose?: (code: number | null, signal: NodeJS.Signals | null) => void,
+        onStart?: { started?: () => void; notStarted?: (error: unknown) => void }
     ): Promise<number> {
         return await new Promise<number>((resolve) => {
             const child = spawnWorkflowProcess(inv);
+            let startSaid: 'started' | 'not-started' | undefined;
+            const started = (): void => {
+                if (startSaid === undefined) {
+                    startSaid = 'started';
+                    onStart?.started?.();
+                }
+            };
 
             if (child.stdout && child.stderr) {
                 onSpawn?.(child as cp.ChildProcessWithoutNullStreams);
             }
 
-            child.stdout.on('data', (d) => output.append(d.toString()));
+            child.once('spawn', started);
+            child.stdout.on('data', (d) => {
+                started();
+                output.append(d.toString());
+            });
             child.stderr.on('data', (d) => {
+                started();
                 const text = d.toString();
                 output.append(text);
                 onStderr?.(text);
             });
             child.on('close', (code, signal) => {
+                started();
                 const exitSummary = `\n[wf-lang] Process exited (code=${code ?? 'null'}${signal ? `, signal=${signal}` : ''})\n`;
                 output.append(exitSummary);
                 onClose?.(code, signal);
@@ -1807,6 +1915,10 @@ export class CliRunDriver {
             child.on('error', (err) => {
                 const msg = err instanceof Error ? err.message : String(err);
                 output.append(`[wf-lang] Spawn error: ${msg}\n`);
+                if (startSaid === undefined) {
+                    startSaid = 'not-started';
+                    onStart?.notStarted?.(err);
+                }
                 resolve(1);
             });
         });
@@ -1832,6 +1944,12 @@ export class CliRunDriver {
         }
         if (this.activeRun) {
             return 'A run is already in progress; the failed run can be resumed once it ends.';
+        }
+        const refused = this.refusedResumes.get(path.resolve(failed.runDir));
+        if (refused !== undefined) {
+            // The runtime refused its resume: it is not offered again.
+            return `${asSentence(refused)} The runtime made no run; its output is in the chat's Run tab. `
+                + 'Ask the user to run the workflow again from its start.';
         }
         // Checked before the person is asked: they are not asked to agree to what cannot happen.
         const resumes = await this.howItResumes(failed.runDir);
@@ -1976,12 +2094,14 @@ export class CliRunDriver {
         workflowName?: string;
         failure: RunFailure | undefined;
         exitCode: number;
+        /** The signal that ended the run's process, where one did. */
+        signal?: string;
         stderrTail: string;
         runDir?: string;
         resumes?: Resumption;
         output: vscode.OutputChannel;
     }): Promise<void> {
-        const headline = failureHeadline(opts.failure, opts.exitCode);
+        const headline = failureHeadline(opts.failure, opts.exitCode, opts.signal);
         const FIX = 'Fix with AI';
         const OUTPUT = 'Show Output';
         const actions = this.host.startChatTask ? [FIX, OUTPUT] : [OUTPUT];
@@ -1998,6 +2118,7 @@ export class CliRunDriver {
             sourceFile: opts.sourceUri.fsPath,
             failure: opts.failure,
             exitCode: opts.exitCode,
+            ...(opts.signal ? { signal: opts.signal } : {}),
             stderrTail: opts.stderrTail,
             runDir: opts.runDir,
             // The platform's own rule offers the fix's resume as before; a
@@ -2008,6 +2129,14 @@ export class CliRunDriver {
         const started = await this.host.startChatTask(task, opts.sourceUri.toString());
         if (!started) {
             void vscode.window.showWarningMessage('Open the chat on this diagram to have the failure looked at.');
+        }
+    }
+
+    /** Tell the person a resume the runtime refused could not be made (`refusedResume`), with its output to show. */
+    private async reportRefusedResume(message: string, output: vscode.OutputChannel): Promise<void> {
+        const OUTPUT = 'Show Output';
+        if (await vscode.window.showErrorMessage(message, OUTPUT) === OUTPUT) {
+            output.show(true);
         }
     }
 
@@ -2079,7 +2208,8 @@ export class CliRunDriver {
                     ...(run.workflowName ? { scope: run.workflowName } : {}),
                     outcome: end.kind,
                     ...(end.runDir ? { runDir: end.runDir } : {}),
-                    ...(end.kind === 'failed' ? { headline: end.headline } : {})
+                    ...(end.kind === 'failed' ? { headline: end.headline } : {}),
+                    ...(end.kind === 'failed' && end.cause === 'refused' ? { resumeRefused: true } : {})
                 });
             } catch {
                 // What a product does with the end is its own; the run has ended all the same.
@@ -2201,6 +2331,13 @@ export class CliRunDriver {
             return (end.resumes && offers(end.resumes) && end.runDir
                 ? `${which} was stopped. ${recordsAre(end.runDir, end.noRecord)}; the user can resume it${words ? ` ${words}` : ''}.`
                 : `${which} was stopped.`) + saidByTheRuntime(line);
+        }
+        if (end.kind === 'failed' && end.cause === 'refused') {
+            return `${which} was not resumed: ${asSentence(end.headline)} The runtime made no run; its output is in the chat's Run tab. `
+                + 'Ask the user to run the workflow again from its start.';
+        }
+        if (end.kind === 'failed' && end.cause === 'not-started') {
+            return `${which} did not start: ${end.headline} Its output is in the chat's Run tab.`;
         }
         if (end.kind === 'failed') {
             const line = productLine(end.resumes);
@@ -2734,6 +2871,8 @@ export class CliRunDriver {
             // eslint-disable-next-line no-console
             console.log(`[wf-lang overlay] host: ${message}`);
         };
+        // Whether the run's own start (`run.started`) was read from its stream.
+        let runStartRead = false;
         const startStream = (): void => {
             // A run of this diagram's that the IDE was following from a terminal gives
             // way, and is not followed again while this one runs.
@@ -2748,6 +2887,7 @@ export class CliRunDriver {
                 // closed — history is replayed on connect, see the file header).
                 emit: (events) => {
                     hostLog(`flush ${events.length} events -> emitEvents(${sourceUri.toString()})`);
+                    runStartRead ||= events.some(event => event?.type === 'run.started');
                     this.host.overlay.emitEvents(sourceUri.toString(), events);
                 },
                 onEvent: (event) => hostLog(`SSE event #${++streamEventCount} type=${String(event.type)}`),
@@ -2783,6 +2923,11 @@ export class CliRunDriver {
         let stderrTail = '';
         let exitCode: number;
         let closed: { code: number | null; signal: NodeJS.Signals | null } = { code: null, signal: null };
+        // Whether the run's process started, and why not where it could not.
+        let processStart: { started: boolean; error?: unknown } = { started: false };
+        // The folders of runs in the run root before the start: a run that ran
+        // made one beside them, whether or not it wrote its line.
+        const runsBefore = await runFoldersIn(runOutDir);
         try {
             exitCode = await vscode.window.withProgress(
                 {
@@ -2834,9 +2979,6 @@ export class CliRunDriver {
                             };
                             run.idTimer = setInterval(learn, RUN_ID_POLL_MS);
                             learn();
-                            for (const listener of [...this.runStartListeners]) {
-                                listener();
-                            }
                         },
                         // A run stopped by stages is told by how it ended, below.
                         () => this.activeRun?.stopRequested === true && !this.activeRun.stopPresses,
@@ -2845,6 +2987,17 @@ export class CliRunDriver {
                         },
                         (code, signal) => {
                             closed = { code, signal };
+                        },
+                        {
+                            started: () => {
+                                processStart = { started: true };
+                                for (const listener of [...this.runStartListeners]) {
+                                    listener();
+                                }
+                            },
+                            notStarted: (error) => {
+                                processStart = { started: false, error };
+                            }
                         }
                     );
                 }
@@ -2880,17 +3033,31 @@ export class CliRunDriver {
             await CliRunDriver.recordRunStop(endedRun, 'id');
             await CliRunDriver.removeLiveFilesOf(endedRun);
         }
+        // The run the process made: the run log's, else a folder it made in the
+        // run root, which a runtime killed before its line still leaves.
+        const logged = await this.findLatestRunDir({
+            baseOutDir: runOutDir,
+            sourcePath: sourceUri.fsPath,
+            startedAfterMs: runStartedAtMs,
+            workflowName,
+            ...(endedRun?.givenRunId !== undefined ? { runId: endedRun.runId ?? endedRun.givenRunId } : {})
+        });
+        const made = logged !== undefined ? { knowable: true, folder: logged } : await madeRunFolder(runOutDir, runsBefore);
+        // A run the person starts takes the view once there is a run: at its own
+        // start (`run.started`, from its stream), or, where its stream never said
+        // it (a run that ended before it was read), here, before anything of its
+        // end is drawn (`run.made`). A process that made no run (a resume the
+        // runtime refused, a program that could not be run) leaves every editor
+        // on the run it showed. Where the platform can know no run (no run log,
+        // no run root), a process that started takes the view at its end.
+        if (processStart.started && !runStartRead && (made.folder !== undefined || !made.knowable)) {
+            this.host.overlay.emitEvents(sourceUri.toString(), [{ type: 'run.made' }]);
+        }
 
         if (endedRun && (endedRun.stopPresses ?? 0) > 0) {
             // A press sent a signal: told by how the run ended, and what it wrote.
             this.tellStopState(endedRun, { type: RUN_STOP_EVENT_TYPE, state: 'ended' });
-            const runDir = await this.findLatestRunDir({
-                baseOutDir: runOutDir,
-                sourcePath: sourceUri.fsPath,
-                startedAfterMs: runStartedAtMs,
-                workflowName,
-                ...(endedRun?.givenRunId !== undefined ? { runId: endedRun.runId ?? endedRun.givenRunId } : {})
-            });
+            const runDir = logged;
             const record = runDir ? await this.readRunRecordError(runDir) : 'none';
             const end = endOfASignalledRun(closed, endedRun.stopSignalsSent ?? [], record);
             if (end === 'stopped') {
@@ -2936,17 +3103,32 @@ export class CliRunDriver {
         }
 
         stoppedStream?.tellProcessEnd(exitCode !== 0 ? 'failed' : 'succeeded');
+        if (!processStart.started && 'error' in processStart) {
+            // Nothing ran: the system's reason, nothing to fix, nothing to resume.
+            const message = processNotStarted(args, processStart.error);
+            this.tellRunEnd({ kind: 'failed', headline: message, cause: 'not-started' }, { sourceUri, workflowName });
+            void this.reportRefusedResume(message, output);
+            return { error: message };
+        }
         if (exitCode !== 0) {
             // Show where it failed on the diagram, then say so -- and, with a
             // chat behind the diagram, offer to have it looked at.
             await refreshDiagram(true);
-            const runDir = await this.findLatestRunDir({
-                baseOutDir: runOutDir,
-                sourcePath: sourceUri.fsPath,
-                startedAfterMs: runStartedAtMs,
-                workflowName,
-                ...(endedRun?.givenRunId !== undefined ? { runId: endedRun.runId ?? endedRun.givenRunId } : {})
-            });
+            // A resume's run is the run log's, or else the folder it made; a run's, the run log's, as before.
+            const runDir = resuming ? made.folder : logged;
+            // A resume the runtime refused: its process started (one that could
+            // not start is told above), ended by itself with an error (an exit
+            // code: a process a signal ended has none), and made no run. Said as
+            // a resume that could not be made, with the runtime's own last line;
+            // nothing to fix, nothing to resume. Where the platform can know no
+            // run (no run log, no run root), the failure is told as any other.
+            if (resuming && !runDir && made.knowable && closed.code !== null) {
+                const message = refusedResume(args!.resumeFrom!.trim(), stderrTail, closed.code);
+                this.refusedResumes.set(path.resolve(args!.resumeFrom!.trim()), message);
+                this.tellRunEnd({ kind: 'failed', headline: message, cause: 'refused' }, { sourceUri, workflowName });
+                void this.reportRefusedResume(message, output);
+                return { error: message };
+            }
             // A run that left no record: its run log line says what the record would have said.
             const noRecord = runDir ? await this.noRecordLine(runOutDir, runDir) : undefined;
             const failure = runDir ? (noRecord ? failureOf(noRecord.error) : await this.readRunFailure(runDir)) : undefined;
@@ -2960,9 +3142,12 @@ export class CliRunDriver {
             }
             // What the agent is told the fix's resume does, as the product answers.
             const resumes = this.config.cliResumeArgs && runDir ? await this.howItResumes(runDir) : undefined;
-            this.tellRunEnd({ kind: 'failed', headline: failureHeadline(failure, exitCode), runDir, ...(resumes ? { resumes } : {}), ...(noRecord ? { noRecord: true } : {}) }, { sourceUri, workflowName });
-            void this.reportFailure({ sourceUri, workflowName, failure, exitCode, stderrTail, runDir, ...(resumes ? { resumes } : {}), output });
-            return { error: failureHeadline(failure, exitCode) };
+            // What ended it where its record says no error: the signal that ended its process, else its exit code.
+            const signal = closed.signal ?? undefined;
+            const headline = failureHeadline(failure, exitCode, signal);
+            this.tellRunEnd({ kind: 'failed', headline, runDir, ...(resumes ? { resumes } : {}), ...(noRecord ? { noRecord: true } : {}) }, { sourceUri, workflowName });
+            void this.reportFailure({ sourceUri, workflowName, failure, exitCode, signal, stderrTail, runDir, ...(resumes ? { resumes } : {}), output });
+            return { error: headline };
         }
 
         // Refresh diagram so overlay decorations can pick up the new run artifacts.
@@ -2970,14 +3155,8 @@ export class CliRunDriver {
         // It ran clean: nothing left to resume for it.
         this.failedRuns.delete(sourceUri.fsPath);
 
-        // One read of the run log: the run's folder, and the queue trace in it.
-        const runDir = await this.findLatestRunDir({
-            baseOutDir: runOutDir,
-            sourcePath: sourceUri.fsPath,
-            startedAfterMs: runStartedAtMs,
-            workflowName,
-            ...(endedRun?.givenRunId !== undefined ? { runId: endedRun.runId ?? endedRun.givenRunId } : {})
-        });
+        // The run log's read: the run's folder, and the queue trace in it.
+        const runDir = logged;
         const queueTracePath = await queueTraceIn(runDir);
         this.tellRunEnd({ kind: 'clean', runDir }, { sourceUri, workflowName });
 

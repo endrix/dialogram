@@ -15,6 +15,7 @@ import { clientBehavior } from './profile';
 import { openTargetAction } from './open-target';
 import { portBusToggleOf } from './port-bus-toggle';
 import { doubleClickNodeAction } from './node-actions';
+import { keptStepOptions } from './kept-step';
 import {
     buildCrossFileNavigationTarget,
     GRAPH_SOURCE_URI_ARG,
@@ -271,7 +272,9 @@ export class WorkflowNetworkNavigationMouseListener extends MouseListener implem
                                 [INSTANCE_PATH_ARG]: instancePath
                             } as unknown as Args)
                             : {}),
-                        ...(selectedRunId ? { [RUN_ID_ARG]: selectedRunId } : {})
+                        ...(selectedRunId ? { [RUN_ID_ARG]: selectedRunId } : {}),
+                        // A step into the hierarchy: the step on screen is kept (kept-step.ts).
+                        ...keptStepOptions()
                     }
                 })
             ];

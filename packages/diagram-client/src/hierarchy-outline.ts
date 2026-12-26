@@ -56,6 +56,7 @@ import {
     type OutlineRowReveal
 } from '@dialogram/shared';
 import { navigatesInPlace } from './navigation-ui';
+import { keptRunOptions, keptStepOptions } from './kept-step';
 import { clientBehavior } from './profile';
 import { VscodeUi } from './vscode-ui';
 import {
@@ -1046,7 +1047,10 @@ export class HierarchyOutlinePanel {
                 sourceUri: target.sourceUri,
                 diagramType: this.editorContext.diagramType,
                 networkName: target.workflowName,
-                'wf:navTrail': JSON.stringify(trail)
+                'wf:navTrail': JSON.stringify(trail),
+                // A view of the same hierarchy: the run chosen and the step on screen are kept (kept-step.ts).
+                ...keptRunOptions(),
+                ...keptStepOptions()
             }
         }) as never);
     }

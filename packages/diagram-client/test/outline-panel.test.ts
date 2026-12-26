@@ -417,5 +417,25 @@ describe('a view row of the outline', () => {
         expect(request.options).toMatchObject({ sourceUri: FILE, networkName: 'part' });
         expect(JSON.parse(request.options['wf:navTrail']).map((crumb: any) => crumb.workflowName)).toEqual(['top', 'part']);
         expect(panel.host.activations).toEqual([]);
+        // No step shown, no run chosen: it asks for neither.
+        expect(request.options).not.toHaveProperty('queueTraceStep');
+        expect(request.options).not.toHaveProperty('wf:runId');
+    });
+
+    it('keeps the run the reader chose and the step on screen, as a drill-down does', async () => {
+        (globalThis as any).__calDiagramContext = { queueTraceStep: 1, queueTraceStepRun: 'r1', chosenRunId: 'r1' };
+        try {
+            const withView: HierarchyOutlineEntry = {
+                path: [], workflowName: 'top', sourceUri: FILE, nodeCount: 1,
+                children: [{ path: ['part'], workflowName: 'part', sourceUri: FILE, role: 'view', label: 'The part', children: [] }]
+            };
+            panel.modelRootChanged({ ...root, args: { sourceUri: FILE, 'wf:hierarchy': JSON.stringify(withView) } });
+            rowSaying('The part')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+            await until(() => panel.dispatched.some(action => action.kind === 'requestModel'));
+            const request = panel.dispatched.find(action => action.kind === 'requestModel');
+            expect(request.options).toMatchObject({ queueTraceStep: 1, queueTraceStepRun: 'r1', 'wf:runId': 'r1' });
+        } finally {
+            delete (globalThis as any).__calDiagramContext;
+        }
     });
 });

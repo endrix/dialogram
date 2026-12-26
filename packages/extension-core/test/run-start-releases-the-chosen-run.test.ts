@@ -27,7 +27,7 @@ vi.mock('@eclipse-glsp/vscode-integration', () => ({
 }));
 
 const { WorkflowEditorProvider } = await import('../src/extension/diagram/diagram-editor-provider');
-const { releaseChosenRunAtStart, releasingAtRunStart } = await import('../src/extension/diagram/run-start-release');
+const { releaseChosenRunAtStart, releasingAtRunStart, runRefreshOptions } = await import('../src/extension/diagram/run-start-release');
 
 const TOP = vscode.Uri.file('/w/top.py');
 const OTHER = vscode.Uri.file('/w/other.py');
@@ -87,6 +87,49 @@ describe('the start of a run of a file', () => {
         expect(refreshOf(provider, dispatched, 'client-b', TOP).runId).toBeUndefined();
     });
 
+    it('in a second editor of the file, moves nothing but at a run\'s start: each refresh asks for its own run and no step', () => {
+        const { provider, dispatched } = makeProvider();
+        provider.trackEditor(TOP, 'client-a');
+        provider.trackEditor(TOP, 'client-b');
+        provider.setRefreshContextForClient('client-a', { shownSourceUri: TOP.toString(), networkName: 'top', runId: 'r5' });
+        provider.setRefreshContextForClient('client-b', { shownSourceUri: TOP.toString(), networkName: 'top', runId: 'r4' });
+        // The first editor chooses another run: the second keeps its own.
+        provider.setRefreshContextForClient('client-a', { runId: 'r6' });
+        expect(refreshOf(provider, dispatched, 'client-b', TOP).runId).toBe('r4');
+        // A refresh of either asks for no step: a step is kept only by its own editor's navigation.
+        for (const clientId of ['client-a', 'client-b']) {
+            dispatched.length = 0;
+            provider.dispatchModelRefresh(clientId, provider.canonicalizeUriString(TOP), { forceReloadFromDisk: true });
+            expect(dispatched[0].action.options, clientId).not.toHaveProperty('queueTraceStep');
+            expect(dispatched[0].action.options, clientId).not.toHaveProperty('queueTraceStepRun');
+        }
+        // A batch without a run's start releases neither.
+        releaseChosenRunAtStart(TOP.toString(), [{ type: 'run.finished' }], hostOf(provider).host);
+        expect(refreshOf(provider, dispatched, 'client-a', TOP).runId).toBe('r6');
+        expect(refreshOf(provider, dispatched, 'client-b', TOP).runId).toBe('r4');
+    });
+
+    for (const [how, batches] of [
+        // What the run driver sends for a resume the runtime refused (its rows hold it), and for one whose program could not be run.
+        ['refused by the runtime', [[{ type: 'run.stream.closing', reason: 'the run ended without closing its stream' }]]],
+        ['whose program could not be run', [[{ type: 'run.stream.closing', reason: 'the run ended without closing its stream' }]]],
+        // A run's end said by its process, which is no start.
+        ['ended with no word of its start', [[{ type: 'run.process.ended', status: 'failed' }]]]
+    ] as const) {
+        it(`after a resume ${how}, with no run made, every editor keeps the run it chose`, () => {
+            const { provider, dispatched } = makeProvider();
+            provider.trackEditor(TOP, 'client-a');
+            provider.trackEditor(TOP, 'client-b');
+            provider.setRefreshContextForClient('client-a', { shownSourceUri: TOP.toString(), networkName: 'top', runId: 'r5' });
+            provider.setRefreshContextForClient('client-b', { shownSourceUri: TOP.toString(), networkName: 'top', runId: 'r4' });
+            for (const batch of batches) {
+                expect(releaseChosenRunAtStart(TOP.toString(), batch, hostOf(provider).host)).toBe(false);
+            }
+            expect(refreshOf(provider, dispatched, 'client-a', TOP).runId).toBe('r5');
+            expect(refreshOf(provider, dispatched, 'client-b', TOP).runId).toBe('r4');
+        });
+    }
+
     it('releases nothing in an editor of another file, though it shows the file in place', () => {
         const { provider, dispatched } = makeProvider();
         provider.trackEditor(TOP, 'client-top');
@@ -117,6 +160,24 @@ describe('the start of a run of a file', () => {
     });
 });
 
+/**
+ * A run the person starts takes the view once there is a run: where its
+ * stream never said its start (a run that ends before its stream is found),
+ * its driver says at its process's end that it made one (`run.made`), and the
+ * choice is released there.
+ */
+describe('a run its driver says was made', () => {
+    it('releases the run an editor of the file chose, and tells the recent memory', () => {
+        const { provider, dispatched } = makeProvider();
+        provider.trackEditor(TOP, 'client-top');
+        provider.setRefreshContextForClient('client-top', { shownSourceUri: TOP.toString(), networkName: 'top', runId: 'r5' });
+        const { host, forgotten } = hostOf(provider);
+        expect(releaseChosenRunAtStart(TOP.toString(), [{ type: 'run.made' }], host)).toBe(true);
+        expect(refreshOf(provider, dispatched, 'client-top', TOP)).toEqual({ runId: undefined, networkName: 'top' });
+        expect(forgotten).toEqual([TOP.toString()]);
+    });
+});
+
 describe('a batch of events without a run’s start', () => {
     it('releases nothing: a firing, a run’s end, a stop', () => {
         const { provider, dispatched } = makeProvider();
@@ -127,6 +188,7 @@ describe('a batch of events without a run’s start', () => {
             { type: 'agent.message.start', instance: 'a', fire: 0 },
             { type: 'run.finished', status: 'ok' },
             { type: 'run.stop.requested' },
+            { type: 'run.process.ended', status: 'failed' },
             { kind: 'run.started' },
             'run.started'
         ];
@@ -171,5 +233,69 @@ describe('the recent memory of a file’s requests', () => {
         expect(getRecentNavigation(state, OTHER.toString())).toMatchObject({ networkName: 'other', runId: 'r7' });
         forgetRecentRun(state, 'file:///w/never.py');
         expect(getRecentNavigation(state, 'file:///w/never.py')).toBeUndefined();
+    });
+});
+
+/**
+ * A run's own refreshes of an editor (`runRefreshOptions`): the view the
+ * editor shows, and the run the reader chose there while the editor keeps it.
+ * A run that is known released it (`run.started`, `run.made`), and the
+ * refreshes draw the run; a process that made no run released nothing, and
+ * each editor is drawn on its own run, as before the press.
+ */
+describe('a run\'s refresh of each editor of its file', () => {
+    const refreshes = (provider: any, kind: 'full' | 'agentContextOnly' = 'full') => Object.fromEntries(['client-a', 'client-b'].map(clientId => [
+        clientId,
+        runRefreshOptions(provider.getRefreshContextForClient(clientId), TOP.toString(), kind, 'top', true)
+    ]));
+    function twoEditors() {
+        const { provider } = makeProvider();
+        provider.trackEditor(TOP, 'client-a');
+        provider.trackEditor(TOP, 'client-b');
+        provider.setRefreshContextForClient('client-a', { shownSourceUri: TOP.toString(), networkName: 'top', runId: 'r5' });
+        provider.setRefreshContextForClient('client-b', { shownSourceUri: TOP.toString(), networkName: 'top', runId: 'r4' });
+        return provider;
+    }
+
+    it('after a process that made no run, asks each editor for the run it chose', () => {
+        const provider = twoEditors();
+        releaseChosenRunAtStart(TOP.toString(), [{ type: 'run.stream.closing', reason: 'the run ended without closing its stream' }], hostOf(provider).host);
+        for (const kind of ['full', 'agentContextOnly'] as const) {
+            const options = refreshes(provider, kind);
+            expect(options['client-a']['wf:runId'], kind).toBe('r5');
+            expect(options['client-b']['wf:runId'], kind).toBe('r4');
+        }
+        expect(refreshes(provider)['client-a']).toMatchObject({ sourceUri: TOP.toString(), networkName: 'top', queueTraceVisible: true });
+        expect(refreshes(provider, 'agentContextOnly')['client-a']).toMatchObject({ agentContextOnly: true });
+    });
+
+    it('once a run is known, asks for no run: each editor draws the run', () => {
+        const provider = twoEditors();
+        releaseChosenRunAtStart(TOP.toString(), [{ type: 'run.made' }], hostOf(provider).host);
+        const options = refreshes(provider);
+        expect(options['client-a']).not.toHaveProperty('wf:runId');
+        expect(options['client-b']).not.toHaveProperty('wf:runId');
+    });
+
+    it('asks for the run a reader chose during the run, after the run was known', () => {
+        const provider = twoEditors();
+        releaseChosenRunAtStart(TOP.toString(), started, hostOf(provider).host);
+        provider.setRefreshContextForClient('client-b', { runId: 'r3' });
+        const options = refreshes(provider);
+        expect(options['client-a']).not.toHaveProperty('wf:runId');
+        expect(options['client-b']['wf:runId']).toBe('r3');
+    });
+
+    it('of an editor on a nested view in another file, asks for that view, not the root', () => {
+        const trail = JSON.stringify([{ sourceUri: TOP.toString(), workflowName: 'top' }, { sourceUri: OTHER.toString(), workflowName: 'part', instancePath: 'p' }]);
+        expect(runRefreshOptions({ shownSourceUri: OTHER.toString(), networkName: 'part', navTrail: trail, runId: 'r5' }, TOP.toString(), 'full', 'top', true)).toEqual({
+            sourceUri: OTHER.toString(), diagramType: 'cal-network-diagram', queueTraceVisible: true, networkName: 'part', 'wf:navTrail': trail, 'wf:runId': 'r5'
+        });
+    });
+
+    it('of an editor with no view on record, asks for the file and the run\'s workflow', () => {
+        expect(runRefreshOptions(undefined, TOP.toString(), 'full', 'top', false)).toEqual({
+            sourceUri: TOP.toString(), diagramType: 'cal-network-diagram', queueTraceVisible: false, networkName: 'top'
+        });
     });
 });

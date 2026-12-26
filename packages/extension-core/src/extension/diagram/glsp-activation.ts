@@ -29,7 +29,7 @@ import { centerKeepingZoom } from './viewport-commands';
 import type { DiagramViewRecord, WorkflowEditorProvider } from './diagram-editor-provider';
 import { ExecutionOverlayRegistry } from './execution-overlay';
 import { forwardExecutionOverlayStates, forwardOverlayBatch, type ExecutionOverlayWebviewSink } from './execution-overlay-bridge';
-import { releasingAtRunStart } from './run-start-release';
+import { releasingAtRunStart, runRefreshOptions } from './run-start-release';
 import { registerStatusSource } from './status-source';
 import { OutlineHost } from './outline-host';
 import { openabilityOf, registerMarkedSources } from './marked-sources-vscode';
@@ -1702,24 +1702,14 @@ function registerCalDiagramCommands(
                 runOutput.appendLine(`[wf-lang live] SKIP ${kind === 'agentContextOnly' ? 'agent-ctx' : 'full'} refresh: provider=true clientId=undefined`);
                 return;
             }
-            // Every editor of the file shows the run.
+            // Every editor of the file shows the run, once the run is known.
             for (const clientId of clientIds) {
                 // The run is the root's; the view may be a nested workflow under it,
-                // in another file. Refresh the view the editor shows -- its file,
-                // workflow and trail -- or a run would pull it back to the root.
-                const view = editorProvider.getRefreshContextForClient(clientId);
+                // in another file: the refresh asks for the view the editor shows,
+                // and for the run the reader chose there while the editor keeps it.
                 const refreshAction = RequestModelAction.create({
                     requestId: (kind === 'agentContextOnly' ? 'refresh-agent-ctx-' : 'refresh-during-run-') + Date.now(),
-                    options: {
-                        sourceUri: view?.shownSourceUri ?? uri.toString(),
-                        diagramType: WORKFLOW_DIAGRAM_TYPE,
-                        ...(kind === 'agentContextOnly' ? { agentContextOnly: true } : {}),
-                        queueTraceVisible: getQueueTraceVisible(),
-                        ...(view?.networkName
-                            ? { networkName: view.networkName }
-                            : (networkName ? { networkName } : {})),
-                        ...(view?.navTrail ? { [NAV_TRAIL_ARG]: view.navTrail } : {})
-                    }
+                    options: runRefreshOptions(editorProvider.getRefreshContextForClient(clientId), uri.toString(), kind, networkName, getQueueTraceVisible())
                 });
                 runOutput.appendLine(`[wf-lang live] dispatching ${kind === 'agentContextOnly' ? 'agent-ctx-only refresh' : 'full refresh'}`);
                 connector.dispatchAction(refreshAction, clientId);

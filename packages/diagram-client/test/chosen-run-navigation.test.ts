@@ -244,12 +244,32 @@ describe('the start of a run in an editor on a chosen run', () => {
         expect(backToTheRoot(dispatch).options['wf:runId']).toBe('r1');
     });
 
+    it('a run its driver says was made, whose stream never said its start, releases it', () => {
+        // A run that ended before its stream was found: its driver says at
+        // its process's end that it made a run. A run the person starts takes
+        // the view once there is one.
+        const { dispatch } = nestedViewShowing(true);
+        const runsBefore = RunAgentStreamActionHandler.runStartCount();
+        new RunAgentStreamActionHandler().handle({
+            kind: EXECUTION_OVERLAY_ACTION_KIND,
+            sourceUri: PARENT,
+            events: [{ type: 'run.made' }]
+        } as never);
+        expect((globalThis as any).__calDiagramContext.chosenRunId).toBeUndefined();
+        expect(backToTheRoot(dispatch).options).not.toHaveProperty('wf:runId');
+        // And it is no run's start of its own: the agents of the run before stay until the run says it started.
+        expect(RunAgentStreamActionHandler.runStartCount()).toBe(runsBefore);
+    });
+
     it('a batch without a run’s start releases nothing', () => {
         const { dispatch } = nestedViewShowing(true);
         new RunAgentStreamActionHandler().handle({
             kind: EXECUTION_OVERLAY_ACTION_KIND,
             sourceUri: PARENT,
-            events: [{ type: 'agent.message.start', instance: 'a', fire: 0 }, { type: 'run.finished', status: 'ok' }]
+            events: [{ type: 'agent.message.start', instance: 'a', fire: 0 }, { type: 'run.finished', status: 'ok' },
+                // The end of a process that made no run (a refused resume): the run chosen stays.
+                { type: 'run.stream.closing', reason: 'the run ended without closing its stream' }, { type: 'run.process.ended', status: 'failed' },
+                { type: 'run.process.started' }]
         } as never);
         expect(backToTheRoot(dispatch).options['wf:runId']).toBe('r1');
     });

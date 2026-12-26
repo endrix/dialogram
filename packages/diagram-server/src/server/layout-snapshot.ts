@@ -264,23 +264,30 @@ export async function persistLayout(
         return;
     }
     const { filePath: workflowFilePath, networkId } = layoutTargetOf(diagramModel as any);
+    // The model saved, and its layout state, as they are now: a load can
+    // replace both while the save waits on the file, and what is noted of
+    // this save is this model's, not the next one's (that one has not these
+    // places, and noted as saved it is never laid out).
+    const root = modelState.root;
+    const layoutMeta = modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as LayoutPersistenceMeta | undefined;
     const persisted = options.keepPersistedPositions ? await layoutPersistence.loadLayout(workflowFilePath, networkId) : undefined;
-    const positions = persisted ?? collectNodePositions(modelState.root);
-    const routes = collectEdgeRoutes(modelState.root);
+    const positions = persisted ?? collectNodePositions(root);
+    const routes = collectEdgeRoutes(root);
     // The routes end on the ports' rows: the order the definitions are drawn
     // in is saved with them (definition-port-order.ts).
-    await layoutPersistence.saveLayoutImmediate(workflowFilePath, networkId, positions, routes, keptPortOrderChanges(modelState.root));
+    await layoutPersistence.saveLayoutImmediate(workflowFilePath, networkId, positions, routes, keptPortOrderChanges(root));
 
     if (options.noteInMeta === false) {
         return;
     }
-    const layoutMeta = modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as LayoutPersistenceMeta | undefined;
     if (layoutMeta) {
         if (options.layoutPerformed) {
             layoutMeta.hasPersistedLayout = true;
         }
         layoutMeta.hasPersistedEdgeRoutes = routes.size > 0;
-        modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
+        if (modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) === layoutMeta) {
+            modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
+        }
     }
 }
 

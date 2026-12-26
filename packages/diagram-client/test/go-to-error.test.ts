@@ -31,6 +31,29 @@ describe('Go to Error', () => {
     });
 });
 
+describe('Go to Error in a view of a run the reader chose, at a step', () => {
+    it('keeps the run and the step on screen, as a drill-down does', () => {
+        (globalThis as any).__calDiagramContext = { queueTraceStep: 1, queueTraceStepRun: 'r1', chosenRunId: 'r1' };
+        try {
+            const handler: any = new WorkflowGoToErrorActionHandler();
+            const dispatch = vi.fn();
+            handler.actionDispatcher = { dispatch };
+            handler.editorContext = { diagramType: 'workflow-diagram' };
+            handler.focusAfterLoad = { focusWhenLoaded: vi.fn() };
+            handler.handle({ kind: 'dialogram.goToError', trail, nodeName: 'x' });
+            expect(dispatch.mock.calls[0][0].options).toMatchObject({ queueTraceStep: 1, queueTraceStepRun: 'r1', 'wf:runId': 'r1' });
+            // With no step shown and no run chosen, it asks for neither, as before.
+            (globalThis as any).__calDiagramContext = {};
+            dispatch.mockClear();
+            handler.handle({ kind: 'dialogram.goToError', trail, nodeName: 'x' });
+            expect(dispatch.mock.calls[0][0].options).not.toHaveProperty('queueTraceStep');
+            expect(dispatch.mock.calls[0][0].options).not.toHaveProperty('wf:runId');
+        } finally {
+            delete (globalThis as any).__calDiagramContext;
+        }
+    });
+});
+
 describe('selecting a node once its view loads', () => {
     const view = (...names: string[]) => ({
         id: 'root',
