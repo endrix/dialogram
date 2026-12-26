@@ -3,7 +3,9 @@
  * (`SidecarProfileInput.recordedErrorStatus`): failed, or stopped where the
  * run's stop interrupted that firing. The model source hands it to the server
  * as `analysis.overlayErrorStatus`; a product that says nothing of it has none,
- * and its nodes are drawn failed as before.
+ * and its nodes are drawn failed as before. Its reading of the firings that
+ * did not end well (`recordedFiringOutcomes`) reaches the server the same way,
+ * as `analysis.overlayFiringOutcomes`.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Module } from 'node:module';
@@ -101,5 +103,28 @@ describe("a product's reading of a run's recorded error", () => {
         const base = { graphAcquisition: 'sidecar-export' } as unknown as SidecarRuntimeConfig;
         expect(createSidecarModelSource({ ...base, recordedErrorStatus: stop }).analysis?.overlayErrorStatus?.({ stopped: true })).toBe('stopped');
         expect(createSidecarModelSource(base).analysis?.overlayErrorStatus).toBeUndefined();
+    });
+});
+
+/** A product's reading of a run's record for the firings that did not end well (its words, read from its own field). */
+const ends = (record: Readonly<Record<string, unknown>>) =>
+    (Array.isArray(record.ends) ? record.ends as Array<{ instancePath: string[]; status: 'failed' | 'stopped' }> : undefined);
+
+describe("a product's reading of a run's record for its firings' ends", () => {
+    const record = { ends: [{ instancePath: ['team', 'writer'], status: 'failed' }] };
+
+    it('reaches the server through the model source of the profile, and is absent where the product gives none', () => {
+        const analysis = createSidecarDiagramProfile(input({ recordedFiringOutcomes: ends })).modelSource!().analysis!;
+        expect(analysis.overlayFiringOutcomes?.(record)).toEqual(record.ends);
+        // A product that gives none: a record draws what it drew before.
+        expect(createSidecarDiagramProfile(input()).modelSource!().analysis!.overlayFiringOutcomes).toBeUndefined();
+    });
+
+    it('is the model source’s on both ways a graph is acquired', () => {
+        const base = { graphAcquisition: 'sidecar-export' } as unknown as SidecarRuntimeConfig;
+        expect(createSidecarModelSource({ ...base, recordedFiringOutcomes: ends }).analysis?.overlayFiringOutcomes?.(record)).toEqual(record.ends);
+        expect(createSidecarModelSource(base).analysis?.overlayFiringOutcomes).toBeUndefined();
+        const cli = { graphAcquisition: 'cli-plan', cliGraphArgs: () => [] } as unknown as SidecarRuntimeConfig;
+        expect(createSidecarModelSource({ ...cli, recordedFiringOutcomes: ends }).analysis?.overlayFiringOutcomes?.(record)).toEqual(record.ends);
     });
 });

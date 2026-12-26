@@ -9,7 +9,7 @@ import { rerunActorFor, WorkflowNavigationUi } from './navigation-ui';
 import { NETWORK_NAME_ARG, OPEN_DIAGRAM_ARG } from './network-navigation-target';
 import { FocusAfterLoadService } from './focus-after-load';
 import { EXECUTION_OVERLAY_ACTION_KIND, type ExecutionOverlayActionPayload, unqualifiedName } from '@dialogram/shared';
-import { showExecutionStates, showFiringOutcomes, type FiringOutcomeState } from './execution-states';
+import { showExecutionStates, showFiringOutcomes, showLiveRun, type FiringOutcomeState } from './execution-states';
 import { applyRunStopEvent } from './run-stop-state';
 
 export namespace WorkflowPromptLabelEditAction {
@@ -754,6 +754,11 @@ export class RunAgentStreamActionHandler implements IActionHandler {
     private static readonly leftDoneByRunEnd = new Set<string>();
     /** How many runs have started (`run.started`), so that a view can tell one run from the next. */
     private static runStarts = 0;
+    /**
+     * The id the last run's start gave (`run.started`'s `runId`): a run's
+     * record draws its firings' ends only when it is that run's (`showLiveRun`).
+     */
+    private static liveRunId: string | undefined;
 
     static runStartCount(): number {
         return RunAgentStreamActionHandler.runStarts;
@@ -912,10 +917,16 @@ export class RunAgentStreamActionHandler implements IActionHandler {
             RunAgentStreamActionHandler.leftDoneByRunEnd.clear();
             RunAgentStreamActionHandler.runActive = true;
             RunAgentStreamActionHandler.runStarts += 1;
+            // An earlier run's record draws no firing's end from now on.
+            RunAgentStreamActionHandler.liveRunId = typeof ev.runId === 'string' && ev.runId !== '' ? ev.runId : undefined;
+            showLiveRun({ runId: RunAgentStreamActionHandler.liveRunId, active: true });
             return;
         }
         if (type === 'run.finished' || type === 'run.stream.closing') {
             RunAgentStreamActionHandler.runActive = false;
+            if (RunAgentStreamActionHandler.runStarts > 0) {
+                showLiveRun({ runId: RunAgentStreamActionHandler.liveRunId, active: false });
+            }
             // A firing still running when the run ends: its own end never came.
             // After a run that ended well (or a driver that says no status) it
             // is done, as before; after a run that failed or was stopped, or a
@@ -935,6 +946,9 @@ export class RunAgentStreamActionHandler implements IActionHandler {
             return;
         }
         if (type === 'run.process.ended') {
+            if (RunAgentStreamActionHandler.runStarts > 0) {
+                showLiveRun({ runId: RunAgentStreamActionHandler.liveRunId, active: false });
+            }
             // How the run's process ended, as the platform's run driver saw it, after a
             // `run.finished` that said no status: a firing left done by it is stopped
             // when the process failed or was stopped (its own end never came).

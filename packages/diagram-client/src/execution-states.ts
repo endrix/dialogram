@@ -59,6 +59,19 @@
  * stop ("the last one seen active"), and the strip and the chat beside the
  * node say the firing's end. The record alone draws a node no event ended (a
  * task, a run whose stream was not joined, a diagram opened after the run).
+ *
+ * ## A firing's end from the run's record
+ *
+ * A window reload forgets the run's events. Where the product reads the
+ * firings that did not end well from the run's record, the server places each
+ * as a firing's end is placed here and puts it on its node as
+ * `RECORDED_FIRING_OUTCOME`; {@link nodeRunState} draws it as `FIRING_OUTCOME`
+ * where the node has no firing's end from the events, so that a node is drawn
+ * the same before a reload and after it. A record of an earlier run than the
+ * one the window last saw start draws none: the fold hands in that run
+ * ({@link showLiveRun}), the painter puts it on the root as `LIVE_RUN`, and a
+ * record is of that run when the root's `wf:viewerOverlayRunId` is its id (a
+ * run started with no id: when the run is no longer going).
  */
 import type { ExecutionNodeState, ExecutionNodeStatus } from '@dialogram/shared';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes, instanceNodeInView } from '@dialogram/shared';
@@ -95,10 +108,17 @@ function statusClass(status: unknown): string | undefined {
     return isStatus(status) ? EXECUTION_STATUS_CLASS[status] : undefined;
 }
 
-type ExecutionStatePainter = (states: readonly ExecutionNodeState[], outcomes?: readonly FiringOutcomeState[]) => void;
+type ExecutionStatePainter = (states: readonly ExecutionNodeState[], outcomes?: readonly FiringOutcomeState[], liveRun?: LiveRunState) => void;
+
+/** The run the window last saw start: its id where its start gave one, and whether it is going. */
+export interface LiveRunState {
+    runId?: string;
+    active: boolean;
+}
 
 let shown: ExecutionNodeState[] = [];
 let outcomes: FiringOutcomeState[] = [];
+let liveRun: LiveRunState | undefined;
 let painter: ExecutionStatePainter | undefined;
 
 /** Replace the states shown with `states`; an empty list takes them all off. */
@@ -106,7 +126,7 @@ export function showExecutionStates(states: readonly ExecutionNodeState[]): void
     shown = states.filter(state =>
         !!state && typeof state.nodeId === 'string' && state.nodeId !== '' && isStatus(state.status)
     );
-    painter?.(shown, outcomes);
+    painter?.(shown, outcomes, liveRun);
 }
 
 /**
@@ -121,7 +141,21 @@ export function showFiringOutcomes(next: readonly FiringOutcomeState[]): void {
         return;
     }
     outcomes = kept;
-    painter?.(shown, outcomes);
+    painter?.(shown, outcomes, liveRun);
+}
+
+/**
+ * The run the window last saw start (`undefined`: none), which decides
+ * whether a run's record draws its firings' ends (see the module's note). The
+ * painter is told only when it changes.
+ */
+export function showLiveRun(next: LiveRunState | undefined): void {
+    const kept = next ? { ...(typeof next.runId === 'string' && next.runId !== '' ? { runId: next.runId } : {}), active: next.active === true } : undefined;
+    if (JSON.stringify(kept) === JSON.stringify(liveRun)) {
+        return;
+    }
+    liveRun = kept;
+    painter?.(shown, outcomes, liveRun);
 }
 
 /** The firings' outcomes drawn now. */
@@ -137,8 +171,8 @@ export function shownExecutionStates(): readonly ExecutionNodeState[] {
 /** Hand in what draws the states; it is called at once with any already shown. */
 export function setExecutionStatePainter(next: ExecutionStatePainter | undefined): void {
     painter = next;
-    if (next && (shown.length > 0 || outcomes.length > 0)) {
-        next(shown, outcomes);
+    if (next && (shown.length > 0 || outcomes.length > 0 || liveRun)) {
+        next(shown, outcomes, liveRun);
     }
 }
 
@@ -146,6 +180,7 @@ export function setExecutionStatePainter(next: ExecutionStatePainter | undefined
 export function __resetExecutionStatesForTests(): void {
     shown = [];
     outcomes = [];
+    liveRun = undefined;
     painter = undefined;
 }
 
@@ -155,6 +190,8 @@ export interface ExecutionStatesFeedbackAction extends Action {
     states: ExecutionNodeState[];
     /** The firings' outcomes, drawn over the run's marks on their nodes. */
     outcomes?: FiringOutcomeState[];
+    /** The run the window last saw start, put on the root as `LIVE_RUN`. */
+    liveRun?: LiveRunState;
     remove?: boolean;
 }
 
@@ -164,12 +201,14 @@ export namespace ExecutionStatesFeedbackAction {
     export function create(
         states: readonly ExecutionNodeState[],
         remove = false,
-        firingOutcomes: readonly FiringOutcomeState[] = []
+        firingOutcomes: readonly FiringOutcomeState[] = [],
+        liveRun?: LiveRunState
     ): ExecutionStatesFeedbackAction {
         return {
             kind: KIND,
             states: [...states],
             ...(firingOutcomes.length > 0 ? { outcomes: firingOutcomes.map(o => ({ instancePath: [...o.instancePath], status: o.status })) } : {}),
+            ...(liveRun ? { liveRun: { ...liveRun } } : {}),
             ...(remove ? { remove: true } : {})
         };
     }
@@ -232,7 +271,8 @@ export function applyExecutionStates(
     root: PaintableElement,
     states: readonly ExecutionNodeState[],
     remove = false,
-    firingOutcomes: readonly FiringOutcomeState[] = []
+    firingOutcomes: readonly FiringOutcomeState[] = [],
+    liveRunOfWindow?: LiveRunState
 ): string[] {
     const classOf = new Map<string, string>();
     for (const state of states) {
@@ -272,6 +312,16 @@ export function applyExecutionStates(
     if (firingOutcomes.length > 0) {
         applyFiringOutcomes(root, firingOutcomes, remove, changed);
     }
+    if (liveRunOfWindow) {
+        if (remove) {
+            if (root.args) {
+                delete root.args[WorkflowDiagramMetadata.LIVE_RUN];
+            }
+        } else {
+            (root.args ??= {})[WorkflowDiagramMetadata.LIVE_RUN] = { ...liveRunOfWindow };
+        }
+        changed.push(root.id);
+    }
     return changed;
 }
 
@@ -285,7 +335,7 @@ export class ExecutionStatesFeedbackCommand extends FeedbackCommand {
     }
 
     execute(context: CommandExecutionContext): GModelRoot {
-        applyExecutionStates(context.root as unknown as PaintableElement, this.action.states, this.action.remove === true, this.action.outcomes ?? []);
+        applyExecutionStates(context.root as unknown as PaintableElement, this.action.states, this.action.remove === true, this.action.outcomes ?? [], this.action.liveRun);
         return context.root;
     }
 }
@@ -299,19 +349,64 @@ export class ExecutionStatesFeedbackCommand extends FeedbackCommand {
  * `failed`, `running`, `succeeded`, or none. A fault of the source
  * (`cal-node-graph-error`) is not a run state and has no word here.
  */
-export function nodeRunState(node: { args?: Record<string, unknown>; cssClasses?: readonly string[] }): {
+export function nodeRunState(node: RunStateElement): {
     executing: boolean; finished: boolean; failed: boolean; stopped: boolean; word: string | undefined;
 } {
     const args = node.args ?? {};
     const cssClasses = Array.isArray(node.cssClasses) ? node.cssClasses : [];
-    const given = args[WorkflowDiagramMetadata.FIRING_OUTCOME];
-    const outcome = given === 'failed' || given === 'stopped' ? given : undefined;
+    const outcome = firingOutcomeOf(node);
     const executing = !outcome && (Boolean(args[WorkflowDiagramMetadata.IS_EXECUTING]) || cssClasses.includes('cal-node-active'));
     const finished = !outcome && (Boolean(args[WorkflowDiagramMetadata.IS_FINISHED]) || cssClasses.includes('cal-node-finished'));
     const failed = outcome ? outcome === 'failed' : Boolean(args[WorkflowDiagramMetadata.IS_ERRORED]) || cssClasses.includes('cal-node-error');
     const stopped = outcome ? outcome === 'stopped' : Boolean(args[WorkflowDiagramMetadata.IS_STOPPED]) || cssClasses.includes('cal-node-stopped');
     const word = stopped ? 'stopped' : failed ? 'failed' : executing ? 'running' : finished ? 'succeeded' : undefined;
     return { executing, finished, failed, stopped, word };
+}
+
+/** A node as far as its run state goes: its args, its classes, and the element it is in. */
+interface RunStateElement {
+    args?: Record<string, unknown>;
+    cssClasses?: readonly string[];
+    parent?: unknown;
+}
+
+function outcomeWord(given: unknown): 'failed' | 'stopped' | undefined {
+    return given === 'failed' || given === 'stopped' ? given : undefined;
+}
+
+/**
+ * Whether the run's record on the model that holds `node` is of the run the
+ * window last saw start: yes where the window has seen none start; where that
+ * run's start gave an id, when the record is that run's; otherwise when that
+ * run is no longer going.
+ */
+function recordIsOfTheLiveRun(node: RunStateElement): boolean {
+    let top: RunStateElement = node;
+    for (let up = top.parent; up && typeof up === 'object'; up = (up as RunStateElement).parent) {
+        top = up as RunStateElement;
+    }
+    const live = top.args?.[WorkflowDiagramMetadata.LIVE_RUN] as { runId?: unknown; active?: unknown } | undefined;
+    if (!live || typeof live !== 'object') {
+        return true;
+    }
+    if (typeof live.runId === 'string' && live.runId !== '') {
+        return top.args?.['wf:viewerOverlayRunId'] === live.runId;
+    }
+    return live.active !== true;
+}
+
+/**
+ * How the node's last firing ended, as drawn: the run's events' word
+ * (`FIRING_OUTCOME`), else the run's record's (`RECORDED_FIRING_OUTCOME`)
+ * where that record is of the run the window last saw start.
+ */
+export function firingOutcomeOf(node: RunStateElement): 'failed' | 'stopped' | undefined {
+    const live = outcomeWord(node.args?.[WorkflowDiagramMetadata.FIRING_OUTCOME]);
+    if (live) {
+        return live;
+    }
+    const recorded = outcomeWord(node.args?.[WorkflowDiagramMetadata.RECORDED_FIRING_OUTCOME]);
+    return recorded && recordIsOfTheLiveRun(node) ? recorded : undefined;
 }
 
 /** The class a source's fault puts on a node: drawn failed whatever the run says. */
@@ -329,7 +424,7 @@ const SOURCE_FAULT_CLASS = 'cal-node-graph-error';
 @injectable()
 export class FiringOutcomePostprocessor implements IVNodePostprocessor {
     decorate(vnode: VNode, element: any): VNode {
-        if (element?.args?.[WorkflowDiagramMetadata.FIRING_OUTCOME] === undefined) {
+        if (!element || firingOutcomeOf(element) === undefined) {
             return vnode;
         }
         const state = nodeRunState(element);

@@ -1427,6 +1427,39 @@ platform API version.
   (`instanceNodeInView`); one with a name only, which cannot say which
   instance it means, is matched among the view's own nodes only, never a
   member of an open node's frame nor a boundary node.
+- **After a window reload a node says what it said before.** A firing's end
+  came from the run's events alone, and a reload forgets them: a node whose
+  agent failed or was stopped was drawn after the reload as the record's
+  error alone drew it, or not at all. A product can now say, from a run's
+  record, the firings that did not end well (`recordedFiringOutcomes` of a
+  sidecar profile, `GraphSourceAnalysis.overlayFiringOutcomes`, beside
+  `recordedErrorStatus`): a list of `{ instancePath, status, error? }`, each
+  by its instance path from the run's root, `status` `failed` or `stopped`.
+  The server places each as a firing's end from the events is placed (the
+  node, the member of an open node's frame, or the closed node that holds
+  it; one match a level; never a boundary node), puts it on the node as
+  `cal:recordedFiringOutcome`, and the client draws it as it draws a
+  firing's end (`nodeRunState`, the new `firingOutcomeOf`). Where the events
+  and the record disagree on a node, the events' word is drawn while the
+  window has it, the record's once it has none. A run's start hides the
+  record of an earlier run: the client puts the run the window last saw
+  start on the root (`cal:liveRun`, its id where its start gave one), and a
+  record draws its ends only when it is that run's (a run started with no
+  id: once it is no longer going). No hook, a throw, an answer that is not a
+  list, and each entry not of the shape give nothing; a record without the
+  list draws what it drew before, the node its error names. The new
+  `recordedFiringOutcomesOf` in `@dialogram/shared` is the check.
+- **A new run is drawn after a step into a nested view and back.** Every
+  navigation (a step into an instance, a crumb, the caller and workflow
+  pickers) sent the run the view showed as the run asked for, though with no
+  run asked for that is only the latest. The host keeps the run an editor
+  asked for and adds it to every later request of that editor, a live run's
+  refreshes included, so one step into a nested view and back kept the
+  editor on the run shown then: the next run was not drawn, no node of it
+  lit up, and the marks of the run before stayed on. The server now says
+  when the run shown is the one asked for, or the past run of the instance
+  the view is inside (`wf:selectedRunChosen` on the root), and a navigation
+  carries only that run. The run picker and the trace stepper are as before.
 - **The floating button stack never leaves the view.** In a canvas shorter
   than its buttons (a webview under about 230 pixels, or less with the agents
   strip or a page's own docked pane) its top went above the view, and its top

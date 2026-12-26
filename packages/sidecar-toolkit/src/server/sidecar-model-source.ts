@@ -115,7 +115,8 @@ export class SidecarModelSource implements DiagramModelSource {
         buildOverlayNodeIdentityCandidates: buildViewerOverlayNodeIdentityCandidates,
         resolveOverlayActiveEntityName: resolveViewerOverlayActiveEntityName,
         normalizeWorkflowReferenceName,
-        ...(this.cfg.recordedErrorStatus ? { overlayErrorStatus: this.cfg.recordedErrorStatus } : {})
+        ...(this.cfg.recordedErrorStatus ? { overlayErrorStatus: this.cfg.recordedErrorStatus } : {}),
+        ...(this.cfg.recordedFiringOutcomes ? { overlayFiringOutcomes: this.cfg.recordedFiringOutcomes } : {})
     };
 
     /**

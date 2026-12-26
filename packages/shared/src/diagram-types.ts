@@ -196,6 +196,16 @@ export namespace WorkflowDiagramMetadata {
      * from that run (`recorded-run.ts`).
      */
     export const RECORDED_RUN = 'wf:recordedRun';
+    /**
+     * On the root, `true` when the run the view shows (`wf:selectedRunId`) is
+     * the one its request asked for, or the past run of the instance the view
+     * is inside; absent when it is the latest run, shown because nobody asked
+     * for one. Only a chosen run goes with a navigation: the host keeps the
+     * run an editor asked for and refreshes the editor with it, so the latest
+     * run sent as if chosen kept the editor on it and the next run was not
+     * drawn.
+     */
+    export const SELECTED_RUN_CHOSEN = 'wf:selectedRunChosen';
     /** The views the producer offers of the unit behind a node besides its
      *  structure, `[{ id, label, of? }]` as it listed them on `meta.views` (a
      *  leaf's synthesis, say; `of: 'instance'` for a view of this instance and
@@ -265,6 +275,20 @@ export namespace WorkflowDiagramMetadata {
      * `stopped`): drawn over every run state the node carries while it is on.
      */
     export const FIRING_OUTCOME = 'cal:firingOutcome';
+    /**
+     * How the node's last firing ended, as the run's record says it (`failed`
+     * or `stopped`, `GraphSourceAnalysis.overlayFiringOutcomes`), put on by the
+     * server. Drawn as `FIRING_OUTCOME` is, where the node has no firing's end
+     * from the run's events and the record is of the run the window last saw
+     * start (`LIVE_RUN`), or the window has seen none start.
+     */
+    export const RECORDED_FIRING_OUTCOME = 'cal:recordedFiringOutcome';
+    /**
+     * On the root, put on by the client: the run the window last saw start
+     * (`{ runId?: string; active: boolean }`), so that a record of an earlier
+     * run draws no firing's end once a new run has started.
+     */
+    export const LIVE_RUN = 'cal:liveRun';
     /**
      * Marks a connection as feedback whatever way it is drawn: one the
      * producer declared, or a loop on one node.

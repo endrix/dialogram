@@ -115,6 +115,27 @@ fires again, or a run starts. Where the record and the firing's end
 disagree, the firing's end is drawn. Each node says its name and its run
 state (`writer: failed`) in an SVG title, which a screen reader reads.
 
+**A firing's end from the run's record.** A window reload forgets the run's
+events. Where the product reads, from the run's record, the firings that did
+not end well (a sidecar profile's `recordedFiringOutcomes`), the server places
+each as above and puts it on its node as `cal:recordedFiringOutcome`, and the
+node is drawn with it as with a firing's end from the events
+(`firingOutcomeOf`, read by `nodeRunState` and the postprocessor): the same
+before a reload and after it. A node's end from the events, while the window
+has one, is drawn over the record's. The fold hands the run the window last
+saw start to the painter (`showLiveRun`), which puts it on the root
+(`cal:liveRun`): a record draws its ends only when it is that run's
+(`wf:viewerOverlayRunId`), or, for a run whose start gave no id, once that run
+is no longer going; so a run's start hides the ends of an earlier run's record.
+
+**The run a navigation carries.** The bar says the run the view shows
+(`wf:selectedRunId`, for the run picker and the stepper) and, when the server
+says it was asked for (`wf:selectedRunChosen`), the chosen run
+(`chosenRunId`, also on `__calDiagramContext`). A step into a nested view, a
+crumb and the caller and workflow pickers carry the chosen run only: the
+latest run, sent as if chosen, would keep the editor on it when the next run
+comes, since the host refreshes an editor with the run it asked for.
+
 **The bottom of the canvas.** A strip docked under the canvas takes its room
 from it, never from the drawing. A page that docks a pane of its own sets
 `--workflow-wf-nav-height` to the pane's height and makes the canvas element

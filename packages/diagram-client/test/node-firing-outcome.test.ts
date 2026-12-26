@@ -511,7 +511,7 @@ describe('the feedback that draws them', () => {
         };
     }
 
-    it('registers the outcomes beside the published states, and withdraws them when they go', () => {
+    it('registers the outcomes beside the published states and the run the window saw start, and withdraws the outcomes when they go', () => {
         const feedback = fakeFeedback();
         const bridge = new ExecutionOverlayMessageBridge();
         Object.assign(bridge, { actionDispatcher: { dispatch: () => undefined }, feedbackDispatcher: feedback });
@@ -519,9 +519,14 @@ describe('the feedback that draws them', () => {
         send([{ type: 'run.started' }, ...ended('writer', 'failed')]);
         send([{ type: 'run.started' }]);
         const outcomes = [{ instancePath: ['writer'], status: 'failed' }];
+        const liveRun = { active: true };
+        const kind = ExecutionStatesFeedbackAction.KIND;
         expect(feedback.log).toEqual([
-            { op: 'register', actions: [{ kind: ExecutionStatesFeedbackAction.KIND, states: [], outcomes }] },
-            { op: 'cleanup', actions: [{ kind: ExecutionStatesFeedbackAction.KIND, states: [], outcomes, remove: true }] }
+            { op: 'register', actions: [{ kind, states: [], liveRun }] },
+            { op: 'cleanup', actions: [{ kind, states: [], liveRun, remove: true }] },
+            { op: 'register', actions: [{ kind, states: [], outcomes, liveRun }] },
+            { op: 'cleanup', actions: [{ kind, states: [], outcomes, liveRun, remove: true }] },
+            { op: 'register', actions: [{ kind, states: [], liveRun }] }
         ]);
     });
 });

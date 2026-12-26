@@ -19,7 +19,7 @@ import { RequestModelAction, SaveModelAction } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { URI } from 'vscode-uri';
 import { instanceLayoutFor, type LayoutTarget, viewKey } from './layout-target';
-import { instanceNodeInView, instanceNodesOf, normalizeLoadProgress, parseNodeActions, reloadOfRequestId, trailInstancePath, type GraphSourceAnalysis, type InstanceViewElement, type LoadProgress } from '@dialogram/shared';
+import { instanceNodeInView, instanceNodesOf, normalizeLoadProgress, recordedFiringOutcomesOf, parseNodeActions, reloadOfRequestId, trailInstancePath, type GraphSourceAnalysis, type InstanceViewElement, type LoadProgress } from '@dialogram/shared';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
 import {
@@ -1745,6 +1745,23 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // How the node the error names is drawn: as the product reads the error
             // (a firing the run's stop interrupted is stopped), failed otherwise.
             const errorStopped = (!!errorPlaced || !!errorEntityName) && this.recordedErrorIsStop(analysis, overlay.error);
+            // The firings that did not end well, as the product reads them from
+            // the record (`overlayFiringOutcomes`), each placed as the client
+            // places a firing's end from the run's events: on the node of the
+            // view that is its instance, the member of an open node's frame that
+            // is it, or the closed node holding it, and nowhere else. A node that
+            // holds a failed firing and a stopped one is failed. The client draws
+            // the mark as it draws a firing's end (see its execution-states).
+            // At an earlier step of the trace no firing had ended yet.
+            const recordedOutcomeOf = new Map<unknown, 'failed' | 'stopped'>();
+            if (showsLastStep && overlay.record) {
+                for (const outcome of recordedFiringOutcomesOf(analysis, overlay.record)) {
+                    const placed = instanceNodeInView(root as unknown as InstanceViewElement, outcome.instancePath, viewInstancePath);
+                    if (placed && recordedOutcomeOf.get(placed.node) !== 'failed') {
+                        recordedOutcomeOf.set(placed.node, outcome.status);
+                    }
+                }
+            }
             if (errorPath.length > 0) {
                 (root as any).args['wf:errorPath'] = errorPath;
             } else {
@@ -1804,6 +1821,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                             matchedActiveNames.add(matchedName);
                         }
                         console.log(`[WorkflowSourceModelStorage] glow applied: active=${matchedName} candidates=${JSON.stringify(nodeIdentityCandidates)} class=${activeGlowClass} cssClasses=${JSON.stringify(element.cssClasses)}`);
+                    }
+                    const recordedOutcome = recordedOutcomeOf.get(element);
+                    if (recordedOutcome) {
+                        element.args = element.args || {};
+                        (element.args as any)[WorkflowDiagramMetadata.RECORDED_FIRING_OUTCOME] = recordedOutcome;
                     }
                     if (matchesError) {
                         element.args = element.args || {};
@@ -2111,6 +2133,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     delete args[WorkflowDiagramMetadata.IS_FINISHED];
                     delete args[WorkflowDiagramMetadata.IS_ERRORED];
                     delete args[WorkflowDiagramMetadata.IS_STOPPED];
+                    delete args[WorkflowDiagramMetadata.RECORDED_FIRING_OUTCOME];
                 }
                 if (Array.isArray(element.cssClasses)) {
                     element.cssClasses = element.cssClasses.filter(
@@ -2376,6 +2399,13 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         } else {
             delete rootArgs['wf:selectedRunId'];
         }
+        // Chosen: the run the request named (one of the view's, `runChosenFor`)
+        // or the instance's past run; the latest run is shown, never chosen.
+        if (selectedRunId && (recordedRun || preferredRunId)) {
+            rootArgs[WorkflowDiagramMetadata.SELECTED_RUN_CHOSEN] = true;
+        } else {
+            delete rootArgs[WorkflowDiagramMetadata.SELECTED_RUN_CHOSEN];
+        }
         (root as any).args = rootArgs;
     }
 
@@ -2610,6 +2640,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         workflowName?: string;
         active?: Array<{ entityInstanceName?: string; entityInstancePath?: string[] }>;
         error?: { entityInstanceName?: string; entityInstancePath?: string[]; message?: string; recorded?: Readonly<Record<string, unknown>> };
+        /** The record as the runtime wrote it, every field: the product reads its firings' ends from it. */
+        record?: Readonly<Record<string, unknown>>;
     } | undefined> {
         const vscode = await import('vscode');
         const fs = await import('fs/promises');
@@ -2654,6 +2686,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             workflowName?: string;
             active?: Array<{ entityInstanceName?: string; entityInstancePath?: string[] }>;
             error?: { entityInstanceName?: string; entityInstancePath?: string[]; message?: string; recorded?: Readonly<Record<string, unknown>> };
+            record?: Readonly<Record<string, unknown>>;
         };
 
         // The overlay `overlay` (a file's JSON) is, for this view: undefined when it is not one, or
@@ -2733,7 +2766,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 ...(typeof overlay.sourcePath === 'string' ? { sourcePath: overlay.sourcePath } : {}),
                 ...(typeof overlay.workflowName === 'string' ? { workflowName: overlay.workflowName } : {}),
                 active,
-                ...(error ? { error } : {})
+                ...(error ? { error } : {}),
+                record: overlay as Readonly<Record<string, unknown>>
             };
         };
 

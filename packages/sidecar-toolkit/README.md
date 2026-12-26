@@ -140,6 +140,13 @@ const input: SidecarProfileInput = {
   `recordedErrorStatus(error)` is given the error as the record wrote it (every field) and answers `'stopped'` where the run's
   stop interrupted that firing, `'failed'` otherwise. A stopped node is drawn in the colour of a warning, dashed. Left out, or
   an answer it does not know, or a throw, is failed.
+- A window reload forgets the run's events, and with them each firing's end. `recordedFiringOutcomes(record)` is given the
+  run's record as the runtime wrote it (`run.wf-viewer.json`, every field) and answers the firings that did not end well:
+  `{ instancePath, status, error? }`, each by its instance path from the run's root as the run's events name it, `status`
+  `'failed'` or `'stopped'`. Each is drawn on its node as a firing's end from the events is, so a node says the same before
+  a reload and after it; where the two disagree, the events' word is drawn while the window has it. The record of an earlier
+  run than the one the window last saw start draws none. Left out, a throw, an answer that is not a list, and each entry not
+  of the shape give nothing: the record draws what it drew before.
 - The diagram is told how the run's process ended, read as above (after a press) or from the Stop asked and the exit code
   (otherwise), where the run's last event (`run.finished`) says no `status`: an event `run.process.ended` with `status`
   `succeeded`, `failed` or `stopped`. A firing whose own end never came, and that the run's end left done, is then drawn stopped

@@ -423,3 +423,55 @@ describe('the list of viewers of a hierarchy holding a unit answered by a past r
         expect(recordedUnitAt(units, ['n'])).toBeUndefined();
     });
 });
+
+/**
+ * Whether the run a view shows is the one it was asked for. The client sends
+ * the run on a navigation only when it is: the latest run, sent as if chosen,
+ * pinned the editor to it, and the next run was not drawn
+ * (diagram-client/test/chosen-run-navigation.test.ts).
+ */
+describe('the run a view shows, chosen or the latest', () => {
+    const CHOSEN = WorkflowDiagramMetadata.SELECTED_RUN_CHOSEN;
+
+    async function history(preferredRunId: string | undefined, recordedRun?: string) {
+        const { parentFile, childFile } = await project();
+        const root = new GModelRoot();
+        root.id = 'root';
+        root.args = {};
+        const trail = [
+            { sourceUri: `file://${parentFile}`, workflowName: 'parent' },
+            { sourceUri: `file://${childFile}`, workflowName: 'counted', workflowInstanceName: 'c', ...(recordedRun ? { recordedRun } : {}) }
+        ];
+        const recorded = recordedRun ? recordedRunOfTrail(trail, uri => new URL(uri).pathname) : undefined;
+        await storage().attachWorkflowRunHistory(
+            root, recorded ? childFile : parentFile, recorded ? 'counted' : 'parent', ['parent'], [parentFile, childFile], preferredRunId, recorded);
+        return root.args as Record<string, unknown>;
+    }
+
+    it('is the latest and not chosen when no run was asked for', async () => {
+        const args = await history(undefined);
+        expect(args['wf:selectedRunId']).toBe('parent-run');
+        expect(args).not.toHaveProperty(CHOSEN);
+    });
+
+    it('is chosen when the request named it', async () => {
+        const args = await history('child-run');
+        expect(args['wf:selectedRunId']).toBe('child-run');
+        expect(args[CHOSEN]).toBe(true);
+    });
+
+    it('is chosen inside an instance answered by a past run', async () => {
+        const args = await history(undefined, 'wf-out/child-run');
+        expect(args['wf:selectedRunId']).toBe('child-run');
+        expect(args[CHOSEN]).toBe(true);
+    });
+
+    it('is not left chosen from a reading before', async () => {
+        const { parentFile, childFile } = await project();
+        const root = new GModelRoot();
+        root.id = 'root';
+        root.args = { [CHOSEN]: true };
+        await storage().attachWorkflowRunHistory(root, parentFile, 'parent', ['parent'], [parentFile, childFile], undefined);
+        expect(root.args).not.toHaveProperty(CHOSEN);
+    });
+});

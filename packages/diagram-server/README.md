@@ -99,6 +99,9 @@ example, for one file, and `@dialogram/diagram-server/server/layout-cost` estima
   the profile names its jar (`elkServer: { jar }`) and the extension ships it. It needs Java 17 or later, from
   `<settingsNamespace>.layout.javaPath`, `JAVA_HOME` or the `PATH`. `<settingsNamespace>.layout.engine` chooses: `auto`, `elkjs` or
   `elk-server`.
+- The root of a model says the run it shows (`wf:selectedRunId`), and `wf:selectedRunChosen` when its request named that run or the
+  view is inside an instance answered by a past run. A client of your own sends a run with a navigation only when it is chosen: the
+  host refreshes an editor with the run it asked for, so the latest run sent as if chosen keeps the editor off the next run.
 
 ## The six packages
 

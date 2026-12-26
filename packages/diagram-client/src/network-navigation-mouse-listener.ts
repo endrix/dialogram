@@ -197,8 +197,11 @@ export class WorkflowNetworkNavigationMouseListener extends MouseListener implem
             : undefined;
         const hasTargetInstanceName = typeof targetWorkflowInstanceName === 'string' && targetWorkflowInstanceName.trim() !== '';
         const currentSourceUri = this.editorContext.sourceUri;
-        const selectedRunId = typeof (globalThis as any)?.__calDiagramContext?.selectedRunId === 'string'
-            ? String((globalThis as any).__calDiagramContext.selectedRunId).trim() || undefined
+        // The run the reader chose goes along; the latest run, shown because
+        // none was chosen, does not, or the editor would stay on it when the
+        // next run comes (`SELECTED_RUN_CHOSEN`).
+        const selectedRunId = typeof (globalThis as any)?.__calDiagramContext?.chosenRunId === 'string'
+            ? String((globalThis as any).__calDiagramContext.chosenRunId).trim() || undefined
             : undefined;
         const useGraphSourceNavigation = clientBehavior().graphSourceNavigation === true;
 
