@@ -7,7 +7,7 @@
 
 .workflow-fab-stack {
   position: fixed;
-  bottom: calc(var(--workflow-wf-nav-height, 0px) + var(--workflow-agents-room, 0px) + 16px);
+  bottom: calc(var(--workflow-wf-nav-height, 0px) + 16px);
   right: 14px;
   z-index: 1002;
   display: flex;
@@ -25,7 +25,7 @@
      comes over the gap, and over the palette's button under 108px. The
      lowest buttons show first (a reversed column scrolls from its start). */
   box-sizing: border-box;
-  max-height: max(36px, calc(100vh - var(--workflow-wf-nav-height, 0px) - var(--workflow-agents-room, 0px) - 14px - 66px));
+  max-height: max(36px, calc(100vh - var(--workflow-wf-nav-height, 0px) - 14px - 66px));
   overflow-y: auto;
   /* No bar: it would take room from the buttons and move them. The edge
      that holds more fades (overflow-cues.ts), and the column takes the wheel. */

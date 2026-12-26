@@ -1,9 +1,8 @@
 /**
  * A scroller that shows it holds more than it shows, and that a pointer can
- * scroll: the floating button stack, in a canvas shorter than its buttons,
- * and the one-line Running agents strip's row of names, wider than the
- * strip. Neither shows a scrollbar (a bar takes room from what it scrolls
- * and moves it).
+ * scroll: the floating button stack, in a canvas shorter than its buttons.
+ * It shows no scrollbar (a bar takes room from what it scrolls and moves
+ * it).
  *
  * The element gets `wf-scrolls` while it holds more than it shows, and
  * `wf-more-far` / `wf-more-near` while something is out of sight past its

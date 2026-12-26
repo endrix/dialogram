@@ -1291,16 +1291,6 @@ platform API version.
   to 9.9 MB, and the VSIX from 7.58 MB to 3.00 MB (39.7 MB to 15.5 MB
   unpacked, 18 files to 16).
 
-### Removed
-
-- **`agentsBarPlacement`** (`@dialogram/diagram-client/running-agents-bar`,
-  published from 0.11.0 to 0.14.1), which placed the floating Running agents
-  bar beside the outlines. The bar no longer floats, so there is nothing to
-  place. A product that imports it fails to build where its bundler checks
-  the export (TypeScript and esbuild say the module has no such export), and
-  where nothing checks it the import is `undefined` and its first call throws
-  a `TypeError`; the call has no replacement and is removed with the import.
-
 ### Fixed
 
 - **A run stopped at a person's request is a stopped run in the run
@@ -1853,39 +1843,13 @@ platform API version.
   `besideColumnFor` takes another group that shows the text, then the active
   group only when the text is its active tab, and else the group beside.
 
-- **The Running agents bar takes its room from the canvas.** It floated over
-  the drawing, bottom right, and covered the nodes there during a run and
-  after it; an outline that opened pushed it over more of them. It is now a
-  strip docked under the canvas while a run has agents: the canvas is shorter
-  by its height (a fit lays the drawing in the room left), and what stands at
-  the bottom of the canvas (the button stack, the outlines, the tables, the
-  crumbs, the status line, the chat) stands on it. It stands on a pane a
-  page has docked at the bottom itself (`--workflow-wf-nav-height`), and the
-  canvas loses both heights. It takes three tenths of the webview at most,
-  and 260 pixels at most; under 400 pixels of webview it is a single line,
-  the header and each agent's name, which opens the agent in the chat. Each
-  card is a column whose text takes the room left and, while it streams,
-  shows its end: the text had a cap of 160 pixels of its own, and in a
-  webview under about 800 pixels its newest lines were below the card's
-  fold. It goes, and gives the room back, when the run ends (the agents are
-  in the chat), while the chat shows the run, and when it is hidden, and is
-  not shown for a run with no agent yet. Hide hides it until the next run
-  and changes nothing else: it cleared the run the chat reads (its agents,
-  their questions, and whether the run runs, which then stayed off for the
-  rest of the run). The strip is a region named "Running agents" with a live
-  summary for a screen reader; each agent's name is a button that opens it
-  in the chat, and the arrow keys move between the agents, scrolling the row.
-  Its agents keep the order they started in, which no token changes, so a
-  name never moves under the pointer, and the live summary changes when an
-  agent starts, asks a question, is done, failed or stopped, never for a
-  token. A firing that failed or was stopped is said so (next entry). Where the
-  one-line strip holds more names than it shows, the edge that holds more
-  fades and a vertical wheel scrolls the row; the strip's title keeps its
-  one line in a narrow editor, where it wrapped in two.
+- **An agent whose turn failed is said failed in the Running agents bar.**
+  Its card, its dot and its word are in the red of a failed node, and it
+  stays failed when the run ends, where the end of the run made it done.
 - **A firing of an agent that failed or was stopped is no longer shown
   done.** The end of an agent's firing (`agent.message.end`) was read as
-  done whatever it said, so the Running agents strip, its live summary and
-  the chat's run view said done for a turn that ended in an error or a
+  done whatever it said, so the Running agents bar and the chat's run view
+  said done for a turn that ended in an error or a
   cancel. Its `outcome` now decides (`ended` done, `failed`, `stopped`);
   without one it knows, as an older run driver sends it, `stopReason`
   `error` is failed and `cancelled` stopped; where neither decides, an end
@@ -1894,14 +1858,12 @@ platform API version.
   overlay draws one; a stopped one, neither a success nor a failure, in the
   colour Stop has while a run is stopping. The first line of the error
   (`error`) with text on it is shown as text under the agent's name in the
-  strip and in the chat, as a terminal would have left that line: without
+  bar and in the chat, as a terminal would have left that line: without
   escape sequences or control characters, what follows a lone carriage
   return written over what came before it, and without the characters that
   turn the order of text around them (a right-to-left override). It is read
-  with the name by a screen reader, which hears the outcome in words, not
-  only in colour; each name of the one-line strip says it too, and an error
-  that ends its own sentence (a full stop, an ellipsis, `!`, `?`, `:`)
-  takes no other. An error an end gives for a firing that ended well is not
+  by a screen reader, which hears the outcome in words, not only in colour.
+  An error an end gives for a firing that ended well is not
   shown. The firing's number (`fire`) keeps an earlier firing's late end
   from standing for the one running, and a start that gives no number
   forgets the last one; a later firing of the node runs again and
@@ -1941,7 +1903,7 @@ platform API version.
   states' alike, while it is on, and with them again, as they then are,
   once it is off (the agent fires again, a run starts): the painter takes
   nothing off and gives nothing back. Where the two disagree, the firing's
-  end is drawn: it is that firing's own, and the strip and the chat beside
+  end is drawn: it is that firing's own, and the bar and the chat beside
   the node say it. The overlay has a `stopped` state (the class
   `cal-node-stopped`, the arg `cal:isStopped`): the firing the run's stop
   interrupted, drawn dashed in the colour of a warning, the colour Stop
@@ -1993,7 +1955,7 @@ platform API version.
   the view is inside (`wf:selectedRunChosen` on the root), and a navigation
   carries only that run. The run picker and the trace stepper are as before.
 - **A failed node says why, before a window reload and after it.** The
-  error's line was shown only in the strip of running agents, which starts
+  error's line was shown only in the Running agents bar, which starts
   empty after a reload. A failed firing's node now says it in its title, the
   hover text a screen reader reads as the node's name: `writer: failed.` and
   then, on a line of its own, the error's first line with text as a terminal
@@ -2021,8 +1983,8 @@ platform API version.
   this one in place, releases nothing; a step of the trace stepper chooses
   the run on screen as it did.
 - **The floating button stack never leaves the view.** In a canvas shorter
-  than its buttons (a webview under about 230 pixels, or less with the agents
-  strip or a page's own docked pane) its top went above the view, and its top
+  than its buttons (a webview under about 230 pixels, or less with a page's
+  own docked pane) its top went above the view, and its top
   button over the palette's. It is now as high as the room between its bottom
   and the palette's button, one button at the least, and scrolls inside, as
   an outline does in a short view; its lowest buttons show first. It is
