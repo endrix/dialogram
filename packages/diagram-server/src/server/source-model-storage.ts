@@ -2813,7 +2813,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 errorMessage: typeof entry?.error?.message === 'string' ? entry.error.message : undefined,
                 // By the records of the entry's own folder: a run is recorded where it writes.
                 stopped: stopsOf.get(entry)?.stopped(entry, samePath) === true,
-                noRecord: leftNoRecord(entry),
+                // By its last line, the one listed (`addRun` takes a run's first entry from the latest).
+                noRecord: !seen.has(entry.runId) && await leftNoRecord(entry),
             });
             if (typeof entry.runId === 'string') {
                 endedAt.set(entry.runId, Date.parse(entry.finishedAt ?? entry.startedAt ?? ''));
@@ -3165,7 +3166,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             }
 
             const overlayPath = path.join(entry.outDir, 'run.wf-viewer.json');
-            return readOverlayFromPath(overlayPath);
+            const overlay = await readOverlayFromPath(overlayPath);
+            // The line's run's, or none: a folder that holds another run's overlay does not show that run in its place.
+            return overlay && overlay.runId === entry.runId ? overlay : undefined;
         };
 
         /** Whether the log's line `entry` is of a run of this view, the one chosen if one is. */
@@ -3211,19 +3214,24 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 }
             }
         }
-        // The latest run of each folder's log, then the latest of those by the runs' own times. A run
-        // whose log line says it left no record (`recordWritten: false`) and whose folder holds no
-        // overlay is that folder's latest all the same, shown with none: never the run before it in
-        // its place.
+        // The latest run of each folder's log, then the latest of those by the runs' own times. Where
+        // the folder's latest line of this view is of a run that left no record (`leftNoRecord`), that
+        // run is the folder's latest, shown by its overlay or with none: never the run before it in its
+        // place. Otherwise the scan passes over a run without an overlay, as it always has.
         const latestOfFolders: Array<{ overlay: ViewerOverlay | undefined; atMs: number }> = [];
         for (const baseOutDir of baseOutDirs) {
             const runLogPath = path.join(baseOutDir, 'run-log.jsonl');
             const entries = await this.readRunLogEntries(runLogPath);
+            let latestOfView = true;
             // Scan from the end (latest run wins).
             for (let i = entries.length - 1; i >= 0; i--) {
                 const entry = entries[i] as any;
                 const overlay = await readOverlay(entry);
-                if (overlay || (leftNoRecord(entry) && ofThisView(entry))) {
+                const noRecord = latestOfView && ofThisView(entry) && await leftNoRecord(entry);
+                if (ofThisView(entry)) {
+                    latestOfView = false;
+                }
+                if (overlay || noRecord) {
                     latestOfFolders.push({ overlay, atMs: runLogTime(entry) });
                     break;
                 }
@@ -3481,19 +3489,24 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
 
 }
 
-/** When a run of a log ended, else started (ms since the epoch), or `NaN` where its entry says neither. */
 /** The history's words for a run whose log line says it left no record in its folder. */
 export const RUN_LEFT_NO_RECORD = 'left no record';
 
 /**
- * Whether a run log's line says its run left no record in its folder
- * (`recordWritten: false`: a runtime that gave up writing it, the line holding
- * what it would have said). A line without the field wrote its record.
+ * Whether the run of a run log's line left no record in its folder: the line
+ * says so (`recordWritten: false`: a runtime that gave up writing it, the line
+ * holding what it would have said) and the folder holds none
+ * (`run.wf-run.json`). The history and the diagram read a run by its last
+ * line. A line without the field, or with it true, wrote its record.
  */
-function leftNoRecord(entry: any): boolean {
-    return entry?.recordWritten === false;
+async function leftNoRecord(entry: any): Promise<boolean> {
+    if (entry?.recordWritten !== false || typeof entry.outDir !== 'string') {
+        return false;
+    }
+    return fs.stat(path.join(entry.outDir, 'run.wf-run.json')).then(() => false, () => true);
 }
 
+/** When a run of a log ended, else started (ms since the epoch), or `NaN` where its entry says neither. */
 function runLogTime(entry: any): number {
     const raw = entry?.finishedAt ?? entry?.startedAt;
     return typeof raw === 'string' ? Date.parse(raw) : NaN;

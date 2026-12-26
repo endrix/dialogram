@@ -13,13 +13,25 @@ platform API version.
   have said in the run's entry of its run log (`recordWritten: false`).
   The run history listed such a run as any other, and where its folder
   held no overlay the diagram with no run chosen drew the run before it as
-  the latest. The history now adds `left no record` after its time, the
-  output says `The stopped run left no record in <run>, only its line in
-  the run log` in place of where its records are, the diagram draws no
-  other run's overlay in its place, and the product is asked how it is
-  resumed as for any run, with no trace `{ noStep: 'no-trace' }`, so that
-  Resume is offered where the product says so. An entry without the field
-  reads as before.
+  the latest. A run left no record where its last entry says so and its
+  folder holds none, read by that one rule in the history, the diagram and
+  the run's end. The history now adds `left no record` after its time. At
+  a stopped run's end the output says `The stopped run left no record in
+  <run>, only its line in the run log` in place of where its records are;
+  at a failed run's end it adds `The failed run left no record in <run>,
+  only its line in the run log.`, and the failure's headline, notice and
+  fix task take the error of the run's entry in the run log in place of
+  `exit code N`. The chat tool tells the model `It left no record, only its
+  line in the run log; its folder is <run>` in place of `Its records are
+  in <run>`. Where such a run is the latest of its folder, the diagram
+  with no run chosen shows its overlay or none, never another run's in its
+  place. The product is asked how it is resumed as for any run, with no
+  trace `{ noStep: 'no-trace' }`, so that Resume is offered where the
+  product says so. An entry without the field reads as before.
+- **A run's latest entry showed another run's overlay.** With no run
+  chosen, the diagram took whatever overlay a run's folder held, so a
+  folder that held another run's showed that run as the latest. An overlay
+  is now shown only for the run that names it.
 - **A press that starts nothing says why.** A product's `cliRunArgs` or
   `cliResumeArgs` that threw, or a run process that could not be spawned,
   made the run command reject: Resume on a stopped run's notice and the

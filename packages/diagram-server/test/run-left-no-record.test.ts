@@ -100,6 +100,70 @@ describe('a run whose log line says it left no record', () => {
     });
 });
 
+describe('one rule for the history and the diagram: the run’s last line says no record, and its folder holds none', () => {
+    const NR = { ...STOPPED_AT_ONCE, recordWritten: false };
+    const line = (outDir: string, file: string, runId: string, at: string, extra: Record<string, unknown>) =>
+        fs.appendFile(path.join(outDir, 'run-log.jsonl'), JSON.stringify({
+            runId, workflowName: 'wf', sourcePath: file, outDir: path.join(outDir, runId), startedAt: at, finishedAt: at, ...extra
+        }) + '\n', 'utf-8');
+
+    it('a line that says no record of a folder that holds one: read as a run that wrote its record', async () => {
+        const { file, outDir } = await project();
+        await writeRun(outDir, file, 'r1', '2026-12-26T10:00:00Z', {}, true);
+        await writeRun(outDir, file, 'r2', '2026-12-26T11:00:00Z', NR, false);
+        await writeJson(path.join(outDir, 'r2', 'run.wf-run.json'), STOPPED_AT_ONCE);
+        expect(await labels(file)).toEqual(['Failed · r2', 'Done · r1']);
+        expect((await storage().tryLoadLatestViewerOverlay(file, 'wf', [file], ['wf']))?.runId).toBe('r1');
+    });
+
+    it('two lines of one run: the last is read, in the history and the diagram alike', async () => {
+        const { file, outDir } = await project();
+        await writeRun(outDir, file, 'r1', '2026-12-26T10:00:00Z', {}, true);
+        await writeRun(outDir, file, 'r2', '2026-12-26T11:00:00Z', NR, false);
+        await line(outDir, file, 'r2', '2026-12-26T11:00:01Z', { ...STOPPED_AT_ONCE, recordWritten: true });
+        expect(await labels(file)).toEqual(['Failed · r2', 'Done · r1']);
+        expect((await storage().tryLoadLatestViewerOverlay(file, 'wf', [file], ['wf']))?.runId).toBe('r1');
+        // The other way round: its last line says no record.
+        const other = await project();
+        await writeRun(other.outDir, other.file, 'r1', '2026-12-26T10:00:00Z', {}, true);
+        await writeRun(other.outDir, other.file, 'r2', '2026-12-26T11:00:00Z', STOPPED_AT_ONCE, false);
+        await line(other.outDir, other.file, 'r2', '2026-12-26T11:00:01Z', NR);
+        expect(await labels(other.file)).toEqual(['Failed · r2 · left no record', 'Done · r1']);
+        expect(await storage().tryLoadLatestViewerOverlay(other.file, 'wf', [other.file], ['wf'])).toBeUndefined();
+    });
+
+    it('only the latest line stops the scan: an older run that left no record does not hide the runs before it', async () => {
+        const { file, outDir } = await project();
+        await writeRun(outDir, file, 'r0', '2026-12-26T09:00:00Z', {}, true);
+        await writeRun(outDir, file, 'r1', '2026-12-26T10:00:00Z', NR, false);
+        await writeRun(outDir, file, 'r2', '2026-12-26T11:00:00Z', {}, false);
+        expect((await storage().tryLoadLatestViewerOverlay(file, 'wf', [file], ['wf']))?.runId).toBe('r0');
+    });
+});
+
+describe('an overlay is its line’s run’s only (true before this change too)', () => {
+    it("a line whose folder holds another run's overlay does not show that run in its place", async () => {
+        const { file, outDir } = await project();
+        await writeRun(outDir, file, 'r1', '2026-12-26T10:00:00Z', {}, true);
+        await writeRun(outDir, file, 'r2', '2026-12-26T11:00:00Z', { ...STOPPED_AT_ONCE, recordWritten: false }, false);
+        await writeJson(path.join(outDir, 'r2', 'run.wf-viewer.json'), {
+            version: 1, runId: 'r1', outDir: path.join(outDir, 'r1'), workflowName: 'wf', sourcePath: file, running: false, edges: {}
+        });
+        expect(await storage().tryLoadLatestViewerOverlay(file, 'wf', [file], ['wf'])).toBeUndefined();
+    });
+
+    it("an ordinary line whose folder holds another run's overlay is passed over, as one without an overlay", async () => {
+        const { file, outDir } = await project();
+        await writeRun(outDir, file, 'r1', '2026-12-26T10:00:00Z', {}, true);
+        await writeRun(outDir, file, 'r3', '2026-12-26T10:30:00Z', {}, true);
+        await writeRun(outDir, file, 'r2', '2026-12-26T11:00:00Z', {}, false);
+        await writeJson(path.join(outDir, 'r2', 'run.wf-viewer.json'), {
+            version: 1, runId: 'r1', outDir: path.join(outDir, 'r1'), workflowName: 'wf', sourcePath: file, running: false, edges: {}
+        });
+        expect((await storage().tryLoadLatestViewerOverlay(file, 'wf', [file], ['wf']))?.runId).toBe('r3');
+    });
+});
+
 describe('a log line without the field, or with it true, reads as before', () => {
     for (const [what, extra] of [['without the field', {}], ['with it true', { recordWritten: true }]] as const) {
         it(`${what}: no words of a record, and a run without an overlay is passed over for the one before`, async () => {

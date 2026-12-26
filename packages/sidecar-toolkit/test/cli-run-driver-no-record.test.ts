@@ -22,6 +22,8 @@ const plain = vi.hoisted(() => ({
     ends: 'stopped' as 'stopped' | 'failed',
     record: false,
     recordWritten: false as boolean | undefined,
+    /** A second line of the run after the first, with `recordWritten: true`. */
+    laterLine: false,
     trace: 'none' as 'none' | 'steps'
 }));
 
@@ -54,6 +56,12 @@ vi.mock('../src/process-control.js', async (importOriginal) => {
                 startedAt: now, finishedAt: now, outDir: runDir, error,
                 ...(plain.recordWritten !== undefined ? { recordWritten: plain.recordWritten } : {})
             }) + '\n');
+            if (plain.laterLine) {
+                fs.appendFileSync(path.join(outDir, 'run-log.jsonl'), JSON.stringify({
+                    runId: args.includes('--run-id') ? args[args.indexOf('--run-id') + 1] : path.basename(runDir), workflowName: 'top',
+                    sourcePath: args[args.indexOf('run') + 1], startedAt: now, finishedAt: now, outDir: runDir, error, recordWritten: true
+                }) + '\n');
+            }
             if (plain.record) {
                 fs.writeFileSync(path.join(runDir, 'run.wf-run.json'), JSON.stringify({ error }));
             }
@@ -74,7 +82,7 @@ vi.mock('../src/run-event-stream-client.js', () => ({
     RunEventStreamClient: class { constructor(_o: unknown) {} start(): void {} stop(): void {} }
 }));
 
-import { CliRunDriver, type CliRunDriverConfig } from '../src/cli-run-driver';
+import { CliRunDriver, runFromChatCommandId, type CliRunDriverConfig } from '../src/cli-run-driver';
 
 const RUN_CMD = 'test.noRecord.runWorkflow';
 const STOP_CMD = 'test.noRecord.stop';
@@ -156,6 +164,7 @@ beforeEach(() => {
     plain.ends = 'stopped';
     plain.record = false;
     plain.recordWritten = false;
+    plain.laterLine = false;
     plain.trace = 'none';
     lines = [];
     told = [];
@@ -231,7 +240,48 @@ describe('a stopped run that left no record, its line in the run log saying so',
     });
 });
 
+/** The chat's `run_workflow` on `top`, stopped (two presses) or failed; what the model was told. */
+async function aChatRun(ends: 'stopped' | 'failed'): Promise<{ runDir: string; said: string }> {
+    plain.ends = ends;
+    const file = topFile();
+    const saying = vscode.commands.executeCommand(runFromChatCommandId(RUN_CMD), { file, workflowName: 'top', waitSeconds: 30 }) as Promise<string>;
+    await vi.waitFor(() => expect(started.length).toBe(1));
+    if (ends === 'stopped') {
+        skew += 1000;
+        await vscode.commands.executeCommand(STOP_CMD);
+        await vscode.commands.executeCommand(STOP_CMD);
+        started[0].child.emit('close', null, 'SIGINT');
+    }
+    return { runDir: started[0].runDir!, said: await saying };
+}
+
+describe('the chat tool, for a run that left no record', () => {
+    it('stopped: the model is told it left no record, and where its folder is', async () => {
+        makeDriver({ resume: 'by-tool', line: SAYS });
+        const { runDir, said } = await aChatRun('stopped');
+        expect(said).toBe(`The run of top was stopped. It left no record, only its line in the run log; its folder is ${runDir}; `
+            + `the user can resume it. What the runtime says of the resume: ${SAYS}`);
+    });
+
+    it('failed: the headline is the error its run log line holds, not the exit code; the notice says it too', async () => {
+        makeDriver({ resume: 'none', line: SAYS });
+        const { runDir, said } = await aChatRun('failed');
+        expect(said).toContain(`The run of top failed: Run failed in a: ValueError: no It left no record, only its line in the run log; its folder is ${runDir}.`);
+        expect(said).not.toMatch(/Its records are in|exit code/);
+        expect(told.find(t => t.kind === 'error')?.message).toContain('ValueError: no');
+    });
+});
+
 describe('read as before', () => {
+    it('two lines of the run, the last saying its record was written: the line of where its records are', async () => {
+        plain.laterLine = true;
+        makeDriver({ resume: 'none', line: SAYS });
+        const runDir = await aStop();
+        expect(lines).toContain(`[wf-lang] The stopped run wrote its records in ${runDir}.`);
+        expect(lines.some(line => line.includes('left no record'))).toBe(false);
+    });
+
+
     it('a line without the field, its folder without a record: the line of where its records are', async () => {
         plain.recordWritten = undefined;
         makeDriver({ resume: 'none', line: SAYS });

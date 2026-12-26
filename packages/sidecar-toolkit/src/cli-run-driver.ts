@@ -316,8 +316,8 @@ interface DoneResume {
  */
 type RunEnd =
     | { kind: 'clean'; runDir?: string }
-    | { kind: 'failed'; headline: string; runDir?: string; resumes?: Resumption }
-    | { kind: 'stopped'; runDir?: string; resumes?: Resumption };
+    | { kind: 'failed'; headline: string; runDir?: string; resumes?: Resumption; noRecord?: boolean }
+    | { kind: 'stopped'; runDir?: string; resumes?: Resumption; noRecord?: boolean };
 
 /**
  * What the person is told when a run, or the resume of the run in
@@ -375,7 +375,31 @@ type RunLogEntry = {
     outDir?: string;
     /** False where the run left no record in its folder, the line holding what the record would have said. */
     recordWritten?: unknown;
+    /** What the record would have said of the run's error, on a line whose run left no record. */
+    error?: unknown;
 };
+
+/** A run's failure as its record's error (or its run log line's, where it left no record) says it. */
+function failureOf(error: any): RunFailure | undefined {
+    if (!error || typeof error !== 'object') {
+        return undefined;
+    }
+    return {
+        ...(typeof error.message === 'string' ? { message: error.message } : {}),
+        ...(typeof error.entityInstanceName === 'string' ? { entityInstanceName: error.entityInstanceName } : {}),
+        ...(Array.isArray(error.entityInstancePath)
+            ? { entityInstancePath: error.entityInstancePath.filter((p: unknown): p is string => typeof p === 'string') }
+            : {})
+    };
+}
+
+/**
+ * Where a run's records are, as the chat tool tells the model: in its folder,
+ * or, for a run that left no record, that it left none and where its folder is.
+ */
+function recordsAre(runDir: string, noRecord: boolean | undefined): string {
+    return noRecord ? `It left no record, only its line in the run log; its folder is ${runDir}` : `Its records are in ${runDir}`;
+}
 
 /**
  * The output's line for a run whose log line says it left no record in its
@@ -1887,20 +1911,42 @@ export class CliRunDriver {
     private async readRunFailure(runDir: string): Promise<RunFailure | undefined> {
         try {
             const record = JSON.parse(await fs.readFile(path.join(runDir, 'run.wf-run.json'), 'utf-8'));
-            const error = record?.error;
-            if (!error || typeof error !== 'object') {
-                return undefined;
-            }
-            return {
-                ...(typeof error.message === 'string' ? { message: error.message } : {}),
-                ...(typeof error.entityInstanceName === 'string' ? { entityInstanceName: error.entityInstanceName } : {}),
-                ...(Array.isArray(error.entityInstancePath)
-                    ? { entityInstancePath: error.entityInstancePath.filter((p: unknown): p is string => typeof p === 'string') }
-                    : {})
-            };
+            return failureOf(record?.error);
         } catch {
             return undefined;
         }
+    }
+
+    /**
+     * The run log's line for the run in `runDir` where the run left no record
+     * there: its folder holds none (`run.wf-run.json`), and its last line in
+     * the run log of `baseOutDir` says so (`recordWritten: false`), holding
+     * what the record would have said. Undefined otherwise: a folder that
+     * holds a record, a last line without the field or with it true, no line.
+     */
+    private async noRecordLine(baseOutDir: string, runDir: string): Promise<RunLogEntry | undefined> {
+        if (await fs.stat(path.join(runDir, 'run.wf-run.json')).then(() => true, () => false)) {
+            return undefined;
+        }
+        let content: string;
+        try {
+            content = await fs.readFile(path.join(baseOutDir, 'run-log.jsonl'), 'utf-8');
+        } catch {
+            return undefined;
+        }
+        const id = path.basename(runDir);
+        let last: RunLogEntry | undefined;
+        for (const line of content.split(/\r?\n/)) {
+            try {
+                const entry = JSON.parse(line) as RunLogEntry;
+                if (entry && (entry.runId === id || (typeof entry.outDir === 'string' && path.resolve(entry.outDir) === path.resolve(runDir)))) {
+                    last = entry;
+                }
+            } catch {
+                // Not a line of JSON.
+            }
+        }
+        return last?.recordWritten === false ? last : undefined;
     }
 
     /**
@@ -1908,30 +1954,6 @@ export class CliRunDriver {
      * to read, `no-error` when it has none (the run finished), `error` when it
      * has one. Read as `readRunFailure` reads it.
      */
-    /**
-     * Whether the run in `runDir` left no record there, as its line in the
-     * run log of `baseOutDir` says (`recordWritten: false`). A line without
-     * the field, or no line, says nothing of the kind.
-     */
-    private async leftNoRecord(baseOutDir: string, runDir: string): Promise<boolean> {
-        let content: string;
-        try {
-            content = await fs.readFile(path.join(baseOutDir, 'run-log.jsonl'), 'utf-8');
-        } catch {
-            return false;
-        }
-        const id = path.basename(runDir);
-        return content.split(/\r?\n/).some(line => {
-            try {
-                const entry = JSON.parse(line) as RunLogEntry;
-                return entry.recordWritten === false
-                    && (entry.runId === id || (typeof entry.outDir === 'string' && path.resolve(entry.outDir) === path.resolve(runDir)));
-            } catch {
-                return false;
-            }
-        });
-    }
-
     private async readRunRecordError(runDir: string): Promise<'none' | 'error' | 'no-error'> {
         try {
             const record = JSON.parse(await fs.readFile(path.join(runDir, 'run.wf-run.json'), 'utf-8'));
@@ -2177,7 +2199,7 @@ export class CliRunDriver {
             const line = productLine(end.resumes);
             const words = end.resumes ? resumeWords(end.resumes, 'stopped') : undefined;
             return (end.resumes && offers(end.resumes) && end.runDir
-                ? `${which} was stopped. Its records are in ${end.runDir}; the user can resume it${words ? ` ${words}` : ''}.`
+                ? `${which} was stopped. ${recordsAre(end.runDir, end.noRecord)}; the user can resume it${words ? ` ${words}` : ''}.`
                 : `${which} was stopped.`) + saidByTheRuntime(line);
         }
         if (end.kind === 'failed') {
@@ -2188,7 +2210,7 @@ export class CliRunDriver {
             const after = resumes && !offers(resumes)
                 ? 'The user is offered to have it looked at.'
                 : `The user is offered to have it looked at; after a fix, resume_failed_run resumes it${words ? ` ${words}` : ''}.`;
-            return `${which} failed: ${end.headline}${end.runDir ? ` Its records are in ${end.runDir}.` : ''} ${after}` + saidByTheRuntime(line);
+            return `${which} failed: ${end.headline}${end.runDir ? ` ${recordsAre(end.runDir, end.noRecord)}.` : ''} ${after}` + saidByTheRuntime(line);
         }
         const outputs = end.runDir ? await this.runOutputs(end.runDir) : [];
         if (!end.runDir) {
@@ -2876,10 +2898,11 @@ export class CliRunDriver {
                 output.append('[wf-lang] Run stopped by user request.\n');
                 await refreshDiagram(true);
                 const resumes = this.config.cliResumeArgs && runDir ? await this.howItResumes(runDir) : undefined;
+                const noRecord = runDir !== undefined && await this.noRecordLine(runOutDir, runDir) !== undefined;
                 if (runDir) {
                     const words = resumes && offers(resumes) ? resumeWords(resumes, 'stopped') : undefined;
                     const can = !offers(resumes) ? '.' : words ? `; it can be resumed ${words}.` : '; it can be resumed.';
-                    output.appendLine(record === 'none' && await this.leftNoRecord(runOutDir, runDir)
+                    output.appendLine(noRecord
                         ? noRecordLine('stopped', runDir, can)
                         : `[wf-lang] The stopped run wrote its records in ${runDir}${can}`);
                     const line = productLine(resumes);
@@ -2890,7 +2913,8 @@ export class CliRunDriver {
                 this.tellRunEnd({
                     kind: 'stopped',
                     ...(runDir ? { runDir } : {}),
-                    ...(resumes ? { resumes } : {})
+                    ...(resumes ? { resumes } : {}),
+                    ...(noRecord ? { noRecord } : {})
                 }, { sourceUri, workflowName });
                 void this.reportStop({ sourceUri, workflowName, runDir: offers(resumes) ? runDir : undefined, ...(resumes ? { resumes } : {}), output });
                 return { ok: false, canceled: true };
@@ -2923,8 +2947,10 @@ export class CliRunDriver {
                 workflowName,
                 ...(endedRun?.givenRunId !== undefined ? { runId: endedRun.runId ?? endedRun.givenRunId } : {})
             });
-            const failure = runDir ? await this.readRunFailure(runDir) : undefined;
-            if (runDir && await this.readRunRecordError(runDir) === 'none' && await this.leftNoRecord(runOutDir, runDir)) {
+            // A run that left no record: its run log line says what the record would have said.
+            const noRecord = runDir ? await this.noRecordLine(runOutDir, runDir) : undefined;
+            const failure = runDir ? (noRecord ? failureOf(noRecord.error) : await this.readRunFailure(runDir)) : undefined;
+            if (runDir && noRecord) {
                 output.appendLine(noRecordLine('failed', runDir, '.'));
             }
             if (runDir) {
@@ -2934,7 +2960,7 @@ export class CliRunDriver {
             }
             // What the agent is told the fix's resume does, as the product answers.
             const resumes = this.config.cliResumeArgs && runDir ? await this.howItResumes(runDir) : undefined;
-            this.tellRunEnd({ kind: 'failed', headline: failureHeadline(failure, exitCode), runDir, ...(resumes ? { resumes } : {}) }, { sourceUri, workflowName });
+            this.tellRunEnd({ kind: 'failed', headline: failureHeadline(failure, exitCode), runDir, ...(resumes ? { resumes } : {}), ...(noRecord ? { noRecord: true } : {}) }, { sourceUri, workflowName });
             void this.reportFailure({ sourceUri, workflowName, failure, exitCode, stderrTail, runDir, ...(resumes ? { resumes } : {}), output });
             return { error: failureHeadline(failure, exitCode) };
         }

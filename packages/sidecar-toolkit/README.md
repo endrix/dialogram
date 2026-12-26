@@ -207,14 +207,24 @@ const input: SidecarProfileInput = {
   and in that workflow's history only. One whose last record says it was not stopped after all (a press, then the run killed by
   something other than the driver) is listed the same way as Failed. One whose workflow no record names is not listed, since its file may hold several; its
   run folder is there all the same.
-- A run whose entry in its run log says it left no record in its folder (`recordWritten: false`: a runtime that gave up
-  writing its record, the entry holding what the record would have said) is listed as any run, with `left no record` after its
-  time (`Stopped · <run> · <time> · left no record`). Its end's output line says `The stopped run left no record in <run>, only
-  its line in the run log` (or `The failed run ...`) in place of `The stopped run wrote its records in <run>`, followed by where
-  it can be resumed as for any run: the product is asked how it is resumed with the step its trace gives, or, with no trace,
-  `{ noStep: 'no-trace' }`, so that Resume is offered where the product says so. With no run chosen, the diagram shows that
-  run as the latest from its overlay, or, where its folder holds none, no overlay: never the run before it in its place. An
-  entry without the field, or with it `true`, reads as before.
+- A run left no record where its last entry in its run log says so (`recordWritten: false`: a runtime that gave up writing
+  its record, the entry holding what the record would have said) and its folder holds no record (`run.wf-run.json`). The
+  history, the diagram and the run's end read it by that one rule. Such a run:
+  - is listed as any run, with `left no record` after its time (`Stopped · <run> · <time> · left no record`);
+  - at a stopped run's end, has the output line `The stopped run left no record in <run>, only its line in the run log`, in
+    place of `The stopped run wrote its records in <run>`, followed by where it can be resumed as for any run: the product is
+    asked how it is resumed with the step its trace gives, or, with no trace, `{ noStep: 'no-trace' }`, so that Resume is
+    offered where the product says so;
+  - at a failed run's end, has the output line `The failed run left no record in <run>, only its line in the run log.` added,
+    and its failure (the headline, the notice, the fix's task) is read from the error of its entry in the run log;
+  - is told to the chat tool as `It left no record, only its line in the run log; its folder is <run>` where any other run is
+    told `Its records are in <run>`;
+  - is shown, with no run chosen and where it is the latest entry of the workflow in its folder's log, by its overlay, or,
+    where its folder holds none, with no overlay: never the run before it in its place. An older such run is passed over as a
+    run without an overlay always was.
+- With no run chosen, an overlay is shown for an entry of the run log only where it is that entry's run's (its `runId`): a
+  folder that holds another run's overlay is read as one with none.
+- An entry without `recordWritten`, or with it `true`, reads as before.
 - The records file is read once for each read of the history. It grows by one or two lines (about 250 bytes each) for each
   stopped run, and once past 512 KiB it is made small again at the next write of a press or a run's end: one record a run, for
   the 1000 runs stopped last, about 250 KiB. A stopped run older than those is told by the tool's own record again (Failed, or
