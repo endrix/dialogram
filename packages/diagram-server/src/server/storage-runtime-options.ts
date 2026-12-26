@@ -1,4 +1,5 @@
 import type { EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, NodePictureBase, NodePictureSpec } from '@dialogram/shared';
+import type { RunOutputBase } from './run-output-folder';
 /**
  * Neutral runtime options the source-model storage (and tool palette) need.
  *
@@ -124,6 +125,19 @@ export interface StorageRuntimeOptions {
      * process.
      */
     keepLayoutRecord?: boolean;
+    /**
+     * The setting, under `settingsNamespace`, that names the folder the runs
+     * of a file go to (the run driver's `runOutputDirSettingKey`). Absent,
+     * `runOutputDir`.
+     */
+    runOutputDirSettingKey?: string;
+    /**
+     * The folder a relative run-output setting is read from, for a file
+     * (`run-output-folder.ts`): the run driver writes runs there and the
+     * viewer overlay, the agent context and the run history read them from
+     * there. Absent, the folder of the file.
+     */
+    runOutputBase?: RunOutputBase;
 }
 
 /** What a bus or node toggle does to the rest of the view. */

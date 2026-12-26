@@ -749,6 +749,46 @@ platform API version.
   `cliResumeArgs` took once, and a run with no queue trace to resume from
   had to be run in a terminal, where the diagram did not follow it.
 
+- **A product names the folder its runs go to.** A relative run-output
+  setting was read from the folder of the workflow file, so a product whose
+  files sit in a folder of their project (`<project>/src/flow.py`) had its
+  runs in `src/wf-out`. The profile's `runOutputBase(file)` (an absolute
+  folder, found synchronously) now names the folder a relative setting is
+  read from, and every place that names a run's folder takes it: the run's
+  `--out-dir`, the live records the driver watches, a run started in a
+  terminal that it follows, the folder a failed run is resumed from, and the
+  viewer overlay, agent context and run history the diagram reads
+  (diagram-server `runOutputFolder`, one rule for the driver and the
+  server). A product that gives none keeps the file's own folder; an
+  absolute setting is used as it is. The runs already written in the file's
+  own folder before a product gave a base stay readable: the history lists
+  them among the new ones by the runs' own times, the diagram shows one
+  chosen from it, and it is resumed from where it is; new runs go to the new
+  folder only, and nothing is moved or copied. A run started in a terminal
+  from the file's own folder after a base was given, by a tool whose default
+  folder is that of where it starts, still writes there: the driver follows
+  it and the diagram shows it, live and once ended, as a run of the base's
+  folder (the live record written last of the two folders wins, and the
+  latest run is the latest by its time). A run id found in both folders is
+  the base folder's run. A run-output setting that is not a string (a number,
+  an object) made the run and the diagram's reading of runs throw; it now
+  means the default, `wf-out`. The base is called often (every poll of an
+  open diagram, every model load) and must be cheap and pure; one that
+  throws or answers a relative path is warned of once. On a platform older
+  than this release the server ignores `runOutputBase` and
+  `runOutputDirSettingKey`, and a product whose bundled toolkit writes under
+  its base shows no runs in its diagrams there.
+- **A diagram reloads at the firings of its own file's run only.** The live
+  records of a run are watched in the folder the file's runs go to, and every
+  open diagram whose folder held a changing record was reloaded at each
+  firing. With a base that puts a project's runs in one folder, that was every
+  open diagram of the project. A record that names another file
+  (`sourcePath`: one file by its real path, a folder opened through a link
+  resolved and two hard links two files, without case on Windows and macOS,
+  where the editor's drive letter is lowercase and the tool's is not;
+  diagram-server `same-file`, one module for the driver and the server) no
+  longer reloads it.
+
 ### Changed
 
 - **GLSP 2.9.0** (2.7.0 before). Every `@eclipse-glsp` package the
@@ -1481,6 +1521,12 @@ platform API version.
   `openColumnFor` says "here" for a group that holds the file.
   `besideColumnFor` takes another group that shows the text, then the active
   group only when the text is its active tab, and else the group beside.
+
+- **The diagram reads runs by the product's own setting key.** The server
+  read the run-output folder from the setting `runOutputDir` whatever key
+  the profile named (`runOutputDirSettingKey`), so for a product with
+  another key the run driver wrote runs to one folder and the diagram read
+  them from another. It now reads the profile's key.
 
 ### Security
 

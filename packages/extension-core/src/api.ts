@@ -160,6 +160,28 @@ export interface DiagramStorageOptions {
    *  laid out afresh. A Dialogram older than this ignores it and keeps the
    *  record (diagram-server `storage-runtime-options.ts`). */
   keepLayoutRecord?: boolean;
+  /** The setting, under `settingsNamespace`, naming the folder the runs of a
+   *  file go to. Absent, `runOutputDir`. A Dialogram older than this ignores
+   *  it and reads `runOutputDir`: a product whose run driver (a newer
+   *  toolkit) reads another key writes its runs where that platform does not
+   *  look, and its diagrams show no runs. */
+  runOutputDirSettingKey?: string;
+  /** The folder a relative run-output setting is read from, for a file named
+   *  by its absolute path: an absolute path. Absent, or not absolute, the
+   *  file's own folder (diagram-server `run-output-folder.ts`). The server
+   *  reads a run's overlay, agent context and history from there, so it is
+   *  the folder the product's run driver writes to; the runs a product wrote
+   *  in the file's own folder before it gave a base are read too, after the
+   *  new ones. It is called on every poll of an open diagram's live records
+   *  and for each file of every model load: it must be cheap and pure (a
+   *  product that searches the disk keeps its answers and drops them when
+   *  what it searched for changes). A base that throws or answers a path
+   *  that is not absolute is warned of once. A Dialogram older than this
+   *  ignores it and reads the file's own folder: a product whose run driver
+   *  (a newer toolkit, bundled) writes under the base shows no runs in its
+   *  diagrams there, so a product that gives it needs a platform that has it
+   *  (one that bundles the platform at the toolkit's version has). */
+  runOutputBase?: (file: string) => string;
 }
 
 /**

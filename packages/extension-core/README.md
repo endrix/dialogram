@@ -357,6 +357,10 @@ before the profile's families.
   `glsp.` in the example.
 - Titles, menus and keys of the commands are the product's, in its `package.json`. Name every diagram editor there under
   `"dialogram"`, so that the platform of another product knows it.
+- The server reads a run's overlay, agent context and history from the folder the run-output setting names
+  (`storageOptions.runOutputDirSettingKey`, `runOutputDir` by default). A relative one is under the folder
+  `storageOptions.runOutputBase(file)` gives, else under the file's own folder: a product with a run driver of its own gives the
+  same function to both, or the diagram reads runs from another folder than its runs are written to.
 - A product that calls the API of the installed extension passes data and functions only. `serverModules`,
   `serverDiagramModule` and `edits.operationModules` hold classes: they work only in a product that bundles the platform.
 

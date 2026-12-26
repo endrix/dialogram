@@ -11,6 +11,8 @@ export * from './tool-palette-provider';
 export * from './graph-load-request-options';
 export * from './model-source-token';
 export * from './storage-runtime-options';
+export * from './run-output-folder';
+export * from './same-file';
 export * from './operation-modules';
 export * from './elk-server/index';
 export * from './load-cancellation';

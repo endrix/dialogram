@@ -84,6 +84,8 @@ the edit's own text was seen to, a text editor's say, undo refuses, and says so.
 | Make a GLSP model from a graph | `GraphGModelSource` |
 | Draw the stock look in a model of your own | `stockNode`, `stockFrame`, `stockAutomaton` |
 | Run the server without the runtime | `createWorkflowServerModules`, `useLibavoidFrom` |
+| Find the folder a file's runs are in, as the run driver writes them | `runOutputFolder`, `RunOutputBase` |
+| Tell whether a path a run wrote and the editor's name one file | `sameFile`, `sameFileSync` |
 
 Every module is a path too. `@dialogram/diagram-server/operations/reversible-workspace-edit-command` holds the command of the
 example, for one file, and `@dialogram/diagram-server/server/layout-cost` estimates what a layout costs.
