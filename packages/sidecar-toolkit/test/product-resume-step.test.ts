@@ -76,7 +76,7 @@ describe('the product’s line', () => {
     const lineOf = (line: string) => productResumeStep('/r', 3, ask({ step: 1, line })).line;
 
     it('has each line break and other control character as a space, runs of spaces kept', () => {
-        expect(lineOf('one\ntwo \u001b[31mred\u0000')).toBe('one two  [31mred ');
+        expect(lineOf('one\ntwo \u001b[31mred\u0000')).toBe('one two red ');
         expect(lineOf('a\r\nb\tc\u007fd\u0085e\u2028f\u2029g\u009fh')).toBe('a  b c d e f g h');
         expect(lineOf('  kept  as  is  ')).toBe('  kept  as  is  ');
     });

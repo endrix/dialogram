@@ -40,7 +40,7 @@ import * as path from 'node:path';
 import { compactRunStops, parseRunStops, RUN_STOP_EVENT_TYPE, RUN_STOPS_FILE, RUN_STOPS_MAX_BYTES, runStopLine, type ExecutionOverlaySink, type RunStopEvent, type RunStopRecord } from '@dialogram/shared';
 import { runOutputFolders } from '@dialogram/diagram-server/server/run-output-folder';
 import { sameFile, sameFileSync } from '@dialogram/diagram-server/server/same-file';
-import { productResumeStep, resumeStepFor, type ResumeStepAnswer } from './resume-at-step.js';
+import { oneLine, productResumeFromStart, productResumeStep, resumeStepFor, type NoStepReason, type ResumeFromStartAnswer, type ResumeStepAnswer } from './resume-at-step.js';
 import { newRunId } from './run-id.js';
 import { appendTail, failureHeadline, failureWhere, fixTask, type FixTask, type RunFailure } from './run-failure.js';
 import {
@@ -231,11 +231,42 @@ export function runFromChatCommandId(runWorkflowCommandId: string): string {
     return `${runWorkflowCommandId}.fromChat`;
 }
 
-/** How a run ended, for a caller waiting on it. */
+/**
+ * How a run that ended can be resumed: where it stopped or failed (at its
+ * queue trace's last step, what ran before replayed), or from its start (its
+ * trace gives no step, and its product says so).
+ */
+type ResumeKind = 'at-step' | 'from-start';
+
+/** How a run ended, for a caller waiting on it. `fromItsStart`: it is resumed from its start, not where it ended. */
 type RunEnd =
     | { kind: 'clean'; runDir?: string }
-    | { kind: 'failed'; headline: string; runDir?: string }
-    | { kind: 'stopped'; runDir?: string; resumable?: boolean };
+    | { kind: 'failed'; headline: string; runDir?: string; fromItsStart?: boolean }
+    | { kind: 'stopped'; runDir?: string; resumable?: boolean; fromItsStart?: boolean };
+
+/**
+ * What the person is told when a run, or the resume of the run in
+ * `args.resumeFrom`, could not be started because something on its way
+ * threw (a product's arguments, its output folder, the CLI's resolution):
+ * the error's first line, made one line as a product's line is.
+ */
+function couldNotStart(args: RunWorkflowArgs | undefined, error: unknown): string {
+    let why: string | undefined;
+    try {
+        const text = error instanceof Error ? error.message : String(error);
+        const first = String(text).split(/\r\n|[\n\r\u0085\u2028\u2029]/).find(line => line.trim() !== '');
+        why = first === undefined ? undefined : oneLine(first)?.trim();
+    } catch {
+        why = undefined;
+    }
+    const reason = why || 'no reason was given';
+    const resumeFrom = typeof args?.resumeFrom === 'string' && args.resumeFrom.trim() ? args.resumeFrom.trim() : undefined;
+    if (resumeFrom) {
+        return `The run in ${resumeFrom} could not be resumed: ${reason}`;
+    }
+    const name = typeof args?.workflowName === 'string' && args.workflowName.trim() ? args.workflowName.trim() : undefined;
+    return `The run${name ? ` of ${name}` : ''} could not be started: ${reason}`;
+}
 
 /** What the chat's `run_workflow` tool passes: the file, and optionally the workflow, its inputs and how long to wait. */
 export interface RunFromChatArgs {
@@ -396,6 +427,12 @@ export interface CliRunDriverConfig {
      * `SidecarDiagramProfileInput.cliResumeStep`.
      */
     cliResumeStep?: (runDir: string, step: number) => ResumeStepAnswer | undefined;
+    /**
+     * Whether the run in `runDir`, whose queue trace gives no step, can be
+     * resumed from its start (`ResumeFromStartAnswer`). See
+     * `SidecarDiagramProfileInput.cliResumeFromStart`.
+     */
+    cliResumeFromStart?: (runDir: string, reason: NoStepReason) => ResumeFromStartAnswer | undefined;
     /** How a run is stopped, by stages of signals, for a CLI that stops in
      *  steps of its own on a signal (`WorkflowStopStages`). Without it, or on
      *  Windows, a run is sent SIGTERM and killed 1.5 s later. */
@@ -1689,11 +1726,19 @@ export class CliRunDriver {
         if (this.activeRun) {
             return 'A run is already in progress; the failed run can be resumed once it ends.';
         }
+        // Checked before the person is asked: they are not asked to agree to what cannot happen.
+        const how = await this.howItResumes(failed.runDir);
+        if ('error' in how) {
+            return `The failed run cannot be resumed: ${how.error} Ask the user to run the workflow again once the fix is in.`;
+        }
+        const fromItsStart = how.resumes === 'from-start';
         const RESUME = 'Resume';
         const NOT_NOW = 'Not now';
         const where = failureWhere(failed.failure);
-        const text = `Resume the run${failed.workflowName ? ` of ${failed.workflowName}` : ''} from where it failed${where ? ` (${where})` : ''}? `
-            + 'What ran before is replayed, not run again.';
+        const of = failed.workflowName ? ` of ${failed.workflowName}` : '';
+        const text = fromItsStart
+            ? `Resume the run${of} from its start? It failed${where ? ` in ${where}` : ''} with no step it can be resumed at.`
+            : `Resume the run${of} from where it failed${where ? ` (${where})` : ''}? What ran before is replayed, not run again.`;
         // Asked in the chat that made the fix, where the person is; a VS Code
         // prompt only when no chat can ask.
         const answer = this.host.confirmInChat
@@ -1705,15 +1750,42 @@ export class CliRunDriver {
         if (choice !== RESUME) {
             return 'The user chose not to resume the run now.';
         }
-        // Not awaited: a run can outlast a tool call. Its outcome shows on the
-        // diagram, and a new failure is offered for fixing again.
-        void this.runWorkflow({
+        // Waited for until its process starts, not to its end: a run can
+        // outlast a tool call. Its outcome shows on the diagram, and a new
+        // failure is offered for fixing again.
+        const notStarted = await this.untilItStarts(() => this.runWorkflow({
             sourceUri: failed.sourceUri.toString(),
             workflowName: failed.workflowName,
             resumeFrom: failed.runDir,
             resumeAtLastStep: true
+        }, how.resumes));
+        if (notStarted !== undefined) {
+            return `The run was not resumed: ${notStarted}`;
+        }
+        return `The run is resuming ${fromItsStart ? 'from its start' : 'from where it failed'}. `
+            + 'Its result will show on the diagram; if it fails again, the user is offered a new fix.';
+    }
+
+    /**
+     * Starts a run (`start`) and waits until its process has started:
+     * undefined then, or what kept it from starting.
+     */
+    private async untilItStarts(start: () => Promise<unknown>): Promise<string | undefined> {
+        let onStart: (() => void) | undefined;
+        const begun = new Promise<void>(resolve => {
+            onStart = resolve;
+            this.runStartListeners.add(onStart);
         });
-        return 'The run is resuming from where it failed. Its result will show on the diagram; if it fails again, the user is offered a new fix.';
+        try {
+            return await Promise.race([
+                begun.then(() => undefined),
+                start().then(result => (result && typeof result === 'object' && 'error' in result
+                    ? String((result as { error: unknown }).error)
+                    : 'it ended before its process started.'))
+            ]);
+        } finally {
+            this.runStartListeners.delete(onStart!);
+        }
     }
 
     /** The error a run recorded, if its record has one. */
@@ -1765,6 +1837,7 @@ export class CliRunDriver {
         exitCode: number;
         stderrTail: string;
         runDir?: string;
+        fromItsStart?: boolean;
         output: vscode.OutputChannel;
     }): Promise<void> {
         const headline = failureHeadline(opts.failure, opts.exitCode);
@@ -1786,12 +1859,31 @@ export class CliRunDriver {
             exitCode: opts.exitCode,
             stderrTail: opts.stderrTail,
             runDir: opts.runDir,
-            canResume: !!this.config.cliResumeArgs && !!opts.runDir
+            canResume: !!this.config.cliResumeArgs && !!opts.runDir,
+            ...(opts.fromItsStart ? { fromItsStart: true } : {})
         });
         const started = await this.host.startChatTask(task, opts.sourceUri.toString());
         if (!started) {
             void vscode.window.showWarningMessage('Open the chat on this diagram to have the failure looked at.');
         }
+    }
+
+    /**
+     * How the run in `runDir` that stopped or failed can be resumed: where it
+     * ended, at its queue trace's last step, or, where the trace gives no
+     * step, from its start if its product says so (`cliResumeFromStart`,
+     * given why there is no step); otherwise why it cannot be. The one fact
+     * every message about such a resume reads.
+     */
+    private async howItResumes(runDir: string): Promise<{ resumes: ResumeKind } | { error: string }> {
+        const found = await resumeStepFor(runDir, { atLastStep: true });
+        if ('step' in found) {
+            return { resumes: 'at-step' };
+        }
+        if (found.noStep !== undefined && productResumeFromStart(runDir, found.noStep, this.config.cliResumeFromStart) !== undefined) {
+            return { resumes: 'from-start' };
+        }
+        return { error: found.error };
     }
 
     /**
@@ -1804,23 +1896,27 @@ export class CliRunDriver {
         sourceUri: vscode.Uri;
         workflowName?: string;
         runDir?: string;
+        resumes?: ResumeKind;
         output: vscode.OutputChannel;
     }): Promise<void> {
         const which = opts.workflowName ? `The run of ${opts.workflowName}` : 'The run';
         const RESUME = 'Resume';
         const OUTPUT = 'Show Output';
-        const choice = opts.runDir
-            ? await vscode.window.showInformationMessage(`${which} was stopped. It can be resumed from where it stopped.`, RESUME, OUTPUT)
+        const resumes = opts.runDir ? opts.resumes : undefined;
+        const choice = resumes
+            ? await vscode.window.showInformationMessage(
+                `${which} was stopped. It can be resumed ${resumes === 'from-start' ? 'from its start' : 'from where it stopped'}.`, RESUME, OUTPUT)
             : await vscode.window.showInformationMessage(`${which} was stopped.`, OUTPUT);
         if (choice === OUTPUT) {
             opts.output.show(true);
-        } else if (choice === RESUME && opts.runDir) {
+        } else if (choice === RESUME && opts.runDir && resumes) {
+            // Never rejects: what keeps the resume from starting is told to the person.
             void this.runWorkflow({
                 sourceUri: opts.sourceUri.toString(),
                 workflowName: opts.workflowName,
                 resumeFrom: opts.runDir,
                 resumeAtLastStep: true
-            });
+            }, resumes);
         }
     }
 
@@ -1958,12 +2054,12 @@ export class CliRunDriver {
         }
         if (end.kind === 'stopped') {
             return end.resumable && end.runDir
-                ? `${which} was stopped. Its records are in ${end.runDir}; the user can resume it from where it stopped.`
+                ? `${which} was stopped. Its records are in ${end.runDir}; the user can resume it ${end.fromItsStart ? 'from its start' : 'from where it stopped'}.`
                 : `${which} was stopped.`;
         }
         if (end.kind === 'failed') {
             return `${which} failed: ${end.headline}${end.runDir ? ` Its records are in ${end.runDir}.` : ''} `
-                + 'The user is offered to have it looked at; after a fix, resume_failed_run resumes it from where it failed.';
+                + `The user is offered to have it looked at; after a fix, resume_failed_run resumes it ${end.fromItsStart ? 'from its start' : 'from where it failed'}.`;
         }
         const outputs = end.runDir ? await this.runOutputs(end.runDir) : [];
         if (!end.runDir) {
@@ -2119,7 +2215,29 @@ export class CliRunDriver {
         }
     }
 
-    private async runWorkflow(args?: RunWorkflowArgs): Promise<unknown> {
+    /**
+     * Runs a workflow, or resumes the run in `args.resumeFrom`. `offered` is
+     * how the door that resumes it offered the resume (Resume of a stopped
+     * run, the chat's resume of a failed run), so that a resume from the
+     * start the product no longer agrees to is told as that. Never rejects
+     * before the run's process starts: what threw on the way is told to the
+     * person and returned as the error (`couldNotStart`).
+     */
+    private async runWorkflow(args?: RunWorkflowArgs, offered?: ResumeKind): Promise<unknown> {
+        const run = { started: false };
+        try {
+            return await this.runWorkflowOnce(args, offered, run);
+        } catch (error) {
+            if (run.started) {
+                throw error;
+            }
+            const message = couldNotStart(args, error);
+            vscode.window.showErrorMessage(message);
+            return { error: message };
+        }
+    }
+
+    private async runWorkflowOnce(args: RunWorkflowArgs | undefined, offered: ResumeKind | undefined, begun: { started: boolean }): Promise<unknown> {
         if (this.activeRun) {
             const runningLabel = this.activeRun.workflowName?.trim() || path.basename(this.activeRun.sourceUri.fsPath);
             // Short enough for the one line of a notification that closes by itself.
@@ -2279,21 +2397,41 @@ export class CliRunDriver {
                 vscode.window.showErrorMessage(message);
                 return { error: message };
             }
+            const atLastStep = args?.resumeAtLastStep === true;
             const resolved = await resumeStepFor(resumeFrom, {
                 atStep: args?.atStep,
-                atLastStep: args?.resumeAtLastStep === true,
+                atLastStep,
                 actor: typeof args?.resumeAtActor === 'string' && args.resumeAtActor.trim() ? args.resumeAtActor.trim() : undefined
             });
+            let resumeAt: ResumeStepAnswer;
+            // A resume from the start names no step: the product's tool may be
+            // given none (it is given 0, and says how it resumes in its line).
+            let fromItsStart = false;
             if ('error' in resolved) {
-                vscode.window.showErrorMessage(resolved.error);
-                return { error: resolved.error };
+                // A run whose trace gives no step, resumed where it stopped or
+                // failed, is resumed from its start where its product says so.
+                const fromStart = resolved.noStep !== undefined && atLastStep
+                    ? productResumeFromStart(resumeFrom, resolved.noStep, this.config.cliResumeFromStart)
+                    : undefined;
+                if (!fromStart) {
+                    // Offered from its start, and the product no longer says so.
+                    const error = offered === 'from-start' && resolved.noStep !== undefined
+                        ? `The run in ${resumeFrom} can no longer be resumed from its start.`
+                        : resolved.error;
+                    vscode.window.showErrorMessage(error);
+                    return { error };
+                }
+                resumeAt = fromStart;
+                fromItsStart = true;
+            } else {
+                // The product may know that the run's files hold its later
+                // steps only in part: its step, no later than the one picked,
+                // is the one passed and said, and its line, if any, is said
+                // below.
+                resumeAt = productResumeStep(resumeFrom, resolved.step, this.config.cliResumeStep);
             }
-            // The product may know that the run's files hold its later steps
-            // only in part: its step, no later than the one picked, is the one
-            // passed and said, and its line, if any, is said below.
-            const resumeAt = productResumeStep(resumeFrom, resolved.step, this.config.cliResumeStep);
             cliArgs.push(...this.config.cliResumeArgs(resumeFrom, resumeAt.step));
-            output.appendLine(`[wf-lang] Resuming ${path.basename(resumeFrom)} at step ${resumeAt.step}`);
+            output.appendLine(`[wf-lang] Resuming ${path.basename(resumeFrom)} ${fromItsStart ? 'from its start' : `at step ${resumeAt.step}`}`);
             if (resumeAt.line !== undefined) {
                 output.appendLine(resumeAt.line);
             }
@@ -2482,6 +2620,7 @@ export class CliRunDriver {
                         { cmd: cli.cmd, args: cliArgs, cwd: cli.cwd, env: cliProcessEnv(cli.variables) },
                         output,
                         (child) => {
+                            begun.started = true;
                             this.activeRun = {
                                 sourceUri,
                                 workflowName,
@@ -2567,13 +2706,20 @@ export class CliRunDriver {
                 stoppedStream?.tellProcessEnd('stopped');
                 output.append('[wf-lang] Run stopped by user request.\n');
                 await refreshDiagram(true);
-                const resumable = Boolean(this.config.cliResumeArgs && runDir)
-                    && 'step' in (await resumeStepFor(runDir!, { atLastStep: true }));
+                const how = this.config.cliResumeArgs && runDir ? await this.howItResumes(runDir) : undefined;
+                const resumes = how && 'resumes' in how ? how.resumes : undefined;
                 if (runDir) {
-                    output.appendLine(`[wf-lang] The stopped run wrote its records in ${runDir}${resumable ? '; it can be resumed from where it stopped.' : '.'}`);
+                    const can = resumes === 'at-step' ? '; it can be resumed from where it stopped.'
+                        : resumes === 'from-start' ? '; it can be resumed from its start.' : '.';
+                    output.appendLine(`[wf-lang] The stopped run wrote its records in ${runDir}${can}`);
                 }
-                this.tellRunEnd({ kind: 'stopped', ...(runDir ? { runDir } : {}), ...(resumable ? { resumable } : {}) }, { sourceUri, workflowName });
-                void this.reportStop({ sourceUri, workflowName, runDir: resumable ? runDir : undefined, output });
+                this.tellRunEnd({
+                    kind: 'stopped',
+                    ...(runDir ? { runDir } : {}),
+                    ...(resumes ? { resumable: true } : {}),
+                    ...(resumes === 'from-start' ? { fromItsStart: true } : {})
+                }, { sourceUri, workflowName });
+                void this.reportStop({ sourceUri, workflowName, runDir: resumes ? runDir : undefined, ...(resumes ? { resumes } : {}), output });
                 return { ok: false, canceled: true };
             }
             // Not stopped after all: its history says so too.
@@ -2610,8 +2756,11 @@ export class CliRunDriver {
                 this.failedRuns.set(sourceUri.fsPath, { sourceUri, workflowName, runDir, failure });
                 this.lastFailedFile = sourceUri.fsPath;
             }
-            this.tellRunEnd({ kind: 'failed', headline: failureHeadline(failure, exitCode), runDir }, { sourceUri, workflowName });
-            void this.reportFailure({ sourceUri, workflowName, failure, exitCode, stderrTail, runDir, output });
+            // What the agent is told the fix's resume does: from where it failed, or from its start.
+            const how = this.config.cliResumeArgs && runDir ? await this.howItResumes(runDir) : undefined;
+            const fromItsStart = how !== undefined && 'resumes' in how && how.resumes === 'from-start';
+            this.tellRunEnd({ kind: 'failed', headline: failureHeadline(failure, exitCode), runDir, ...(fromItsStart ? { fromItsStart } : {}) }, { sourceUri, workflowName });
+            void this.reportFailure({ sourceUri, workflowName, failure, exitCode, stderrTail, runDir, ...(fromItsStart ? { fromItsStart } : {}), output });
             return { error: failureHeadline(failure, exitCode) };
         }
 

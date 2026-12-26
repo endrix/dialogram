@@ -6,8 +6,57 @@ platform API version.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A press that starts nothing says why.** A product's `cliRunArgs` or
+  `cliResumeArgs` that threw, or a run process that could not be spawned,
+  made the run command reject: Resume on a stopped run's notice and the
+  chat's resume did nothing and said nothing. The run is not started, the
+  person is told `The run in <run> could not be resumed: <why>` (or `could
+  not be started`), the error's first line made one line, and the command
+  answers that error.
+- **A queue trace whose steps are not objects** (`{"steps":[null]}`, a
+  number, a text, a list) made the resume's reading throw, at a stopped
+  run's end too. It is a trace that cannot be read.
+- **A product's line keeps no escape sequence and no bidirectional
+  control.** A terminal's escape sequence (CSI, OSC) goes whole, and the
+  bidirectional marks, embeddings, overrides and isolates are spaces as
+  the other controls are, at both seams (`cliResumeStep`,
+  `cliResumeFromStart`).
+
 ### Added
 
+- **A run with no step, resumed from its start.** A run stopped or failed
+  in its first firings can leave no step in its queue trace (no trace, a
+  trace with no step, one that cannot be read), and was offered no Resume:
+  the person had no way back but a new run with the inputs typed again. A
+  sidecar profile now takes `cliResumeFromStart(runDir, reason)`, beside
+  `cliResumeArgs` and `cliResumeStep`, asked only for such a run and only
+  where a run is resumed where it stopped or failed: Resume of a stopped
+  run (when it ends, to offer Resume, and when Resume is pressed) and the
+  chat's resume of a failed run. It is told why the trace gives no step
+  (`NoStepReason`: `no-trace`, `no-step`, or `unreadable`, a trace that
+  cannot be read, which may hold steps: a product answers yes for that
+  one only where its own files say the run has no step to lose). It answers `{ fromStart: true, line? }`
+  (`ResumeFromStartAnswer`): the run is offered Resume, which takes the
+  path of every other, `cliResumeArgs` given step 0, the output's line
+  `Resuming <run> from its start` (no step named: the product's tool may
+  be given none), and the product's line, one line, once below it, saying
+  how its tool resumes the run. A resume at a step, step 0 of the stepper
+  included, still names its step. Any other answer, a throw in the call or in any read of it, or a
+  promise (its rejection handled) is no: no Resume, as before, and nothing
+  fails. It is a field of its own, so that a product that gives
+  `cliResumeStep` does not start offering Resume for every run with no
+  trace without having said so. The stepper's resume and "Rerun from Here"
+  are not offered for a run with no step, and do not ask. Every message
+  that offers such a resume says it is one from the run's start and
+  promises no replay (the stop's notice and output line, the chat's
+  question and reply, the run tool's reply, the fix's task); a resume at a
+  step keeps its words. The chat's resume checks the run can be resumed
+  before it asks the person, and its reply says what happened once the
+  resume's process started or did not. A yes at the run's end that the
+  product takes back when Resume is pressed is told as `The run in <run>
+  can no longer be resumed from its start.`
 - **Parameters a person sees and cannot edit.** A product can give, for a
   node, parameters the property panel shows and does not let a person edit,
   each with the reason (where to change it instead): a function of the

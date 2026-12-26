@@ -65,6 +65,8 @@ export function fixTask(opts: {
     stderrTail: string;
     runDir?: string;
     canResume: boolean;
+    /** The run has no step to resume at, and its product resumes it from its start. */
+    fromItsStart?: boolean;
 }): FixTask {
     const workflow = opts.workflowName ? `\`${opts.workflowName}\` (${opts.sourceFile})` : opts.sourceFile;
     const path = opts.failure?.entityInstancePath?.filter(part => part.trim() !== '') ?? [];
@@ -92,7 +94,9 @@ export function fixTask(opts: {
         lines.push(
             '',
             `Once the fix is applied, call the \`${RESUME_TOOL}\` tool: it asks the user, here in the chat, whether to resume the run `
-                + 'from where it failed, with what ran before replayed rather than run again. Do not ask them yourself first.'
+                + (opts.fromItsStart
+                    ? 'from its start, since it failed with no step it can be resumed at. Do not ask them yourself first.'
+                    : 'from where it failed, with what ran before replayed rather than run again. Do not ask them yourself first.')
         );
     }
     const where = failureWhere(opts.failure);

@@ -407,8 +407,12 @@ describe('the product’s line is one line', () => {
         return lines.slice(at + 1).filter(each => each !== '' && !each.startsWith('[wf-lang]'));
     }
 
-    it('a line break or another control character is a space each, runs of spaces kept', async () => {
-        expect(await lineWritten('one\ntwo \u001b[31mred\u0000')).toEqual(['one two  [31mred ']);
+    it('a line break or another control character is a space each, runs of spaces kept, a terminal’s escape sequence gone whole', async () => {
+        expect(await lineWritten('one\ntwo \u001b[31mred\u0000')).toEqual(['one two red ']);
+    });
+
+    it('a bidirectional override is a space too', async () => {
+        expect(await lineWritten('one\ntwo\u001b[31m\u0000x\u202Ey')).toEqual(['one two x y']);
     });
 
     it('so are a carriage return, a tab, DEL, a C1 character and the line and paragraph separators', async () => {
