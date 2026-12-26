@@ -8,6 +8,26 @@ platform API version.
 
 ### Added
 
+- **A run with no step, resumed from its start.** A run stopped or failed
+  in its first firings can leave no step in its queue trace (no trace, a
+  trace with no step, one that cannot be read), and was offered no Resume:
+  the person had no way back but a new run with the inputs typed again. A
+  sidecar profile now takes `cliResumeFromStart(runDir)`, beside
+  `cliResumeArgs` and `cliResumeStep`, asked only for such a run and only
+  where a run is resumed where it stopped or failed: Resume of a stopped
+  run (when it ends, to offer Resume, and when Resume is pressed) and the
+  chat's resume of a failed run. It answers `{ fromStart: true, line? }`
+  (`ResumeFromStartAnswer`): the run is offered Resume, which takes the
+  path of every other, `cliResumeArgs` given step 0, the output's line
+  `Resuming <run> from its start` (no step named: the product's tool may
+  be given none), and the product's line, one line, once below it, saying
+  how its tool resumes the run. A resume at a step, step 0 of the stepper
+  included, still names its step. Any other answer, a throw in the call or in any read of it, or a
+  promise (its rejection handled) is no: no Resume, as before, and nothing
+  fails. It is a field of its own, so that a product that gives
+  `cliResumeStep` does not start offering Resume for every run with no
+  trace without having said so. The stepper's resume and "Rerun from Here"
+  are not offered for a run with no step, and do not ask.
 - **Parameters a person sees and cannot edit.** A product can give, for a
   node, parameters the property panel shows and does not let a person edit,
   each with the reason (where to change it instead): a function of the

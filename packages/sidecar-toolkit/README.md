@@ -346,8 +346,8 @@ const input: SidecarProfileInput = {
 - `cliResumeStep(runDir, step)` is given the run's folder and the step the platform picked, and answers
   `{ step, line? }` (`ResumeStepAnswer`): the step the resume starts at, and one line for the person, if any.
 - The step answered is the step of the resume: `cliResumeArgs` is given it, and the output's line `Resuming <run> at step N` names
-  it. The product's line is written once, right below that line. Every resume asks, through each of its doors: Resume of a stopped
-  run, the chat's resume of a failed run, the stepper's resume and "Rerun from Here".
+  it. The product's line is written once, right below that line. Every resume at a step of the trace asks, through each of its
+  doors: Resume of a stopped run, the chat's resume of a failed run, the stepper's resume and "Rerun from Here".
 - An answer is taken only when its `step` is a whole number from 0 to the step picked: a product lowers the step, never raises it.
   Nothing, a throw (in the call, or in any read of the answer: a getter, a proxy), an answer without such a `step` (a number alone,
   a list), a promise or any other object with a `then` (refused, and a rejection of it handled), or a `line` that is not text: the
@@ -356,12 +356,47 @@ const input: SidecarProfileInput = {
   U+2029) is a space, runs of spaces are kept, and a line longer than 500 characters (counted by code point,
   so a character is never cut in two) is cut there and ends in `…`. A line that is then spaces alone is no line.
 - It is called once at each resume, on the extension host, before the run starts: keep it quick. It is not asked whether a run can
-  be resumed at all (a stopped run's offer to resume it), only where.
+  be resumed at all (a stopped run's offer to resume it), only where. A run whose trace gives no step is the next field's.
 
 Its limits:
 
 - The stepper's resume button says, before it is pressed, the step it asks for (`Resume the run from step N`); the product's answer
   comes only when the resume starts, so where the product lowers it, the output's line says the step the resume really starts at.
+
+## A run with no step, resumed from its start
+
+A run stopped or failed in its first firings can leave no step in its queue trace: no trace, a trace with no step, or one that
+cannot be read. The platform then has no step to resume it at, and offers no Resume. Where the product's tool can resume such a run
+from its start, the product says so for that run:
+
+```ts
+const input: SidecarProfileInput = {
+    // ...
+    cliResumeArgs: (runDir, step) => ['resume', runDir, '--step', String(step)],
+    cliResumeFromStart: runDir => resumesFromItsStart(runDir)
+        ? { fromStart: true, line: 'It stopped in its first firings: resumed from its start, with its own inputs.' }
+        : undefined
+};
+```
+
+- `cliResumeFromStart(runDir)` is given the run's folder, and answers `{ fromStart: true, line? }` (`ResumeFromStartAnswer`) for a
+  run its tool resumes from its start, with one line for the person, if any.
+- It is asked only for a run whose trace gives no step, and only at the doors that resume a run where it stopped or failed: when a
+  stopped run ends, to offer Resume on its notice and in its output's line, and when Resume is pressed; and when the chat resumes a
+  failed run. The stepper's resume and "Rerun from Here" name a step or a node of a trace and are not offered for a run with no step
+  (the stepper shows no trace, and the node's menu has no "Rerun from Here"); a request of theirs for such a run is refused as
+  before, without asking. A run whose trace gives a step, or whose trace a runtime made that cannot resume at a step, is not asked.
+- A yes takes the path of every other resume: `cliResumeArgs` is given step 0, and the product's line is written once below the
+  output's own, made one line as the step's line is. The output's line names no step, `Resuming <run> from its start`, since the
+  product's tool may be given none (a resume from a checkpoint, say): the product's line says how its tool resumes the run. A
+  resume at a step, step 0 of the stepper included, still says `Resuming <run> at step N`. `cliResumeStep` is not asked: the
+  start cannot be lowered.
+- Only `fromStart: true` is a yes. Nothing, a throw (in the call or in any read of the answer), a promise or other object with a
+  `then` (refused, and a rejection of it handled), `fromStart` that is anything but `true`, or a `line` that is not text: the run is
+  not offered Resume, as without the field, the notice and the output say what they said before, and nothing fails.
+- It is a field of its own, not `cliResumeStep` asked with no step picked: a product that gives `cliResumeStep` answers how far a
+  resume of a run with steps can go, and an answer of 0 there would have made every run with no trace resumable without the product
+  having said so. A product that gives neither, or `cliResumeStep` alone, offers nothing more.
 
 ## The six packages
 

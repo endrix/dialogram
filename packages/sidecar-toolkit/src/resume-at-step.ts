@@ -11,7 +11,13 @@ export interface ResumeRequest {
     atLastStep?: boolean;
 }
 
-export type ResumeStep = { step: number } | { error: string };
+/**
+ * A step to resume at, or why there is none. `noStep` marks a run whose
+ * queue trace gives no step at all: none, one with no step, or one that
+ * cannot be read. Such a run may still be resumed from its start where its
+ * product says so (`productResumeFromStart`).
+ */
+export type ResumeStep = { step: number } | { error: string; noStep?: true };
 
 /**
  * The step a resume of the run in `runDir` starts from.
@@ -27,10 +33,10 @@ export async function resumeStepFor(runDir: string, request: ResumeRequest): Pro
         const trace = JSON.parse(await fs.readFile(path.join(runDir, 'run.wf-queues.json'), 'utf-8'));
         steps = Array.isArray(trace?.steps) ? trace.steps : [];
     } catch {
-        return { error: `The run in ${runDir} has no queue trace to resume from.` };
+        return { error: `The run in ${runDir} has no queue trace to resume from.`, noStep: true };
     }
     if (steps.length === 0) {
-        return { error: `The run in ${runDir} completed no step to resume from.` };
+        return { error: `The run in ${runDir} completed no step to resume from.`, noStep: true };
     }
     if (!steps.every(step => typeof step.journalSeq === 'number')) {
         return { error: `The run in ${runDir} was made by a runtime that cannot resume at a step.` };
@@ -134,4 +140,60 @@ function readAnswer(answer: unknown, picked: number): ResumeStepAnswer {
     }
     const said = oneLine(line);
     return { step: at, ...(said !== undefined ? { line: said } : {}) };
+}
+
+/**
+ * A product's answer to whether a run whose queue trace gives no step can be
+ * resumed from its start (`cliResumeFromStart`): `fromStart: true`, and one
+ * line for the person, if any.
+ */
+export interface ResumeFromStartAnswer {
+    fromStart: true;
+    line?: string;
+}
+
+/**
+ * Whether the run in `runDir`, whose queue trace gives no step, is resumed
+ * from its start, as its product (`ask`) says: step 0 and the product's line
+ * where the answer is `fromStart: true` with a `line` that is text or none,
+ * the line made one line as `productResumeStep` makes it. Anything else (no
+ * product, no answer, a thenable, whose rejection is handled, a throw
+ * anywhere in the call or in the reading of the answer) is undefined: the
+ * run is not resumed, and nothing fails.
+ */
+export function productResumeFromStart(
+    runDir: string,
+    ask: ((runDir: string) => unknown) | undefined
+): ResumeStepAnswer | undefined {
+    try {
+        return readFromStart(ask?.(runDir));
+    } catch {
+        return undefined;
+    }
+}
+
+/** The answer read, each field once; it may throw, and the caller gives undefined then. */
+function readFromStart(answer: unknown): ResumeStepAnswer | undefined {
+    if (!answer || typeof answer !== 'object') {
+        return undefined;
+    }
+    const then = (answer as { then?: unknown }).then;
+    if (typeof then === 'function') {
+        // A promise is no answer: the notice is shown now. Its rejection is
+        // handled, so that the host logs no unhandled one.
+        then.call(answer, undefined, () => undefined);
+        return undefined;
+    }
+    const { fromStart, line } = answer as { fromStart?: unknown; line?: unknown };
+    if (fromStart !== true) {
+        return undefined;
+    }
+    if (line === undefined) {
+        return { step: 0 };
+    }
+    if (typeof line !== 'string') {
+        return undefined;
+    }
+    const said = oneLine(line);
+    return { step: 0, ...(said !== undefined ? { line: said } : {}) };
 }

@@ -40,7 +40,7 @@ import * as path from 'node:path';
 import { compactRunStops, parseRunStops, RUN_STOP_EVENT_TYPE, RUN_STOPS_FILE, RUN_STOPS_MAX_BYTES, runStopLine, type ExecutionOverlaySink, type RunStopEvent, type RunStopRecord } from '@dialogram/shared';
 import { runOutputFolders } from '@dialogram/diagram-server/server/run-output-folder';
 import { sameFile, sameFileSync } from '@dialogram/diagram-server/server/same-file';
-import { productResumeStep, resumeStepFor, type ResumeStepAnswer } from './resume-at-step.js';
+import { productResumeFromStart, productResumeStep, resumeStepFor, type ResumeFromStartAnswer, type ResumeStepAnswer } from './resume-at-step.js';
 import { newRunId } from './run-id.js';
 import { appendTail, failureHeadline, failureWhere, fixTask, type FixTask, type RunFailure } from './run-failure.js';
 import {
@@ -396,6 +396,12 @@ export interface CliRunDriverConfig {
      * `SidecarDiagramProfileInput.cliResumeStep`.
      */
     cliResumeStep?: (runDir: string, step: number) => ResumeStepAnswer | undefined;
+    /**
+     * Whether the run in `runDir`, whose queue trace gives no step, can be
+     * resumed from its start (`ResumeFromStartAnswer`). See
+     * `SidecarDiagramProfileInput.cliResumeFromStart`.
+     */
+    cliResumeFromStart?: (runDir: string) => ResumeFromStartAnswer | undefined;
     /** How a run is stopped, by stages of signals, for a CLI that stops in
      *  steps of its own on a signal (`WorkflowStopStages`). Without it, or on
      *  Windows, a run is sent SIGTERM and killed 1.5 s later. */
@@ -1795,6 +1801,19 @@ export class CliRunDriver {
     }
 
     /**
+     * Whether the run in `runDir` can be resumed where it stopped: at its
+     * queue trace's last step, or, where the trace gives no step, from its
+     * start if its product says so (`cliResumeFromStart`).
+     */
+    private async resumesWhereItStopped(runDir: string): Promise<boolean> {
+        const found = await resumeStepFor(runDir, { atLastStep: true });
+        if ('step' in found) {
+            return true;
+        }
+        return found.noStep === true && productResumeFromStart(runDir, this.config.cliResumeFromStart) !== undefined;
+    }
+
+    /**
      * Tell the person a run stopped by stages was stopped, and, where it can
      * be resumed (`runDir` given), offer to resume it from where it stopped,
      * as the chat's fix resumes a failed run. A stop the person asked for is
@@ -2279,21 +2298,37 @@ export class CliRunDriver {
                 vscode.window.showErrorMessage(message);
                 return { error: message };
             }
+            const atLastStep = args?.resumeAtLastStep === true;
             const resolved = await resumeStepFor(resumeFrom, {
                 atStep: args?.atStep,
-                atLastStep: args?.resumeAtLastStep === true,
+                atLastStep,
                 actor: typeof args?.resumeAtActor === 'string' && args.resumeAtActor.trim() ? args.resumeAtActor.trim() : undefined
             });
+            let resumeAt: ResumeStepAnswer;
+            // A resume from the start names no step: the product's tool may be
+            // given none (it is given 0, and says how it resumes in its line).
+            let fromItsStart = false;
             if ('error' in resolved) {
-                vscode.window.showErrorMessage(resolved.error);
-                return { error: resolved.error };
+                // A run whose trace gives no step, resumed where it stopped or
+                // failed, is resumed from its start where its product says so.
+                const fromStart = resolved.noStep === true && atLastStep
+                    ? productResumeFromStart(resumeFrom, this.config.cliResumeFromStart)
+                    : undefined;
+                if (!fromStart) {
+                    vscode.window.showErrorMessage(resolved.error);
+                    return { error: resolved.error };
+                }
+                resumeAt = fromStart;
+                fromItsStart = true;
+            } else {
+                // The product may know that the run's files hold its later
+                // steps only in part: its step, no later than the one picked,
+                // is the one passed and said, and its line, if any, is said
+                // below.
+                resumeAt = productResumeStep(resumeFrom, resolved.step, this.config.cliResumeStep);
             }
-            // The product may know that the run's files hold its later steps
-            // only in part: its step, no later than the one picked, is the one
-            // passed and said, and its line, if any, is said below.
-            const resumeAt = productResumeStep(resumeFrom, resolved.step, this.config.cliResumeStep);
             cliArgs.push(...this.config.cliResumeArgs(resumeFrom, resumeAt.step));
-            output.appendLine(`[wf-lang] Resuming ${path.basename(resumeFrom)} at step ${resumeAt.step}`);
+            output.appendLine(`[wf-lang] Resuming ${path.basename(resumeFrom)} ${fromItsStart ? 'from its start' : `at step ${resumeAt.step}`}`);
             if (resumeAt.line !== undefined) {
                 output.appendLine(resumeAt.line);
             }
@@ -2567,8 +2602,7 @@ export class CliRunDriver {
                 stoppedStream?.tellProcessEnd('stopped');
                 output.append('[wf-lang] Run stopped by user request.\n');
                 await refreshDiagram(true);
-                const resumable = Boolean(this.config.cliResumeArgs && runDir)
-                    && 'step' in (await resumeStepFor(runDir!, { atLastStep: true }));
+                const resumable = Boolean(this.config.cliResumeArgs && runDir) && await this.resumesWhereItStopped(runDir!);
                 if (runDir) {
                     output.appendLine(`[wf-lang] The stopped run wrote its records in ${runDir}${resumable ? '; it can be resumed from where it stopped.' : '.'}`);
                 }

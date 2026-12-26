@@ -50,7 +50,7 @@ import { resolveRunRoot } from './run-root.js';
 import { registerPythonAnalysisPaths } from './python-analysis-paths-host.js';
 import { registerNewSourceFileCommand } from './new-source-file-command.js';
 import { createCliStatusSource, type SidecarStatusSourceInput } from './cli-status-source.js';
-import type { ResumeStepAnswer } from './resume-at-step.js';
+import type { ResumeFromStartAnswer, ResumeStepAnswer } from './resume-at-step.js';
 import {
     CliRunDriver,
     plannedRunOf,
@@ -243,13 +243,34 @@ export interface SidecarProfileInput {
      * 0 to `step`, and one line for the person, written once in the run's
      * output below the platform's "Resuming <run> at step N", which names the
      * step answered. The step answered is the one `cliResumeArgs` is given.
-     * Every resume asks: Resume of a stopped run, the chat's resume of a
-     * failed run, the stepper's resume at a step and "Rerun from Here".
+     * Every resume at a step of the trace asks: Resume of a stopped run, the
+     * chat's resume of a failed run, the stepper's resume at a step and
+     * "Rerun from Here". A resume from the start (`cliResumeFromStart`) does
+     * not.
      * Nothing, a throw, a step that is not such a number (a product lowers
      * the step, never raises it), or a `line` that is not text: the step
      * picked, and nothing more said. Called at each resume, so keep it quick.
      */
     cliResumeStep?: (runDir: string, step: number) => ResumeStepAnswer | undefined;
+    /**
+     * Whether the run in `runDir` can be resumed from its start, asked only
+     * for a run whose queue trace gives no step (none, one with no step, one
+     * that cannot be read), which is otherwise not offered Resume, and only
+     * at the doors that resume a run where it stopped or failed: Resume of a
+     * stopped run (asked when the run ends, to offer it, and again when it
+     * is pressed) and the chat's resume of a failed run. The stepper's
+     * resume and "Rerun from Here" name a step or a node of the trace and
+     * never ask. Answer `{ fromStart: true, line? }` to offer it: the resume
+     * then takes the path of every other, `cliResumeArgs` given step 0, the
+     * run's output saying "Resuming <run> from its start" (no step: the
+     * product's tool may be given none), and the product's line, one line,
+     * written once below it, saying how its tool resumes the run. Anything else (nothing, a throw, a
+     * promise, `fromStart` that is not `true`, a `line` that is not text) is
+     * no: the run is not offered Resume, as without the field, and nothing
+     * fails. `cliResumeStep` is not asked for such a resume: step 0 cannot be
+     * lowered. Called at each such end and resume, so keep it quick.
+     */
+    cliResumeFromStart?: (runDir: string) => ResumeFromStartAnswer | undefined;
     /**
      * How Stop stops a run, for a CLI that stops in steps of its own on a
      * signal, as on a terminal's Ctrl-C pressed once and then again. Left
@@ -266,7 +287,8 @@ export interface SidecarProfileInput {
      * exited with 0 or its record says no error, failed when it ended by a
      * code of its own or a signal the stop did not send, and stopped
      * otherwise, then offered to be resumed where `cliResumeArgs` is given and
-     * its queue trace can be resumed. Closing the window sends the first
+     * its queue trace can be resumed, or, with no step in its trace, where
+     * `cliResumeFromStart` says it resumes from its start. Closing the window sends the first
      * signal to a run no press has stopped, and does not wait for it. On
      * Windows, where Node cannot send a console signal to a process group, a
      * run is stopped as without it. See `WorkflowStopStages`.
@@ -967,6 +989,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             cliRunArgs: input.cliRunArgs,
             cliResumeArgs: input.cliResumeArgs,
             ...(input.cliResumeStep ? { cliResumeStep: input.cliResumeStep } : {}),
+            ...(input.cliResumeFromStart ? { cliResumeFromStart: input.cliResumeFromStart } : {}),
             ...(input.runStop ? { runStop: input.runStop } : {}),
             agentToolConfigCommands: {
                 set: input.commands.setAgentToolConfig,
