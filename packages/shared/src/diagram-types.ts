@@ -261,6 +261,11 @@ export namespace WorkflowDiagramMetadata {
     /** Marks a node whose firing the run's stop interrupted (neither finished nor failed). */
     export const IS_STOPPED = 'cal:isStopped';
     /**
+     * How the node's last firing ended, as the run's events said it (`failed` or
+     * `stopped`): drawn over every run state the node carries while it is on.
+     */
+    export const FIRING_OUTCOME = 'cal:firingOutcome';
+    /**
      * Marks a connection as feedback whatever way it is drawn: one the
      * producer declared, or a loop on one node.
      */

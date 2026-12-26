@@ -83,8 +83,8 @@ export function agentButtonLabel(agent: Pick<LiveAgentState, 'instance' | 'statu
     if (!agent.error || agent.pendingQuestions > 0) {
         return `${agent.instance}, ${agentState(agent)}: open in the chat`;
     }
-    // A sentence of the error that ends with its own stop takes no other.
-    const stop = /[.!?]$/.test(agent.error) ? '' : '.';
+    // An error that ends its own sentence (a full stop, an ellipsis, `!`, `?`, `:`) takes no other stop.
+    const stop = /[.!?:\u2026]$/.test(agent.error) ? '' : '.';
     return `${agent.instance}, ${agentState(agent)}: ${agent.error}${stop} Open in the chat`;
 }
 

@@ -75,7 +75,8 @@ async function markAt(viewTrail: object[]) {
     const node = (name: string) => {
         const n = new GNode();
         n.id = name;
-        n.args = { name };
+        // The instance name the transform gives each node: an instance path is placed by it.
+        n.args = { name, 'wf:entityInstanceName': name };
         return n;
     };
     const nodes = { m: node('m'), i: node('i'), x: node('x'), other: node('other') };

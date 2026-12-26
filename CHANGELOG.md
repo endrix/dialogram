@@ -694,6 +694,15 @@ platform API version.
 
 ### Changed
 
+- **`ExecutionNodeStatus` has a fifth member, `stopped`** (it was `idle`,
+  `running`, `succeeded`, `failed`). A product that maps every status to
+  something, a `Record<ExecutionNodeStatus, …>` or a `switch` that checks
+  it has handled every status (`const never: never = status`), no longer
+  compiles against this release: TypeScript says the map lacks `stopped`
+  (TS2741) or that `"stopped"` is not assignable to `never` (TS2322). Add
+  the member: it is a firing the run's stop interrupted, drawn as described
+  under Fixed. A status source may now return `stopped` for a node, and the
+  overlay draws it; one that never does sees no change.
 - **GLSP 2.9.0** (2.7.0 before). Every `@eclipse-glsp` package the
   packages ask for is at 2.9.0. sprotty stays at 1.4.0, inversify at
   `^6.1.3` and reflect-metadata at `^0.2.2`, which is what GLSP 2.9.0 asks
@@ -1346,16 +1355,24 @@ platform API version.
   done whatever it said, so the Running agents strip, its live summary and
   the chat's run view said done for a turn that ended in an error or a
   cancel. Its `outcome` now decides (`ended` done, `failed`, `stopped`);
-  without one, as an older run driver sends it, `stopReason` `error` is
-  failed, `cancelled` stopped, and any other reason, or none, done as
-  before. A failed firing is drawn in the red of a failed node, as the run
+  without one it knows, as an older run driver sends it, `stopReason`
+  `error` is failed and `cancelled` stopped; where neither decides, an end
+  that gives an error is failed and one that gives none is done. A failed
+  firing is drawn in the red of a failed node, as the run
   overlay draws one; a stopped one, neither a success nor a failure, in the
   colour Stop has while a run is stopping. The first line of the error
-  (`error`) is shown as text under the agent's name in the strip and in the
-  chat, and read with the name by a screen reader, which hears the outcome
-  in words, not only in colour; each name of the one-line strip says it too.
-  The firing's number (`fire`) keeps an earlier firing's late end from
-  standing for the one running; a later firing of the node runs again and
+  (`error`) with text on it is shown as text under the agent's name in the
+  strip and in the chat, as a terminal would have left that line: without
+  escape sequences or control characters, what follows a lone carriage
+  return written over what came before it, and without the characters that
+  turn the order of text around them (a right-to-left override). It is read
+  with the name by a screen reader, which hears the outcome in words, not
+  only in colour; each name of the one-line strip says it too, and an error
+  that ends its own sentence (a full stop, an ellipsis, `!`, `?`, `:`)
+  takes no other. An error an end gives for a firing that ended well is not
+  shown. The firing's number (`fire`) keeps an earlier firing's late end
+  from standing for the one running, and a start that gives no number
+  forgets the last one; a later firing of the node runs again and
   then shows its own outcome, and a run that starts again clears them. The
   chat's list of the run's agents, while it was shown, kept the label it
   first drew (`writer (streaming…)`) whatever came after: the list reads an
@@ -1365,25 +1382,51 @@ platform API version.
   ended well, or whose driver says no status, as before; after a run that
   failed or was stopped (`run.finished` with `status` `failed` or
   `stopped`), or a stream that closed before the run said it ended, it is
-  left stopped: its own end never came, and it did not end well.
+  left stopped: its own end never came, and it did not end well. Where the
+  run's last event says no status, the platform's run driver tells how the
+  run's process ended, as it read it (`run.process.ended`, with `status`
+  `succeeded`, `failed` or `stopped`): its exit code, the Stop the person
+  pressed, and after a stop by stages the record the run wrote. A firing the
+  run's end left done is then left stopped when the process failed or was
+  stopped. The driver tells it only of a run it started: a run followed from
+  a terminal is not its child, and its exit is not known to it.
 - **A node says the outcome of its firing when the firing ends, and a
   stopped firing is not drawn failed.** A node took its run state from the
   run's record only, and a record lists a firing that failed as active
   until the run ends: its node kept the running ring beside a card that
   said failed. The fold of the run's events now hands each firing that
   ended failed or stopped to the painter of the published states, which
-  draws it on the node of the view its instance is in, over the marks the
-  record gave that node, and gives those back when the agent fires again
-  or a run starts. Where the two disagree, the firing's end is drawn: it is
-  that firing's own, and the strip and the chat beside the node say it. The
-  overlay has a `stopped` state (`ExecutionNodeStatus`, the class
+  puts it on the one node of the view that is that firing's instance: the
+  node itself, the member of an open node's frame that is it, or the
+  closed node that holds it, found by the instance's path from the run's
+  root and the view's own (`instanceNodeInView` of `@dialogram/shared`),
+  each step by the name a node navigates as (`wf:entityInstanceName`, or
+  its label where it has none), never by its id, never by a name found
+  anywhere, and never on a boundary node. A view with
+  no such path, or no such node, draws nothing. The outcome is an arg of
+  its own on the node (`cal:firingOutcome`), and the node is drawn with it
+  over every other run state it carries, the record's and the published
+  states' alike, while it is on, and with them again, as they then are,
+  once it is off (the agent fires again, a run starts): the painter takes
+  nothing off and gives nothing back. Where the two disagree, the firing's
+  end is drawn: it is that firing's own, and the strip and the chat beside
+  the node say it. The overlay has a `stopped` state (the class
   `cal-node-stopped`, the arg `cal:isStopped`): the firing the run's stop
   interrupted, drawn dashed in the colour of a warning, the colour Stop
   takes while a run is stopping. A product reads the record's error to say
   whether its node is stopped (`recordedErrorStatus` of a sidecar profile,
   `GraphSourceAnalysis.overlayErrorStatus`); one that does not is drawn
-  failed, as before. A status source may publish `stopped`. Each node says
-  its run state in an SVG title, which a screen reader reads.
+  failed, as before. Each node says its name and its run state in an SVG
+  title (`writer: failed`), which a screen reader reads and a hover shows.
+- **The record's marks are placed by instance, not by name.** The server
+  matched the instance an active entry or the error names, once it was
+  under the view, against every node of the drawing by name: a member of an
+  open node's frame and a boundary node of the same name took the mark,
+  and the member the path meant was missed. An entry or an error with a
+  path from the run's root is now placed as a firing's outcome is
+  (`instanceNodeInView`); one with a name only, which cannot say which
+  instance it means, is matched among the view's own nodes only, never a
+  member of an open node's frame nor a boundary node.
 - **The floating button stack never leaves the view.** In a canvas shorter
   than its buttons (a webview under about 230 pixels, or less with the agents
   strip or a page's own docked pane) its top went above the view, and its top

@@ -72,14 +72,16 @@ async function glowAt(
     root.children = names.map(name => {
         const node = new GNode();
         node.id = name;
+        // The instance name the transform gives each node: an instance path is placed by it.
         node.args = nested[name]
             ? {
                 name,
+                'wf:entityInstanceName': name,
                 [WorkflowDiagramMetadata.IS_NETWORK_INSTANCE]: true,
                 [WorkflowDiagramMetadata.REFERENCED_URI]: `file:///w/${nested[name].workflow}.py`,
                 [WorkflowDiagramMetadata.REFERENCED_ENTITY_NAME]: nested[name].workflow
             }
-            : { name };
+            : { name, 'wf:entityInstanceName': name };
         return node;
     });
     await storage.applyViewerOverlayToEdges(root, '/w/top.py', 'top', trail, ['top'], undefined, false, ['/w/top.py']);

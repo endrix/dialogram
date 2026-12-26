@@ -82,24 +82,38 @@ made when the page has none.
 and the chat's run view read a run's events: `agent.message.start` (with
 `fire`, the firing's number) starts a firing, and `agent.message.end` ends
 it. Its `outcome` decides how it is shown: `ended` done, `failed`, `stopped`;
-without it, `stopReason` `error` is failed, `cancelled` stopped, any other
-done. `error`, the first line of the firing's error, is shown as text with a
-firing that failed or was stopped. An end whose `fire` is below the firing
-running is not shown. `run.finished` with `status` `failed` or `stopped`, or
-the stream closing before the run's end, leaves a firing still running
-stopped; any other end of the run leaves it done.
+without one it knows, `stopReason` `error` is failed and `cancelled`
+stopped; where neither decides, an end with an `error` is failed and one
+without is done. `error` is shown as text with a firing that failed or was
+stopped: its first line with text on it, as a terminal would have left it
+(no escape sequences, no control characters, what follows a lone carriage
+return over what came before, no characters that turn the order of text).
+An end whose `fire` is below the firing running is not shown; a start with
+no `fire` forgets the last number. `run.finished` with `status` `failed` or
+`stopped`, or the stream closing before the run's end, leaves a firing still
+running stopped; any other end of the run leaves it done, and where that end
+said no status, a later `run.process.ended` (the platform's run driver, with
+how the run's process ended) turns it stopped when the process failed or was
+stopped.
 
 **A firing's end, on its node.** A firing that ended failed or stopped is
 drawn so on its node as soon as its end comes, while others still run: the
 fold gives it, by its `instance` (an instance path from the run's root,
-joined by `/`), to the painter of the published states, which places it in
-the view by the view's path from the run's root (the root's
-`wf:runViewPath`, which the server sets) and puts its class over the run
-marks the record gave the node (the ring, the green, the red, the stop),
-giving them back when it is withdrawn: when the agent fires again, or a run
-starts. Where the record and the firing's end disagree, the firing's end is
-drawn. Each node says its run state (`running`, `succeeded`, `failed`,
-`stopped`) in an SVG title, which a screen reader reads.
+joined by `/`), to the painter of the published states, which places it on
+the one node of the view that is that instance, or the member of an open
+node's frame that is it, or the closed node that holds it
+(`instanceNodeInView`, by the view's path from the run's root, the root's
+`wf:runViewPath`, which the server sets, and each node's name as it
+navigates, `wf:entityInstanceName` or its label); never on a boundary node, and
+nowhere in a view with no such path. It puts the outcome on the node as an
+arg of its own (`cal:firingOutcome`) and takes nothing else off: the node is
+drawn with the outcome over its other run states while the arg is on
+(`nodeRunState`, and `FiringOutcomePostprocessor`, which takes the hidden
+classes off the drawing after the platform has copied the model's classes
+onto it), and with them, as they then are, once it is off: when the agent
+fires again, or a run starts. Where the record and the firing's end
+disagree, the firing's end is drawn. Each node says its name and its run
+state (`writer: failed`) in an SVG title, which a screen reader reads.
 
 **The bottom of the canvas.** A strip docked under the canvas takes its room
 from it, never from the drawing. A page that docks a pane of its own sets

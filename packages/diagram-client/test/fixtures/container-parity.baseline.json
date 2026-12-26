@@ -483,6 +483,17 @@
         "to": "service:SelectionFocusPostprocessor"
     },
     {
+        "id": "FiringOutcomePostprocessor",
+        "op": "bind",
+        "scope": "singleton",
+        "to": "self"
+    },
+    {
+        "id": "Symbol(stub.IVNodePostprocessor)",
+        "op": "bind",
+        "to": "service:FiringOutcomePostprocessor"
+    },
+    {
         "impl": "PortBusToggleMouseListener",
         "op": "bindAsService",
         "service": "Symbol(stub.MouseListener)"

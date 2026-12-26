@@ -9,6 +9,7 @@
 
 /** @jsx svg */
 import { resolveNodeFamily, type NodeFamilySpec } from '@dialogram/shared';
+import { nodeRunState } from './execution-states';
 import { injectable } from 'inversify';
 import { VNode } from 'snabbdom';
 import { html } from 'sprotty/lib/lib/jsx';
@@ -158,32 +159,18 @@ function renderRunRing(width: number, height: number): VNode {
     );
 }
 
+/** The node and its run state, said (`writer: failed`): an SVG title, the group's name for a screen reader and its hover. */
+function renderRunStateTitle(node: { id: string; args?: Record<string, unknown> }, word: string | undefined): VNode[] {
+    if (!word) {
+        return [];
+    }
+    const named = node.args?.[WorkflowDiagramMetadata.ENTITY_NAME];
+    const name = typeof named === 'string' && named.trim() !== '' ? named.trim() : node.id;
+    return [svg('title', { class: { 'node-run-state': true } }, `${name}: ${word}`)];
+}
+
 /** Internals reached by the family, mark and ring tests; not part of the module's surface. */
-/**
- * A node's run state as a word a screen reader reads (and the browser shows on
- * hover): `stopped` (its firing was interrupted by the run's stop), `failed`,
- * `running`, `succeeded`, or none. A fault of the source (`cal-node-graph-error`)
- * is not a run state and has no word here.
- */
-function entityNodeRunState(node: { args?: Record<string, unknown>; cssClasses?: string[] }): { stopped: boolean; word: string | undefined } {
-    const args = node.args ?? {};
-    const classes = Array.isArray(node.cssClasses) ? node.cssClasses : [];
-    const marked = (arg: string, cssClass: string) => Boolean(args[arg]) || classes.includes(cssClass);
-    const stopped = marked(WorkflowDiagramMetadata.IS_STOPPED, 'cal-node-stopped');
-    const word = stopped ? 'stopped'
-        : marked(WorkflowDiagramMetadata.IS_ERRORED, 'cal-node-error') ? 'failed'
-        : marked(WorkflowDiagramMetadata.IS_EXECUTING, 'cal-node-active') ? 'running'
-        : marked(WorkflowDiagramMetadata.IS_FINISHED, 'cal-node-finished') ? 'succeeded'
-        : undefined;
-    return { stopped, word };
-}
-
-/** The node's run state, said: an SVG title, the group's name for a screen reader. */
-function renderRunStateTitle(word: string | undefined): VNode[] {
-    return word ? [svg('title', { class: { 'node-run-state': true } }, word)] : [];
-}
-
-export const __testables = { resolveNodeFamily, renderRunRing, renderNodeCenterImage, markFits, entityNodeRunState, RUN_RING_BLEED_PX };
+export const __testables = { resolveNodeFamily, renderRunRing, renderNodeCenterImage, markFits, entityNodeRunState: nodeRunState, renderEntityNode: (...args: Parameters<typeof renderEntityNode>) => renderEntityNode(...args), RUN_RING_BLEED_PX };
 
 /**
  * Draw a family's own full-colour mark centred in the node body, where an icon
@@ -1009,12 +996,13 @@ function renderEntityNode(
     // Use server-provided size, not Sprotty-computed bounds
     const { width, height } = getNodeSize(node, NODE_WIDTH, NODE_HEIGHT);
     const cssClasses = Array.isArray((node as any).cssClasses) ? (node as any).cssClasses as string[] : [];
-    const isExecuting = Boolean((node as any).args?.[WorkflowDiagramMetadata.IS_EXECUTING]) || cssClasses.includes('cal-node-active');
-    const isFinished = Boolean((node as any).args?.[WorkflowDiagramMetadata.IS_FINISHED]) || cssClasses.includes('cal-node-finished');
-    const isErrored = Boolean((node as any).args?.[WorkflowDiagramMetadata.IS_ERRORED]) || cssClasses.includes('cal-node-error') || cssClasses.includes('cal-node-graph-error');
+    // The run's state, under the outcome of the node's last firing (nodeRunState).
+    const runState = nodeRunState({ args: (node as any).args, cssClasses });
+    const isExecuting = runState.executing;
+    const isFinished = runState.finished;
+    const isErrored = runState.failed || cssClasses.includes('cal-node-graph-error');
     const isWarned = !isErrored && cssClasses.includes('cal-node-graph-warning');
-    const isStopped = Boolean((node as any).args?.[WorkflowDiagramMetadata.IS_STOPPED]) || cssClasses.includes('cal-node-stopped');
-    const runState = entityNodeRunState({ args: (node as any).args, cssClasses });
+    const isStopped = runState.stopped;
 
     // A node in a product's family wears its mark; a subgraph as an actor does.
     const defAnnotations = ((node as any).args?.[WorkflowDiagramMetadata.ENTITY_DEFINITION_ANNOTATIONS] as NodeAnnotations | undefined) ?? [];
@@ -1049,7 +1037,7 @@ function renderEntityNode(
                 transform: `translate(${node.position.x}, ${node.position.y})`
             }
         },
-            ...renderRunStateTitle(runState.word),
+            ...renderRunStateTitle(node as any, runState.word),
             ...renderSymbolBody(symbol, { width, height }, symbolPinsOf(node.children ?? [], width), operator, caption),
             ...(isExecuting ? [renderRunRing(width, SymbolGeometry.bodyHeight(symbol, height, SymbolGeometry.isCaptioned(symbol, caption)))] : []),
             ...context.renderChildren(node)
@@ -1100,7 +1088,7 @@ function renderEntityNode(
             transform: `translate(${node.position.x}, ${node.position.y})`
         }
     },
-        ...renderRunStateTitle(runState.word),
+        ...renderRunStateTitle(node as any, runState.word),
         svg('rect', {
             class: { 'node-body': true },
             attrs: {

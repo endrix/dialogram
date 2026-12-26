@@ -140,6 +140,12 @@ const input: SidecarProfileInput = {
   `recordedErrorStatus(error)` is given the error as the record wrote it (every field) and answers `'stopped'` where the run's
   stop interrupted that firing, `'failed'` otherwise. A stopped node is drawn in the colour of a warning, dashed. Left out, or
   an answer it does not know, or a throw, is failed.
+- The diagram is told how the run's process ended, read as above (after a press) or from the Stop asked and the exit code
+  (otherwise), where the run's last event (`run.finished`) says no `status`: an event `run.process.ended` with `status`
+  `succeeded`, `failed` or `stopped`. A firing whose own end never came, and that the run's end left done, is then drawn stopped
+  when the process failed or was stopped. A run whose last event says its status, or that never said it ended (the diagram is told
+  `run.stream.closing` then), is told nothing more. A run followed from a terminal is not the driver's child, and its process's
+  end is not known to it: nothing is told of it.
 - Closing the window sends the first signal to a run that no press has stopped, and does not wait for it. So do reloading the
   window, quitting VS Code, restarting the extensions (as disabling or updating an extension asks for), and removing the first
   folder of the workspace, which restarts the extensions too: each ends the extension host, which deactivates the extension. The

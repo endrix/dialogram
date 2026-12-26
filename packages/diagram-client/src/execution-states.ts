@@ -37,23 +37,34 @@
  * failed as active until the run ends: its node kept the ring beside a card
  * that said failed. So the fold of the run's events (editing-action-handlers)
  * hands this painter each firing that ended failed or stopped
- * ({@link showFiringOutcomes}), by its instance path from the run's root. On
- * the node of the view that path is in (itself, or the nested workflow
- * holding it, placed by the view's path from the run's root that the server
- * puts on the root, `wf:runViewPath`), the painter takes off the run-state
- * marks the record put there (the ring, the green, the red, the stop) and
- * puts the outcome's own; it gives back what it took when the outcome is
- * withdrawn (a later firing of the node starts, a run starts again). Where
- * the record and the firing's end disagree, the firing's end is drawn: it is
- * that firing's own, the record's error names one node by a guess for a stop
- * ("the last one seen active"), and the strip and the chat beside the node
- * say the firing's end. The record alone draws a node no event ended (a
+ * ({@link showFiringOutcomes}), by its instance path from the run's root.
+ *
+ * It is placed on the one node of the view that is that instance, or the
+ * member of an open node's frame that is it, or the closed node holding it
+ * (`instanceNodeInView`, by the view's own path from the run's root, which the
+ * server puts on the root as `wf:runViewPath`); nowhere where the view has no
+ * such path, or no such node. The painter puts the outcome there as an arg of
+ * its own, `FIRING_OUTCOME`, and takes it off again: it takes nothing else
+ * off and gives nothing back. The node is drawn with the outcome over every
+ * run state it carries while the arg is on, the record's and the published
+ * states' alike ({@link nodeRunState}, read by the node view and by
+ * {@link FiringOutcomePostprocessor}, which takes the hidden classes off the
+ * drawing after the platform has copied the model's classes onto it), and
+ * with them again once it is off. So each paint is made from the published
+ * states and the outcomes as they are now, with no memory of what was on the
+ * node.
+ *
+ * Where the record and the firing's end disagree, the firing's end is drawn:
+ * it is that firing's own, the record's error names one node by a guess for a
+ * stop ("the last one seen active"), and the strip and the chat beside the
+ * node say the firing's end. The record alone draws a node no event ended (a
  * task, a run whose stream was not joined, a diagram opened after the run).
  */
 import type { ExecutionNodeState, ExecutionNodeStatus } from '@dialogram/shared';
-import { WorkflowDiagramMetadata, WorkflowDiagramTypes, nodeInView, trailInstancePath } from '@dialogram/shared';
+import { WorkflowDiagramMetadata, WorkflowDiagramTypes, instanceNodeInView } from '@dialogram/shared';
 import { FeedbackCommand, TYPES } from '@eclipse-glsp/client';
-import type { Action, CommandExecutionContext, GModelRoot } from '@eclipse-glsp/sprotty';
+import type { Action, CommandExecutionContext, GModelRoot, IVNodePostprocessor } from '@eclipse-glsp/sprotty';
+import type { VNode } from 'snabbdom';
 import { inject, injectable } from 'inversify';
 
 /** The class a node draws each status with; `idle` draws nothing. */
@@ -63,14 +74,6 @@ export const EXECUTION_STATUS_CLASS: Readonly<Record<ExecutionNodeStatus, string
     succeeded: 'cal-node-finished',
     failed: 'cal-node-error',
     stopped: 'cal-node-stopped'
-};
-
-/** The arg the server marks each run state with, beside its class. */
-const EXECUTION_STATUS_ARG: Readonly<Record<string, string>> = {
-    'cal-node-active': WorkflowDiagramMetadata.IS_EXECUTING,
-    'cal-node-finished': WorkflowDiagramMetadata.IS_FINISHED,
-    'cal-node-error': WorkflowDiagramMetadata.IS_ERRORED,
-    'cal-node-stopped': WorkflowDiagramMetadata.IS_STOPPED
 };
 
 /** A firing that ended failed or stopped, by its instance path from the run's root. */
@@ -172,9 +175,10 @@ export namespace ExecutionStatesFeedbackAction {
     }
 }
 
-/** A model element as far as painting goes: its id, its producer's id, its classes, its children. */
+/** A model element as far as painting goes: its id, its type, its producer's id, its classes, its children. */
 interface PaintableElement {
     id: string;
+    type?: string;
     args?: Record<string, unknown>;
     cssClasses?: string[];
     children?: readonly PaintableElement[];
@@ -183,104 +187,41 @@ interface PaintableElement {
 /** The classes the states put on each element, so taking them off leaves a run's own. */
 const paintedBy = new WeakMap<object, Set<string>>();
 
-/** The run's marks an outcome took off each element (classes, and args with their values), to give back. */
-const takenBy = new WeakMap<object, { classes: string[]; args: Record<string, unknown> }>();
-
-/** The view's instance path from the run's root: the server's, else the trail's from its root. */
-function runViewPathOf(root: PaintableElement): string[] {
-    const args = root.args ?? {};
-    const given = args['wf:runViewPath'];
-    if (Array.isArray(given)) {
-        return given.filter((part): part is string => typeof part === 'string');
-    }
-    try {
-        const raw = args['wf:navTrail'];
-        const trail = typeof raw === 'string' ? JSON.parse(raw) : raw;
-        return Array.isArray(trail)
-            ? trailInstancePath(trail.filter((crumb: any) => crumb && typeof crumb.workflowName === 'string'))
-            : [];
-    } catch {
-        return [];
-    }
+/** The view's instance path from the run's root, as the server puts it on the root; none where it has not. */
+function runViewPathOf(root: PaintableElement): string[] | undefined {
+    const given = root.args?.['wf:runViewPath'];
+    return Array.isArray(given) && given.every(part => typeof part === 'string') ? given as string[] : undefined;
 }
 
 /**
- * Draw each firing's outcome on the node of `root`'s view its instance is in
- * (`remove`: take it off, and give back what it took). See the module's note.
+ * Put each firing's outcome on the node of `root`'s view that is its instance
+ * or holds it (`remove`: take it off). A node that holds a failed firing and a
+ * stopped one says failed. See the module's note.
  */
 function applyFiringOutcomes(root: PaintableElement, firingOutcomes: readonly FiringOutcomeState[], remove: boolean, changed: string[]): void {
     const viewPath = runViewPathOf(root);
-    const classOf = new Map<string, string>();
-    for (const outcome of firingOutcomes) {
-        const name = nodeInView(outcome.instancePath, viewPath);
-        const cssClass = statusClass(outcome.status);
-        if (name !== undefined && cssClass) {
-            classOf.set(name, cssClass);
-        }
-    }
-    if (classOf.size === 0) {
+    if (!viewPath) {
         return;
     }
-    const visit = (element: PaintableElement): void => {
-        const frame = (element as { type?: string }).type === WorkflowDiagramTypes.NODE_GROUP;
-        const args = element.args;
-        const names = frame ? [] : [element.id, args?.[WorkflowDiagramMetadata.ENTITY_NAME], args?.[WorkflowDiagramMetadata.GRAPH_NODE_ID]];
-        const name = names.find((n): n is string => typeof n === 'string' && classOf.has(n));
-        if (name !== undefined) {
-            const own = classOf.get(name)!;
-            const ownArg = EXECUTION_STATUS_ARG[own];
-            const classes = element.cssClasses ?? [];
-            const painted = paintedBy.get(element) ?? new Set<string>();
-            if (remove) {
-                const taken = takenBy.get(element);
-                let next = painted.delete(own) ? classes.filter(c => c !== own) : classes;
-                if (painted.has(`arg:${ownArg}`)) {
-                    painted.delete(`arg:${ownArg}`);
-                    if (element.args) {
-                        delete element.args[ownArg];
-                    }
-                }
-                if (taken) {
-                    next = [...next, ...taken.classes.filter(c => !next.includes(c))];
-                    element.args = { ...(element.args ?? {}), ...taken.args };
-                    takenBy.delete(element);
-                }
-                element.cssClasses = next;
-            } else {
-                const taken = takenBy.get(element) ?? { classes: [], args: {} };
-                const marks = Object.keys(EXECUTION_STATUS_ARG).filter(c => c !== own);
-                taken.classes.push(...classes.filter(c => marks.includes(c) && !taken.classes.includes(c)));
-                let next = classes.filter(c => !marks.includes(c));
-                for (const mark of marks) {
-                    const arg = EXECUTION_STATUS_ARG[mark];
-                    if (element.args && arg in element.args) {
-                        taken.args[arg] = element.args[arg];
-                        delete element.args[arg];
-                    }
-                }
-                if (taken.classes.length > 0 || Object.keys(taken.args).length > 0) {
-                    takenBy.set(element, taken);
-                }
-                if (!next.includes(own)) {
-                    next = [...next, own];
-                    painted.add(own);
-                }
-                element.args = element.args ?? {};
-                if (element.args[ownArg] !== true) {
-                    element.args[ownArg] = true;
-                    painted.add(`arg:${ownArg}`);
-                }
-                paintedBy.set(element, painted);
-                element.cssClasses = next;
+    const outcomeOf = new Map<PaintableElement, FiringOutcomeState['status']>();
+    for (const outcome of firingOutcomes) {
+        const placed = instanceNodeInView(root, outcome.instancePath, viewPath);
+        if (placed && outcomeOf.get(placed.node) !== 'failed') {
+            outcomeOf.set(placed.node, outcome.status);
+        }
+    }
+    for (const [node, status] of outcomeOf) {
+        if (remove) {
+            if (node.args) {
+                delete node.args[WorkflowDiagramMetadata.FIRING_OUTCOME];
             }
-            changed.push(element.id);
+        } else {
+            (node.args ??= {})[WorkflowDiagramMetadata.FIRING_OUTCOME] = status;
         }
-        for (const child of element.children ?? []) {
-            visit(child);
-        }
-    };
-    visit(root);
+        changed.push(node.id);
+    }
 }
+
 /**
  * Put each state's class on the node it names in `root`, by the node's id or
  * its producer's id (`remove`: take it off). A class the node already had (a
@@ -346,5 +287,65 @@ export class ExecutionStatesFeedbackCommand extends FeedbackCommand {
     execute(context: CommandExecutionContext): GModelRoot {
         applyExecutionStates(context.root as unknown as PaintableElement, this.action.states, this.action.remove === true, this.action.outcomes ?? []);
         return context.root;
+    }
+}
+
+/**
+ * A node's run state, as drawn: the record's and the published states' marks
+ * (the classes and args the server and the states painter put on), under the
+ * outcome of the node's last firing (`FIRING_OUTCOME`), which hides every
+ * other run state while it is on. `word` is the state a screen reader reads
+ * and a hover shows: `stopped` (its firing was interrupted by the run's stop),
+ * `failed`, `running`, `succeeded`, or none. A fault of the source
+ * (`cal-node-graph-error`) is not a run state and has no word here.
+ */
+export function nodeRunState(node: { args?: Record<string, unknown>; cssClasses?: readonly string[] }): {
+    executing: boolean; finished: boolean; failed: boolean; stopped: boolean; word: string | undefined;
+} {
+    const args = node.args ?? {};
+    const cssClasses = Array.isArray(node.cssClasses) ? node.cssClasses : [];
+    const given = args[WorkflowDiagramMetadata.FIRING_OUTCOME];
+    const outcome = given === 'failed' || given === 'stopped' ? given : undefined;
+    const executing = !outcome && (Boolean(args[WorkflowDiagramMetadata.IS_EXECUTING]) || cssClasses.includes('cal-node-active'));
+    const finished = !outcome && (Boolean(args[WorkflowDiagramMetadata.IS_FINISHED]) || cssClasses.includes('cal-node-finished'));
+    const failed = outcome ? outcome === 'failed' : Boolean(args[WorkflowDiagramMetadata.IS_ERRORED]) || cssClasses.includes('cal-node-error');
+    const stopped = outcome ? outcome === 'stopped' : Boolean(args[WorkflowDiagramMetadata.IS_STOPPED]) || cssClasses.includes('cal-node-stopped');
+    const word = stopped ? 'stopped' : failed ? 'failed' : executing ? 'running' : finished ? 'succeeded' : undefined;
+    return { executing, finished, failed, stopped, word };
+}
+
+/** The class a source's fault puts on a node: drawn failed whatever the run says. */
+const SOURCE_FAULT_CLASS = 'cal-node-graph-error';
+
+/**
+ * The drawing of a node that carries a firing's outcome wears that outcome's
+ * class and none of the other run states' classes. The platform copies every
+ * class of the model onto an element's drawing after its view has drawn it,
+ * the record's and the published states' too, so the classes the outcome
+ * hides are taken off here, after that copy (this postprocessor is bound
+ * after the platform's own). A node of any view takes the outcome's class
+ * this way, a closed nested workflow's included.
+ */
+@injectable()
+export class FiringOutcomePostprocessor implements IVNodePostprocessor {
+    decorate(vnode: VNode, element: any): VNode {
+        if (element?.args?.[WorkflowDiagramMetadata.FIRING_OUTCOME] === undefined) {
+            return vnode;
+        }
+        const state = nodeRunState(element);
+        const sourceFault = Array.isArray(element.cssClasses) && element.cssClasses.includes(SOURCE_FAULT_CLASS);
+        const data = (vnode.data ??= {});
+        data.class = {
+            ...(data.class ?? {}),
+            'cal-node-active': state.executing,
+            'cal-node-finished': state.finished,
+            'cal-node-error': state.failed || sourceFault,
+            'cal-node-stopped': state.stopped
+        };
+        return vnode;
+    }
+
+    postUpdate(): void {
+        // Nothing to do once the drawing is on screen.
     }
 }

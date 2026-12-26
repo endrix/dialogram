@@ -675,23 +675,47 @@ export type LiveAgentStatus = 'running' | 'done' | 'failed' | 'stopped';
  * How a firing ended, by its `agent.message.end`: its `outcome` where the run
  * driver gives one it knows (`ended` done, `failed`, `stopped`); otherwise,
  * as an older driver says it, by its `stopReason`: `error` failed,
- * `cancelled` stopped, anything else (`end_turn`, `max_tokens`, `refusal`,
- * none) done.
+ * `cancelled` stopped. Where neither decides (an outcome the fold does not
+ * know, `end_turn`, `max_tokens`, `refusal`, none), an end that gives an
+ * error is failed, and one that gives none is done.
  */
-export function liveFiringOutcome(event: Pick<RunStreamEvent, 'outcome' | 'stopReason'>): Exclude<LiveAgentStatus, 'running'> {
+export function liveFiringOutcome(event: Pick<RunStreamEvent, 'outcome' | 'stopReason' | 'error'>): Exclude<LiveAgentStatus, 'running'> {
     switch (event.outcome) {
         case 'ended': return 'done';
         case 'failed': return 'failed';
         case 'stopped': return 'stopped';
         default:
-            return event.stopReason === 'error' ? 'failed' : event.stopReason === 'cancelled' ? 'stopped' : 'done';
+            if (event.stopReason === 'error') return 'failed';
+            if (event.stopReason === 'cancelled') return 'stopped';
+            return liveFiringError(event.error) !== undefined ? 'failed' : 'done';
     }
 }
 
-/** The first line of an end event's `error`, if it gives one as text. */
+/** A terminal's escape sequences: CSI, OSC (to BEL or ST), DCS, SOS, PM and APC (to ST), and the two-character ones. */
+const ESCAPE_SEQUENCE = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[PX^_][^\u001b]*(?:\u001b\\)?|[ -/]*[0-~])|\u009b[0-?]*[ -/]*[@-~]/g;
+/** What draws nothing on a terminal's line: control characters (C0 but the tab, DEL, C1). */
+const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f]/g;
+/** What turns the order of the text around it: the bidirectional embeddings, overrides, isolates and marks. */
+const BIDI_CONTROL = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * One line of an error as a terminal would have left it: without escape
+ * sequences, each lone carriage return going back to the line's start, where
+ * what follows overwrites what was there (`10%\r50%\rError` is `Error`), and
+ * without control characters or the characters that turn the order of text.
+ */
+function terminalLine(raw: string): string {
+    let shown = '';
+    for (const segment of raw.replace(ESCAPE_SEQUENCE, '').split('\r')) {
+        shown = segment + shown.slice(segment.length);
+    }
+    return shown.replace(/\t/g, ' ').replace(CONTROL, '').replace(BIDI_CONTROL, '').trim();
+}
+
+/** The first line of an end event's `error` with text on it, as a terminal would have shown it, if it gives one as text. */
 export function liveFiringError(raw: unknown): string | undefined {
     if (typeof raw !== 'string') return undefined;
-    const line = raw.split(/\r?\n/).map(part => part.trim()).find(part => part !== '');
+    const line = raw.replace(/\r\n/g, '\n').split('\n').map(terminalLine).find(part => part !== '');
     return line || undefined;
 }
 
@@ -722,6 +746,12 @@ export function liveAgentSession(raw: unknown): LiveAgentSession | undefined {
 export class RunAgentStreamActionHandler implements IActionHandler {
     private static readonly agents = new Map<string, LiveAgentState>();
     private static runActive = false;
+    /**
+     * Agents whose firing was still running when the run said it finished with
+     * no status, and was left done: a later `run.process.ended` that says the
+     * run's process failed or was stopped leaves them stopped instead.
+     */
+    private static readonly leftDoneByRunEnd = new Set<string>();
     /** How many runs have started (`run.started`), so that a view can tell one run from the next. */
     private static runStarts = 0;
 
@@ -814,6 +844,7 @@ export class RunAgentStreamActionHandler implements IActionHandler {
     /** Clear all live state (e.g. when a new run starts or the panel is dismissed). */
     static reset(): void {
         RunAgentStreamActionHandler.agents.clear();
+        RunAgentStreamActionHandler.leftDoneByRunEnd.clear();
         RunAgentStreamActionHandler.runActive = false;
         RunAgentStreamActionHandler.notify();
     }
@@ -878,6 +909,7 @@ export class RunAgentStreamActionHandler implements IActionHandler {
         }
         if (type === 'run.started') {
             store.clear(); // fresh state for a new run
+            RunAgentStreamActionHandler.leftDoneByRunEnd.clear();
             RunAgentStreamActionHandler.runActive = true;
             RunAgentStreamActionHandler.runStarts += 1;
             return;
@@ -891,11 +923,32 @@ export class RunAgentStreamActionHandler implements IActionHandler {
             // is not said done: it is stopped (the run ended it). A firing that
             // ended keeps its outcome.
             const endedWell = type === 'run.finished' && ev.status !== 'failed' && ev.status !== 'stopped';
+            const statusSaid = type === 'run.finished' && typeof ev.status === 'string';
             for (const s of store.values()) {
                 if (s.status === 'running') {
                     s.status = endedWell ? 'done' : 'stopped';
+                    if (endedWell && !statusSaid) {
+                        RunAgentStreamActionHandler.leftDoneByRunEnd.add(s.instance);
+                    }
                 }
             }
+            return;
+        }
+        if (type === 'run.process.ended') {
+            // How the run's process ended, as the platform's run driver saw it, after a
+            // `run.finished` that said no status: a firing left done by it is stopped
+            // when the process failed or was stopped (its own end never came).
+            // A firing still running (the run's own end was not seen) ends as at the run's end.
+            RunAgentStreamActionHandler.runActive = false;
+            const endedBadly = ev.status === 'failed' || ev.status === 'stopped';
+            for (const s of store.values()) {
+                if (s.status === 'running') {
+                    s.status = endedBadly ? 'stopped' : 'done';
+                } else if (endedBadly && s.status === 'done' && RunAgentStreamActionHandler.leftDoneByRunEnd.has(s.instance)) {
+                    s.status = 'stopped';
+                }
+            }
+            RunAgentStreamActionHandler.leftDoneByRunEnd.clear();
             return;
         }
         const instance = String(ev.instance ?? '').trim();
@@ -903,6 +956,10 @@ export class RunAgentStreamActionHandler implements IActionHandler {
             return;
         }
         const state = RunAgentStreamActionHandler.ensure(instance);
+        if (type === 'agent.message.start' || type === 'agent.message.end') {
+            // Its own start or end says how it stands from now on.
+            RunAgentStreamActionHandler.leftDoneByRunEnd.delete(instance);
+        }
         state.lastSeq = typeof ev.seq === 'number' ? ev.seq : state.lastSeq;
         state.updatedAt = Date.now();
         const last = state.parts[state.parts.length - 1];
@@ -912,7 +969,8 @@ export class RunAgentStreamActionHandler implements IActionHandler {
                 // view shows the current turn, and its last firing's outcome with it.
                 state.status = 'running';
                 state.error = undefined;
-                if (typeof ev.fire === 'number') state.fire = ev.fire;
+                // A start without a number forgets the last: its end is not compared with it.
+                state.fire = typeof ev.fire === 'number' ? ev.fire : undefined;
                 state.text = '';
                 state.reasoning = '';
                 state.toolCalls = [];
