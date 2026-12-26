@@ -50,7 +50,7 @@ import { resolveRunRoot } from './run-root.js';
 import { registerPythonAnalysisPaths } from './python-analysis-paths-host.js';
 import { registerNewSourceFileCommand } from './new-source-file-command.js';
 import { createCliStatusSource, type SidecarStatusSourceInput } from './cli-status-source.js';
-import type { NoStepReason, ResumeFromStartAnswer, ResumeStepAnswer } from './resume-at-step.js';
+import type { ResumeAnswer, ResumeQuestion, ResumeWay } from './resume-at-step.js';
 import {
     CliRunDriver,
     plannedRunOf,
@@ -232,54 +232,70 @@ export interface SidecarProfileInput {
     /**
      * The run arguments that resume the run in `runDir` at `step` of its queue
      * trace (the step the stepper shows). Product syntax, so the product says
-     * it; without it the stepper offers no resume.
+     * it; without it the stepper offers no resume. A product without
+     * `cliResumeHow` is called with these two arguments alone, as it always
+     * was, and every resume it is asked for is one at `step`.
+     *
+     * A product with `cliResumeHow` is given a third, `resume`, the way it
+     * answered, and must read it: `step` is the step answered for `at-step`
+     * and 0 for `from-start`. For `by-tool`, `step` is only the step the
+     * platform read from the trace (the step asked about), or 0 where it
+     * read none: it is no resume point, and 0 there does not mean from the
+     * start. A `cliResumeArgs` that reads only `runDir` and `step` turns every
+     * resume its product answers `by-tool` into one at that step, which for a
+     * run with no step is `step` 0: write it with three parameters when you
+     * add `cliResumeHow`. A throw is told to the person ("The run in <run>
+     * could not be resumed: <why>"), and nothing runs.
      */
-    cliResumeArgs?: (runDir: string, step: number) => string[];
+    cliResumeArgs?: (runDir: string, step: number, resume?: Exclude<ResumeWay, 'none'>) => string[];
     /**
-     * The step a resume of the run in `runDir` starts at, where the product
-     * knows the run can only be resumed earlier than `step`, the step the
-     * platform picked from the run's queue trace (its files hold the later
-     * steps only in part, say). Answer `{ step, line? }`: a whole `step` from
-     * 0 to `step`, and one line for the person, written once in the run's
-     * output below the platform's "Resuming <run> at step N", which names the
-     * step answered. The step answered is the one `cliResumeArgs` is given.
-     * Every resume at a step of the trace asks: Resume of a stopped run, the
-     * chat's resume of a failed run, the stepper's resume at a step and
-     * "Rerun from Here". A resume from the start (`cliResumeFromStart`) does
-     * not.
-     * Nothing, a throw, a step that is not such a number (a product lowers
-     * the step, never raises it), or a `line` that is not text: the step
-     * picked, and nothing more said. Called at each resume, so keep it quick.
+     * How the run in `runDir` is resumed: asked wherever the platform offers
+     * a resume or says a word about one, and it says only what the answer
+     * says. `question` is what the platform read of the run's queue trace
+     * (`ResumeQuestion`): the step it would resume at (the trace's last step
+     * for a resume where the run ended, the stepper's step, the step before a
+     * node's last firing for "Rerun from Here"), or, for a resume where the
+     * run ended whose trace gives no step, why it gives none (`noStep`:
+     * `no-trace`, `no-step`, or `unreadable`, which may hold steps all the
+     * same). Answer one of four (`ResumeAnswer`), each with one line if you
+     * give one: written once in the run's output below the platform's own
+     * line, and given to a model too (the chat tool's replies, the chat's
+     * question, a refused resume's error, the fix's task) as `What the
+     * runtime says of the resume: <line>`, so write it for both:
+     *
+     * - `{ resume: 'at-step', step }`: at `step`, no later than the step
+     *   asked about; the platform's lines name that step ("from where it
+     *   stopped" where it is the trace's last).
+     * - `{ resume: 'from-start' }`: from its start; the lines say "from its
+     *   start", and no replay is promised.
+     * - `{ resume: 'by-tool' }`: as your tool resumes it, with no step the
+     *   platform names; its lines say only that the run can be resumed, and
+     *   your line says how. `cliResumeArgs` is then given `resume` `by-tool`
+     *   and a step that is no resume point (see there).
+     * - `{ resume: 'none' }`: not at all: no Resume is offered anywhere, no
+     *   line promises one, and a resume asked for by a step or a node (the
+     *   stepper's, "Rerun from Here") is refused with your line as the reason.
+     *
+     * Asked at a stopped run's end (its output's line, its notice, the chat
+     * tool's reply), at a failed run's end (the chat tool's reply, the fix's
+     * task), by the chat's resume of a failed run (its question and its
+     * reply), and at each press that starts a resume (Resume, the chat's
+     * resume, the stepper's resume, "Rerun from Here"). The answer at the
+     * press is the one done; where it is not the one offered (at the run's
+     * end, or in the chat's question), the output says so below the
+     * platform's "Resuming" line, and the chat's reply says the resume done.
+     * A resume asked for at a step (the stepper's, "Rerun from Here") that
+     * the answer does not do at that step is said by the platform too:
+     * `Step N was asked for; the runtime resumes the run <at step M | from
+     * its start | its own way, with no step named>.`
+     * Nothing, a throw, a promise, a way that is not one of the four, an
+     * `at-step` without a whole step from 0 to the step asked about (or for
+     * a question with no step), or a `line` that is not text: the platform's
+     * own rule, as without the field (at the step the trace gives; a run
+     * whose trace gives none is not resumed), and nothing fails. Called at
+     * each of those places, so keep it quick.
      */
-    cliResumeStep?: (runDir: string, step: number) => ResumeStepAnswer | undefined;
-    /**
-     * Whether the run in `runDir` can be resumed from its start, asked only
-     * for a run whose queue trace gives no step, which is otherwise not
-     * offered Resume, with why it gives none (`reason`): there is no trace
-     * (`no-trace`), the trace has no step (`no-step`), or the trace cannot be
-     * read (`unreadable`), which may hold steps all the same. For the third,
-     * answer yes only where the product's own files say the run has no step
-     * to lose: a resume from the start runs again what those steps ran. Asked only
-     * at the doors that resume a run where it stopped or failed: Resume of a
-     * stopped run (asked when the run ends, to offer it, and again when it
-     * is pressed), a failed run's end (to tell the chat's fix which resume
-     * it offers) and the chat's resume of a failed run (before the person
-     * is asked, and again when it starts). Every message that offers it
-     * says the run is resumed from its start, with no replay promised. A
-     * yes taken back when the resume starts is told as "can no longer be
-     * resumed from its start". The stepper's
-     * resume and "Rerun from Here" name a step or a node of the trace and
-     * never ask. Answer `{ fromStart: true, line? }` to offer it: the resume
-     * then takes the path of every other, `cliResumeArgs` given step 0, the
-     * run's output saying "Resuming <run> from its start" (no step: the
-     * product's tool may be given none), and the product's line, one line,
-     * written once below it, saying how its tool resumes the run. Anything else (nothing, a throw, a
-     * promise, `fromStart` that is not `true`, a `line` that is not text) is
-     * no: the run is not offered Resume, as without the field, and nothing
-     * fails. `cliResumeStep` is not asked for such a resume: step 0 cannot be
-     * lowered. Called at each such end and resume, so keep it quick.
-     */
-    cliResumeFromStart?: (runDir: string, reason: NoStepReason) => ResumeFromStartAnswer | undefined;
+    cliResumeHow?: (runDir: string, question: ResumeQuestion) => ResumeAnswer | undefined;
     /**
      * How Stop stops a run, for a CLI that stops in steps of its own on a
      * signal, as on a terminal's Ctrl-C pressed once and then again. Left
@@ -295,9 +311,9 @@ export interface SidecarProfileInput {
      * signalled is told by how it ended and by its record: finished when it
      * exited with 0 or its record says no error, failed when it ended by a
      * code of its own or a signal the stop did not send, and stopped
-     * otherwise, then offered to be resumed where `cliResumeArgs` is given and
-     * its queue trace can be resumed, or, with no step in its trace, where
-     * `cliResumeFromStart` says it resumes from its start. Closing the window sends the first
+     * otherwise, then offered to be resumed where `cliResumeArgs` is given, as
+     * `cliResumeHow` answers, or, without it, where its queue trace gives a
+     * step to resume at. Closing the window sends the first
      * signal to a run no press has stopped, and does not wait for it. On
      * Windows, where Node cannot send a console signal to a process group, a
      * run is stopped as without it. See `WorkflowStopStages`.
@@ -997,8 +1013,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             stopWorkflowCommandId: input.commands.stopWorkflow,
             cliRunArgs: input.cliRunArgs,
             cliResumeArgs: input.cliResumeArgs,
-            ...(input.cliResumeStep ? { cliResumeStep: input.cliResumeStep } : {}),
-            ...(input.cliResumeFromStart ? { cliResumeFromStart: input.cliResumeFromStart } : {}),
+            ...(input.cliResumeHow ? { cliResumeHow: input.cliResumeHow } : {}),
             ...(input.runStop ? { runStop: input.runStop } : {}),
             agentToolConfigCommands: {
                 set: input.commands.setAgentToolConfig,

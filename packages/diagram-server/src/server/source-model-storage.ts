@@ -2719,21 +2719,23 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             return typeof candidate === 'string' && wantWorkflowNames.has(candidate.trim());
         };
 
-        const formatLabel = (entry: { runId: string; running?: boolean; startedAt?: string; finishedAt?: string; errorMessage?: string; stopped?: boolean; byRecord?: boolean }): string => {
+        const formatLabel = (entry: { runId: string; running?: boolean; startedAt?: string; finishedAt?: string; errorMessage?: string; stopped?: boolean; byRecord?: boolean; noRecord?: boolean }): string => {
             // A run the platform stopped ends on an error of the tool's: it is told stopped, not failed.
             // A run known by the platform's records alone (the tool wrote no entry) is stopped, or failed where
             // the last record says it was not stopped after all.
             const status = entry.running ? 'Live' : entry.errorMessage ? (entry.stopped ? 'Stopped' : 'Failed') : entry.byRecord ? (entry.stopped ? 'Stopped' : 'Failed') : 'Done';
             const when = entry.running ? entry.startedAt : (entry.finishedAt ?? entry.startedAt);
             const timestamp = typeof when === 'string' ? when.replace('T', ' ').replace(/\.\d+Z$/, 'Z') : '';
-            return [status, entry.runId, timestamp].filter(Boolean).join(' · ');
+            // A run whose log line says it left no record in its folder (`recordWritten: false`): the line is all
+            // there is of how it ended.
+            return [status, entry.runId, timestamp, entry.noRecord ? RUN_LEFT_NO_RECORD : ''].filter(Boolean).join(' · ');
         };
 
         const seen = new Set<string>();
         const runs: Array<{ runId: string; label: string; running?: boolean }> = [];
         /** When each run of the log ended, to list a run known by a record alone among them. */
         const endedAt = new Map<string, number>();
-        const addRun = (entry: { runId?: unknown; running?: boolean; startedAt?: unknown; finishedAt?: unknown; errorMessage?: unknown; stopped?: boolean; byRecord?: boolean }): void => {
+        const addRun = (entry: { runId?: unknown; running?: boolean; startedAt?: unknown; finishedAt?: unknown; errorMessage?: unknown; stopped?: boolean; byRecord?: boolean; noRecord?: boolean }): void => {
             if (typeof entry.runId !== 'string' || entry.runId.trim() === '' || seen.has(entry.runId)) {
                 return;
             }
@@ -2748,6 +2750,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     errorMessage: typeof entry.errorMessage === 'string' ? entry.errorMessage : undefined,
                     stopped: entry.stopped === true,
                     byRecord: entry.byRecord === true,
+                    noRecord: entry.noRecord === true,
                 }),
                 ...(entry.running === true ? { running: true } : {})
             });
@@ -2810,6 +2813,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 errorMessage: typeof entry?.error?.message === 'string' ? entry.error.message : undefined,
                 // By the records of the entry's own folder: a run is recorded where it writes.
                 stopped: stopsOf.get(entry)?.stopped(entry, samePath) === true,
+                // By its last line, the one listed (`addRun` takes a run's first entry from the latest).
+                noRecord: !seen.has(entry.runId) && await leftNoRecord(entry),
             });
             if (typeof entry.runId === 'string') {
                 endedAt.set(entry.runId, Date.parse(entry.finishedAt ?? entry.startedAt ?? ''));
@@ -3161,8 +3166,14 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             }
 
             const overlayPath = path.join(entry.outDir, 'run.wf-viewer.json');
-            return readOverlayFromPath(overlayPath);
+            const overlay = await readOverlayFromPath(overlayPath);
+            // The line's run's, or none: a folder that holds another run's overlay does not show that run in its place.
+            return overlay && overlay.runId === entry.runId ? overlay : undefined;
         };
+
+        /** Whether the log's line `entry` is of a run of this view, the one chosen if one is. */
+        const ofThisView = (entry: { workflowName?: string; sourcePath?: string; runId?: string }): boolean =>
+            (!preferredRunId || entry.runId === preferredRunId) && matchesWorkflowName(entry.workflowName) && matchesSourcePath(entry.sourcePath);
 
         const pickLatestEntry = (entries: any[]): any | undefined => {
             const byTime = (value: any): number => {
@@ -3203,22 +3214,34 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 }
             }
         }
-        // The latest run of each folder's log, then the latest of those by the runs' own times.
-        const latestOfFolders: Array<{ overlay: ViewerOverlay; atMs: number }> = [];
+        // The latest run of each folder's log, then the latest of those by the runs' own times. Where
+        // the folder's latest line of this view is of a run that left no record (`leftNoRecord`), that
+        // run is the folder's latest, shown by its overlay or with none: never the run before it in its
+        // place. Otherwise the scan passes over a run without an overlay, as it always has.
+        const latestOfFolders: Array<{ overlay: ViewerOverlay | undefined; atMs: number }> = [];
         for (const baseOutDir of baseOutDirs) {
             const runLogPath = path.join(baseOutDir, 'run-log.jsonl');
             const entries = await this.readRunLogEntries(runLogPath);
+            let latestOfView = true;
             // Scan from the end (latest run wins).
             for (let i = entries.length - 1; i >= 0; i--) {
-                const overlay = await readOverlay(entries[i] as any);
-                if (overlay) {
-                    latestOfFolders.push({ overlay, atMs: runLogTime(entries[i]) });
+                const entry = entries[i] as any;
+                const overlay = await readOverlay(entry);
+                const noRecord = latestOfView && ofThisView(entry) && await leftNoRecord(entry);
+                if (ofThisView(entry)) {
+                    latestOfView = false;
+                }
+                if (overlay || noRecord) {
+                    latestOfFolders.push({ overlay, atMs: runLogTime(entry) });
                     break;
                 }
             }
         }
         const latestRun = latestOfFolders.length > 0 ? latestOf(latestOfFolders) : undefined;
         if (latestRun) {
+            if (!latestRun.overlay) {
+                console.log('[WorkflowSourceModelStorage] viewer overlay: the latest run left no record and no overlay');
+            }
             return latestRun.overlay;
         }
 
@@ -3464,6 +3487,23 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         return action.options?.sourceUri as string | undefined;
     }
 
+}
+
+/** The history's words for a run whose log line says it left no record in its folder. */
+export const RUN_LEFT_NO_RECORD = 'left no record';
+
+/**
+ * Whether the run of a run log's line left no record in its folder: the line
+ * says so (`recordWritten: false`: a runtime that gave up writing it, the line
+ * holding what it would have said) and the folder holds none
+ * (`run.wf-run.json`). The history and the diagram read a run by its last
+ * line. A line without the field, or with it true, wrote its record.
+ */
+async function leftNoRecord(entry: any): Promise<boolean> {
+    if (entry?.recordWritten !== false || typeof entry.outDir !== 'string') {
+        return false;
+    }
+    return fs.stat(path.join(entry.outDir, 'run.wf-run.json')).then(() => false, () => true);
 }
 
 /** When a run of a log ended, else started (ms since the epoch), or `NaN` where its entry says neither. */

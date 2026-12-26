@@ -8,6 +8,30 @@ platform API version.
 
 ### Fixed
 
+- **A run that left no record is shown as one.** A runtime can give up
+  writing a run's record at a stop at once and write what the record would
+  have said in the run's entry of its run log (`recordWritten: false`).
+  The run history listed such a run as any other, and where its folder
+  held no overlay the diagram with no run chosen drew the run before it as
+  the latest. A run left no record where its last entry says so and its
+  folder holds none, read by that one rule in the history, the diagram and
+  the run's end. The history now adds `left no record` after its time. At
+  a stopped run's end the output says `The stopped run left no record in
+  <run>, only its line in the run log` in place of where its records are;
+  at a failed run's end it adds `The failed run left no record in <run>,
+  only its line in the run log.`, and the failure's headline, notice and
+  fix task take the error of the run's entry in the run log in place of
+  `exit code N`. The chat tool tells the model `It left no record, only its
+  line in the run log; its folder is <run>` in place of `Its records are
+  in <run>`. Where such a run is the latest of its folder, the diagram
+  with no run chosen shows its overlay or none, never another run's in its
+  place. The product is asked how it is resumed as for any run, with no
+  trace `{ noStep: 'no-trace' }`, so that Resume is offered where the
+  product says so. An entry without the field reads as before.
+- **A run's latest entry showed another run's overlay.** With no run
+  chosen, the diagram took whatever overlay a run's folder held, so a
+  folder that held another run's showed that run as the latest. An overlay
+  is now shown only for the run that names it.
 - **A press that starts nothing says why.** A product's `cliRunArgs` or
   `cliResumeArgs` that threw, or a run process that could not be spawned,
   made the run command reject: Resume on a stopped run's notice and the
@@ -18,45 +42,78 @@ platform API version.
 - **A queue trace whose steps are not objects** (`{"steps":[null]}`, a
   number, a text, a list) made the resume's reading throw, at a stopped
   run's end too. It is a trace that cannot be read.
+- **Two presses at once started two resumes of one run.** The notice's
+  Resume and the run command pressed in the same moment (or any two
+  presses) each passed the check for a run in progress, since a run was
+  known only once its process had started, after the waits on the way
+  (the plan, the resume's step, the CLI). A press now claims the run
+  before its first wait; a second press starts nothing and is told `A
+  workflow run is starting: wait for it, and stop it first if needed.`
 - **A product's line keeps no escape sequence and no bidirectional
   control.** A terminal's escape sequence (CSI, OSC) goes whole, and the
   bidirectional marks, embeddings, overrides and isolates are spaces as
-  the other controls are, at both seams (`cliResumeStep`,
-  `cliResumeFromStart`).
+  the other controls are, in every answer of `cliResumeHow`.
 
 ### Added
 
-- **A run with no step, resumed from its start.** A run stopped or failed
-  in its first firings can leave no step in its queue trace (no trace, a
-  trace with no step, one that cannot be read), and was offered no Resume:
-  the person had no way back but a new run with the inputs typed again. A
-  sidecar profile now takes `cliResumeFromStart(runDir, reason)`, beside
-  `cliResumeArgs` and `cliResumeStep`, asked only for such a run and only
-  where a run is resumed where it stopped or failed: Resume of a stopped
-  run (when it ends, to offer Resume, and when Resume is pressed) and the
-  chat's resume of a failed run. It is told why the trace gives no step
-  (`NoStepReason`: `no-trace`, `no-step`, or `unreadable`, a trace that
-  cannot be read, which may hold steps: a product answers yes for that
-  one only where its own files say the run has no step to lose). It answers `{ fromStart: true, line? }`
-  (`ResumeFromStartAnswer`): the run is offered Resume, which takes the
-  path of every other, `cliResumeArgs` given step 0, the output's line
-  `Resuming <run> from its start` (no step named: the product's tool may
-  be given none), and the product's line, one line, once below it, saying
-  how its tool resumes the run. A resume at a step, step 0 of the stepper
-  included, still names its step. Any other answer, a throw in the call or in any read of it, or a
-  promise (its rejection handled) is no: no Resume, as before, and nothing
-  fails. It is a field of its own, so that a product that gives
-  `cliResumeStep` does not start offering Resume for every run with no
-  trace without having said so. The stepper's resume and "Rerun from Here"
-  are not offered for a run with no step, and do not ask. Every message
-  that offers such a resume says it is one from the run's start and
-  promises no replay (the stop's notice and output line, the chat's
-  question and reply, the run tool's reply, the fix's task); a resume at a
-  step keeps its words. The chat's resume checks the run can be resumed
-  before it asks the person, and its reply says what happened once the
-  resume's process started or did not. A yes at the run's end that the
-  product takes back when Resume is pressed is told as `The run in <run>
-  can no longer be resumed from its start.`
+- **How a run is resumed, from the product.** The platform decided what
+  to say of a resume (the offer on a stopped run's notice, the run's end
+  line, the chat's question and replies, the fix's task, `Resuming <run>
+  at step N`) from the run's queue trace alone. So it offered a resume
+  "from where it stopped" for a run the product's tool resumes from an
+  earlier point, named a step the tool was not given, offered Resume for a
+  run the tool refuses, and offered none for a run stopped or failed in
+  its first firings (no trace, a trace with no step, or one that cannot be
+  read), which the tool could resume. A sidecar profile now takes
+  `cliResumeHow(runDir, question)`, beside `cliResumeArgs`, asked
+  wherever a resume is offered or said: a stopped run's end, a failed
+  run's end, the chat's resume of a failed run (its question and its
+  reply), and each press (Resume, the chat's resume, the stepper's resume,
+  "Rerun from Here"). It is given what the platform read of the trace
+  (`ResumeQuestion`): the step it would resume at, or why the trace gives
+  none (`NoStepReason`: `no-trace`, `no-step`, or `unreadable`, which may
+  hold steps). It answers one of four (`ResumeAnswer`), each with one line
+  for the person: `at-step` with a step no later than the one asked about
+  (`from where it stopped` at the trace's last step, `at step N` at an
+  earlier one); `from-start` (`from its start`, no replay promised);
+  `by-tool`, as the product's tool resumes it, with no step named (the
+  platform says only that the run can be resumed, and `Resuming <run>`,
+  and the product's line says how); and `none`, not at all (no Resume
+  offered anywhere, nothing promised, and a resume asked for by a step or
+  a node is refused with the product's line). `cliResumeArgs` is then
+  given the way answered as a third argument, and its step (0 for
+  `from-start`, the trace's step for `by-tool`). The product's line is
+  written once below the platform's line at a stopped run's end and at
+  the press, and carried by the chat's replies and the fix's task. The
+  answer at the press is the one done: where it is not the one offered,
+  the output says so below the `Resuming` line, and an answer of none
+  there starts nothing and tells the person `The run in <run> can no
+  longer be resumed.` with the product's line. Nothing, a throw in the
+  call or in any read of the answer, a promise (its rejection handled), a
+  way it does not know, a step past the one asked about, or a line that is
+  not text is the platform's own rule, as without the field: at the step
+  the trace gives, and no resume for a run whose trace gives none. A
+  product without the field is as before at every place, and
+  `cliResumeArgs` is given its two arguments. The chat's resume checks the
+  run can be resumed before it asks the person, and its reply says the
+  resume done at the press once the resume's process started, or that it
+  did not start. Where the resume done is not the one offered, the output
+  says so and where it was offered (`When the run ended, Resume was
+  offered ...`, or `The chat's question offered the resume ...`), only
+  where one of the two is a product's answer: a product without the field
+  is as before. A resume asked at a step (the stepper's, "Rerun from
+  Here") that the answer does not do at that step is said by the platform
+  (`Step N was asked for; the runtime resumes the run <at step M | from
+  its start | its own way, with no step named>.`). The product's line is
+  shown to a model as well as to the person: in the chat tool's replies,
+  the chat's question, a refused resume's error and the fix's task it is
+  given as `What the runtime says of the resume: <line>`. For `by-tool`
+  the step `cliResumeArgs` is given is no resume point, and a product that
+  adds `cliResumeHow` reads `resume`; one without the field is given its
+  two arguments. The line is
+  written as one line: each line break and other control character is a
+  space, and a line longer than 500 characters is cut there and ends in
+  `…`.
 - **Parameters a person sees and cannot edit.** A product can give, for a
   node, parameters the property panel shows and does not let a person edit,
   each with the reason (where to change it instead): a function of the
@@ -824,28 +881,6 @@ platform API version.
   an argument to one run only by resuming it at step 0 with an allowance its
   `cliResumeArgs` took once, and a run with no queue trace to resume from
   had to be run in a terminal, where the diagram did not follow it.
-- **The step a resume starts at, from the product.** The platform reads the
-  step a resume starts at from the run's queue trace alone, and a product
-  may know that a resume of a given run can only start at an earlier one,
-  because the run's files hold its later steps only in part. A sidecar
-  profile now takes `cliResumeStep(runDir, step)`, beside `cliResumeArgs`:
-  given the run's folder and the step picked, it answers `{ step, line? }`
-  (`ResumeStepAnswer`). The step answered is the one `cliResumeArgs` is
-  given and the one the output's `Resuming <run> at step N` names, and the
-  product's line is written once, right below that line. Every resume asks:
-  Resume of a stopped run, the chat's resume of a failed run, the stepper's
-  resume and "Rerun from Here". An answer is taken only when its step is a
-  whole number from 0 to the step picked (a product lowers the step, never
-  raises it) and its line, if any, is text; nothing, a throw or any other
-  answer leaves the step picked, says nothing more, and never fails the
-  resume: a throw in any read of the answer (a getter, a proxy) too, and a
-  promise or other thenable is refused with its rejection handled. The
-  line is written as one line: each line break and other control
-  character is a space, and a line longer than 500 characters is cut there
-  and ends in `…`. Before, a product could only lower the step inside
-  `cliResumeArgs`, and the output's line named a step the resume did not
-  start at.
-
 - **A product names the folder its runs go to.** A relative run-output
   setting was read from the folder of the workflow file, so a product whose
   files sit in a folder of their project (`<project>/src/flow.py`) had its

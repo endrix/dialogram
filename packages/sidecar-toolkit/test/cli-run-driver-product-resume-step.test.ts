@@ -1,9 +1,9 @@
 /**
  * A product may know that a resume of a run can only start at an earlier step
  * than the one the platform picks from the run's queue trace (the run's files
- * hold its later steps only in part). `cliResumeStep`, given the run's folder
- * and the step picked, answers the step the resume starts at and, if it will,
- * one line for the person. The driver passes that step to `cliResumeArgs`,
+ * hold its later steps only in part). `cliResumeHow`, given the run's folder
+ * and the step picked, answers `at-step` with the step the resume starts at
+ * and, if it will, one line for the person. The driver passes that step to `cliResumeArgs`,
  * names it in its own "Resuming" line, and writes the product's line once,
  * below it. An answer it cannot take (none, a throw, a step that is not a
  * whole number from 0 to the step picked, a line that is not text) leaves the
@@ -88,12 +88,12 @@ let lines: string[];
 let told: Array<{ kind: string; message: string }>;
 let answers: Record<string, string>;
 let skew: number;
-/** What the product's `cliResumeStep` was asked: the run's folder and the step picked. */
+/** What the product's `cliResumeHow` was asked: the run's folder and the step picked, at each ask. */
 let asked: Array<[string, number]>;
 const originals: Record<string, any> = {};
 const tempDirs: string[] = [];
 
-function makeDriver(cliResumeStep?: (runDir: string, step: number) => unknown) {
+function makeDriver(cliResumeHow?: (runDir: string, step: number) => unknown) {
     const config = {
         settingsNamespace: 'productStepTest', customEditorViewType: 'productStep.diagram',
         cliCommandSettingKey: 'cliCommand', cliCommandDefault: 'fake-cli', cliPythonModule: undefined,
@@ -107,10 +107,10 @@ function makeDriver(cliResumeStep?: (runDir: string, step: number) => unknown) {
         elicitSocket: false,
         runStop: { signals: ['SIGINT', 'SIGINT'] },
         cliResumeArgs: RESUME_ARGS,
-        ...(cliResumeStep ? {
-            cliResumeStep: (runDir: string, step: number) => {
-                asked.push([runDir, step]);
-                return cliResumeStep(runDir, step);
+        ...(cliResumeHow ? {
+            cliResumeHow: (runDir: string, question: { step: number }) => {
+                asked.push([runDir, question.step]);
+                return cliResumeHow(runDir, question.step);
             }
         } : {})
     } as unknown as CliRunDriverConfig;
@@ -235,21 +235,23 @@ describe('each door of a resume asks the product, with the step the platform pic
     ];
     for (const [door, resume, picked] of doors) {
         it(`${door}: resumes at the product's step, says it in its own line, and writes the product's line once below`, async () => {
-            makeDriver(() => ({ step: 1, line: LINE }));
+            makeDriver(() => ({ resume: 'at-step', step: 1, line: LINE }));
             const { runDir, args } = await resume();
-            expect(asked).toEqual([[runDir, picked]]);
+            // Asked where the run ended and at the press: the press's ask is the last.
+            expect(asked.at(-1)).toEqual([runDir, picked]);
             expect(stepOf(args)).toBe('1');
             const at = lines.indexOf(`[wf-lang] Resuming ${path.basename(runDir)} at step 1`);
             expect(at).toBeGreaterThanOrEqual(0);
             expect(lines[at + 1]).toBe(LINE);
-            expect(lines.filter(line => line === LINE)).toHaveLength(1);
+            // Once below the "Resuming" line, and once below the stopped run's end line, where it is said too.
+            expect(lines.filter(line => line === LINE)).toHaveLength(door === 'Resume of a stopped run' ? 2 : 1);
         });
     }
 });
 
 describe('the product’s answer', () => {
     it('lowers the step without a line: nothing more is said', async () => {
-        makeDriver(() => ({ step: 1 }));
+        makeDriver(() => ({ resume: 'at-step', step: 1 }));
         const { runDir, args } = await resumeOfAStop();
         expect(stepOf(args)).toBe('1');
         const at = lines.indexOf(`[wf-lang] Resuming ${path.basename(runDir)} at step 1`);
@@ -259,7 +261,7 @@ describe('the product’s answer', () => {
     });
 
     it('lowers the step with a line of spaces alone: nothing more is said', async () => {
-        makeDriver(() => ({ step: 2, line: '   ' }));
+        makeDriver(() => ({ resume: 'at-step', step: 2, line: '   ' }));
         const { runDir, args } = await resumeOfAStop();
         expect(stepOf(args)).toBe('2');
         const at = lines.indexOf(`[wf-lang] Resuming ${path.basename(runDir)} at step 2`);
@@ -268,47 +270,48 @@ describe('the product’s answer', () => {
     });
 
     it('may lower the step to 0, the run’s start', async () => {
-        makeDriver(() => ({ step: 0, line: 'From the start.' }));
+        makeDriver(() => ({ resume: 'at-step', step: 0, line: 'From the start.' }));
         const { args } = await resumeOfAStop();
         expect(stepOf(args)).toBe('0');
         expect(lines).toContain('From the start.');
     });
 
     it('keeps the step picked: the line, if any, is written', async () => {
-        makeDriver(() => ({ step: 3, line: 'Kept.' }));
+        makeDriver(() => ({ resume: 'at-step', step: 3, line: 'Kept.' }));
         const { runDir, args } = await resumeOfAStop();
         expect(stepOf(args)).toBe('3');
         expect(resumingLines()).toEqual([`[wf-lang] Resuming ${path.basename(runDir)} at step 3`]);
-        expect(lines.filter(line => line === 'Kept.')).toHaveLength(1);
+        // Below the stopped run's end line, and below the "Resuming" line.
+        expect(lines.filter(line => line === 'Kept.')).toHaveLength(2);
     });
 
     it('none: the platform’s step, nothing said', async () => {
         makeDriver(() => undefined);
         const { runDir, args } = await resumeOfAStop();
-        expect(asked).toEqual([[runDir, 3]]);
+        expect(asked.at(-1)).toEqual([runDir, 3]);
         expect(stepOf(args)).toBe('3');
         expect(resumingLines()).toEqual([`[wf-lang] Resuming ${path.basename(runDir)} at step 3`]);
     });
 
     const refused: Array<[string, unknown]> = [
-        ['a step past the one picked', { step: 4, line: LINE }],
-        ['a negative step', { step: -1, line: LINE }],
-        ['a step that is not whole', { step: 1.5, line: LINE }],
-        ['a step that is not a number', { step: '1', line: LINE }],
-        ['no step', { line: LINE }],
-        ['a step that is not finite', { step: Number.NaN, line: LINE }],
-        ['a line that is not text', { step: 1, line: 42 }],
+        ['a step past the one picked', { resume: 'at-step', step: 4, line: LINE }],
+        ['a negative step', { resume: 'at-step', step: -1, line: LINE }],
+        ['a step that is not whole', { resume: 'at-step', step: 1.5, line: LINE }],
+        ['a step that is not a number', { resume: 'at-step', step: '1', line: LINE }],
+        ['no step', { resume: 'at-step', line: LINE }],
+        ['a step that is not finite', { resume: 'at-step', step: Number.NaN, line: LINE }],
+        ['a line that is not text', { resume: 'at-step', step: 1, line: 42 }],
         ['a bare number', 1],
         ['a list', [1, LINE]],
         ['null', null],
-        ['a promise', Promise.resolve({ step: 1, line: LINE })]
+        ['a promise', Promise.resolve({ resume: 'at-step', step: 1, line: LINE })]
     ];
     for (const [what, answer] of refused) {
         it(`${what}: the platform’s step, nothing said, and the run resumes`, async () => {
             makeDriver(() => answer);
             const { runDir, args } = await resumeOfAStop();
             // Asked, and its answer not taken.
-            expect(asked).toEqual([[runDir, 3]]);
+            expect(asked.at(-1)).toEqual([runDir, 3]);
             expect(stepOf(args)).toBe('3');
             expect(resumingLines()).toEqual([`[wf-lang] Resuming ${path.basename(runDir)} at step 3`]);
             expect(lines).not.toContain(LINE);
@@ -320,7 +323,7 @@ describe('the product’s answer', () => {
             throw new Error('the product could not tell');
         });
         const { runDir, args } = await resumeOfAStop();
-        expect(asked).toEqual([[runDir, 3]]);
+        expect(asked.at(-1)).toEqual([runDir, 3]);
         expect(stepOf(args)).toBe('3');
         expect(resumingLines()).toEqual([`[wf-lang] Resuming ${path.basename(runDir)} at step 3`]);
         expect(lines.some(line => line.includes('the product could not tell'))).toBe(false);
@@ -345,10 +348,10 @@ const DOORS: Array<[string, () => Promise<{ runDir: string; args: string[] }>, n
 
 describe('an answer whose reading throws: the step picked, at every door, and the run resumes', () => {
     const throwing: Array<[string, () => unknown]> = [
-        ['a step getter that throws', () => ({ get step(): number { throw new Error('no step'); }, line: LINE })],
-        ['a line getter that throws', () => ({ step: 1, get line(): string { throw new Error('no line'); } })],
+        ['a step getter that throws', () => ({ resume: 'at-step', get step(): number { throw new Error('no step'); }, line: LINE })],
+        ['a line getter that throws', () => ({ resume: 'at-step', step: 1, get line(): string { throw new Error('no line'); } })],
         ['a proxy whose every read throws', () => new Proxy({}, { get() { throw new Error('no read'); } })],
-        ['a then getter that throws', () => ({ step: 1, line: LINE, get then(): unknown { throw new Error('no then'); } })]
+        ['a then getter that throws', () => ({ resume: 'at-step', step: 1, line: LINE, get then(): unknown { throw new Error('no then'); } })]
     ];
     for (const [what, answer] of throwing) {
         for (const [door, resume, picked] of DOORS) {
@@ -389,17 +392,18 @@ describe('a promise for an answer', () => {
 
     it('of any thenable is refused, the step not taken from it', async () => {
         let thenCalled = 0;
-        makeDriver(() => ({ step: 1, line: LINE, then: (_ok: unknown, _no: unknown) => void thenCalled++ }));
+        makeDriver(() => ({ resume: 'at-step', step: 1, line: LINE, then: (_ok: unknown, _no: unknown) => void thenCalled++ }));
         const { args } = await resumeOfAStop();
         expect(stepOf(args)).toBe('3');
         expect(lines).not.toContain(LINE);
-        expect(thenCalled).toBe(1);
+        // Once at each ask: where the run ended, and at the press.
+        expect(thenCalled).toBe(2);
     });
 });
 
 describe('the product’s line is one line', () => {
     async function lineWritten(line: unknown): Promise<string[]> {
-        makeDriver(() => ({ step: 1, line }));
+        makeDriver(() => ({ resume: 'at-step', step: 1, line }));
         const { runDir, args } = await resumeOfAStop();
         expect(stepOf(args)).toBe('1');
         const at = lines.indexOf(`[wf-lang] Resuming ${path.basename(runDir)} at step 1`);
@@ -431,7 +435,7 @@ describe('the product’s line is one line', () => {
 
 describe('a step of -0', () => {
     it('is passed as 0', async () => {
-        makeDriver(() => ({ step: -0 }));
+        makeDriver(() => ({ resume: 'at-step', step: -0 }));
         await resumeOfAStop();
         expect(givenSteps).toHaveLength(1);
         expect(Object.is(givenSteps[0], 0)).toBe(true);
