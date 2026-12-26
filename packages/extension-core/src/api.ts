@@ -28,6 +28,8 @@ import type {
   EntityPaletteItemSpec,
   NodeFamilySpec,
   NodeListSpec,
+  NodePictureBase,
+  NodePictureSpec,
   ExecutionNodeState,
   ExecutionOverlaySink,
   LoadPhaseWords,
@@ -53,6 +55,8 @@ export type {
   InProcessChatTool,
   NodeFamilySpec,
   NodeListSpec,
+  NodePictureBase,
+  NodePictureSpec,
 } from "@dialogram/shared";
 
 // The seams' vocabulary: the loading words, the outline on demand, a
@@ -117,6 +121,18 @@ export interface DiagramStorageOptions {
   nodeFamilies?: NodeFamilySpec[];
   /** A second outline, of one node family across the hierarchy (shared `NodeListSpec`). */
   nodeList?: NodeListSpec;
+  /** The node families that show a picture in their body, and where it comes
+   *  from (shared `NodePictureSpec`): each such node keeps the room for it
+   *  from the first drawing, and shows the file its definition names, or the
+   *  file the last run's token on an edge into it names, at the step shown.
+   *  A view option, Pictures on nodes, turns them off for a file. A Dialogram
+   *  older than this ignores it and draws the nodes as before. */
+  nodePictures?: NodePictureSpec[];
+  /** The folder a relative picture path is read from (shared `NodePictureBase`),
+   *  for a path the graph names and for a token a run left: a function of the
+   *  file shown, and of the run's folder for a token. Absent, or when it gives
+   *  nothing: the folder of the file shown. */
+  nodePictureBase?: NodePictureBase;
   /** How nested workflows are navigated; in place, a nested view's layout is
    *  the root's, per instance (diagram-server `layout-target.ts`). */
   nestedNavigation?: 'in-place' | 'new-editor';

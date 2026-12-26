@@ -1,0 +1,148 @@
+{
+ "version": "1",
+ "graph": {
+  "id": "root",
+  "nodes": [
+   {
+    "id": "node:a",
+    "kind": "actor",
+    "label": "a",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "port:node:a:in",
+      "name": "in",
+      "direction": "in"
+     },
+     {
+      "id": "port:node:a:out",
+      "name": "out",
+      "direction": "out"
+     }
+    ]
+   },
+   {
+    "id": "node:b",
+    "kind": "actor",
+    "label": "b",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "port:node:b:in",
+      "name": "in",
+      "direction": "in"
+     },
+     {
+      "id": "port:node:b:out",
+      "name": "out",
+      "direction": "out"
+     }
+    ]
+   },
+   {
+    "id": "node:c",
+    "kind": "actor",
+    "label": "c",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "port:node:c:in",
+      "name": "in",
+      "direction": "in"
+     },
+     {
+      "id": "port:node:c:out",
+      "name": "out",
+      "direction": "out"
+     }
+    ]
+   },
+   {
+    "id": "node:v1",
+    "kind": "actor",
+    "label": "v1",
+    "scope": "scope:legend",
+    "ports": [
+     {
+      "id": "port:node:v1:in",
+      "name": "in",
+      "direction": "in"
+     },
+     {
+      "id": "port:node:v1:out",
+      "name": "out",
+      "direction": "out"
+     }
+    ],
+    "meta": {
+     "row": 0
+    }
+   },
+   {
+    "id": "node:v2",
+    "kind": "actor",
+    "label": "v2",
+    "scope": "scope:legend",
+    "ports": [
+     {
+      "id": "port:node:v2:in",
+      "name": "in",
+      "direction": "in"
+     },
+     {
+      "id": "port:node:v2:out",
+      "name": "out",
+      "direction": "out"
+     }
+    ],
+    "meta": {
+     "row": 0
+    }
+   },
+   {
+    "id": "node:n1",
+    "kind": "actor",
+    "label": "n1",
+    "scope": "scope:notes",
+    "ports": [
+     {
+      "id": "port:node:n1:in",
+      "name": "in",
+      "direction": "in"
+     },
+     {
+      "id": "port:node:n1:out",
+      "name": "out",
+      "direction": "out"
+     }
+    ]
+   }
+  ],
+  "edges": [
+   {
+    "id": "e:a->b",
+    "from": "port:node:a:out",
+    "to": "port:node:b:in",
+    "scope": "scope:root"
+   },
+   {
+    "id": "e:b->c",
+    "from": "port:node:b:out",
+    "to": "port:node:c:in",
+    "scope": "scope:root"
+   }
+  ],
+  "subgraphs": [
+   {
+    "id": "scope:legend",
+    "kind": "group",
+    "label": "Legend"
+   },
+   {
+    "id": "scope:notes",
+    "kind": "group",
+    "label": "Notes"
+   }
+  ]
+ }
+}

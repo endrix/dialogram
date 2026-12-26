@@ -150,13 +150,25 @@ export function groupSizeAroundMembers(group: GNode): Size {
     };
 }
 
+/** The right edge of the furthest member of `group`, from its corner. */
+function membersRight(group: GNode): number {
+    let right = 0;
+    for (const child of group.children) {
+        const size = child instanceof GNode ? sizeOf(child) : undefined;
+        if (size) {
+            right = Math.max(right, ((child as GNode).position?.x ?? 0) + size.width);
+        }
+    }
+    return right;
+}
+
 /**
  * Size every group around its members and put each boundary port back on its
  * frame, from the saved routes (absolute, under the key a layout file keeps
- * an edge's route by) where there are any.
+ * an edge's route by) where there are any; `only` those groups, when given.
  */
-export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Point[]>): void {
-    const groups = groupsInnermostFirst(root);
+export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Point[]>, only?: ReadonlySet<GModelElement>): void {
+    const groups = groupsInnermostFirst(root).filter(group => !only || only.has(group));
     if (groups.length === 0) {
         return;
     }
@@ -218,9 +230,11 @@ export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Poin
             const inside = edges.find(edge => (entering ? edge.sourceId : edge.targetId) === port.id);
             const route = inside ? routeOf(inside) : undefined;
             let at = route && route.length > 0 ? (entering ? route[0] : route[route.length - 1]) : undefined;
-            if (!inside) {
-                // Where edges end at the group itself there is no piece inside:
-                // the port is where an edge outside the group reaches it.
+            if (!at) {
+                // Where edges end at the group itself there is no piece inside,
+                // and a piece inside may have no saved route (a connection an
+                // edit added): the port is where an edge outside the group
+                // reaches it.
                 for (const edge of edges) {
                     const outside = (entering ? edge.targetId : edge.sourceId) === port.id ? routeOf(edge) : undefined;
                     if (outside && outside.length > 0) {
@@ -240,11 +254,17 @@ export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Poin
         // The members set the size, except that the layout leaves room between
         // them and the ports on the right (a layer of its own), which a route
         // leaving by one of those ports records exactly.
+        // That route says the width the layout gave, narrower too than the
+        // inset on the left mirrored (edges entering on the left widen it,
+        // not the right): the ports on the right stay where the routes the
+        // record holds end, as long as the members fit inside.
         const size = groupSizeAroundMembers(group);
+        const leaving = crossings.filter(crossing => !crossing.entering && crossing.at)
+            .map(crossing => crossing.at!.x - origin.x - crossing.size.width / 2);
+        if (leaving.length > 0) {
+            size.width = Math.max(...leaving, membersRight(group) + groupPadding(group));
+        }
         for (const crossing of crossings) {
-            if (!crossing.entering && crossing.at) {
-                size.width = Math.max(size.width, crossing.at.x - origin.x - crossing.size.width / 2);
-            }
             // A port the layout put below the members (one where edges end at
             // the group has no member to be level with) is part of the frame:
             // the frame reaches down past it, with the padding it has below a

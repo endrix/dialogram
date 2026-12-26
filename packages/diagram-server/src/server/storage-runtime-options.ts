@@ -1,4 +1,4 @@
-import type { EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec } from '@dialogram/shared';
+import type { EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, NodePictureBase, NodePictureSpec } from '@dialogram/shared';
 import type { RunOutputBase } from './run-output-folder';
 /**
  * Neutral runtime options the source-model storage (and tool palette) need.
@@ -33,6 +33,19 @@ export interface StorageRuntimeOptions {
      * gives the hierarchy's graphs (`GraphDocument.hierarchyGraphs`).
      */
     nodeList?: NodeListSpec;
+    /**
+     * The node families that show a picture in their body, and where it comes
+     * from (shared `NodePictureSpec`; node-pictures.ts). Absent or empty, no
+     * node is sized for one but a node whose producer asks
+     * (`meta.picture`).
+     */
+    nodePictures?: NodePictureSpec[];
+    /**
+     * The folder a relative picture path is read from (shared
+     * `NodePictureBase`): for a path the graph names, and for a token a run
+     * left. Absent, or when it gives none: the folder of the file shown.
+     */
+    nodePictureBase?: NodePictureBase;
     /**
      * The node families the canvas colours nodes by
      * (`clientBehavior.nodeFamilies`, else `nodeFamilies`): the node list

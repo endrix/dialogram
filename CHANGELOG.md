@@ -8,6 +8,63 @@ platform API version.
 
 ### Added
 
+- **Pictures in nodes.** A product can have the nodes of some families show
+  a picture in their body (`storageOptions.nodePictures`, shared
+  `NodePictureSpec`): a file the node's definition names (`from:
+  'argument'`), or the file named by the token the last run left on an edge
+  into the node, at the step the stepper shows (`from: 'inputs'`). A
+  producer can also ask for one node's picture, or refuse it, in
+  `meta.picture`. The families are the client's where the profile gives
+  them, as the node list reads them. A path a definition names takes a room
+  only when it is a picture or a video, by its bytes, or by its extension
+  while the file is missing; a folder, a URL or a file of other bytes leaves
+  the node as it was. A relative path is read from the folder the product
+  gives (`storageOptions.nodePictureBase`, shared `NodePictureBase`, a
+  function of the file shown and, for a run's token, of the run's folder),
+  or from the folder of the file shown; the toolkit's profile gives the run
+  root of the file, and for a token the folder the run ran in as its record
+  says it. A node of an `inputs` family whose port types say no picture is
+  drawn as a normal node until a picture reaches its inputs at the run or
+  step shown, then grows once and keeps its room for as long as the editor
+  is open (`growOnFirstPicture: false` turns that off). The port types
+  are read with each port's extension, where the producer gives it apart
+  from the type (`"type": "File", "ext": ".png"`), without case and with or
+  without its leading dot (`.PNG`, `png`), so that such a node has its
+  room from the first drawing. Such a node grows to hold the picture, never past `k`
+  normal node widths (140 pixels) on either side, `k` 2 by default and 1.5
+  to 3 as the product sets it (`scale`, clamped); the picture keeps its
+  aspect and is never scaled up. The picture sits in the middle of the
+  body, between the column of the inputs' names at its left and the
+  outputs' at its right, and each side's ports are centred on its height,
+  so an edge to a lone port arrives at the picture's mid-height; a column
+  takes at most a quarter of the cap across, and a longer name is cut and
+  said whole in its title. A node whose picture comes from an input
+  typed as a picture keeps a square room of that size from the first drawing, so that it does
+  not move during a run. A node whose definition names a file is sized by
+  that file at each drawing; while the file is missing it has the square
+  room, and it keeps that room for as long as the editor is open, so that a
+  run writing the file moves nothing then, but a file there that changes
+  its aspect resizes the node, over its neighbours in a saved layout. PNG,
+  JPEG, WebP and GIF are drawn (a GIF at its first frame, marked as one);
+  any file of the ISO media container (an `ftyp` box: MP4 and QuickTime,
+  but also AVIF and HEIC still pictures) or of WebM shows a video's
+  placeholder with its name; a file that is missing, too large (50 MiB, or
+  8192 pixels a side), or not one of those four by its first bytes (an SVG
+  included) shows why, and so does a node before the run reaches it. The
+  host hands the webview the bytes of a file only when the server published
+  it for that webview's model, and in a workspace that is not trusted only
+  a file inside the workspace's folders, links followed; it never fetches a
+  URL, and the server does not look at a network path (a Windows share, or
+  a `file:` URI with a host) unless it is on the share the diagram's own
+  file is on. The host reads two files at a time at most, each through one
+  open handle and never past its size, and each webview asks for two at a
+  time and keeps at most 200 copies and 64 MiB of them. The webview
+  draws a small copy of the picture as a `data:` image, so its resource
+  roots and content security policy are unchanged and an SVG or PNG export
+  carries the pictures. A view option, Pictures on nodes, turns them off for
+  a file, and the nodes go back to their normal size. A product that says
+  nothing is drawn as before; a Dialogram older than this ignores
+  `nodePictures`.
 - **A tree of the workspace's definitions.** A product can show, in a view
   of its own, the definitions its workspace holds (what a diagram makes
   nodes of), grouped by kind in the order the product gives, or by project
@@ -985,6 +1042,129 @@ platform API version.
 
 ### Fixed
 
+- **Nothing lies over the frame of an `if` or a loop, or over a node
+  whose picture grew it.** An edge with no saved route (a connection an
+  edit added) was drawn slanted from port to port until one of its ends
+  moved: every edge a record does not route is now routed once the client
+  has measured, in the one write of the record that load makes, and a view
+  showing its fallback's layout routes it without writing. A top-level node
+  dropped onto an open frame is refused, as a drop out of an arm is. A
+  record that already holds a node over a frame (a drop an earlier version
+  took) opens with the node at the nearest free place beside the frame,
+  its edges routed again, and the record written with it. A frame that a
+  member's drop grows moves what it would cover to the nearest free place
+  beside it, at the top level and in an arm, and the drop saves where it
+  went. A node whose picture arrives during a run grows where it stands; a
+  growth over a neighbour is now answered as a node that opens is
+  (`toggleLayout`): the view is laid out again and saved, or, making room,
+  the nodes stacked under it move down and those beside it move right by
+  what it grew, and the record is written; a later opening that grows it
+  again moves nothing and writes nothing. A member at the top or left of
+  its arm could not be dragged sideways: GLSP's grid rounded its place into
+  the arm's padding (32 and 8, off the 10-pixel grid) and the restrictor
+  refused the whole drag; the grid now stops at a container's padding
+  (`ContainedGridSnapper`). The routing of the edges a record does not
+  route changes no route it holds, one that shares a port with the new
+  edge included: only an edge crossing a node the load moved out of a
+  frame's way is routed again. A group's pins are put back where the
+  routes the record holds end (a pin whose piece inside has no route, from
+  the edge outside), and a group with a route leaving on the right is as
+  wide as that route says, not as its left inset mirrored. A selection
+  moved by the arrow keys moves as one, checked against what stays, each
+  node in its own container, and is refused whole, across arms too; a node
+  whose frame is selected with it moves with the frame and keeps its place
+  inside it. The record is no longer written again with the same bytes at
+  each opening of a graph that has no saved route, and it keeps the last
+  point of a route that ends half a pixel off its last bend. A member's
+  drop draws its groups as the next opening draws them, and a member
+  dropped past its arm's top no longer lands on the very place of another
+  member (which made the record read as never placed). An undo or a redo
+  of a move, a route or a layout writes the record as the diagram then
+  draws it: before, the model went back and the record kept the undone
+  places, which the next opening drew. A layout change is undone or redone
+  only in the view it was made in, and only while that view's drawing is
+  the one it was made on: in another instance of a nested workflow shown
+  in place, or after the source changed on disk, an undo used to move
+  whatever stood at the same place in the drawing and write that view a
+  record, or throw; it now does nothing, says why in a warning, and stays
+  the change to undo, which acts once its view is shown again. A move in a
+  view shown on its fallback's layout writes the whole drawing, not the
+  moved node alone. The routes the diagram asks for again once a drop has
+  landed, when they change nothing, are no longer an undo of their own.
+
+- **The frames of an `if` and a loop are laid out round what they hold,
+  and drawn as a container is.** A member listed after its `if` or loop
+  was left outside the frame, where the frame was then drawn over it; the
+  members now go in their arm whatever the order, and a node two scopes
+  list goes in the first arm only (the diagram did not open: a duplicate
+  id). ELK was told no size for a frame and laid an empty one out as a 40
+  by 58 box, which a saved layout then drew at 260 by 160 over the next
+  node; it is now told the size the frame is drawn at
+  (`elk.nodeSize.minimum`, `elk.padding`), and none of the room of the
+  names drawn inside it, so that a layout after the client has measured
+  the names is the layout made before. A frame is drawn with the
+  container's own classes and rules (`workflow-node-group`, `group-body`,
+  `group-header`, `group-frame`, `group-label`): a tinted body, a 24 pixel
+  band with the title on one line as written (`loop: xs`, `if: x > 0`),
+  a border over both. Its ports are the container's pins (an 8 pixel dot
+  on the border, inputs on the left and outputs on the right), each with
+  its name inside the frame over its wire; under them its arms, `then`
+  over `else`, each a titled container of its own; a loop's body is the
+  loop's frame, its members alone. An output of the frame that only nodes
+  inside it take (a loop's `item` that its body takes) faces inward: it
+  sits on the left border under the other pins, its name inside, and its
+  edges run down a lane right of the names into the arms. An edge that
+  crosses a frame's or an arm's border has the container's dot there. An
+  `if` or a loop that holds no node is drawn closed, as a node, with its
+  condition or what it runs over under its name, and its ports on its
+  sides, none facing inward. After a layout, each
+  frame is sized from where its members are, innermost first
+  (`settleStructureFrames`), and an edge with an end in a frame or on its
+  pins is routed again round the nodes and the bands onto those pins. When
+  a saved layout is opened again, rebuilt for a changed view option, or
+  refreshed by a run, the frames are sized the same way from the saved
+  places, and the saved routes are put back onto their pins as any saved
+  route is: one squared onto a pin that moved since, between two pins
+  nearer than its two stubs, without the stair it took, and one whose pins
+  did not move as it was saved, a stair drawn in it included; the drawing
+  is the one the layout made. A node
+  dragged inside its arm keeps the place it was dragged to, and its
+  arm-mates theirs. As with a group, a member is stopped at its arm's
+  padding while it is dragged (the limit the server puts a member back
+  to, given to the client as the arm's `elk.padding`), and on the drop
+  its arm and frame grow or shrink round their members at once, their
+  right-hand pins on the new edge, as the next opening draws them; a node
+  put in an arm's band or padding otherwise (an earlier record) is put at
+  the arm's edge alone, and no other node moves. A click inside a frame
+  no longer grows its ports' circles: the frames were declared resizable,
+  so the click was taken for the start of a resize, and the client's
+  measure of each port (its circle with its name) was applied as its size.
+  The frames are no longer resizable, and the client keeps the size and
+  place the server gives any port. A layout record saved for the frames
+  as an earlier version drew them (a frame's first arm not at the frame's
+  top padding, or the arm of an `if` or a loop now drawn closed placed by
+  a record that places no node the graph no longer has) is laid out
+  again whole when it is opened, as a record that misses a node is; an
+  edit that adds no node keeps the arrangement, and a record of a diagram
+  with no `if` or loop is not read for it.
+
+- **A saved route whose port moved is drawn square again.** A layout
+  record keeps each edge's points; when a port then sat elsewhere (a port
+  added before it on its node, a node whose picture grew or was turned
+  off), the route was put back with its end moved to the port and drawn
+  slanted, a two-point route always. Now the end segment a moved port
+  left slanted (more than half a pixel off both axes) is replaced by a
+  jog that leaves or enters the port along the side it faces (out, across
+  and back in when the other end is behind it): the first segment when
+  the source's port moved, the last when the target's did, and every
+  other segment and bend kept as saved, a slanted one included. The bend
+  next to a moved end is carried along its own line to the port's new
+  height where the end segment was straight, as it was before. A route
+  whose ports did not move is put back as saved, byte for byte, and the
+  repair is not written to the record at the opening; the next save the
+  person makes writes it. The repair does not look at other nodes: a jog
+  can cross one that stands between the two ends, until the next Layout
+  Diagram.
 - **Closing the window sends a run stopped by stages its first signal.**
   It sent nothing: the extension host closes a run's output channel before
   it deactivates the extension, and the stop wrote its line to that channel

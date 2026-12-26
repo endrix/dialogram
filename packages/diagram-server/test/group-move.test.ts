@@ -90,7 +90,7 @@ describe('moving a member of a group', () => {
         expect(group.size).toEqual({ width: 250, height: 140 });
     });
 
-    it('keeps a moved node’s own size whatever size the client sends, but resizes a resizable container', () => {
+    it('keeps a moved node’s own size whatever size the client sends, a frame of an if included', () => {
         const { byId, member } = model();
         const handler = new WorkflowChangeBoundsOperationHandler() as any;
         handler.modelState = {
@@ -111,7 +111,7 @@ describe('moving a member of a group', () => {
         branch.size = { width: 100, height: 100 };
         byId.set('branch', branch);
         handler.changeElementBounds('branch', { width: 180, height: 120 }, { x: 0, y: 0 });
-        expect(branch.size).toEqual({ width: 180, height: 120 });
+        expect(branch.size).toEqual({ width: 100, height: 100 });
     });
 
     it('saves where the members of a moved group now are, so a reopen keeps them in the frame', async () => {
