@@ -7,7 +7,7 @@ import { createRef, ref } from 'lit/directives/ref.js';
 import { repeat } from 'lit/directives/repeat.js';
 import type { GModelRoot } from '@eclipse-glsp/sprotty';
 import { CenterAction, DeleteElementOperation, SelectAction } from '@eclipse-glsp/protocol';
-import { FactLineEditOperation, WorkflowDiagramMetadata, WorkflowDiagramTypes, factLinesOf, portTypesUsed, type EditOutcome, type FactLine } from '@dialogram/shared';
+import { FactLineEditOperation, WorkflowDiagramMetadata, WorkflowDiagramTypes, factLinesOf, portTypesUsed, readOnlyParameters, type EditOutcome, type FactLine, type ReadOnlyParameter } from '@dialogram/shared';
 import {
     WorkflowCreateBoundaryPortOperation,
     WorkflowPromptLabelEditAction,
@@ -32,6 +32,7 @@ import { createPropertySection, shortenPath } from './property-section';
 import { bringIntoSight, focusInSight } from './in-sight';
 import { readPanelFolds, restorePanelFolds } from './panel-folds';
 import { isReadOnlyView } from './read-only-view';
+import { boundedValueRef, selectValueOnSelectAll } from './read-only-value';
 import { elementPanelSignature, networkPanelSignature } from './panel-signature';
 import { DiagramSurfaceHost, SURFACE_MOUNTED_EVENT, type SurfaceSelectionCause } from './diagram-surface-host';
 import type { SurfaceRow, SurfaceSelection, SurfaceValue, SurfaceValuePart } from './diagram-surface';
@@ -994,9 +995,11 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             }
         }
 
-        // Instance Parameters Section
-        if (!usesNetworkModel && defParams.length > 0) {
-            content.appendChild(this.buildInstanceParametersSection(node, entityParams, defParams));
+        // Instance Parameters Section: the editable ones, then those the
+        // product shows and keeps out of the edits (read-only-parameters.ts).
+        const shownOnly = readOnlyParameters(args[WorkflowDiagramMetadata.READ_ONLY_PARAMETERS]);
+        if (!usesNetworkModel && (defParams.length > 0 || shownOnly.length > 0)) {
+            content.appendChild(this.buildInstanceParametersSection(node, entityParams, defParams, shownOnly));
         }
 
         // Input / Output port sections.
@@ -2836,11 +2839,23 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         return this.litSection('Basic Info', { body });
     }
 
-    /** Instance Parameters: clean cards (name + type, full-width value, update). */
+    /**
+     * Instance Parameters: clean cards (name + type, full-width value, update),
+     * then the parameters the product marked read-only (`shownOnly`): the
+     * same card with the value as text, no field and no button, and the
+     * product's reason under it. A name the product shows read-only is not
+     * editable here: no field is drawn for it, it is not offered to add, and
+     * it is not counted with the editable ones; the title gives the
+     * editable count (given / defined) and the header the read-only one
+     * beside it.
+     */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    protected buildInstanceParametersSection(node: any, entityParams: any[], defParams: any[]): HTMLElement {
-        const assigned = defParams.filter((def) => entityParams.some((p) => p.name === def.name));
-        const missing = defParams.filter((def) => !assigned.includes(def));
+    protected buildInstanceParametersSection(node: any, entityParams: any[], defParams: any[], shownOnly: readonly ReadOnlyParameter[] = []): HTMLElement {
+        const readOnlyNames = new Set(shownOnly.map((param) => param.name));
+        const editableDefs = defParams.filter((def) => !readOnlyNames.has(def.name));
+        const editableGiven = entityParams.filter((p) => !readOnlyNames.has(p.name));
+        const assigned = editableDefs.filter((def) => editableGiven.some((p) => p.name === def.name));
+        const missing = editableDefs.filter((def) => !assigned.includes(def));
 
         const commit = (paramName: string, value: string) => {
             const next = value.trim();
@@ -2913,8 +2928,35 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
               `
             : nothing;
 
-        const body = html`${assigned.map((def) => paramRow(def))}${addRow}`;
-        return this.litSection(`Instance Parameters (${entityParams.length}/${defParams.length})`, { body });
+        // A group whose label says it is read-only whatever the product's reason says;
+        // the value a region the keyboard reaches while it scrolls (read-only-value.ts).
+        const readOnlyRow = (param: ReadOnlyParameter) => html`
+            <div class="pp-arow pp-arow-read-only" data-parameter=${param.name}
+                 role="group" aria-label=${`${param.name}, read-only`}>
+                <span class="pp-akey">
+                    <span class="pp-akey-name" title=${param.name}>${param.name}</span>
+                    ${param.type ? html`<span class="pp-akey-type">${param.type}</span>` : nothing}
+                </span>
+                <span class="pp-aval pp-aval-wrap">
+                    <code class="pp-read-only-value" ${ref(boundedValueRef(`Value of ${param.name}`))}
+                          @keydown=${selectValueOnSelectAll}>${param.value}</code>
+                    <span class="pp-read-only-reason">${param.reason ?? 'Not editable here.'}</span>
+                </span>
+            </div>
+        `;
+
+        // The title keeps the editable count; the read-only one is said beside it, in the
+        // header's own area, so that the title fits the panel's width as it did.
+        const body = html`${assigned.map((def) => paramRow(def))}${addRow}${shownOnly.map(readOnlyRow)}`;
+        return this.litSection(
+            editableDefs.length > 0 ? `Instance Parameters (${editableGiven.length}/${editableDefs.length})` : 'Instance Parameters',
+            {
+                body,
+                ...(shownOnly.length > 0
+                    ? { headerAction: html`<span class="pp-read-only-count">${shownOnly.length} read-only</span>` }
+                    : {})
+            }
+        );
     }
 
     /** Input/Output ports section with add (header) and per-row rename/retype/remove. */

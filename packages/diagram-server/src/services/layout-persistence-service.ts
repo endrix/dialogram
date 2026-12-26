@@ -124,13 +124,19 @@ function simplifyRoutePoints(points: NodePosition[]): NodePosition[] {
         Math.abs(a.x - b.x) <= eps && Math.abs(a.y - b.y) <= eps;
 
     // 1) Quantize and remove consecutive near-duplicates.
+    // The last point is where the route meets its target's port: one within
+    // half a pixel of the point before it takes that point's place, so that
+    // the route still ends where it ends (the port of a group's frame is put
+    // back from it).
     const deduped: NodePosition[] = [];
-    for (const raw of points) {
+    points.forEach((raw, index) => {
         const p = q(raw);
         if (deduped.length === 0 || !eq(deduped[deduped.length - 1], p)) {
             deduped.push(p);
+        } else if (index === points.length - 1 && deduped.length > 1) {
+            deduped[deduped.length - 1] = p;
         }
-    }
+    });
     if (deduped.length <= 2) {
         return deduped;
     }
@@ -286,6 +292,21 @@ function layoutWriteFailed(layoutPath: string, error: unknown): void {
 }
 
 /** A write to `layoutPath` worked: a later failure there is said again. */
+/**
+ * Write a layout file, unless it holds those bytes already: a save that
+ * changes nothing (an opening that routes what the record routes, a layout
+ * that puts every node where it was) leaves the file, and its time, alone.
+ */
+async function writeLayoutFile(layoutPath: string, content: LayoutFileContent): Promise<void> {
+    const text = JSON.stringify(content, null, 2);
+    const before = await fs.readFile(layoutPath, 'utf-8').catch(() => undefined);
+    if (before === text) {
+        return;
+    }
+    await fs.mkdir(path.dirname(layoutPath), { recursive: true });
+    await fs.writeFile(layoutPath, text, 'utf-8');
+}
+
 function layoutWritten(layoutPath: string): void {
     unwritableLayoutFiles.delete(layoutPath);
 }
@@ -760,8 +781,7 @@ export class LayoutPersistenceService {
         };
 
         try {
-            await fs.mkdir(path.dirname(layoutPath), { recursive: true });
-            await fs.writeFile(layoutPath, JSON.stringify(content, null, 2), 'utf-8');
+            await writeLayoutFile(layoutPath, content);
             layoutWritten(layoutPath);
         } catch (error) {
             layoutWriteFailed(layoutPath, error);
@@ -832,8 +852,7 @@ export class LayoutPersistenceService {
             layouts[networkId] = { ...snapshot, portBuses };
             const content: LayoutFileContent = { version: LAYOUT_VERSION, layouts, ...viewOptionsOf(existing), ...portOrdersOf(existing) };
             try {
-                await fs.mkdir(path.dirname(layoutPath), { recursive: true });
-                await fs.writeFile(layoutPath, JSON.stringify(content, null, 2), 'utf-8');
+                await writeLayoutFile(layoutPath, content);
                 this.unsavedPortBuses.delete(unsavedKey);
                 layoutWritten(layoutPath);
             } catch (error) {
@@ -883,8 +902,7 @@ export class LayoutPersistenceService {
             layouts[networkId] = Object.keys(record).length > 0 ? { ...rest, unwrittenStates: record } : rest;
             const content: LayoutFileContent = { version: LAYOUT_VERSION, layouts, ...viewOptionsOf(existing), ...portOrdersOf(existing) };
             try {
-                await fs.mkdir(path.dirname(layoutPath), { recursive: true });
-                await fs.writeFile(layoutPath, JSON.stringify(content, null, 2), 'utf-8');
+                await writeLayoutFile(layoutPath, content);
                 this.unsavedUnwrittenStates.delete(unsavedKey);
                 layoutWritten(layoutPath);
             } catch (error) {
@@ -952,8 +970,7 @@ export class LayoutPersistenceService {
             const layouts = existing ? this.normalizeLayoutsFromFile(existing) : {};
             const content: LayoutFileContent = { version: LAYOUT_VERSION, layouts, ...(kept ? { viewOptions: kept } : {}), ...portOrdersOf(existing) };
             try {
-                await fs.mkdir(path.dirname(layoutPath), { recursive: true });
-                await fs.writeFile(layoutPath, JSON.stringify(content, null, 2), 'utf-8');
+                await writeLayoutFile(layoutPath, content);
                 this.unsavedViewOptions.delete(layoutPath);
                 layoutWritten(layoutPath);
             } catch (error) {
@@ -967,10 +984,10 @@ export class LayoutPersistenceService {
      * Rename a node in the layout (e.g., when an entity is renamed): its
      * position, the routes of its edges, which are kept under the names of
      * their two ends (`from|outPort|to|inPort`), and its open bundles. With
-     * the position alone moved, the edges of a renamed node were drawn
-     * straight on the next load: their routes were still under the old
-     * name, and an edge without a route is left so (it may have been
-     * cleared on purpose).
+     * the position alone moved, the edges of a renamed node lost their
+     * routes on the next load: their routes were still under the old
+     * name, and an edge without a route is routed anew, the bends that
+     * were saved for it gone.
      *
      * An edit of the file as it stands, like the bundles' save: a save of
      * positions still waiting on its debounce is written first, then the
@@ -1014,8 +1031,7 @@ export class LayoutPersistenceService {
             layouts[networkId] = renamed;
             const content: LayoutFileContent = { version: LAYOUT_VERSION, layouts, ...viewOptionsOf(existing), ...portOrdersOf(existing) };
             try {
-                await fs.mkdir(path.dirname(layoutPath), { recursive: true });
-                await fs.writeFile(layoutPath, JSON.stringify(content, null, 2), 'utf-8');
+                await writeLayoutFile(layoutPath, content);
                 layoutWritten(layoutPath);
             } catch (error) {
                 layoutWriteFailed(layoutPath, error);

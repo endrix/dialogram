@@ -156,6 +156,21 @@ export class StructureForeachNode extends WorkflowNode {
 }
 
 /**
+ * An arm of an `if` (`then`, `else`): a scope's frame inside its control
+ * frame, read-only, sized and laid out by the server as the loop's body is.
+ */
+export class StructureArmNode extends WorkflowNode {
+    static override readonly DEFAULT_FEATURES = [
+        selectFeature,
+        hoverFeedbackFeature,
+        boundsFeature,
+        layoutContainerFeature  // Tell Sprotty that children are server-laid-out
+    ];
+
+    override readOnly = true;
+}
+
+/**
  * A producer's group container. Read-only; sized by the server from its
  * members, like a branch container, so `bounds` sets the position only.
  */

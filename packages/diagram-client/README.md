@@ -281,6 +281,24 @@ person is told by both. There is one editor per
 name: a later binding replaces an earlier one, so a module loaded later can
 replace an editor an earlier one bound.
 
+**Parameters shown and not edited.** A node's `READ_ONLY_PARAMETERS`
+argument (`ReadOnlyParameter` entries, `name`, `value`, `type`, `reason`,
+from `@dialogram/shared`) is listed in its Instance Parameters after the
+editable parameters: name, type, the value as text and the reason under it
+("Not editable here." without one), with no field and no button. A node with
+only such parameters gets the section too. The title keeps the editable
+count (`Instance Parameters (1/2)`) and the header says the read-only one
+beside it (`2 read-only`). The
+product's entry wins over the panel's field: a name shown read-only gets no
+field even where the node also gives it as a parameter, and it is not
+offered to add. A name is shown once, as its first entry gives it. A long
+value is bounded in height and scrolls in its row; while it does, it is a
+region the keyboard reaches (`tabindex="0"`, `role="region"`), and Ctrl+A
+in it selects the value only. A row is a `group` whose label says it is
+read-only, whatever the reason says. The server puts them there from the
+product's `readOnlyParameters(meta)` (its storage options); they are kept
+apart from `ENTITY_PARAMETERS`, which a paste and an edit write back.
+
 **Node sections.** To show more about a node than the panel's own sections,
 bind a `NodeSectionContribution`. It needs an `id`; every hook is optional:
 
@@ -783,6 +801,23 @@ The platform binds `ViewOptionsService` and a handler of its own for the
 action, so the action is known whether or not you handle it. The state is the
 host's, per file, kept beside the layout; do not keep a copy of it in the
 webview's storage.
+
+### 7. Pictures in nodes
+
+A node with a picture room (`wf:pictureRoom`, from the server when the profile has `nodePictures`) is drawn by the stock entity
+view with its picture in place of the family's mark (`renderNodePicture` of `node-picture-view.ts`, for a view of your own). The
+webview asks the host for the picture's bytes (`dialogram.picture.read`, answered by `dialogram.picture.bytes`), makes a copy at
+the size it is drawn with `createImageBitmap`, and draws it as a `data:` image: the content security policy already allows
+those, and an SVG or PNG export carries them (the export waits for the copies its drawing asked for, five seconds at most). Two
+pictures at most are asked for, answered or decoding at once (`NodePictureRule.IN_FLIGHT_AT_MOST`), the others waiting as their
+paths, and one is decoded at a time; at most 200 copies are kept, taking at most 64 MiB as `data:` URLs
+(`COPIES_AT_MOST`, `COPIES_BYTES_AT_MOST`), the least recently drawn given up first. A host that does not answer within 15 seconds, as one older than the
+request, leaves the node saying the picture cannot be read.
+
+Each state is a group `node-picture node-picture-<state>` with `role="img"` and an `aria-label`: `none` (the run has not reached
+the node), `loading`, `image`, `animated` (a GIF, at its first frame), `video`, `missing`, `too-large`, `unsupported` and
+`unreadable`. Its colours are the stylesheet's, from the theme's variables: a stylesheet of your own restyles
+`.node-picture-frame`, `.node-picture-glyph`, `.node-picture-words` and `.node-picture-chip`.
 
 ## The six packages
 

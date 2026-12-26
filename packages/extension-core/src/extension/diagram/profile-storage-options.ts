@@ -35,8 +35,11 @@ export function composeStorageRuntimeOptions(
         // that never had storage options does not acquire them by accident.
         return undefined;
     }
-    // The server falls back to `nodeFamilies` itself (`attachNodeList`).
-    const clientNodeFamilies = profile.storageOptions?.nodeList ? profile.clientBehavior?.nodeFamilies : undefined;
+    // The server falls back to `nodeFamilies` itself (`attachNodeList`, and
+    // the families of the nodes that show a picture): the client's families
+    // are read by the node list and by the pictures.
+    const readsFamilies = !!profile.storageOptions?.nodeList || (profile.storageOptions?.nodePictures?.length ?? 0) > 0;
+    const clientNodeFamilies = readsFamilies ? profile.clientBehavior?.nodeFamilies : undefined;
     return {
         settingsNamespace: '',
         operationPrefix: '',

@@ -10,6 +10,7 @@
  * does.
  */
 import { GLabel, GModelRoot, GPort } from '@eclipse-glsp/server';
+import { framePinLabelBox, INWARD_PORT_ARG } from '../model/structure-frames';
 import {
     SymbolGeometry,
     WorkflowDiagramConstants,
@@ -59,6 +60,15 @@ export function placePortLabel(label: any, port: any, gap: number): void {
         side: port?.args?.[WorkflowDiagramMetadata.PORT_SIDE] as string | undefined,
         type: port?.type
     }) === 'EAST';
+    // A pin of an `if`'s or a loop's frame: its name inside the frame, over
+    // its wire (structure-frames.ts), an inward port's on the left.
+    if (Array.isArray(port?.cssClasses) && port.cssClasses.includes(WorkflowDiagramCss.GROUP_FRAME_PIN)) {
+        const measured = estimatePortLabelSize(label.text ?? '');
+        label.position = framePinLabelBox(east && port?.args?.[INWARD_PORT_ARG] !== true, portW, portH,
+            label.size?.width ?? measured.width, label.size?.height ?? measured.height);
+        label.alignment = undefined;
+        return;
+    }
     // A symbol's pin names sit inside its body, past the pin's stub.
     const symbolPin = Array.isArray(port?.cssClasses) && port.cssClasses.includes(WorkflowDiagramCss.SYMBOL_PIN);
     // Until it is measured: a symbol's pin name as the client draws it, the

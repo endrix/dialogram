@@ -171,3 +171,26 @@ describe('how a run is stopped', () => {
         expect('runStop' in driverConfig({})).toBe(false);
     });
 });
+
+describe('the folder a relative run-output setting is read from', () => {
+    const context = { workspaceState: { get: () => undefined, update: async () => undefined }, subscriptions: [] } as any;
+
+    it("reaches the run driver and the server alike, with the product's setting key", () => {
+        const runOutputBase = (file: string) => file.replace(/\/src\/[^/]+$/, '');
+        constructed.length = 0;
+        const profile = createSidecarDiagramProfile({ ...input(), runOutputDirSettingKey: 'outputFolder', runOutputBase } as SidecarProfileInput);
+        profile.runDriver!(context, platformHost() as any);
+        expect(constructed[0].config.runOutputBase).toBe(runOutputBase);
+        expect(profile.storageOptions?.runOutputBase).toBe(runOutputBase);
+        expect(profile.storageOptions?.runOutputDirSettingKey).toBe('outputFolder');
+    });
+
+    it('is the file\'s own folder for a product that names none', () => {
+        constructed.length = 0;
+        const profile = createSidecarDiagramProfile(input());
+        profile.runDriver!(context, platformHost() as any);
+        expect(constructed[0].config.runOutputBase).toBeUndefined();
+        expect(profile.storageOptions?.runOutputBase).toBeUndefined();
+        expect(profile.storageOptions?.runOutputDirSettingKey).toBe('runOutputDir');
+    });
+});

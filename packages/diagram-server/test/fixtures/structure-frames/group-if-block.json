@@ -1,0 +1,560 @@
+{
+ "version": "1",
+ "graph": {
+  "id": "root",
+  "nodes": [
+   {
+    "id": "io:start",
+    "kind": "wf-input",
+    "label": "start",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "io:start:out:start",
+      "name": "start",
+      "direction": "out"
+     }
+    ]
+   },
+   {
+    "id": "io:load",
+    "kind": "wf-input",
+    "label": "load",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "io:load:out:load",
+      "name": "load",
+      "direction": "out"
+     }
+    ]
+   },
+   {
+    "id": "io:stop",
+    "kind": "wf-input",
+    "label": "stop",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "io:stop:out:stop",
+      "name": "stop",
+      "direction": "out"
+     }
+    ]
+   },
+   {
+    "id": "io:busy",
+    "kind": "wf-output",
+    "label": "busy",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "io:busy:in:busy",
+      "name": "busy",
+      "direction": "in"
+     }
+    ]
+   },
+   {
+    "id": "io:count",
+    "kind": "wf-output",
+    "label": "count",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "io:count:in:count",
+      "name": "count",
+      "direction": "in"
+     }
+    ]
+   },
+   {
+    "id": "node:run",
+    "kind": "logic",
+    "label": "run",
+    "scope": "scope:root",
+    "ports": [
+     {
+      "id": "node:run:in:start",
+      "name": "start",
+      "direction": "in"
+     },
+     {
+      "id": "node:run:in:load",
+      "name": "load",
+      "direction": "in"
+     },
+     {
+      "id": "node:run:in:stop",
+      "name": "stop",
+      "direction": "in"
+     },
+     {
+      "id": "node:run:out:busy",
+      "name": "busy",
+      "direction": "out"
+     },
+     {
+      "id": "node:run:out:count",
+      "name": "count",
+      "direction": "out"
+     }
+    ],
+    "meta": {
+     "inner": {
+      "open": true,
+      "pins": true,
+      "nodes": [
+       {
+        "id": "node:run/if",
+        "kind": "logic",
+        "label": "if",
+        "scope": "root",
+        "ports": [
+         {
+          "id": "node:run/if:in:start",
+          "name": "start",
+          "direction": "in"
+         },
+         {
+          "id": "node:run/if:in:load",
+          "name": "load",
+          "direction": "in"
+         },
+         {
+          "id": "node:run/if:in:stop",
+          "name": "stop",
+          "direction": "in"
+         },
+         {
+          "id": "node:run/if:in:count",
+          "name": "count",
+          "direction": "in"
+         },
+         {
+          "id": "node:run/if:in:busy",
+          "name": "busy",
+          "direction": "in"
+         },
+         {
+          "id": "node:run/if:out:busy",
+          "name": "busy",
+          "direction": "out"
+         },
+         {
+          "id": "node:run/if:out:count",
+          "name": "count",
+          "direction": "out"
+         }
+        ],
+        "meta": {
+         "inner": {
+          "open": true,
+          "column": true,
+          "nodes": [
+           {
+            "id": "node:run/if/b0",
+            "kind": "logic",
+            "label": "if (start)",
+            "scope": "root",
+            "ports": [
+             {
+              "id": "node:run/if/b0:in:start",
+              "name": "start",
+              "direction": "in"
+             },
+             {
+              "id": "node:run/if/b0:in:load",
+              "name": "load",
+              "direction": "in"
+             },
+             {
+              "id": "node:run/if/b0:out:busy",
+              "name": "busy",
+              "direction": "out"
+             },
+             {
+              "id": "node:run/if/b0:out:count",
+              "name": "count",
+              "direction": "out"
+             }
+            ],
+            "meta": {
+             "row": 0,
+             "inner": {
+              "open": true,
+              "pins": true,
+              "column": true,
+              "nodes": [
+               {
+                "id": "node:run/if/b0/a0",
+                "kind": "logic",
+                "label": "busy <= 1",
+                "scope": "root",
+                "ports": [
+                 {
+                  "id": "node:run/if/b0/a0:out:busy",
+                  "name": "busy",
+                  "direction": "out"
+                 }
+                ]
+               },
+               {
+                "id": "node:run/if/b0/a1",
+                "kind": "logic",
+                "label": "count <= load",
+                "scope": "root",
+                "ports": [
+                 {
+                  "id": "node:run/if/b0/a1:in:load",
+                  "name": "load",
+                  "direction": "in"
+                 },
+                 {
+                  "id": "node:run/if/b0/a1:out:count",
+                  "name": "count",
+                  "direction": "out"
+                 }
+                ]
+               },
+               {
+                "id": "node:run/if/b0/a2",
+                "kind": "logic",
+                "label": "busy <= 0",
+                "scope": "root",
+                "ports": [
+                 {
+                  "id": "node:run/if/b0/a2:out:busy",
+                  "name": "busy",
+                  "direction": "out"
+                 }
+                ]
+               },
+               {
+                "id": "node:run/if/b0/a3",
+                "kind": "logic",
+                "label": "count <= load + 1",
+                "scope": "root",
+                "ports": [
+                 {
+                  "id": "node:run/if/b0/a3:in:load",
+                  "name": "load",
+                  "direction": "in"
+                 },
+                 {
+                  "id": "node:run/if/b0/a3:out:count",
+                  "name": "count",
+                  "direction": "out"
+                 }
+                ]
+               }
+              ],
+              "edges": [
+               {
+                "from": "node:run/if/b0/a0:out:busy",
+                "to": "node:run/if/b0:out:busy"
+               },
+               {
+                "from": "node:run/if/b0:in:load",
+                "to": "node:run/if/b0/a1:in:load"
+               },
+               {
+                "from": "node:run/if/b0/a1:out:count",
+                "to": "node:run/if/b0:out:count"
+               },
+               {
+                "from": "node:run/if/b0/a2:out:busy",
+                "to": "node:run/if/b0:out:busy"
+               },
+               {
+                "from": "node:run/if/b0:in:load",
+                "to": "node:run/if/b0/a3:in:load"
+               },
+               {
+                "from": "node:run/if/b0/a3:out:count",
+                "to": "node:run/if/b0:out:count"
+               }
+              ]
+             }
+            }
+           },
+           {
+            "id": "node:run/if/b1",
+            "kind": "logic",
+            "label": "else if (stop || count == 0)",
+            "scope": "root",
+            "ports": [
+             {
+              "id": "node:run/if/b1:in:stop",
+              "name": "stop",
+              "direction": "in"
+             },
+             {
+              "id": "node:run/if/b1:in:count",
+              "name": "count",
+              "direction": "in"
+             },
+             {
+              "id": "node:run/if/b1:out:busy",
+              "name": "busy",
+              "direction": "out"
+             }
+            ],
+            "meta": {
+             "row": 1,
+             "inner": {
+              "open": true,
+              "pins": true,
+              "column": true,
+              "nodes": [
+               {
+                "id": "node:run/if/b1/a0",
+                "kind": "logic",
+                "label": "busy <= 0",
+                "scope": "root",
+                "ports": [
+                 {
+                  "id": "node:run/if/b1/a0:out:busy",
+                  "name": "busy",
+                  "direction": "out"
+                 }
+                ]
+               }
+              ],
+              "edges": [
+               {
+                "from": "node:run/if/b1/a0:out:busy",
+                "to": "node:run/if/b1:out:busy"
+               }
+              ]
+             }
+            }
+           },
+           {
+            "id": "node:run/if/b2",
+            "kind": "logic",
+            "label": "else if (busy)",
+            "scope": "root",
+            "ports": [
+             {
+              "id": "node:run/if/b2:in:busy",
+              "name": "busy",
+              "direction": "in"
+             },
+             {
+              "id": "node:run/if/b2:in:count",
+              "name": "count",
+              "direction": "in"
+             },
+             {
+              "id": "node:run/if/b2:out:count",
+              "name": "count",
+              "direction": "out"
+             }
+            ],
+            "meta": {
+             "row": 2,
+             "inner": {
+              "open": true,
+              "pins": true,
+              "column": true,
+              "nodes": [
+               {
+                "id": "node:run/if/b2/a0",
+                "kind": "logic",
+                "label": "count <= count - 1",
+                "scope": "root",
+                "ports": [
+                 {
+                  "id": "node:run/if/b2/a0:in:count",
+                  "name": "count",
+                  "direction": "in"
+                 },
+                 {
+                  "id": "node:run/if/b2/a0:out:count",
+                  "name": "count",
+                  "direction": "out"
+                 }
+                ]
+               }
+              ],
+              "edges": [
+               {
+                "from": "node:run/if/b2:in:count",
+                "to": "node:run/if/b2/a0:in:count"
+               },
+               {
+                "from": "node:run/if/b2/a0:out:count",
+                "to": "node:run/if/b2:out:count"
+               }
+              ]
+             }
+            }
+           }
+          ],
+          "edges": [
+           {
+            "from": "node:run/if:in:start",
+            "to": "node:run/if/b0:in:start"
+           },
+           {
+            "from": "node:run/if:in:load",
+            "to": "node:run/if/b0:in:load"
+           },
+           {
+            "from": "node:run/if/b0:out:busy",
+            "to": "node:run/if:out:busy"
+           },
+           {
+            "from": "node:run/if/b0:out:count",
+            "to": "node:run/if:out:count"
+           },
+           {
+            "from": "node:run/if:in:stop",
+            "to": "node:run/if/b1:in:stop"
+           },
+           {
+            "from": "node:run/if:in:count",
+            "to": "node:run/if/b1:in:count"
+           },
+           {
+            "from": "node:run/if/b1:out:busy",
+            "to": "node:run/if:out:busy"
+           },
+           {
+            "from": "node:run/if:in:busy",
+            "to": "node:run/if/b2:in:busy"
+           },
+           {
+            "from": "node:run/if:in:count",
+            "to": "node:run/if/b2:in:count"
+           },
+           {
+            "from": "node:run/if/b2:out:count",
+            "to": "node:run/if:out:count"
+           }
+          ]
+         }
+        }
+       },
+       {
+        "id": "node:run/busy",
+        "kind": "logic",
+        "label": "busy",
+        "scope": "root",
+        "ports": [
+         {
+          "id": "node:run/busy:in:d",
+          "name": "d",
+          "direction": "in"
+         },
+         {
+          "id": "node:run/busy:out:q",
+          "name": "q",
+          "direction": "out"
+         }
+        ]
+       },
+       {
+        "id": "node:run/count",
+        "kind": "logic",
+        "label": "count",
+        "scope": "root",
+        "ports": [
+         {
+          "id": "node:run/count:in:d",
+          "name": "d",
+          "direction": "in"
+         },
+         {
+          "id": "node:run/count:out:q",
+          "name": "q",
+          "direction": "out"
+         }
+        ]
+       }
+      ],
+      "edges": [
+       {
+        "from": "node:run:in:start",
+        "to": "node:run/if:in:start"
+       },
+       {
+        "from": "node:run:in:load",
+        "to": "node:run/if:in:load"
+       },
+       {
+        "from": "node:run:in:stop",
+        "to": "node:run/if:in:stop"
+       },
+       {
+        "from": "node:run/busy:out:q",
+        "to": "node:run/if:in:busy"
+       },
+       {
+        "from": "node:run/if:out:busy",
+        "to": "node:run/busy:in:d"
+       },
+       {
+        "from": "node:run/busy:out:q",
+        "to": "node:run:out:busy"
+       },
+       {
+        "from": "node:run/count:out:q",
+        "to": "node:run/if:in:count"
+       },
+       {
+        "from": "node:run/if:out:count",
+        "to": "node:run/count:in:d"
+       },
+       {
+        "from": "node:run/count:out:q",
+        "to": "node:run:out:count"
+       }
+      ]
+     }
+    }
+   }
+  ],
+  "edges": [
+   {
+    "id": "e:start",
+    "from": "io:start:out:start",
+    "to": "node:run:in:start",
+    "scope": "scope:root"
+   },
+   {
+    "id": "e:load",
+    "from": "io:load:out:load",
+    "to": "node:run:in:load",
+    "scope": "scope:root"
+   },
+   {
+    "id": "e:stop",
+    "from": "io:stop:out:stop",
+    "to": "node:run:in:stop",
+    "scope": "scope:root"
+   },
+   {
+    "id": "e:busy",
+    "from": "node:run:out:busy",
+    "to": "io:busy:in:busy",
+    "scope": "scope:root"
+   },
+   {
+    "id": "e:count",
+    "from": "node:run:out:count",
+    "to": "io:count:in:count",
+    "scope": "scope:root"
+   }
+  ],
+  "subgraphs": [
+   {
+    "id": "scope:root",
+    "kind": "root",
+    "parent": null,
+    "controlNodeId": null
+   }
+  ]
+ }
+}

@@ -18,6 +18,7 @@ import type { StorageRuntimeOptions } from './storage-runtime-options';
 import type { ElkServerOptions } from './elk-server/index';
 import type { McpServerModuleOptions } from './mcp-diagram-module';
 import type { LoadProgressSink } from './load-progress';
+import type { NodePictureSink } from './node-picture-facts';
 import type { DiagramChatHost } from './diagram-chat-host';
 import type { OutOfBandWriteSink } from './out-of-band-writes';
 
@@ -61,6 +62,8 @@ export interface WorkflowGlspVscodeServerOptions extends Partial<Omit<NodeGlspVs
     elkServer?: ElkServerOptions;
     /** What each client's load is doing, for the host to post to its diagram (see load-progress.ts). */
     loadProgress?: LoadProgressSink;
+    /** Which picture files each client's model shows, for the host to hand over those alone (see node-picture-facts.ts). */
+    nodePictures?: NodePictureSink;
     /** The chat of each diagram, for a session to put a card or a message to the person (see diagram-chat-host.ts). */
     chatHost?: DiagramChatHost;
     /** Which files an edit's producer wrote itself, for the host to reload what they affect (see out-of-band-writes.ts). */
@@ -116,6 +119,7 @@ export function createWorkflowGlspVscodeServer(
             mcp: mergedOptions.mcp,
             elkServer: mergedOptions.elkServer,
             loadProgress: mergedOptions.loadProgress,
+            nodePictures: mergedOptions.nodePictures,
             chatHost: mergedOptions.chatHost,
             outOfBandWrites: mergedOptions.outOfBandWrites,
             loadPhaseWords: mergedOptions.loadPhaseWords,

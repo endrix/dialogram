@@ -28,6 +28,7 @@ import {
     NetworkNode,
     StructureIfNode,
     StructureForeachNode,
+    StructureArmNode,
     GroupNode,
     GroupBoundaryPort,
     BoundaryInputNode,
@@ -46,6 +47,7 @@ import {
     NetworkNodeView,
     StructureIfNodeView,
     StructureForeachNodeView,
+    StructureArmNodeView,
     GroupNodeView,
     GroupBoundaryPortView,
     BoundaryInputNodeView,
@@ -80,6 +82,9 @@ export const workflowViewsModule = new ContainerModule((bind, unbind, isBound, r
     configureModelElement(context, WorkflowDiagramTypes.NODE_NETWORK, NetworkNode, NetworkNodeView);
     configureModelElement(context, WorkflowDiagramTypes.NODE_STRUCTURE_IF, StructureIfNode, StructureIfNodeView);
     configureModelElement(context, WorkflowDiagramTypes.NODE_STRUCTURE_FOREACH, StructureForeachNode, StructureForeachNodeView);
+    // The arms of an `if`, drawn as a loop's body is.
+    configureModelElement(context, WorkflowDiagramTypes.NODE_STRUCTURE_THEN, StructureArmNode, StructureArmNodeView);
+    configureModelElement(context, WorkflowDiagramTypes.NODE_STRUCTURE_ELSE, StructureArmNode, StructureArmNodeView);
     configureModelElement(context, WorkflowDiagramTypes.NODE_GROUP, GroupNode, GroupNodeView);
     configureModelElement(context, WorkflowDiagramTypes.PORT_GROUP_BOUNDARY, GroupBoundaryPort, GroupBoundaryPortView);
     configureModelElement(context, WorkflowDiagramTypes.NODE_BOUNDARY_INPUT, BoundaryInputNode, BoundaryInputNodeView);

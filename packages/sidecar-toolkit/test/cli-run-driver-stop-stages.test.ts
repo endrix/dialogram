@@ -48,7 +48,7 @@ vi.mock('../src/process-control.js', async (importOriginal) => {
             fs.mkdirSync(runDir, { recursive: true });
             const now = new Date().toISOString();
             fs.appendFileSync(path.join(outDir, 'run-log.jsonl'), JSON.stringify({
-                runId: path.basename(runDir), workflowName: 'top', sourcePath: args[args.indexOf('run') + 1],
+                runId: args.includes('--run-id') ? args[args.indexOf('--run-id') + 1] : path.basename(runDir), workflowName: 'top', sourcePath: args[args.indexOf('run') + 1],
                 startedAt: now, finishedAt: now, outDir: runDir
             }) + '\n');
             if (leaves.record !== 'none') {
@@ -87,6 +87,8 @@ let ends: RunEndNotice[];
 let lines: string[];
 /** Each notification: its message and its buttons. */
 let told: Array<{ kind: string; message: string; items: string[] }>;
+/** What the run's progress notification said, in order. */
+let progressSaid: string[];
 /** The button pressed on a notification, by the start of its message. */
 let answers: Record<string, string>;
 /** How far `Date.now()` is ahead of the clock: each press is a second after the last, unless a test says. */
@@ -156,6 +158,7 @@ beforeEach(() => {
     ends = [];
     lines = [];
     told = [];
+    progressSaid = [];
     answers = {};
     skew = 0;
     leaves.record = 'stopped';
@@ -179,6 +182,9 @@ beforeEach(() => {
             return undefined;
         };
     }
+    originals.withProgress = (vscode.window as any).withProgress;
+    (vscode.window as any).withProgress = async (_options: unknown, task: (progress: { report(value: { message?: string }): void }) => Promise<unknown>) =>
+        task({ report: value => void progressSaid.push(value.message ?? '') });
 });
 afterEach(() => {
     vi.restoreAllMocks();
@@ -191,7 +197,7 @@ afterEach(() => {
 });
 
 describe('a run stopped by stages', () => {
-    it('is sent the first signal on the first press, and the diagram and a notification offer the next', async () => {
+    it('is sent the first signal on the first press, and the diagram and the run\'s progress say the next', async () => {
         makeDriver({ runStop: TWICE, cliResumeArgs: RESUME_ARGS });
         const run = await startRun();
 
@@ -201,7 +207,9 @@ describe('a run stopped by stages', () => {
         expect(signals).toEqual([[-run.child.pid, 'SIGINT']]);
         expect(run.child.kill).not.toHaveBeenCalled();
         expect(stopEvents()).toEqual([{ type: 'dialogram.run.stop', state: 'stopping', next: 'Stop at once' }]);
-        expect(told).toEqual([{ kind: 'information', message: 'The run is stopping (SIGINT sent).', items: ['Stop at once'] }]);
+        expect(progressSaid.at(-1)).toBe('stopping (Stop again: Stop at once)');
+        // No notification of its own: VS Code would never close it.
+        expect(told).toEqual([]);
         expect(lines).toContain("[wf-lang] Stop requested (1 of 2). Sending SIGINT to the run's process group...");
 
         run.child.emit('close', null, 'SIGINT');
@@ -216,30 +224,32 @@ describe('a run stopped by stages', () => {
         await press();
         expect(signals).toEqual([[-run.child.pid, 'SIGINT'], [-run.child.pid, 'SIGINT']]);
         expect(stopEvents().at(-1)).toEqual({ type: 'dialogram.run.stop', state: 'stopping', next: 'Kill the run' });
-        expect(told.at(-1)).toEqual({ kind: 'information', message: 'The run is stopping (SIGINT sent).', items: ['Kill the run'] });
+        expect(progressSaid.at(-1)).toBe('stopping (Stop again: Kill the run)');
 
         const killed = await press();
         expect(killed).toEqual({ ok: true, message: 'The run is being killed (SIGKILL).' });
         expect(signals.at(-1)).toEqual([-run.child.pid, 'SIGKILL']);
+        expect(progressSaid.at(-1)).toBe('being killed');
+        expect(told).toEqual([]);
 
         run.child.emit('close', null, 'SIGKILL');
         await run.running;
         expect(ends).toMatchObject([{ outcome: 'stopped' }]);
     });
 
-    it('takes the button of the stopping notification as the next press', async () => {
+    it('says the product\'s own next stage on the run\'s progress, and leaves the next press to Stop', async () => {
         makeDriver({ runStop: { signals: ['SIGINT', 'SIGINT'], offers: ['Halt now', 'Pull the plug'] } });
-        answers['The run is stopping'] = 'Halt now';
         const run = await startRun();
 
         await press();
-        await vi.waitFor(() => expect(signals).toHaveLength(2));
+        expect(signals).toEqual([[-run.child.pid, 'SIGINT']]);
+        expect(progressSaid.at(-1)).toBe('stopping (Stop again: Halt now)');
+        await press();
 
         expect(signals).toEqual([[-run.child.pid, 'SIGINT'], [-run.child.pid, 'SIGINT']]);
         expect(stopEvents().map(event => (event as { next?: string }).next)).toEqual(['Halt now', 'Pull the plug']);
-        // The second notification's button is not this press's: it kills nothing.
-        await new Promise(resolve => setTimeout(resolve, 20));
-        expect(signals).toHaveLength(2);
+        expect(progressSaid.at(-1)).toBe('stopping (Stop again: Pull the plug)');
+        expect(told).toEqual([]);
 
         run.child.emit('close', null, 'SIGINT');
         await run.running;
@@ -366,7 +376,7 @@ describe('a run of a product that says nothing of its stop', () => {
 
         expect(stopEvents()).toEqual([]);
         expect(ends).toEqual([{ sourceUri: vscode.Uri.file(run.file).toString(), scope: 'top', outcome: 'stopped' }]);
-        expect(told.map(t => t.message)).toEqual(['Stop requested for workflow run.', 'Workflow run canceled.']);
+        expect(told.map(t => t.message)).toEqual(['Workflow run canceled.']);
     });
 
     it('is left as it is when the window closes', async () => {
@@ -403,7 +413,8 @@ describe('the end of a run a stop by stages signalled, told by how it ended', ()
 
         expect(result).toEqual({ ok: false, message: 'The run could not be signalled: it may have ended already.' });
         expect(ends).toEqual([expect.objectContaining({ outcome: 'clean', runDir: run.runDir })]);
-        expect(told.map(t => t.message)).toEqual(['The run could not be signalled: it may have ended already.', 'Workflow run finished.']);
+        // Said on the status bar for a moment, never in a notification that outlives the run.
+        expect(told.map(t => t.message)).toEqual(['Workflow run finished.']);
         expect(stopEvents()).toEqual([]);
         tellsNoStop();
     });
@@ -519,7 +530,8 @@ describe('presses of Stop in one instant', () => {
         expect(third).toEqual(second);
         expect(signals).toEqual([[-run.child.pid, 'SIGINT']]);
         expect(lines.filter(line => line.includes('ignored, as the same press'))).toHaveLength(2);
-        expect(told.map(t => t.message)).toEqual(['The run is stopping (SIGINT sent).']);
+        expect(told).toEqual([]);
+        expect(progressSaid.filter(said => said.startsWith('stopping'))).toEqual(['stopping (Stop again: Stop at once)']);
         expect(stopEvents()).toHaveLength(1);
 
         run.child.emit('close', null, 'SIGINT');
