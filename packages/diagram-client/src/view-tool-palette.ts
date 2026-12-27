@@ -12,7 +12,9 @@
  *
  * Under its tools it draws the view options of the diagram shown
  * (`view-options.ts`, `view-options-palette.ts`), and redraws them, and only
- * them, when they change. GLSP says "No results found." whenever it has no
+ * them, when they change. A group declared as a toggle of the header
+ * (`ViewOptionGroup.header`) is a button of the header's second row instead,
+ * pressed while its line is checked, and no section. GLSP says "No results found." whenever it has no
  * tools, which a palette with view options, or with nothing at all (a
  * product that creates nothing), is not: it says nothing of it, and find
  * says what its text matched.
@@ -36,7 +38,7 @@
  */
 import { type Action, type GModelRoot, messages, SetModelAction, ToolPalette, UpdateModelAction } from '@eclipse-glsp/client';
 import { CenterAction, FitToScreenAction, SelectAction } from '@eclipse-glsp/protocol';
-import { type ViewOptionGroup, WorkflowDiagramMetadata } from '@dialogram/shared';
+import { isHeaderToggle, type ViewOptionGroup, WorkflowDiagramMetadata } from '@dialogram/shared';
 import { inject, injectable, optional } from 'inversify';
 import { DiagramFindPanel, type FindElement } from './diagram-find';
 import { DiagramSurfaceHost } from './diagram-surface-host';
@@ -257,8 +259,30 @@ export class ViewToolPalette extends ToolPalette {
      */
     headerButtonsChanged(): void {
         if (this.headerTools) {
-            showPaletteButtons(this.headerTools, this.headerButtons());
+            showPaletteButtons(this.headerTools, [...this.headerButtons(), ...this.viewOptionToggles()]);
         }
+    }
+
+    /**
+     * The view options declared as toggles of the header
+     * (`ViewOptionGroup.header`), as buttons among the editing tools: pressed
+     * while the line is checked, a press the change a click on the line makes.
+     */
+    private viewOptionToggles(): PaletteButton[] {
+        const service = this.viewOptions;
+        return (service?.groups ?? []).filter(isHeaderToggle).map(group => {
+            const item = group.items[0];
+            const checked = item.checked !== false;
+            return {
+                id: `view-option:${group.id}`,
+                icon: group.header!.icon,
+                title: item.disabled ? `${item.label}: ${item.disabled}` : `${checked ? 'Hide' : 'Show'} ${item.label}`,
+                enabled: !item.disabled,
+                pressed: checked,
+                cluster: 'tools',
+                press: () => service?.change({ group: group.id, item: item.id, checked: !checked })
+            };
+        });
     }
 
     protected override createHeaderTools(): HTMLElement {
@@ -448,7 +472,7 @@ export class ViewToolPalette extends ToolPalette {
         } : undefined;
         // The text of find filters the tools, not the view options: what is
         // found is nodes.
-        holder.replaceChildren(...drawViewOptionGroups(service?.groups ?? [], {
+        holder.replaceChildren(...drawViewOptionGroups((service?.groups ?? []).filter(group => !isHeaderToggle(group)), {
             filter: '',
             isCollapsed: group => this.foldsViewOptions(group, this.collapse.chosen(group)),
             onCollapse: (group, collapsed) => {
@@ -471,6 +495,7 @@ export class ViewToolPalette extends ToolPalette {
             }
         }
         this.markEmpty();
+        this.headerButtonsChanged();
     }
 
     /**

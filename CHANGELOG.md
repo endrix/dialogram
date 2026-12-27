@@ -17,6 +17,12 @@ platform API version.
   in place of one, and the palette is as wide as its content needs
   (223 px where it was 383 px).
 
+- **Pictures on nodes is a toggle in the palette's header.** A view
+  option group of one on/off line can say `header: { icon }` and is then
+  drawn as a toggle button in the palette's header in place of a
+  section of its own. The pictures group does; its setting, its default
+  and the choice a person made are the same.
+
 - **A run the person starts takes the view.** A run chosen in the run
   history kept the diagram on it when the person started another run
   (Run, Resume on a notice, the stepper's resume, "Rerun from Here")

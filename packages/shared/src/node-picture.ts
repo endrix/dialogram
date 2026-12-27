@@ -524,12 +524,13 @@ export function nodePictureLabel(
     }
 }
 
-/** The view option group that turns pictures off for a file; declared by the platform when a profile has `nodePictures`. */
+/** The view option group that turns pictures off for a file; declared by the platform when a profile has `nodePictures`, and drawn as a toggle in the palette's header. */
 export const NODE_PICTURES_VIEW_OPTION: Readonly<ViewOptionGroup> = {
     id: 'dialogram.pictures',
     label: 'Pictures',
     items: [{ id: 'on-nodes', label: 'Pictures on nodes', checked: true }],
-    reload: true
+    reload: true,
+    header: { icon: 'file-media' }
 };
 
 /** Whether a file's view options leave pictures on: they do unless the reader unchecked the line. */
