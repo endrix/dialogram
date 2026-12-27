@@ -105,6 +105,56 @@ export type RunWorkflowArgs = {
 };
 
 /**
+ * What a product is asked once before a run's process starts
+ * (`CliRunDriverConfig.beforeRun`): the run as it is about to start, for
+ * every door (the header's Run, the chat's run tool, a resume).
+ */
+export type BeforeRunQuestion = {
+    /** Which door asked for the run ({@link RunDoor}). */
+    door: RunDoor;
+    /** The workflow's file, as a path. */
+    file: string;
+    workflowName?: string;
+    namespaceName?: string;
+    /** The run folder a resume continues, or undefined for a new run. */
+    resumeFrom?: string;
+    /** The run's arguments as they will be given to the CLI, without its prefix: the
+     *  driver's, the product's own (`cliRunArgs`, `cliResumeArgs`) and this run's alone. */
+    args: readonly string[];
+    /**
+     * What starts the same run again through the run command
+     * (`runWorkflowCommandId`): its file, workflow, inputs as given, resume and
+     * arguments for one run. A product that stops a run to do something first
+     * (a download) starts it with this once that is done; that run is asked
+     * again, by the door `product` or `stepper` its arguments make it.
+     */
+    again: RunWorkflowArgs;
+};
+
+/**
+ * The door a run was asked for by: `run` the run command (the header's Run,
+ * the command palette), `chat` the chat's `run_workflow` tool, `end-resume`
+ * Resume of a stopped run's notice, `chat-resume` the chat's resume of a
+ * failed run once its fix is in, `stepper` the run command resuming a run
+ * (the stepper's resume, a node's Rerun from Here), `product` the run command
+ * given arguments for one run by the product's own code (`RUN_EXTRA_ARGS`).
+ * A door of the chat (`chat`, `chat-resume`) is a tool call that waits for
+ * the answer: a product does not hold it for long.
+ */
+export type RunDoor = 'run' | 'chat' | 'end-resume' | 'chat-resume' | 'stepper' | 'product';
+
+/**
+ * A product's answer before a run: `go`, with arguments added for this run
+ * only (put before the person's own, which come last), or not: no process
+ * is started, no run is recorded and nothing of a failed run is said. The
+ * product has said its own thing to the person already; `said` is what the
+ * output and the chat's run tool are told of why the run did not start.
+ */
+export type BeforeRunAnswer =
+    | { go: true; args?: readonly string[] }
+    | { go: false; said?: string };
+
+/**
  * The arguments `args` gives its run alone, and what the output says of what
  * was given and not taken. A list of strings is taken as it is, an empty
  * string too (it may be a flag's value, and leaving it out would shift the
@@ -581,6 +631,8 @@ export interface CliRunDriverConfig {
     /** What an open of an output opens in its place (`SidecarDiagramProfileInput.openTargetOf`):
      *  a folder output is listed in a finished run's summary as the file it names. */
     openTargetOf?: (uri: string) => Promise<string | undefined>;
+    /** Asked once before each run's process starts (`SidecarDiagramProfileInput.beforeRun`). */
+    beforeRun?: (question: BeforeRunQuestion) => Promise<BeforeRunAnswer>;
     /** The entries of a run's folder that are the run's own, beside its `run.` records
      *  (`SidecarDiagramProfileInput.runOwnEntries`): never listed as an output. */
     runOwnEntries?: readonly string[];
@@ -845,6 +897,8 @@ export class CliRunDriver {
     private readonly lastInputValues = new Map<string, string>();
     /** A run is asking for its inputs: another waits for it. */
     private askingForInputs = false;
+    /** A run waits for its product's answer before its start (`beforeRun`). */
+    private askingBeforeRun = false;
     /** The run claimed by a press, from before its first wait until its process starts or it is not started. */
     private startingRun: { started: boolean } | undefined;
     /** Told once when the run in progress ends: the chat's run waits on it. */
@@ -2327,7 +2381,7 @@ export class CliRunDriver {
             };
             this.runStartListeners.add(onStart);
         });
-        const started = this.runWorkflow({ sourceUri: sourceUri.toString(), workflowName, inputs, askInputs: false, planned });
+        const started = this.runWorkflow({ sourceUri: sourceUri.toString(), workflowName, inputs, askInputs: false, planned }, undefined, undefined, 'chat');
         const early = await Promise.race([
             begun.then(() => undefined),
             started.then(result => (result && typeof result === 'object' && 'error' in result
@@ -2565,6 +2619,44 @@ export class CliRunDriver {
         }
     }
 
+    /**
+     * The product's answer before a run (`beforeRun`), read: arguments that
+     * are not a list of strings are said and left out, and a question that
+     * throws or rejects is said and the run goes as asked, since a check that
+     * could not be made stops no run. No bound: a person may answer a dialog,
+     * or wait for a download the product starts; the product bounds what it
+     * reads itself, and a second press meanwhile is told the run waits.
+     */
+    private async askBeforeRun(question: BeforeRunQuestion): Promise<{ go: true; args: string[] } | { go: false; said?: string }> {
+        this.askingBeforeRun = true;
+        let answer: unknown;
+        try {
+            answer = await this.config.beforeRun!(question);
+        } catch (error) {
+            const why = error instanceof Error ? error.message : String(error);
+            this.host.output.appendLine(`[wf-lang] The product's check before the run could not be made (${why}); the run starts as asked.`);
+            return { go: true, args: [] };
+        } finally {
+            this.askingBeforeRun = false;
+        }
+        const given = answer && typeof answer === 'object' ? answer as { go?: unknown; args?: unknown; said?: unknown } : undefined;
+        if (given?.go === false) {
+            return { go: false, ...(typeof given.said === 'string' ? { said: given.said } : {}) };
+        }
+        if (given?.go !== true) {
+            this.host.output.appendLine(`[wf-lang] The product's answer before the run says neither go nor stop; the run starts as asked.`);
+            return { go: true, args: [] };
+        }
+        if (given.args === undefined) {
+            return { go: true, args: [] };
+        }
+        if (!Array.isArray(given.args) || !given.args.every(arg => typeof arg === 'string')) {
+            this.host.output.appendLine(`[wf-lang] The arguments the product gave this run are ignored: they are not a list of strings (${describeValue(given.args)}).`);
+            return { go: true, args: [] };
+        }
+        return { go: true, args: [...given.args] };
+    }
+
     /** The plan of a run. A plan that fails is none; why is in the run output, and in `failure`. */
     private async planOf(sourceUri: vscode.Uri, workflowName: string | undefined): Promise<{ planned?: PlannedRun; failure?: string }> {
         try {
@@ -2589,11 +2681,12 @@ export class CliRunDriver {
     private async runWorkflow(
         args?: RunWorkflowArgs,
         offered?: { resumption: Resumption; at: OfferedAt },
-        done?: DoneResume
+        done?: DoneResume,
+        door?: RunDoor
     ): Promise<unknown> {
         const run = { started: false };
         try {
-            return await this.runWorkflowOnce(args, offered, run, done ?? {});
+            return await this.runWorkflowOnce(args, offered, run, done ?? {}, door);
         } catch (error) {
             if (run.started) {
                 throw error;
@@ -2612,7 +2705,8 @@ export class CliRunDriver {
         args: RunWorkflowArgs | undefined,
         offeredAt: { resumption: Resumption; at: OfferedAt } | undefined,
         begun: { started: boolean },
-        done: DoneResume
+        done: DoneResume,
+        givenDoor?: RunDoor
     ): Promise<unknown> {
         const offered = offeredAt?.resumption;
         if (this.activeRun) {
@@ -2656,7 +2750,9 @@ export class CliRunDriver {
         // Claimed before the first wait: a second press in the same moment
         // (the notice's Resume and the run command, say) starts no second run.
         if (this.startingRun) {
-            const message = 'A workflow run is starting: wait for it, and stop it first if needed.';
+            const message = this.askingBeforeRun
+                ? 'A workflow run is waiting to start: answer or cancel it first.'
+                : 'A workflow run is starting: wait for it, and stop it first if needed.';
             CliRunDriver.sayForAMoment(message);
             return { error: message };
         }
@@ -2840,6 +2936,39 @@ export class CliRunDriver {
         // syntax takes none of them.
         if (!ownRunArgs) {
             this.pushRuntimeAgentArgs(cliArgs, sourceUri);
+        }
+
+        // The product's answer before the run starts, given the run as it
+        // would start: go (with arguments of its own for this run), or not.
+        if (this.config.beforeRun) {
+            // The run command's own arguments, as given: what starts this run again.
+            const again: RunWorkflowArgs = { ...(args ?? {}), sourceUri: sourceUri.toString() };
+            delete again.planned;
+            if (workflowName) {
+                again.workflowName = workflowName;
+            }
+            const door: RunDoor = givenDoor
+                ?? (offeredAt ? (offeredAt.at === 'chat' ? 'chat-resume' : 'end-resume')
+                    : args && Object.prototype.hasOwnProperty.call(args, RUN_EXTRA_ARGS) ? 'product'
+                        : resumeFrom ? 'stepper' : 'run');
+            const answer = await this.askBeforeRun({
+                door,
+                again,
+                file: sourceUri.fsPath,
+                ...(workflowName ? { workflowName } : {}),
+                ...(namespaceName ? { namespaceName } : {}),
+                ...(resumeFrom ? { resumeFrom } : {}),
+                args: [...cliArgs.slice(cli.argsPrefix.length), ...oneRun.args]
+            });
+            if (answer.go === false) {
+                const said = typeof answer.said === 'string' && answer.said.trim() ? answer.said.trim() : 'the product did not start it.';
+                output.appendLine(`[wf-lang] Not started: ${said}`);
+                return { error: said };
+            }
+            if (answer.args.length > 0) {
+                cliArgs.push(...answer.args);
+                output.appendLine(`[wf-lang] Given by the product for this run: ${answer.args.map(arg => JSON.stringify(arg)).join(' ')}`);
+            }
         }
 
         // The human port: the run's questions come in on a Unix socket this
