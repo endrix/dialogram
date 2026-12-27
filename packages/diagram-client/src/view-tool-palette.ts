@@ -14,6 +14,7 @@
  * (`view-options.ts`, `view-options-palette.ts`), and redraws them, and only
  * them, when they change. A group declared as a toggle of the header
  * (`ViewOptionGroup.header`) is a button of the header's second row instead,
+ * among the toggles of what is drawn (`edges`),
  * pressed while its line is checked, and no section. GLSP says "No results found." whenever it has no
  * tools, which a palette with view options, or with nothing at all (a
  * product that creates nothing), is not: it says nothing of it, and find
@@ -265,7 +266,7 @@ export class ViewToolPalette extends ToolPalette {
 
     /**
      * The view options declared as toggles of the header
-     * (`ViewOptionGroup.header`), as buttons among the editing tools: pressed
+     * (`ViewOptionGroup.header`), as buttons among the toggles of what is drawn: pressed
      * while the line is checked, a press the change a click on the line makes.
      */
     private viewOptionToggles(): PaletteButton[] {
@@ -279,7 +280,7 @@ export class ViewToolPalette extends ToolPalette {
                 title: item.disabled ? `${item.label}: ${item.disabled}` : `${checked ? 'Hide' : 'Show'} ${item.label}`,
                 enabled: !item.disabled,
                 pressed: checked,
-                cluster: 'tools',
+                cluster: 'edges',
                 press: () => service?.change({ group: group.id, item: item.id, checked: !checked })
             };
         });

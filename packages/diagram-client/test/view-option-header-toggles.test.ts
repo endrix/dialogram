@@ -90,7 +90,7 @@ describe('the palette', () => {
         expect(button.getAttribute('aria-pressed')).toBe('true');
         expect(button.title).toBe('Hide Pictures on nodes');
         expect(button.getAttribute('aria-label')).toBe('Hide Pictures on nodes');
-        expect(button.dataset.cluster).toBe('tools');
+        expect(button.dataset.cluster).toBe('edges');
         expect(button.querySelector('i')!.className).toBe('codicon codicon-file-media clicked');
         const sections = Array.from(body().querySelectorAll<HTMLElement>('.view-options-group')).map(group => group.dataset.group);
         expect(sections).toEqual(['kinds']);

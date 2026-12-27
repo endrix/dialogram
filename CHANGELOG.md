@@ -23,6 +23,15 @@ platform API version.
   section of its own. The pictures group does; its setting, its default
   and the choice a person made are the same.
 
+- **The palette's header is ordered by category.** The first row is
+  what a person does: the run (Run, Stop, the Running agents button) and
+  the editing tools (Select, the box, the eraser, the check). The second
+  is what a person sees: the toggles of what is drawn (the queues, the
+  feedback highlight, a view option's header toggle, the grid) and the
+  view (find, Fit, the export). The cluster names a product says keep
+  their meaning: `run` and `tools` stand on the first row, `edges` and
+  `view` on the second, a product's own before `view`.
+
 - **A run the person starts takes the view.** A run chosen in the run
   history kept the diagram on it when the person started another run
   (Run, Resume on a notice, the stepper's resume, "Rerun from Here")
