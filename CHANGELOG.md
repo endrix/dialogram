@@ -8,6 +8,15 @@ platform API version.
 
 ### Changed
 
+- **The Running agents panel can be shown again, and the palette is
+  narrower.** The panel's own Hide emptied it, and nothing brought it
+  back before the next run. A button in the palette's header, after
+  Stop, and an entry of the diagram's context menu now show and hide it;
+  Hide keeps its agents, and a new run shows it again. The panel's
+  place, size and cards are unchanged. The palette's header is two rows
+  in place of one, and the palette is as wide as its content needs
+  (223 px where it was 383 px).
+
 - **A run the person starts takes the view.** A run chosen in the run
   history kept the diagram on it when the person started another run
   (Run, Resume on a notice, the stepper's resume, "Rerun from Here")
