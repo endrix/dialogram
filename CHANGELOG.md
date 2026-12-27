@@ -84,6 +84,16 @@ platform API version.
   or, under make-room, what it covers moves aside by what the room grew.
   A picture node whose room is the record's did not grow, and a node the
   person put over it stays where they put it.
+- A diagram whose webview is loaded again in the same panel ("Developer:
+  Reload Webviews", a webview process that restarts) is drawn again. It
+  stayed on "Opening the diagram": the webview's endpoint told a webview
+  which diagram it shows only at its first `ready`. The editor's endpoint
+  now answers every later `ready` with the same identifier.
+- A resume question says `chosen: true` where the person chose the step
+  (the stepper's, "Rerun from Here"), the trace's last step included, and
+  leaves it out for a resume where the run ended. A product could not
+  tell the two apart on the last step, and went on where the run ended
+  when the person had asked to run that step again.
 - **The hierarchy button stays after an edit made on the diagram.** An
   edit the diagram writes to the file (Add to Diagram, the palette's create,
   any operation) changes the editor's text, and the preview of that text

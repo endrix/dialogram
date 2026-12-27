@@ -90,6 +90,8 @@ let answers: Record<string, string>;
 let skew: number;
 /** What the product's `cliResumeHow` was asked: the run's folder and the step picked, at each ask. */
 let asked: Array<[string, number]>;
+/** Each question the product's `cliResumeHow` was given, whole. */
+let questions: unknown[] = [];
 const originals: Record<string, any> = {};
 const tempDirs: string[] = [];
 
@@ -110,6 +112,7 @@ function makeDriver(cliResumeHow?: (runDir: string, step: number) => unknown) {
         ...(cliResumeHow ? {
             cliResumeHow: (runDir: string, question: { step: number }) => {
                 asked.push([runDir, question.step]);
+                questions.push({ ...question });
                 return cliResumeHow(runDir, question.step);
             }
         } : {})
@@ -328,6 +331,28 @@ describe('the product’s answer', () => {
         expect(resumingLines()).toEqual([`[wf-lang] Resuming ${path.basename(runDir)} at step 3`]);
         expect(lines.some(line => line.includes('the product could not tell'))).toBe(false);
         expect(told.filter(t => t.kind === 'error')).toEqual([]);
+    });
+
+    it('says the stepper’s step as chosen, the trace’s last too', async () => {
+        makeDriver(() => undefined);
+        questions = [];
+        await stepperResume(3);
+        expect(questions.at(-1)).toEqual({ step: 3, chosen: true });
+    });
+
+    it('says the step of "Rerun from Here" as chosen', async () => {
+        makeDriver(() => undefined);
+        questions = [];
+        await rerunFromHere();
+        expect(questions.at(-1)).toEqual({ step: 2, chosen: true });
+    });
+
+    it('says the step of a resume where the run ended without chosen', async () => {
+        makeDriver(() => undefined);
+        questions = [];
+        await resumeOfAStop();
+        expect(questions.length).toBeGreaterThan(0);
+        expect(questions.every(each => !('chosen' in (each as object)))).toBe(true);
     });
 
     it('a product without the field: the platform’s step as before', async () => {
