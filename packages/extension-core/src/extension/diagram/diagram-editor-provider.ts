@@ -20,8 +20,10 @@ import {
     RELOAD_REQUEST_ID_PREFIX,
     RevealNodeAction,
     VIEW_OPTIONS_CHANGED_MESSAGE,
+    VIEW_STATE_MESSAGE,
     WORKFLOW_DIAGRAM_TYPE,
     normalizeLoadProgress,
+    type DiagramViewState,
     type LoadProgress,
     type LoadingMessage,
     type LoadingUpdate
@@ -38,6 +40,7 @@ import type { ViewOptionsHost } from './view-options-host';
 import { answerDiagramExport } from './diagram-export-host';
 import { NodePictureHost, nodePictureEnvironment } from './node-picture-host';
 import { DIAGRAM_EDITOR_OPTIONS } from './diagram-editor-options';
+import type { PlacementEditor } from './place-definition';
 
 const RUN_ID_ARG = 'wf:runId';
 
@@ -110,6 +113,8 @@ interface DiagramEditor {
     view?: DiagramViewRecord;
     /** Rises each time the editor opens or becomes active: which of a file's editors was used last. */
     lastActive: number;
+    /** What the diagram last said of its view (`VIEW_STATE_MESSAGE`); absent before its first model. */
+    viewState?: DiagramViewState;
 }
 
 /**
@@ -465,6 +470,23 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
                     const text = message.payload?.message as string | undefined;
                     if (text) {
                         void vscode.window.showInformationMessage(text);
+                    }
+                    return;
+                }
+
+                if (message?.type === VIEW_STATE_MESSAGE) {
+                    const editor = this.editors.get(clientId);
+                    const payload = message.payload as Partial<DiagramViewState> | undefined;
+                    if (editor && payload && typeof payload === 'object') {
+                        // The file whose graph is drawn: a nested view's own file, else the document.
+                        const shown = typeof payload.workflowFile === 'string' && payload.workflowFile !== ''
+                            ? vscode.Uri.file(payload.workflowFile).toString()
+                            : payload.sourceUri;
+                        editor.viewState = {
+                            ...(typeof shown === 'string' ? { sourceUri: shown } : {}),
+                            ...(typeof payload.view === 'string' ? { view: payload.view } : {}),
+                            readOnly: payload.readOnly === true
+                        };
                     }
                     return;
                 }
@@ -1767,6 +1789,19 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
      */
     getClientIdForDocumentUri(uri: vscode.Uri | string): string | undefined {
         return this.currentEditorOf(this.canonicalizeUriString(uri))?.clientId;
+    }
+
+    /** The editors of a document, as a catalog's "Add to Diagram" reads them (`place-definition.ts`). */
+    placementEditors(documentUri: string): PlacementEditor[] {
+        return this.editorsOfDocument(this.canonicalizeUriString(documentUri)).map(editor => ({
+            clientId: editor.clientId,
+            documentUri: editor.documentUri,
+            ...(editor.panel?.viewColumn !== undefined ? { viewColumn: editor.panel.viewColumn } : {}),
+            lastActive: editor.lastActive,
+            ...(editor.viewState ? { viewState: editor.viewState } : {}),
+            ...(editor.view?.shownSourceUri ? { shownSourceUri: editor.view.shownSourceUri } : {}),
+            ...(editor.view?.networkName ? { networkName: editor.view.networkName } : {})
+        }));
     }
 
     /** Every diagram of a file, for what each of them must hear (a reload, a run's overlay). */

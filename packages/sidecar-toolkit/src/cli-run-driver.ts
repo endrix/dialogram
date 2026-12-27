@@ -405,24 +405,31 @@ async function runFoldersIn(root: string): Promise<Set<string> | undefined> {
 }
 
 /**
- * The folder a run made in the run root `root` since `before` was read, the
- * one written last where there are more. `knowable` where the platform can
- * know whether a run was made there: the root was there before or after (a
- * run log is in it).
+ * The folder a run made in the run root `root` since `before` was read, only
+ * where it can be that run's and no other's: the new folder named by the id
+ * its command line gave it (`runId`), or, with no such id, the one new folder.
+ * Two runs can write into one root at once (two files of one folder, a shared
+ * output folder), so the folder written last is no answer. `unsure` where new
+ * folders appeared and none of them can be told to be this run's: nothing is
+ * then taken as its run, and it is not said to have made none. `knowable`
+ * where the platform can know whether a run was made there: the root was
+ * there before or after (a run log is in it).
  */
-async function madeRunFolder(root: string, before: Set<string> | undefined): Promise<{ knowable: boolean; folder?: string }> {
+export async function madeRunFolder(
+    root: string,
+    before: Set<string> | undefined,
+    runId?: string
+): Promise<{ knowable: boolean; folder?: string; unsure?: true }> {
     const after = await runFoldersIn(root);
     const knowable = before !== undefined || after !== undefined;
     const made = [...(after ?? [])].filter(name => !before?.has(name));
+    if (runId !== undefined) {
+        return made.includes(runId) ? { knowable, folder: path.join(root, runId) } : { knowable };
+    }
     if (made.length === 0) {
         return { knowable };
     }
-    const written = await Promise.all(made.map(async name => ({
-        name,
-        atMs: await fs.stat(path.join(root, name)).then(stat => stat.mtimeMs, () => 0)
-    })));
-    written.sort((a, b) => b.atMs - a.atMs);
-    return { knowable, folder: path.join(root, written[0].name) };
+    return made.length === 1 ? { knowable, folder: path.join(root, made[0]) } : { knowable, unsure: true };
 }
 
 /** What the chat's `run_workflow` tool passes: the file, and optionally the workflow, its inputs and how long to wait. */
@@ -1090,6 +1097,31 @@ export class CliRunDriver {
             ...(workflowName ? { workflowName } : {}),
             stopped
         };
+    }
+
+    /**
+     * A run the process made and the run log has no line for (its runtime
+     * killed before it wrote one): a record of its folder, as of a run that
+     * was not stopped, so that the history lists it (as failed) by its id and
+     * its workflow. A run whose workflow is not known is not listed; a record
+     * that cannot be written is left out.
+     */
+    private static async recordUnloggedRun(folder: string, run: { sourcePath: string; startedAtMs: number; workflowName?: string }): Promise<void> {
+        if (!run.workflowName) {
+            return;
+        }
+        try {
+            await appendRunStop(path.join(path.dirname(folder), RUN_STOPS_FILE), {
+                sourcePath: run.sourcePath,
+                startedAtMs: run.startedAtMs,
+                stoppedAtMs: Date.now(),
+                runId: path.basename(folder),
+                workflowName: run.workflowName,
+                stopped: false
+            });
+        } catch {
+            // No record: the history lists the run by the tool's record alone.
+        }
     }
 
     private static recorded(run: ActiveWorkflowRun, record: RunStopRecord): void {
@@ -3042,7 +3074,9 @@ export class CliRunDriver {
             workflowName,
             ...(endedRun?.givenRunId !== undefined ? { runId: endedRun.runId ?? endedRun.givenRunId } : {})
         });
-        const made = logged !== undefined ? { knowable: true, folder: logged } : await madeRunFolder(runOutDir, runsBefore);
+        const made: { knowable: boolean; folder?: string; unsure?: true } = logged !== undefined
+            ? { knowable: true, folder: logged }
+            : await madeRunFolder(runOutDir, runsBefore, namesRunId ? runId : undefined);
         // A run the person starts takes the view once there is a run: at its own
         // start (`run.started`, from its stream), or, where its stream never said
         // it (a run that ended before it was read), here, before anything of its
@@ -3050,7 +3084,7 @@ export class CliRunDriver {
         // runtime refused, a program that could not be run) leaves every editor
         // on the run it showed. Where the platform can know no run (no run log,
         // no run root), a process that started takes the view at its end.
-        if (processStart.started && !runStartRead && (made.folder !== undefined || !made.knowable)) {
+        if (processStart.started && !runStartRead && (made.folder !== undefined || made.unsure || !made.knowable)) {
             this.host.overlay.emitEvents(sourceUri.toString(), [{ type: 'run.made' }]);
         }
 
@@ -3113,16 +3147,26 @@ export class CliRunDriver {
         if (exitCode !== 0) {
             // Show where it failed on the diagram, then say so -- and, with a
             // chat behind the diagram, offer to have it looked at.
+            // A run's run is the run log's, or else the folder it made (a runtime
+            // killed before its line still leaves it), a first run's as a resume's.
+            const runDir = made.folder;
+            if (logged === undefined && runDir !== undefined) {
+                // Recorded as failed, so that the history lists it as the latest
+                // run and the refresh draws it, not the log's older one.
+                await CliRunDriver.recordUnloggedRun(runDir, {
+                    sourcePath: sourceUri.fsPath,
+                    startedAtMs: runStartedAtMs,
+                    workflowName: endedRun?.workflowName ?? endedRun?.liveWorkflowName ?? workflowName
+                });
+            }
             await refreshDiagram(true);
-            // A resume's run is the run log's, or else the folder it made; a run's, the run log's, as before.
-            const runDir = resuming ? made.folder : logged;
             // A resume the runtime refused: its process started (one that could
             // not start is told above), ended by itself with an error (an exit
             // code: a process a signal ended has none), and made no run. Said as
             // a resume that could not be made, with the runtime's own last line;
             // nothing to fix, nothing to resume. Where the platform can know no
             // run (no run log, no run root), the failure is told as any other.
-            if (resuming && !runDir && made.knowable && closed.code !== null) {
+            if (resuming && !runDir && made.knowable && !made.unsure && closed.code !== null) {
                 const message = refusedResume(args!.resumeFrom!.trim(), stderrTail, closed.code);
                 this.refusedResumes.set(path.resolve(args!.resumeFrom!.trim()), message);
                 this.tellRunEnd({ kind: 'failed', headline: message, cause: 'refused' }, { sourceUri, workflowName });

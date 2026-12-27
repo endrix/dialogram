@@ -43,11 +43,14 @@ const runtime = vi.hoisted(() => ({
     /** How a resume's process goes: refused by the runtime; killed outright with no run folder or after it made
      *  one; ended with an error after it made its folder but before its line; its program missing; refused by
      *  a child that says nothing of its start. */
-    resume: 'refuse' as 'refuse' | 'killed' | 'killed-with-a-folder' | 'failed-with-a-folder' | 'missing-program' | 'refuse-no-spawn-event' | 'refuse-making-the-root',
+    resume: 'refuse' as 'refuse' | 'killed' | 'killed-with-a-folder' | 'failed-with-a-folder' | 'missing-program' | 'refuse-no-spawn-event' | 'refuse-making-the-root'
+        | 'failed-beside-another',
     /** Holds a resume's end until the test releases it. */
     gate: false,
     release: undefined as undefined | (() => void),
-    started: [] as string[][]
+    started: [] as string[][],
+    /** Another run makes a folder in the same run root while a first run is killed. */
+    otherRun: false
 }));
 
 vi.mock('../src/process-control.js', () => ({
@@ -87,6 +90,11 @@ vi.mock('../src/process-control.js', () => ({
                     // The run root made, empty, before the refusal.
                     fs.mkdirSync(outDir, { recursive: true });
                 }
+                if (mode === 'failed-beside-another') {
+                    // A resume given no id ran and made its folder, and another run made one in the same root.
+                    fs.mkdirSync(path.join(outDir, 'resumed-run'), { recursive: true });
+                    fs.mkdirSync(path.join(outDir, 'run-of-another-file'), { recursive: true });
+                }
                 if (mode === 'killed-with-a-folder' || mode === 'failed-with-a-folder') {
                     // A run that ran: its folder, and no line in the run log yet.
                     fs.mkdirSync(path.join(outDir, args[args.indexOf('--run-id') + 1]), { recursive: true });
@@ -124,6 +132,13 @@ vi.mock('../src/process-control.js', () => ({
         }
         if (runtime.firstRunFails === 'killed-with-a-folder') {
             fs.mkdirSync(path.join(outDir, args[args.indexOf('--run-id') + 1]), { recursive: true });
+            if (runtime.otherRun) {
+                // Another run, of another file, writing into the same run root meanwhile, written later.
+                const other = path.join(outDir, 'run-of-another-file');
+                fs.mkdirSync(other, { recursive: true });
+                const later = new Date(Date.now() + 5000);
+                fs.utimesSync(other, later, later);
+            }
         }
         setTimeout(() => {
             child.stderr.emit('data', Buffer.from('Error: the input file does not exist\n'));
@@ -149,6 +164,7 @@ vi.mock('../src/run-event-stream-client.js', () => ({
 
 import { CliRunDriver, runFromChatCommandId, resumeFailedRunCommandId, type CliRunDriverConfig } from '../src/cli-run-driver';
 import { PRODUCT_LINE_MAX } from '../src/resume-at-step';
+import { RUN_STOPS_FILE, indexRunStops, parseRunStops } from '@dialogram/shared';
 
 const RUN_CMD = 'test.refusedResume.runWorkflow';
 
@@ -162,8 +178,9 @@ let tasks: Array<{ prompt: string }>;
 const originals: Record<string, any> = {};
 const tempDirs: string[] = [];
 
-function makeDriver(): void {
+function makeDriver(extra: Record<string, unknown> = {}): void {
     const config = {
+        ...extra,
         settingsNamespace: 'refusedResumeTest', customEditorViewType: 'refusedResume.diagram',
         cliCommandSettingKey: 'cliCommand', cliCommandDefault: 'fake-cli', cliPythonModule: undefined,
         runOutputDirSettingKey: 'runOutputDir', liveExecutionGlowSettingKey: 'liveExecutionGlow',
@@ -201,6 +218,20 @@ function topFile(): string {
     const file = path.join(dir, 'top.py');
     fs.writeFileSync(file, '# top\n');
     return file;
+}
+
+/** A first run that fails and leaves its run; then its resume at step 1, which goes as `mode` says. */
+async function aRefusedResumeOf(mode: typeof runtime.resume): Promise<{ file: string; runDir: string; result: any }> {
+    const file = topFile();
+    await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', inputs: {} });
+    const runDir = path.join(path.dirname(file), 'wf-out', 'r1');
+    told.length = 0;
+    emitted.length = 0;
+    runtime.resume = mode;
+    const result = await vscode.commands.executeCommand(RUN_CMD, {
+        sourceUri: `file://${file}`, workflowName: 'top', resumeFrom: runDir, atStep: 1
+    });
+    return { file, runDir, result };
 }
 
 /** A first run that fails and leaves its run; then its resume at step 1, which the runtime refuses. */
@@ -535,13 +566,76 @@ describe('a run ended by a signal', () => {
         expect(tasks[0].prompt).toContain('- Error: the run was ended by the signal SIGTERM');
     });
 
-    it('after it made its folder, with no line in the run log, takes the view and is told as before: no run to resume', async () => {
+    it('after it made its folder, with no line in the run log, takes the view, and its run is that folder, listed as failed', async () => {
         runtime.firstRunFails = 'killed-with-a-folder';
         const file = topFile();
+        // An older run of the log: the killed run is drawn, not that one.
+        const root = path.join(path.dirname(file), 'wf-out');
+        fs.mkdirSync(path.join(root, 'r0'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'run-log.jsonl'), `${JSON.stringify({
+            runId: 'r0', workflowName: 'top', sourcePath: file, startedAt: '2020-01-01T00:00:00.000Z', finishedAt: '2020-01-01T00:00:01.000Z'
+        })}\n`);
         await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', inputs: {} });
+        const made = runtime.started.at(-1)!;
+        const runId = made[made.indexOf('--run-id') + 1];
         expect(releases()).toEqual(['run.made']);
-        expect(ended.at(-1)).toMatchObject({ outcome: 'failed', headline: 'Run failed: ended by the signal SIGTERM' });
-        expect(ended.at(-1)).not.toHaveProperty('runDir');
+        expect(ended.at(-1)).toMatchObject({ outcome: 'failed', headline: 'Run failed: ended by the signal SIGTERM', runDir: path.join(root, runId) });
+        // The history lists it by the platform's record, the latest, as failed: the run the refresh draws.
+        const index = indexRunStops(parseRunStops(fs.readFileSync(path.join(root, RUN_STOPS_FILE), 'utf-8')));
+        expect(index.listedByRecord).toEqual([expect.objectContaining({ runId, workflowName: 'top', stopped: false, sourcePath: file })]);
+    });
+
+    it('while another run writes into the same run root, is its own folder, the one of its id, and the other is recorded nowhere', async () => {
+        runtime.firstRunFails = 'killed-with-a-folder';
+        runtime.otherRun = true;
+        try {
+            const file = topFile();
+            await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', inputs: {} });
+            const made = runtime.started.at(-1)!;
+            const runId = made[made.indexOf('--run-id') + 1];
+            const root = path.join(path.dirname(file), 'wf-out');
+            expect(ended.at(-1)).toMatchObject({ outcome: 'failed', runDir: path.join(root, runId) });
+            const index = indexRunStops(parseRunStops(fs.readFileSync(path.join(root, RUN_STOPS_FILE), 'utf-8')));
+            expect(index.listedByRecord.map(record => record.runId)).toEqual([runId]);
+        } finally {
+            runtime.otherRun = false;
+        }
+    });
+
+    it('with its line in the run log, or with no folder made, has nothing recorded by the platform', async () => {
+        runtime.firstRunFails = 'with-a-run';
+        const logged = topFile();
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${logged}`, workflowName: 'top', inputs: {} });
+        expect(ended.at(-1)).toMatchObject({ outcome: 'failed', runDir: path.join(path.dirname(logged), 'wf-out', 'r1') });
+        expect(fs.existsSync(path.join(path.dirname(logged), 'wf-out', RUN_STOPS_FILE))).toBe(false);
+        runtime.firstRunFails = 'killed';
+        const file = topFile();
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', inputs: {} });
+        expect(fs.existsSync(path.join(path.dirname(file), 'wf-out', RUN_STOPS_FILE))).toBe(false);
+    });
+
+    it('given no run id, beside another run\'s new folder, is no folder: not drawn, not recorded, not said refused, and takes the view', async () => {
+        resetRegisteredCommands();
+        // A product whose own command line gives the run no id.
+        makeDriver({ cliRunArgs: (run: { file: string; outDir: string }) => ['run', run.file, '--out-dir', run.outDir] });
+        const { runDir } = await aRefusedResumeOf('failed-beside-another');
+        const root = path.dirname(runDir);
+        expect(runtime.started.at(-1)).not.toContain('--run-id');
+        expect(told.map(entry => entry.message).join('\n')).not.toMatch(/could not be resumed/);
+        expect(ended.at(-1)).toMatchObject({ outcome: 'failed' });
+        expect((ended.at(-1) as { runDir?: string }).runDir).toBeUndefined();
+        expect(fs.existsSync(path.join(root, RUN_STOPS_FILE))).toBe(false);
+        expect(releases().at(-1)).toBe('run.made');
+    });
+
+    it('of no workflow name, has nothing recorded: a record the history cannot list is not written', async () => {
+        runtime.firstRunFails = 'killed-with-a-folder';
+        const file = topFile();
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, inputs: {} });
+        const made = runtime.started.at(-1)!;
+        expect(made).not.toContain('--workflow');
+        expect(ended.at(-1)).toMatchObject({ outcome: 'failed' });
+        expect(fs.existsSync(path.join(path.dirname(file), 'wf-out', RUN_STOPS_FILE))).toBe(false);
     });
 
     it('a run that exited with a code is told by its code, as before', async () => {

@@ -32,6 +32,14 @@ export {
     type DefinitionItem,
     type DefinitionKind,
     type DefinitionLocation,
+    type DefinitionPlacement,
+    type DefinitionPlacementReply,
+    type DefinitionPlacementRequest,
     type DefinitionProject,
-    type DefinitionWatch
+    type DefinitionWatch,
+    type PlacementAnswer,
+    type PlacementArgument,
+    type PlacementChecked,
+    type PlacementTarget
 } from '@dialogram/shared/definition-catalog';
+export { type DefinitionPlacementOptions } from './extension/catalog/add-to-diagram';

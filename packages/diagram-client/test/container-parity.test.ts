@@ -31,7 +31,10 @@
  * `dialogram.runStatusCommand` handler ("Show <label>" and "Clear <label>" on the canvas, running
  * the profile's commands), and the `ExecutionStatesFeedbackCommand` that draws published node
  * states, and the read-only view marker (hides the palette's tools while the view shown is
- * read-only, bound to itself and as a model-root listener), and the selection trace (its listener,
+ * read-only, bound to itself and as a model-root listener), the view state reporter (tells the host,
+ * at each model, what the view is, for a catalog's Add to Diagram; bound the same two ways) and the
+ * `dialogram.placeDefinition` action handler (creates a catalog's definition at a free place in
+ * sight, as the palette does), and the selection trace (its listener,
  * bound to itself and as a selection listener, and the `SelectionTraceFeedbackCommand` that draws
  * the path), the selection focus (its postprocessor, bound to itself and as a vnode
  * postprocessor, which fades what the selection's links leave out), the firing outcome's

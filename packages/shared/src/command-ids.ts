@@ -95,6 +95,15 @@ export interface DiagramCommandIds {
      */
     createNewContainer?: string;
     /**
+     * The platform's side of a catalog of definitions' "Add to Diagram"
+     * (`DefinitionPlacementRequest`): what the diagram editor in front shows,
+     * then the definition's node created there, as the palette creates it.
+     * The product names it to its catalog (`placement.command`); it is run
+     * only while a diagram editor of the product is in front, so the manifest
+     * need not list it. A profile without it offers no "Add to Diagram".
+     */
+    placeDefinition?: string;
+    /**
      * The launcher: starts an external program on the arguments a viewer
      * gives it, for outputs with no editor in VS Code. A profile without it
      * has no launcher.

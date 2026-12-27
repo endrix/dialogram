@@ -394,7 +394,9 @@ contextKey?, debounceMs? })` returns a handle with `refresh(projectId?)`,
 
 ### On the diagram (phase 2)
 
-These are proposed, not built.
+Of these, Add to Diagram is built (below, "Add to Diagram, as built"); Place
+on Diagram, the panel in the diagram and its drop are not, by the decision of
+2026-12-26 ("Decided").
 
 - `DefinitionItem.place?: { elementTypeId, args }`: the shape of a palette
   row. Putting a definition on a diagram sends the `CreateNodeOperation` the
@@ -409,6 +411,103 @@ These are proposed, not built.
 - "Add to Diagram" and "Place on Diagram" on the tree's rows, and a panel in
   the diagram's webview that pages the catalog through the host (as the
   outline does) and whose rows are dragged onto the canvas.
+
+### Add to Diagram, as built
+
+- **The contract.** `DefinitionItem.place?: DefinitionPlacement`
+  (`{ elementTypeId, args? }`, a palette row's shape) and
+  `DefinitionCatalogProvider.canPlace?(item, target)`, with
+  `PlacementTarget { uri, documentUri, rootUri?, projectId?, view?, readOnly }`
+  and `PlacementAnswer = { ok: true, args? } | { ok: false, reason }`. Both
+  are optional: `contract` stays 1, and a provider of phase 1 compiles and
+  behaves the same (its rows have no `place`, and the command says so).
+- **The tree.** `DefinitionCatalogOptions.placement { viewType, command }`
+  names the product's diagram editor and the platform's place command (the
+  profile's `commands.placeDefinition`). With it, a row whose definition has
+  a `place` has the context value `definition.placeable` (or
+  `definitionWithoutSource.placeable`), for the manifest's menus
+  (`viewItem =~ /\.placeable$/`: the row's context menu and its inline
+  button), and the command `addToDiagram` (default `<viewId>.addToDiagram`)
+  puts the row's definition, or the selected row's when given none (a
+  keybinding), on the diagram editor in front. From the keyboard it is the
+  row's context menu (the menu key or Shift+F10 on the focused row): a
+  command run from the Command Palette is given no row, and the tree's
+  selection does not follow the keyboard's focus. The tree
+  stays in the light bundle: it reaches the diagram only through that
+  command.
+- **The diagram in front** is the tab in front of VS Code's active editor
+  group, when it is a custom editor of `viewType`. When the tree has the
+  focus, the active group is still the one last used in the editor area. Of
+  two diagram editors of one file in two groups, the one of the active group;
+  of two in one group, the one used last. A diagram open but not in front is
+  not used. The entry is not disabled with no diagram in front: it says to
+  open one.
+- **The steps.** The command asks the platform what the editor shows
+  (`step: 'target'`: the file whose graph is drawn, a nested view's own file
+  included, its graph, whether the view takes a node, as the diagram last
+  told the host at its last model), adds the project of that file from the
+  catalog's projects, asks `canPlace`, and has the platform send the
+  placement (`step: 'place'`) with the provider's `args` merged in and the
+  view it was checked for (`checked`: the editor's document, the file drawn
+  and the graph). The platform places nothing on an editor that shows
+  another view by then. Only `{ ok: true }` is a yes; `canPlace` is waited
+  for 5 seconds at most (`CHECK_WAIT_MS`), and an answer after that places
+  nothing. The
+  diagram sends its palette's `CreateNodeOperation` with the placement's
+  arguments and `placedFromCatalog: true`; the product's create handler does
+  the write, its questions, undo and the outcome. The toolkit's create
+  handler takes the instance name it would offer, or the placement's `name`,
+  without asking when it sees that mark; every other question is asked as
+  for the palette.
+- **Where the node lands.** The palette's create without a pointer position
+  has no rule of its own, so: the free place nearest the middle of the part
+  of the canvas in sight that the floating panels leave free, on a grid,
+  with 30 units clear of every node, frame and container of the graph's top
+  level and of the places given to earlier presses whose node the diagram
+  does not show yet (kept until a model draws a box there, or 30 seconds),
+  so that two quick presses get two places. The node is taken to be the
+  size of the drawing's nodes (the median, at any depth; never a frame, a
+  container or a boundary port's node), or a task node's with none. Where
+  what is in sight cannot hold the node (a view zoomed far in), the places
+  looked over are those around its middle, as far out as three of the
+  node's rooms; where nothing looked over is free, to the right of
+  everything, level with the topmost box; with nothing drawn and no canvas
+  measured, 30 units in from the corner of what is in sight. A place not
+  wholly in sight is shown: the view is scrolled to it, and zoomed out only
+  as far as the node needs. A view with a saved layout keeps
+  that position, as the palette's create does; a view with none is laid out
+  again, and the node goes where the layout puts it.
+- **Refused, with its words** (each a notice):
+  - a row that is no definition: "Add to Diagram adds a definition: choose
+    the row of a definition in the tree.";
+  - a definition the product gives no node: "'A' cannot be added to a
+    diagram: this view gives it no node.";
+  - no diagram editor of the product in front, or the platform not loaded:
+    "Open a diagram first: Add to Diagram puts 'A' on the diagram in
+    front.";
+  - a diagram that has not drawn its graph: "The diagram in front has not
+    drawn its graph yet: add 'A' again once it shows.";
+  - a read-only view, asked before the provider and again in the diagram:
+    "The diagram in front shows a view that takes no new node: 'A' is not
+    added.";
+  - the provider's refusal: "'A' cannot be added to this diagram: <its
+    reason>", the reason made one line and cut at 500 characters as a
+    product's line is (`oneLine`); a refusal with no reason: "'A' cannot be
+    added to this diagram, and its check gave no reason."; a `canPlace`
+    that throws is said as "the check of it failed (<the first line of its
+    message>).";
+  - an answer of `canPlace` that is neither `{ ok: true }` nor
+    `{ ok: false }`: "'A' was not added: the check of whether it may go on
+    this diagram gave no answer it could read.";
+  - a `canPlace` that does not answer within 5 seconds: "'A' was not added:
+    the check of whether it may go on this diagram did not answer within 5
+    seconds.";
+  - a view that changed between the check and the placement (a navigation
+    into a nested view, or to another graph): "The diagram in front showed
+    another view once 'A' was checked: 'A' is not added. Add it again to
+    check it for the view it shows now.".
+- **A run shown at a step.** The placement is an edit as the palette's is;
+  what an edit does to the stepper is the same for both.
 
 ## Three editors on paper
 
@@ -455,12 +554,13 @@ editor uses it.
    deadline), saves every 600 ms against a provider that takes a second (the
    tree follows each second), 20,000 definitions, and the rows' labels for a
    screen reader read from the page.
-2. **Dialogram: on the diagram.** The placement types, Add, Place, the
-   in-diagram panel and its drop, the client's routes for them.
-3. **Dialogram: the toolkit.** The create handler takes a placement's
-   arguments and the default instance name without asking; a transport that
-   sends one sidecar process many requests, for a product whose sidecar takes
-   them.
+2. **Dialogram: on the diagram.** Built: the placement types, Add to
+   Diagram on the rows, the place command and the diagram's create. Not
+   built, by the decision of 2026-12-26: Place on Diagram, the in-diagram
+   panel and its drop.
+3. **Dialogram: the toolkit.** Built: the create handler takes a placement's
+   arguments and the default instance name without asking. Not built: a
+   transport that sends one sidecar process many requests.
 4. **wfpy-ide: adoption.** The manifest (container, view, welcome, commands,
    menus), the provider on today's ops, the kinds and placements. Two things
    must be answered first. The toolkit's sidecar transport imports from the
@@ -490,6 +590,13 @@ editor uses it.
   Dialogram extension's API (`DialogramApi`) does not offer it.
 - A placement is the palette's operation. Nothing new writes a file.
 - One container per editor, with the editor's icon.
+- **Add to Diagram is what is built of phase 2** (2026-12-26, the owner's
+  decision): a menu entry on the rows is sufficient. Place on Diagram, the
+  panel in the diagram, its drop and the client's routes for them are not
+  built.
+- **The instance name is not asked** on Add to Diagram: the create handler
+  takes the name it would offer, and the person renames the node as any
+  other.
 
 ## Open questions
 
@@ -498,8 +605,6 @@ editor uses it.
   `DialogramApi`, with a step of `DIALOGRAM_API_VERSION`.
 - **A drop into a container** (a branch or a loop body shown open) would carry
   its container's id; the create handler reads none today.
-- **Ask the instance name, or not**: phase 2 would take the default and let
-  the person rename; the palette asks.
 - **What VS Code may add**: no proposal for a drop on a custom editor was
   found. Such an API would let the tree's drag work, and the contract would
   not change.

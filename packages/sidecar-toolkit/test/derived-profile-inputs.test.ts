@@ -62,6 +62,10 @@ describe('resolveSidecarCommandIds', () => {
         expect(resolveSidecarCommandIds({ key: 'sv', sidecarOperationPrefix: 'sv' })).not.toHaveProperty('launch');
         expect(resolveSidecarCommandIds({ key: 'wf', sidecarOperationPrefix: 'wf', commands: { launch: 'workflow.glsp.launch' } }).launch)
             .toBe('workflow.glsp.launch');
+        // So is a catalog's Add to Diagram: the place command comes through where the product names it, and only there.
+        expect(resolveSidecarCommandIds({ key: 'sv', sidecarOperationPrefix: 'sv' })).not.toHaveProperty('placeDefinition');
+        expect(resolveSidecarCommandIds({ key: 'wf', sidecarOperationPrefix: 'wf', commands: { placeDefinition: 'workflow.glsp.placeDefinition' } }).placeDefinition)
+            .toBe('workflow.glsp.placeDefinition');
     });
 
     it('takes the GLSP client name for the diagram commands and the operation prefix for the sidecar ones', () => {
