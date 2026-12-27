@@ -27,6 +27,7 @@ afterAll(() => {
 const { GlspVscodeConnector } = await import('@eclipse-glsp/vscode-integration');
 const { createWorkflowGlspVscodeServer } = await import('@dialogram/diagram-server');
 const { WorkflowEditorProvider } = await import('../src/extension/diagram/diagram-editor-provider');
+const { requestOfView } = await import('../src/extension/diagram/reloaded-view');
 
 const FILE = vscodeMock.Uri.file('/w/top.dsl');
 
@@ -188,4 +189,51 @@ describe('a diagram whose webview is loaded again in its panel', () => {
             server.dispose();
         }
     }, 30_000);
+
+    it('asks, at its first model request after it is loaded again, for the view its editor showed, crumbs and all, once', async () => {
+        const profile = { key: 'fixture', settingsNamespace: 'fixture', sourceExtensions: ['.dsl'] } as unknown as DiagramProfile;
+        const server = createWorkflowGlspVscodeServer({ clientId: 'fixture', clientName: 'fixture', modelSourceFactory: () => ({ getGraph: async () => undefined }), loadProgress: () => undefined });
+        void server.start();
+        const { messenger, requests, notify } = fakeMessenger();
+        const connector = new GlspVscodeConnector({ server, messenger: messenger as any });
+        const context = { subscriptions: [] as Array<{ dispose(): void }> } as unknown as vscodeMock.ExtensionContext;
+        const provider = new WorkflowEditorProvider(context as any, connector, profile, vscodeMock.Uri.file('/fake-ext') as any);
+        const log = { log: console.log, info: console.info, warn: console.warn, debug: console.debug };
+        console.log = console.info = console.debug = console.warn = () => undefined;
+        try {
+            await provider.resolveCustomEditor({ uri: FILE } as any, fakePanel() as any, {} as any);
+            await settle(() => requests.has('initializeClientSession'));
+            const clientId = `${provider.diagramType}_0`;
+            notify('ready');
+            // Two levels down, in place: the record of what the editor shows.
+            const trail = JSON.stringify([
+                { sourceUri: FILE.toString(), workflowName: 'top' },
+                { sourceUri: FILE.toString(), workflowName: 'inner', workflowInstanceName: 'i' },
+                { sourceUri: FILE.toString(), workflowName: 'deep_part', workflowInstanceName: 'deep' }
+            ]);
+            provider.setRefreshContextForClient(clientId, { shownSourceUri: FILE.toString(), networkName: 'deep_part', navTrail: trail });
+            // Not loaded again: no request is changed.
+            expect(provider.takeReloadedView(clientId)).toBeUndefined();
+
+            notify('ready');
+            const view = provider.takeReloadedView(clientId);
+            expect(view).toMatchObject({ shownSourceUri: FILE.toString(), networkName: 'deep_part', navTrail: trail });
+            // The client's default request, as a reloaded webview sends it, asks for that view.
+            expect(requestOfView({ sourceUri: FILE.toString(), diagramType: provider.diagramType, isReconnecting: false }, view!)).toEqual({
+                sourceUri: FILE.toString(), diagramType: provider.diagramType, isReconnecting: false, networkName: 'deep_part', 'wf:navTrail': trail
+            });
+            // Once: a later request of the same client is its own.
+            expect(provider.takeReloadedView(clientId)).toBeUndefined();
+        } finally {
+            Object.assign(console, log);
+            server.dispose();
+        }
+    }, 30_000);
+
+    it('asks for the file a view in place shows and its run, and keeps every other option', () => {
+        expect(requestOfView({ sourceUri: 'file:///w/top.dsl', diagramType: 't', queueTraceVisible: true }, {
+            shownSourceUri: 'file:///w/parts.dsl', networkName: 'part', runId: 'run-7', queueTraceVisible: false
+        })).toEqual({ sourceUri: 'file:///w/parts.dsl', diagramType: 't', queueTraceVisible: true, networkName: 'part', 'wf:runId': 'run-7' });
+        expect(requestOfView({ sourceUri: 'file:///w/top.dsl' }, {})).toEqual({ sourceUri: 'file:///w/top.dsl' });
+    });
 });

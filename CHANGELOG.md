@@ -68,6 +68,11 @@ platform API version.
 
 ### Fixed
 
+- A diagram whose webview is loaded again shows the view it showed: the
+  host holds which view each editor shows, and the reloaded client's
+  first model request asks for that view (the file, the graph, the
+  crumbs, the run). Inside a nested view the graph was the nested one
+  while the breadcrumb named the top.
 - A diagram whose webview is loaded again in the same panel ("Developer:
   Reload Webviews", a webview process that restarts) is drawn again. It
   stayed on "Opening the diagram": the webview's endpoint told a webview

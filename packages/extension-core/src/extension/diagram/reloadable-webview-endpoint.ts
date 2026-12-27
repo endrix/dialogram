@@ -28,8 +28,16 @@ import {
 /** The endpoint's class, made at its first use: GLSP's class is read then, not when this module loads. */
 let endpointClass: (new (options: WebviewEndpointOptions) => WebviewEndpoint) | undefined;
 
-/** An endpoint for `options` that answers each `ready` of its webview after the first with the diagram's identifier. */
-export function reloadableWebviewEndpoint(options: WebviewEndpointOptions): WebviewEndpoint {
+/** What a reloaded webview's endpoint tells its editor, before the webview is answered. */
+const reloadListeners = new WeakMap<WebviewEndpoint, () => void>();
+
+/**
+ * An endpoint for `options` that answers each `ready` of its webview after
+ * the first with the diagram's identifier. `onReload` is called first, at
+ * each such `ready` it answers: the webview's client starts again with no
+ * memory of the view it showed, which its editor gives it back.
+ */
+export function reloadableWebviewEndpoint(options: WebviewEndpointOptions, onReload?: () => void): WebviewEndpoint {
     endpointClass ??= class ReloadableWebviewEndpoint extends WebviewEndpoint {
         /** How many times this endpoint's webview has said `ready`. */
         private readies = 0;
@@ -46,6 +54,7 @@ export function reloadableWebviewEndpoint(options: WebviewEndpointOptions): Webv
                         // The first is the base's: it answers once the endpoint is hooked up,
                         // and so does it for a later one that comes before the hook-up.
                         if (this.readies++ > 0 && this.hooked && this.diagramIdentifier) {
+                            reloadListeners.get(this)?.();
                             this.messenger.sendNotification(InitializeNotification, this.messageParticipant, this.diagramIdentifier);
                         }
                     },
@@ -59,5 +68,9 @@ export function reloadableWebviewEndpoint(options: WebviewEndpointOptions): Webv
             return super.initialize(glspClient);
         }
     };
-    return new endpointClass(options);
+    const endpoint = new endpointClass(options);
+    if (onReload) {
+        reloadListeners.set(endpoint, onReload);
+    }
+    return endpoint;
 }
