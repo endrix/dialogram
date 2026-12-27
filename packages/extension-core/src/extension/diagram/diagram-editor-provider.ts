@@ -6,6 +6,7 @@
  */
 
 import { GlspEditorProvider, GlspVscodeConnector } from '@eclipse-glsp/vscode-integration';
+import { reloadableWebviewEndpoint } from './reloadable-webview-endpoint';
 import { RequestModelAction } from '@eclipse-glsp/protocol';
 import * as vscode from 'vscode';
 import * as path from 'node:path';
@@ -141,6 +142,13 @@ export interface LiveOverlaySignatureSource {
  * - Setting up the webview with the Sprotty/GLSP client
  * - Managing document lifecycle (save, revert, backup)
  */
+/** A file's URI as GLSP's provider writes it for the server (2.9.0): a Windows drive's colon not escaped. */
+function glspUriOf(uri: vscode.Uri): string {
+    const text = uri.toString();
+    const drive = text.match(/file:\/\/\/([a-z])%3A/i);
+    return drive ? `file:///${drive[1]}:${text.substring(drive[0].length)}` : text;
+}
+
 export class WorkflowEditorProvider extends GlspEditorProvider {
     protected get assetsBaseUri(): vscode.Uri {
         return this.assetsUri ?? this.extensionContext.extensionUri;
@@ -150,6 +158,39 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
      * The diagram type identifier matching the server's diagram module
      */
     readonly diagramType = WORKFLOW_DIAGRAM_TYPE;
+
+    /** How many editors this provider has resolved: each one's client id is numbered by it, as GLSP's own provider numbers them. */
+    private resolvedEditors = 0;
+
+    /**
+     * GLSP's own resolve (2.9.0), with an endpoint that answers a webview
+     * loaded again in the same panel (`reloadableWebviewEndpoint`): GLSP's
+     * answers only the first load, and a diagram whose webview was reloaded
+     * stayed on "Opening the diagram".
+     */
+    override async resolveCustomEditor(
+        document: vscode.CustomDocument,
+        webviewPanel: vscode.WebviewPanel,
+        token: vscode.CancellationToken
+    ): Promise<void> {
+        const diagramIdentifier = {
+            diagramType: this.diagramType,
+            uri: glspUriOf(document.uri),
+            clientId: `${this.diagramType}_${this.resolvedEditors++}`
+        };
+        const endpoint = reloadableWebviewEndpoint({
+            diagramIdentifier,
+            messenger: this.glspVscodeConnector.messenger,
+            webviewPanel
+        });
+        this.glspVscodeConnector.registerClient({
+            clientId: diagramIdentifier.clientId,
+            diagramType: diagramIdentifier.diagramType,
+            document,
+            webviewEndpoint: endpoint
+        });
+        this.setUpWebview(document, webviewPanel, token, diagramIdentifier.clientId);
+    }
 
     /**
      * A diagram is never dirty: each edit is on disk when it is made (the edit
