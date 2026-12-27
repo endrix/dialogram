@@ -7,7 +7,7 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
 import { CliRunDriver, type CliRunDriverConfig } from '../src/cli-run-driver';
 
@@ -86,6 +86,29 @@ it('lists the folder where the rule fails, names anything but a file, or does no
     for (const rule of [async () => { throw new Error('no'); }, async () => 'https://example.invalid/Report.md']) {
         const said: string = await driver({ openTargetOf: rule, runOwnEntries: ['work'] }).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
         expect(said).toContain(`- ${path.join(dir, 'report')}${path.sep}`);
+    }
+});
+
+it('lists the folder where the rule never answers, once its wait is past', async () => {
+    const dir = runFolder();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+        let asked = 0;
+        const rule = () => {
+            asked += 1;
+            return new Promise<string>(() => undefined);
+        };
+        const said = driver({ openTargetOf: rule, runOwnEntries: ['work'] }).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
+        // The rule is asked of each folder output; the wait for its answer is the one timer.
+        while (asked < 2) {
+            await new Promise(resolve => setImmediate(resolve));
+        }
+        await vi.advanceTimersByTimeAsync(3000);
+        const text: string = await said;
+        expect(text).toContain(`- ${path.join(dir, 'report')}${path.sep}`);
+        expect(text).toContain(`- ${path.join(dir, 'frames')}${path.sep}`);
+    } finally {
+        vi.useRealTimers();
     }
 });
 

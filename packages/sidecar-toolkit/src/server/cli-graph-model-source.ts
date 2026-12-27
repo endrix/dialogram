@@ -362,16 +362,26 @@ export class CliGraphModelSource implements DiagramModelSource {
             // removed from the file since it was asked: an edit, a reloaded
             // editor's record), with the root elaborated whole: the root's
             // own view, its trail cut to its first crumb, as a first open of
-            // the file draws it, and no error. Only for a root of the file
-            // shown, and not under a unit a past run answered.
+            // the file draws it, said once beside it in the document's
+            // `errors` as a notice (`info`, `view_gone`): which view is gone
+            // from which file, and that the top is shown. Only for a root of
+            // the file shown, and not under a unit a past run answered.
             if (!instance && at === 0 && root.file === workflowFilePath && this.instanceGone(exported.hierarchy, path)) {
                 const { hierarchy: _tree, ...rootDoc } = exported;
+                const shownFile = workflowFilePath.slice(Math.max(workflowFilePath.lastIndexOf('/'), workflowFilePath.lastIndexOf('\\')) + 1);
+                const notice = {
+                    message: `The view ${path.join('/')} is no longer in ${shownFile}: its top view, ${root.workflow}, is shown.`,
+                    severity: 'info',
+                    code: 'view_gone'
+                };
+                const before = (rootDoc as { errors?: unknown }).errors;
+                const errors = [...(Array.isArray(before) ? before : []), notice];
                 const top: Record<string, unknown> = { ...opts, networkName: root.workflow, [NAV_TRAIL_ARG]: JSON.stringify([trail[0]]) };
                 delete top[GRAPH_SOURCE_URI_ARG];
                 delete top[INSTANCE_PATH_ARG];
                 delete top[ROOT_WORKFLOW_ARG];
                 const graphs = this.cfg.listsNodes ? await withRecordedUnits(graphsOf(exported), exportOf) : graphsOf(exported);
-                return { ...(rootDoc as unknown as GraphDocument), hierarchy: outlineOf(exported.hierarchy), hierarchyGraphs: graphs, goneTo: top } as GraphDocument;
+                return { ...(rootDoc as unknown as GraphDocument), errors, hierarchy: outlineOf(exported.hierarchy), hierarchyGraphs: graphs, goneTo: top } as GraphDocument;
             }
             if (
                 !instance?.graph

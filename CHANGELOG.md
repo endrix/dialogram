@@ -238,7 +238,9 @@ platform API version.
 - A view the file no longer has (a workflow nested in place removed from
   the file since it was asked: an edit while it is shown, or the record
   of a reloaded editor) is drawn as the root's view, its trail cut to the
-  root, with no error, where the root's hierarchy elaborated whole. It
+  root, where the root's hierarchy elaborated whole, and said once in the
+  document's `errors` as a notice (`info`, code `view_gone`: which view
+  is gone from which file, and that the top is shown). It
   showed a static drawing of another workflow under the old trail, and
   "CLI plan failed" at the top.
 - A placement can pass arguments to the producer's create: a create
