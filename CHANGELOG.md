@@ -73,9 +73,17 @@ platform API version.
   sizes, and room was made only for a picture that grew in the
   session: a node whose ports say that it shows a picture has its room
   from its first drawing, and under a record written before that it
-  lay over its neighbour. It is now treated as a room that grew: the
-  view is laid out again and saved, or, under make-room, what it covers
-  moves aside.
+  lay over its neighbour. A view's record now keeps, with each write of
+  its places, the room each picture node had in the drawing they were
+  written for (`pictureRooms`, beside the places; an open writes nothing;
+  the record stays version 1, and a build that does not know the field
+  reads it as before and leaves it out of its own writes). At an open, a
+  picture node whose room is larger than the record's, or that the
+  record keeps none for (a record written before),
+  grew: where it covers a sibling, the view is laid out again and saved,
+  or, under make-room, what it covers moves aside by what the room grew.
+  A picture node whose room is the record's did not grow, and a node the
+  person put over it stays where they put it.
 - **The hierarchy button stays after an edit made on the diagram.** An
   edit the diagram writes to the file (Add to Diagram, the palette's create,
   any operation) changes the editor's text, and the preview of that text

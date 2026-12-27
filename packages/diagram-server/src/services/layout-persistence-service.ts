@@ -38,6 +38,7 @@ export interface LayoutFileContent {
         edges?: Record<string, NodePosition[]>;
         portBuses?: Record<string, string[]>;
         unwrittenStates?: Record<string, NodePosition>;
+        pictureRooms?: Record<string, PictureRoomSize>;
     }>;
     /**
      * What the reader chose of the file's view options, by group and item
@@ -69,7 +70,40 @@ type LayoutSnapshot = {
      * from or to one is written.
      */
     unwrittenStates?: Record<string, NodePosition>;
+    /**
+     * The room each node showing a picture had when the record was written,
+     * by node layout key. A record places nodes and keeps no sizes: this is
+     * how an open tells a room that grew since, which makes room around it,
+     * from a node the person placed over a picture node, which stays. A
+     * record without it was written before, by a build that kept none.
+     * Version 1 still: a build that does not know the field reads the
+     * record as before and drops the field at its next write, which reads
+     * then as a record written before.
+     */
+    pictureRooms?: Record<string, PictureRoomSize>;
 };
+
+/** The size of a picture's room, as `pictureRooms` keeps it. */
+export interface PictureRoomSize {
+    width: number;
+    height: number;
+}
+
+/** Picture rooms by node key, each with a finite size; nothing when there are none. */
+function normalizePictureRooms(raw: unknown): Record<string, PictureRoomSize> | undefined {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return undefined;
+    }
+    const out: Record<string, PictureRoomSize> = {};
+    for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+        const width = (value as { width?: unknown } | null)?.width;
+        const height = (value as { height?: unknown } | null)?.height;
+        if (key.trim() !== '' && typeof width === 'number' && Number.isFinite(width) && typeof height === 'number' && Number.isFinite(height)) {
+            out[key] = { width, height };
+        }
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+}
 
 /** Unwritten states by name, each with a finite place; nothing when there are none. */
 function normalizeUnwrittenStates(raw: unknown): Record<string, NodePosition> | undefined {
@@ -331,7 +365,8 @@ function recordWithKeyRenamed<T>(record: Record<string, T>, oldKey: string, newK
 
 /**
  * A network's layout with the node `oldName` renamed `newName`: its
- * position, the routes of its edges at either end, and its open bundles.
+ * position, the routes of its edges at either end, its open bundles and
+ * its picture's room.
  * What is already under the new name is replaced: it belongs to a node of
  * that name that is gone, since a rename to a name the workflow has is
  * refused. `undefined` when the layout has nothing of the node.
@@ -347,6 +382,10 @@ function layoutWithNodeRenamed(snapshot: LayoutSnapshot, oldName: string, newNam
     }
     if (snapshot.portBuses && has(snapshot.portBuses)) {
         renamed.portBuses = recordWithKeyRenamed(snapshot.portBuses, oldName, newName);
+        changed = true;
+    }
+    if (snapshot.pictureRooms && has(snapshot.pictureRooms)) {
+        renamed.pictureRooms = recordWithKeyRenamed(snapshot.pictureRooms, oldName, newName);
         changed = true;
     }
     if (snapshot.edges) {
@@ -403,6 +442,9 @@ export class LayoutPersistenceService {
      * reader's choice still holds for the session.
      */
     private unsavedPortBuses = new Map<string, Record<string, string[]>>();
+
+    /** The rooms each view drew at its last load (`noteDrawnRooms`), by layout path and network. */
+    private readonly drawnRooms = new Map<string, Record<string, PictureRoomSize>>();
     /** The same for the states the editor holds (`unwrittenStates`). */
     private unsavedUnwrittenStates = new Map<string, Record<string, NodePosition>>();
     /** The same for the reader's view options, per layout file. */
@@ -463,7 +505,14 @@ export class LayoutPersistenceService {
         }
         const portBuses = normalizePortBuses(r.portBuses);
         const unwrittenStates = normalizeUnwrittenStates(r.unwrittenStates);
-        return { nodes, ...(edges ? { edges } : {}), ...(portBuses ? { portBuses } : {}), ...(unwrittenStates ? { unwrittenStates } : {}) };
+        const pictureRooms = normalizePictureRooms(r.pictureRooms);
+        return {
+            nodes,
+            ...(edges ? { edges } : {}),
+            ...(portBuses ? { portBuses } : {}),
+            ...(unwrittenStates ? { unwrittenStates } : {}),
+            ...(pictureRooms ? { pictureRooms } : {})
+        };
     }
 
     private normalizeLayoutsFromFile(data: LayoutFileContent): Record<string, LayoutSnapshot> {
@@ -761,13 +810,15 @@ export class LayoutPersistenceService {
         // positions keeps them as they stand.
         const portBuses = existingLayouts[networkId]?.portBuses;
         const unwrittenStates = existingLayouts[networkId]?.unwrittenStates;
+        const pictureRooms = this.drawnRooms.get(`${layoutPath}\u0000${networkId}`) ?? existingLayouts[networkId]?.pictureRooms;
         const mergedLayouts: Record<string, LayoutSnapshot> = {
             ...existingLayouts,
             [networkId]: {
                 nodes,
                 ...(edges ? { edges } : {}),
                 ...(portBuses ? { portBuses } : {}),
-                ...(unwrittenStates ? { unwrittenStates } : {})
+                ...(unwrittenStates ? { unwrittenStates } : {}),
+                ...(pictureRooms ? { pictureRooms } : {})
             }
         };
 
@@ -860,6 +911,37 @@ export class LayoutPersistenceService {
                 this.unsavedPortBuses.set(unsavedKey, portBuses);
             }
         });
+    }
+
+    /**
+     * The rooms of the picture nodes of a view as its record keeps them
+     * (`LayoutSnapshot.pictureRooms`), or `undefined` for a record that
+     * keeps none: one written before, or no record.
+     */
+    async loadPictureRooms(workflowFilePath: string, networkId: string): Promise<Map<string, PictureRoomSize> | undefined> {
+        if (this.disablePersistence) {
+            return undefined;
+        }
+        const rooms = (await this.loadLayoutSnapshot(workflowFilePath, networkId))?.pictureRooms;
+        return rooms ? new Map(Object.entries(rooms)) : undefined;
+    }
+
+    /**
+     * The rooms of the picture nodes a view drew at its last load, by node
+     * layout key: every later write of the view's places writes them with
+     * the places (`LayoutSnapshot.pictureRooms`), so that the record keeps
+     * the rooms its places were written for. Nothing is written here. A
+     * drawing with no picture node (none in the view, or the pictures off)
+     * notes nothing, and a write keeps the rooms the record had.
+     */
+    noteDrawnRooms(workflowFilePath: string, networkId: string, rooms: ReadonlyMap<string, PictureRoomSize>): void {
+        const key = `${this.getLayoutFilePath(workflowFilePath)}\u0000${networkId}`;
+        const kept = normalizePictureRooms(Object.fromEntries(rooms));
+        if (kept) {
+            this.drawnRooms.set(key, kept);
+        } else {
+            this.drawnRooms.delete(key);
+        }
     }
 
     /** The states the editor holds in a view, by name, each where it was placed: none when it holds none. */
