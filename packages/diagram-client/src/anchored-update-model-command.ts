@@ -12,6 +12,7 @@ import { FeedbackAwareUpdateModelCommand, TYPES } from '@eclipse-glsp/client';
 import type { UpdateModelAction } from '@eclipse-glsp/protocol';
 import { ViewportAnimation, type CommandExecutionContext, type GModelRoot } from '@eclipse-glsp/sprotty';
 import { DiagramSurfaceHost } from './diagram-surface-host';
+import { WorkflowNavigationUi } from './navigation-ui';
 import { ToggleAnchor, absolutePosition, type Anchored, type Point } from './toggle-anchor';
 import { ViewFollow, type FollowedViewport } from './view-follow';
 import { modelViewportKey } from './viewport-preserving-set-model-command';
@@ -49,6 +50,13 @@ export class AnchoredUpdateModelCommand extends FeedbackAwareUpdateModelCommand 
 
     @inject(DiagramSurfaceHost) @optional() protected readonly surfaceHost?: DiagramSurfaceHost;
 
+    // The canvas's buttons and trail read the root's arguments (its callers,
+    // its runs, its errors), as the set command tells them. An update is how
+    // a quiet redelivery arrives (the callers found after a cold open, an
+    // agent's context): told only by the set, its arguments never reached
+    // them. Unbound in a container without the stock features.
+    @inject(WorkflowNavigationUi) @optional() protected readonly workflowNavUi?: WorkflowNavigationUi;
+
     private anchored: Anchored | undefined;
 
     private followed: FollowedViewport | undefined;
@@ -69,6 +77,7 @@ export class AnchoredUpdateModelCommand extends FeedbackAwareUpdateModelCommand 
             this.followed = undefined;
         }
         const result = super.performUpdate(oldRoot, newRoot, context);
+        this.workflowNavUi?.onModelChanged(newRoot);
         const root = result as any;
         if (root && !(result instanceof Promise) && root.scroll) {
             if (this.anchored) {

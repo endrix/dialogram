@@ -68,6 +68,23 @@ platform API version.
 
 ### Fixed
 
+- **"Jump to a caller" shows after a cold open.** The callers of the
+  workflow on screen are found after its first drawing where the server
+  has not found them recently, and come back in a quiet redelivery, an
+  update of the model. The canvas's buttons heard only a model that was
+  set, so the button showed only where the search ended before the
+  open's own model was sent (a view opened within seconds of the last
+  search, or a short one), and stayed hidden otherwise, a nested view
+  opened in place most of all. The update now tells them as the set does.
+- **The banner and the card of a file that does not draw whole say where
+  its fault is.** They said the producer's message alone ("Partial graph:
+  SyntaxError: invalid syntax"); they now add its line as the producer
+  gives it, and the file's name where the fault is in another file than
+  the one shown ("SyntaxError: invalid syntax (line 5)", "... (a.py, line
+  3)"), once: a message that already ends with its place, as a syntax
+  error's own text does, is said as it is, and a line below 1 is not said.
+  Their look is unchanged. The faults reach the Problems panel at
+  their lines where the product sets `documentErrorsToProblems`.
 - A diagram whose webview is loaded again shows the view it showed: the
   host holds which view each editor shows, and the reloaded client's
   first model request asks for that view (the file, the graph, the
