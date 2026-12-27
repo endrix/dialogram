@@ -257,7 +257,9 @@ export interface SidecarProfileInput {
      * node's last firing for "Rerun from Here"), or, for a resume where the
      * run ended whose trace gives no step, why it gives none (`noStep`:
      * `no-trace`, `no-step`, or `unreadable`, which may hold steps all the
-     * same). Answer one of four (`ResumeAnswer`), each with one line if you
+     * same). `chosen` says the person chose the step (the stepper's, "Rerun
+     * from Here"), the trace's last included, where a resume where the run
+     * ended takes that step without it. Answer one of four (`ResumeAnswer`), each with one line if you
      * give one: written once in the run's output below the platform's own
      * line, and given to a model too (the chat tool's replies, the chat's
      * question, a refused resume's error, the fix's task) as `What the
