@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
 import { URI } from 'vscode-uri';
-import { PLACED_FROM_CATALOG_ARG, isBoundaryNodeType, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes, portTypesUsed, withArticle } from '@dialogram/shared';
+import { PLACED_FROM_CATALOG_ARG, NODE_ARGS_FEATURE_ARG, nodeArgsOf, isBoundaryNodeType, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes, portTypesUsed, withArticle } from '@dialogram/shared';
 import { LayoutPersistenceService } from '@dialogram/diagram-server/services/layout-persistence-service';
 import { layoutTargetOf } from '@dialogram/diagram-server/server/layout-target';
 
@@ -110,6 +110,10 @@ function discoverWorkflowTypeNamesInSource(
 
     return names;
 }
+
+
+/** The arguments of `createNode` the handler sets itself: a placement never sets them (`nodeArgsOf`). */
+export const CREATE_NODE_OWN_ARGUMENTS: readonly string[] = ['workflow', 'type', 'name', 'params', 'expressions'];
 
 @injectable()
 export class CreateNodeOperationHandler extends OperationHandler {
@@ -523,11 +527,23 @@ export class CreateNodeOperationHandler extends OperationHandler {
                 const placed = await this.placeAt(operation.location, entityName);
                 // The file as it is now, after every question: what undo puts back.
                 (command as any)._fileBeforeWrite = await readAuthoritativeSourceText(vscodeUri);
+                // What the row a node is placed from knows of its definition,
+                // where the producer declares what that needs.
+                const needsFeature = typeof operation.args?.[NODE_ARGS_FEATURE_ARG] === 'string';
+                const features = needsFeature
+                    ? (await this.sidecar.askCapabilities(sourceUri, kept => kept !== undefined)).capabilities?.features
+                    : undefined;
+                const placedNodeArgs = nodeArgsOf(
+                    operation.args as Record<string, unknown> | undefined,
+                    features,
+                    [...CREATE_NODE_OWN_ARGUMENTS, ...Object.keys(pickedNodeArgs ?? {})]
+                );
                 let result: SidecarInvocationResult;
                 try {
                     result = await this.sendSidecarOpDetailed(sourceUri, {
                         op: this.sidecar.sidecarOp('createNode'),
                         args: {
+                            ...placedNodeArgs,
                             ...(pickedNodeArgs ?? {}),
                             workflow: workflowName,
                             type: finalTypeName,

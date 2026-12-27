@@ -130,8 +130,10 @@ export interface CreateNodeVariantChoicesQuery {
  * - `variantChoices`: `CreateNodeVariant.choicesOp` and `choicesInTypePick`,
  *   `CreateNodeVariantChoice.typeName`, and the arguments of a variant on an
  *   agent's create with `createType` (`args.<name>` of a choice).
+ * - `placedNodeArgs`: a placement's `nodeArg:<name>` arguments passed to
+ *   the producer's create, under its `nodeArgsFeature` (`nodeArgsOf`).
  */
-export const CREATE_NODE_FEATURES: readonly string[] = ['variantChoices'];
+export const CREATE_NODE_FEATURES: readonly string[] = ['variantChoices', 'placedNodeArgs'];
 
 /**
  * One thing the sidecar found that a node can be made from.

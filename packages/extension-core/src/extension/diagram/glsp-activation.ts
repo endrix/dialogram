@@ -27,6 +27,7 @@ import type { ContainerModule } from 'inversify';
 import { registerWorkflowEditorProvider } from './diagram-editor-provider';
 import { centerKeepingZoom } from './viewport-commands';
 import type { DiagramViewRecord, WorkflowEditorProvider } from './diagram-editor-provider';
+import { askForReloadedView } from './reloaded-view';
 import { ExecutionOverlayRegistry } from './execution-overlay';
 import { forwardExecutionOverlayStates, forwardOverlayBatch, type ExecutionOverlayWebviewSink } from './execution-overlay-bridge';
 import { releasingAtRunStart, runRefreshOptions } from './run-start-release';
@@ -48,7 +49,7 @@ import {
 import { matchesSourceExtension, sourceFileNoun } from './source-extensions';
 import { normalizeSourceUriKey } from '@dialogram/diagram-server/server/uri-keys';
 import { routeDiagramChat, type DocumentChatHost } from './diagram-chat-routing';
-import { executeViewerCommand, executeViewerOpen, executeViewerReveal } from './viewer-actions';
+import { executeViewerCommand, executeViewerOpen, executeViewerReveal, openInPlaceOf } from './viewer-actions';
 import { registerLauncher } from './launcher';
 import { decideDiagramOpen } from './diagram-open-decision';
 import { readMcpServerUrl } from './mcp-server-url';
@@ -723,9 +724,11 @@ export async function activateGlspIntegration(
                         return;
                     }
 
-                    // Default open
-                    const openIn = openColumnFor(targetUri, { default: true, exceptViewType: profile.customEditorViewType });
-                    void vscode.commands.executeCommand('vscode.open', ...(openIn === undefined ? [targetUri] : [targetUri, { viewColumn: openIn }]));
+                    // Default open, of what the product opens in the target's place.
+                    void openInPlaceOf(targetUri, profile.openTargetOf).then(opened => {
+                        const openIn = openColumnFor(opened, { default: true, exceptViewType: profile.customEditorViewType });
+                        return vscode.commands.executeCommand('vscode.open', ...(openIn === undefined ? [opened] : [opened, { viewColumn: openIn }]));
+                    });
                     callback(message, false);
                     return;
                 }
@@ -931,6 +934,9 @@ export async function activateGlspIntegration(
 
             // Inject pending network selection into the first model request.
             if (ActionMessage.is(message) && RequestModelAction.is(message.action)) {
+                // A webview loaded again asks for its editor's default view: the
+                // editor's record of the view it showed is asked for in its place.
+                askForReloadedView(message as unknown as { clientId?: unknown; action: { options?: unknown } }, editorProvider);
                 const queueTraceVisible = context.globalState.get<boolean>(queueTraceVisibleStateKey(profile), true);
                 const sourceUri = (message.action.options as any)?.sourceUri;
                 const requestedNetworkName = (message.action.options as any)?.networkName;

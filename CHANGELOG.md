@@ -85,6 +85,37 @@ platform API version.
   error's own text does, is said as it is, and a line below 1 is not said.
   Their look is unchanged. The faults reach the Problems panel at
   their lines where the product sets `documentErrorsToProblems`.
+- A diagram whose webview is loaded again shows the view it showed: the
+  host holds which view each editor shows, and the reloaded client's
+  first model request asks for that view (the file, the graph, the
+  crumbs, the run). Inside a nested view the graph was the nested one
+  while the breadcrumb named the top.
+- A node that shows a picture no longer covers a sibling when a file
+  with a layout record is opened again. A record keeps places and no
+  sizes, and room was made only for a picture that grew in the
+  session: a node whose ports say that it shows a picture has its room
+  from its first drawing, and under a record written before that it
+  lay over its neighbour. A view's record now keeps, with each write of
+  its places, the room each picture node had in the drawing they were
+  written for (`pictureRooms`, beside the places; an open writes nothing;
+  the record stays version 1, and a build that does not know the field
+  reads it as before and leaves it out of its own writes). At an open, a
+  picture node whose room is larger than the record's, or that the
+  record keeps none for (a record written before),
+  grew: where it covers a sibling, the view is laid out again and saved,
+  or, under make-room, what it covers moves aside by what the room grew.
+  A picture node whose room is the record's did not grow, and a node the
+  person put over it stays where they put it.
+- A diagram whose webview is loaded again in the same panel ("Developer:
+  Reload Webviews", a webview process that restarts) is drawn again. It
+  stayed on "Opening the diagram": the webview's endpoint told a webview
+  which diagram it shows only at its first `ready`. The editor's endpoint
+  now answers every later `ready` with the same identifier.
+- A resume question says `chosen: true` where the person chose the step
+  (the stepper's, "Rerun from Here"), the trace's last step included, and
+  leaves it out for a resume where the run ended. A product could not
+  tell the two apart on the last step, and went on where the run ended
+  when the person had asked to run that step again.
 - **The hierarchy button stays after an edit made on the diagram.** An
   edit the diagram writes to the file (Add to Diagram, the palette's create,
   any operation) changes the editor's text, and the preview of that text
@@ -225,6 +256,36 @@ platform API version.
 
 ### Added
 
+- A profile says what an "open" of a file opens in its place
+  (`DiagramProfile.openTargetOf`, a sidecar profile's `openTargetOf`): a
+  viewer's, an edge's or a node's open asks it once with the target's
+  URI and opens the file it answers, or the target as it is where it
+  answers nothing, throws, rejects, answers anything but a `file:` URI,
+  or has not answered within three seconds. A product whose token stands
+  for something inside it (a folder opened as the one report it holds)
+  gives its rule there. Not asked for an `openWith`, a `command`, a
+  `diff` or a reveal. A finished run's summary in the chat lists a folder
+  output by the same rule (the file it names, else the folder with a
+  `/`), beside its file outputs; a profile's `runOwnEntries` names the
+  entries of a run's folder that are the run's own and no output.
+- A view the file no longer has (a workflow nested in place removed from
+  the file since it was asked: an edit while it is shown, or the record
+  of a reloaded editor) is drawn as the root's view, its trail cut to the
+  root, where the root's hierarchy elaborated whole, and said once in the
+  document's `errors` as a notice (`info`, code `view_gone`: which view
+  is gone from which file, and that the top is shown). It
+  showed a static drawing of another workflow under the old trail, and
+  "CLI plan failed" at the top.
+- A placement can pass arguments to the producer's create: a create
+  operation's `nodeArg:<name>` arguments (`NODE_ARG_PREFIX`, each a
+  string) are given to the producer as `<name>`, what a catalog's row
+  knows of its definition that the type's name alone does not say.
+  They are passed only where the placement names a flag of the
+  producer's capabilities (`nodeArgsFeature`) and the producer declares
+  it; with none named, none are passed, so an older producer is asked as
+  before. A placed argument never takes a name the create handler or its
+  picked arguments use (`CREATE_NODE_OWN_ARGUMENTS`): it is dropped
+  (`nodeArgsOf`).
 - **Add to Diagram on a catalog's rows.** A provider may give a definition
   a placement (`DefinitionItem.place`, a palette row's element type and
   arguments) and refuse one (`canPlace`, with a reason); both are optional,

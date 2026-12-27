@@ -1119,12 +1119,16 @@ describe('a viewer whose room grows over the node beside it', () => {
      * picture on the edge into `shown`: a load finds it and asks for the
      * drawing again (`refresh`), and that drawing grows the room.
      */
-    async function editor(dir: string, positions: Map<string, Point> | undefined, toggleLayout?: 'make-room', shownBy: string[] = ['shown']) {
+    async function editor(
+        dir: string, positions: Map<string, Point> | undefined, toggleLayout?: 'make-room', shownBy: string[] = ['shown'], typed = false,
+        rooms?: Map<string, { width: number; height: number }>
+    ) {
         const flow = path.join(dir, 'src', 'flow.src');
         const storage: any = new (WorkflowSourceModelStorage as any)();
         // Each viewer named is fed by `paint`, whose token is the picture.
         const graph = (): PyGraphDocument => {
-            const doc = plainDocument();
+            // Typed: `paint` says it gives a `.png`, so `shown` keeps its room from its first drawing.
+            const doc = typed ? documentOf() : plainDocument();
             if (shownBy.includes('report')) {
                 (doc.graph as any).edges.push({ id: 'e3', from: 'p:paint:out', to: 'p:report:in', scope: 'root' });
             }
@@ -1147,7 +1151,14 @@ describe('a viewer whose room grows over the node beside it', () => {
             index: { get: (id: string) => ids().find(id), find: (id: string) => ids().find(id), findByClass: (id: string) => ids().find(id) }
         };
         const written: string[] = [];
+        // The rooms the record keeps (`rooms`; none, a record written before), and those a load
+        // notes for the next write of the places (which writes nothing itself).
+        let roomsKept: Map<string, { width: number; height: number }> | undefined;
         storage.layoutPersistence = new Proxy({
+            loadPictureRooms: async () => rooms ? new Map(rooms) : undefined,
+            noteDrawnRooms: (_file: string, _network: string, drawn: Map<string, { width: number; height: number }>) => {
+                roomsKept = new Map(drawn);
+            },
             loadLayout: async () => positions ? new Map([...positions].map(([k, v]) => [k, { ...v }])) : undefined,
             loadEdgeRoutes: async () => undefined, loadPortBuses: async () => undefined, loadPortOrders: async () => undefined, loadUnwrittenStates: async () => undefined
         } as Record<string, unknown>, { get: (target, name: string) => name in target ? target[name] : () => { written.push(name); } });
@@ -1171,9 +1182,11 @@ describe('a viewer whose room grows over the node beside it', () => {
         // The drawing that finds the picture, then the one it asks for.
         await storage.loadSourceModelDocument({ options: {} }, `file://${flow}`);
         const small = boxOf(nodesOf(root).get('shown'));
-        expect(dispatched).toHaveLength(1);
-        await storage.loadSourceModelDocument(dispatched[0], `file://${flow}`);
-        return { root, small, meta: state.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as any, written, storage };
+        if (!typed) {
+            expect(dispatched).toHaveLength(1);
+            await storage.loadSourceModelDocument(dispatched[0], `file://${flow}`);
+        }
+        return { root, small, meta: state.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as any, written, storage, roomsKept: () => roomsKept };
     }
 
     /** A record with `report` 64 under `shown`, as a layout stacks two nodes. */
@@ -1282,6 +1295,107 @@ describe('a viewer whose room grows over the node beside it', () => {
             expect(collectNodePositions(later.root)).toEqual(kept);
             expect(later.meta.hasPersistedLayout).toBe(true);
             expect(later.meta.placesMoved).toBeUndefined();
+        }
+    });
+
+    it('lays out again, or makes room, for a node that has its room from its first drawing and a record written before it had one', async () => {
+        // The record of a drawing without pictures (an earlier version, or the pictures
+        // off): `report` stacked 64 under the small `shown`.
+        const { dir, record } = await project();
+        const { root: before } = await editor(dir, record, undefined, ['shown'], true);
+        expect(before.children.length).toBeGreaterThan(0);
+        const relaid = await editor(dir, record, undefined, ['shown'], true);
+        expect(relaid.meta.hasPersistedLayout).toBe(false);
+        expect(relaid.meta.hasPersistedEdgeRoutes).toBe(false);
+        const roomy = await editor(dir, record, 'make-room', ['shown'], true);
+        expect(boxOf(nodesOf(roomy.root).get('shown')).height).toBeGreaterThan(roomy.small.height - 1);
+        expect(overlaps(roomy.root)).toEqual([]);
+        expect(roomy.meta.hasPersistedLayout).toBe(true);
+        expect(roomy.meta.placesMoved).toBe(true);
+        // A record whose places leave the room free is kept as it is.
+        const kept = collectNodePositions(roomy.root);
+        const again = await editor(dir, kept, undefined, ['shown'], true);
+        expect(again.meta.hasPersistedLayout).toBe(true);
+        expect(again.meta.placesMoved).toBeUndefined();
+        expect(collectNodePositions(again.root)).toEqual(kept);
+    });
+
+    /**
+     * The record the fix leaves: an old record opened under make-room (room made),
+     * its places written with the rooms the load noted, as the next write of the
+     * places writes them.
+     */
+    async function recordOfTheFix() {
+        const { dir, record } = await project();
+        const roomy = await editor(dir, record, 'make-room', ['shown'], true);
+        const kept = collectNodePositions(roomy.root);
+        const rooms = roomy.roomsKept()!;
+        const again = await editor(dir, kept, undefined, ['shown'], true, rooms);
+        const keyOf = (name: string): string => nodeLayoutKeyOf(nodesOf(again.root).get(name))!;
+        return { dir, kept, rooms, keyOf, shown: boxOf(nodesOf(again.root).get('shown')) };
+    }
+
+    it('notes the room each picture node has for the next write of the view\'s places, and writes nothing at the load', async () => {
+        const { rooms, keyOf, shown } = await recordOfTheFix();
+        // `photo` (a source of a `.png`) and `shown` keep a picture; `paint` and `report` none.
+        expect([...rooms.keys()].sort()).toEqual([keyOf('photo'), keyOf('shown')].sort());
+        expect(rooms.get(keyOf('shown'))!.height).toBeGreaterThan(0);
+        expect(rooms.get(keyOf('shown'))!.height).toBeLessThanOrEqual(shown.height);
+    });
+
+    it('keeps a node the person put over a picture node whose room is what the record says, and writes nothing', async () => {
+        const { dir, kept, rooms, keyOf, shown } = await recordOfTheFix();
+        // `report` dragged onto the lower half of `shown`.
+        const hand = new Map(kept);
+        hand.set(keyOf('report'), { x: shown.x, y: shown.y + Math.round(shown.height / 2) });
+        const reopened = await editor(dir, hand, undefined, ['shown'], true, rooms);
+        expect(reopened.meta.hasPersistedLayout).toBe(true);
+        expect(reopened.meta.placesMoved).toBeUndefined();
+        expect(collectNodePositions(reopened.root)).toEqual(hand);
+        expect(overlaps(reopened.root)).toEqual(['shown / report']);
+        expect(reopened.written).toEqual([]);
+        // Under make-room alike.
+        const roomy = await editor(dir, hand, 'make-room', ['shown'], true, rooms);
+        expect(collectNodePositions(roomy.root)).toEqual(hand);
+        expect(roomy.written).toEqual([]);
+    });
+
+    it('makes room for a picture node whose room grew since the record was written, from the size it had then', async () => {
+        const { dir, kept, rooms, keyOf, shown } = await recordOfTheFix();
+        // The record's room 100 lower than the room now, and `report` 64 under the node as it was then.
+        const was = rooms.get(keyOf('shown'))!;
+        const smaller = new Map(rooms);
+        smaller.set(keyOf('shown'), { width: was.width, height: was.height - 100 });
+        const then = new Map(kept);
+        then.set(keyOf('report'), { x: shown.x, y: shown.y + shown.height - 100 + 64 });
+        const relaid = await editor(dir, then, undefined, ['shown'], true, smaller);
+        expect(relaid.meta.hasPersistedLayout).toBe(false);
+        const roomy = await editor(dir, then, 'make-room', ['shown'], true, smaller);
+        expect(overlaps(roomy.root)).toEqual([]);
+        expect(roomy.meta.placesMoved).toBe(true);
+        // Pushed down by what the room grew, the gap kept; the nodes beside where the record has them.
+        const report = boxOf(nodesOf(roomy.root).get('report'));
+        const grown = boxOf(nodesOf(roomy.root).get('shown'));
+        expect(report.y - (grown.y + grown.height)).toBe(64);
+        expect(report.x).toBe(then.get(keyOf('report'))!.x);
+        expect(boxOf(nodesOf(roomy.root).get('photo'))).toMatchObject(then.get(keyOf('photo'))!);
+        expect(boxOf(nodesOf(roomy.root).get('paint'))).toMatchObject(then.get(keyOf('paint'))!);
+        // The places written next are written with the room as it is now.
+        expect(roomy.roomsKept()!.get(keyOf('shown'))!.height).toBe(was.height);
+        expect(roomy.written).toEqual([]);
+    });
+
+    it('leaves two nodes without a picture that overlap in a record as they are, whatever the record keeps of rooms', async () => {
+        const { dir, kept, rooms, keyOf } = await recordOfTheFix();
+        // `report` piled onto `paint`, neither of them a picture node.
+        const paint = kept.get(keyOf('paint'))!;
+        const piled = new Map(kept);
+        piled.set(keyOf('report'), { x: paint.x + 10, y: paint.y + 10 });
+        for (const recorded of [undefined, rooms]) {
+            const reopened = await editor(dir, piled, undefined, ['shown'], true, recorded);
+            expect(overlaps(reopened.root)).toEqual(['paint / report']);
+            expect(reopened.meta.hasPersistedLayout).toBe(true);
+            expect(collectNodePositions(reopened.root)).toEqual(piled);
         }
     });
 });

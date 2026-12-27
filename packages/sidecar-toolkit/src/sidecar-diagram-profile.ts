@@ -257,7 +257,9 @@ export interface SidecarProfileInput {
      * node's last firing for "Rerun from Here"), or, for a resume where the
      * run ended whose trace gives no step, why it gives none (`noStep`:
      * `no-trace`, `no-step`, or `unreadable`, which may hold steps all the
-     * same). Answer one of four (`ResumeAnswer`), each with one line if you
+     * same). `chosen` says the person chose the step (the stepper's, "Rerun
+     * from Here"), the trace's last included, where a resume where the run
+     * ended takes that step without it. Answer one of four (`ResumeAnswer`), each with one line if you
      * give one: written once in the run's output below the platform's own
      * line, and given to a model too (the chat tool's replies, the chat's
      * question, a refused resume's error, the fix's task) as `What the
@@ -585,6 +587,23 @@ export interface SidecarProfileInput {
      * under the base (extension-core `DiagramStorageOptions.runOutputBase`).
      */
     runOutputBase?: (file: string) => string;
+    /**
+     * What a viewer's, an edge's or a node's "open" of a file opens in its
+     * place (a `file:` URI as `vscode.Uri.toString()` spells it), or undefined to
+     * open it as it is: a product's rule of what a token stands for (a folder
+     * opened as the one report it holds, say). Asked once per open; what it
+     * throws or rejects opens the target as it is. Not asked for an
+     * `openWith`, a `command`, a `diff` or a reveal.
+     * (extension-core `DiagramProfile.openTargetOf`).
+     */
+    openTargetOf?: (uri: string) => Promise<string | undefined>;
+    /**
+     * The names of the entries of a run's folder that are the run's own and
+     * no output, beside its `run.` records (a folder of intermediates the
+     * runtime keeps, say): a finished run's summary in the chat lists every
+     * other file and folder of the run's folder as an output.
+     */
+    runOwnEntries?: readonly string[];
     liveExecutionGlowSettingKey?: string;
     agentToolsSettingKey?: string;
     agentToolAuthSettingKey?: string;
@@ -1005,6 +1024,8 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             cliVariablesSettingKey: input.cliVariablesSettingKey,
             runOutputDirSettingKey: input.runOutputDirSettingKey,
             runOutputBase: input.runOutputBase,
+            ...(input.openTargetOf ? { openTargetOf: input.openTargetOf } : {}),
+            ...(input.runOwnEntries ? { runOwnEntries: input.runOwnEntries } : {}),
             liveExecutionGlowSettingKey: input.liveExecutionGlowSettingKey,
             agentToolsSettingKey: input.agentToolsSettingKey,
             agentToolAuthSettingKey: input.agentToolAuthSettingKey,
@@ -1197,6 +1218,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             agentStart: input.chat.agentStart
         },
         runDriver,
+        ...(input.openTargetOf ? { openTargetOf: input.openTargetOf } : {}),
         statusSource: input.statusSource ? createCliStatusSource(input.statusSource, runtimeConfig) : undefined,
         newSourceFile,
         /**

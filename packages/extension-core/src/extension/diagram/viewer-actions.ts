@@ -158,3 +158,42 @@ export async function executeViewerOpen(targetUri: vscode.Uri, viewType: unknown
         await executeViewerCommand(viewType, targetUri, [targetUri]);
     }
 }
+
+/**
+ * How long an open waits for the product's `openTargetOf` before it opens
+ * the target as it is: a rule that never answers would otherwise leave
+ * every open doing nothing, and nothing said of it.
+ */
+export const OPEN_TARGET_WAIT_MS = 3000;
+
+/**
+ * What an "open" of `target` opens: the file the product's
+ * `DiagramProfile.openTargetOf` names in its place, else `target`. A rule
+ * that throws, rejects, names nothing, names anything but a `file:` URI,
+ * or has not answered within `waitMs` opens `target`.
+ */
+export async function openInPlaceOf(
+    target: vscode.Uri,
+    rule: ((uri: string) => Promise<string | undefined>) | undefined,
+    waitMs: number = OPEN_TARGET_WAIT_MS
+): Promise<vscode.Uri> {
+    if (!rule) {
+        return target;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<undefined>(resolve => {
+        timer = setTimeout(() => resolve(undefined), waitMs);
+    });
+    try {
+        const other = await Promise.race([rule(target.toString()), late]);
+        if (typeof other !== 'string' || other.trim() === '') {
+            return target;
+        }
+        const opened = vscode.Uri.parse(other.trim());
+        return opened.scheme === 'file' ? opened : target;
+    } catch {
+        return target;
+    } finally {
+        clearTimeout(timer);
+    }
+}

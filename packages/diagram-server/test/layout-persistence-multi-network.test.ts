@@ -101,4 +101,32 @@ describe('LayoutPersistenceService multi-network support', () => {
         expect(migrated.layouts.demo__A.nodes['/namespaces@0/workflows@0/entities@0']).toEqual({ x: 50, y: 60 });
         expect(migrated.layouts.demo__B.nodes['/namespaces@0/workflows@1/entities@0']).toEqual({ x: 25, y: 35 });
     });
+
+    it('writes the rooms a view drew with its places, keeps them through a write without a note and a rename, version 1 still', async () => {
+        const root = await mkTempDir('wf-layout-rooms-');
+        const wfFile = path.join(root, 'flow.py');
+        await fs.writeFile(wfFile, '# stub\n', 'utf-8');
+        const svc = new LayoutPersistenceService(0);
+        await svc.saveLayoutImmediate(wfFile, 'flow', new Map([['shown', { x: 0, y: 0 }], ['report', { x: 0, y: 300 }]]));
+        // A record written before keeps no rooms; a note writes nothing.
+        expect(await svc.loadPictureRooms(wfFile, 'flow')).toBeUndefined();
+        svc.noteDrawnRooms(wfFile, 'flow', new Map([['shown', { width: 240, height: 180 }]]));
+        expect(await svc.loadPictureRooms(wfFile, 'flow')).toBeUndefined();
+        // The next write of the places writes them, and the record reads as before.
+        await svc.saveLayoutImmediate(wfFile, 'flow', new Map([['shown', { x: 10, y: 0 }], ['report', { x: 0, y: 320 }]]));
+        expect(await svc.loadPictureRooms(wfFile, 'flow')).toEqual(new Map([['shown', { width: 240, height: 180 }]]));
+        expect(await svc.loadLayout(wfFile, 'flow')).toEqual(new Map([['shown', { x: 10, y: 0 }], ['report', { x: 0, y: 320 }]]));
+        const content = JSON.parse(await fs.readFile(svc.getLayoutFilePath(wfFile), 'utf-8'));
+        expect(content.version).toBe(1);
+        expect(content.layouts.flow.pictureRooms).toEqual({ shown: { width: 240, height: 180 } });
+        // Another view's write writes none for it; a service with no note keeps the record's.
+        await svc.saveLayoutImmediate(wfFile, 'other', new Map([['a', { x: 0, y: 0 }]]));
+        expect(await svc.loadPictureRooms(wfFile, 'other')).toBeUndefined();
+        const later = new LayoutPersistenceService(0);
+        await later.saveLayoutImmediate(wfFile, 'flow', new Map([['shown', { x: 20, y: 0 }], ['report', { x: 0, y: 320 }]]));
+        expect(await later.loadPictureRooms(wfFile, 'flow')).toEqual(new Map([['shown', { width: 240, height: 180 }]]));
+        // A rename takes the room with the node.
+        await later.renameNode(wfFile, 'flow', 'shown', 'seen');
+        expect(await later.loadPictureRooms(wfFile, 'flow')).toEqual(new Map([['seen', { width: 240, height: 180 }]]));
+    });
 });

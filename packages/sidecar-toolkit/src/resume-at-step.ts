@@ -103,8 +103,14 @@ export { PRODUCT_LINE_MAX, oneLine };
  * for a resume where the run ended, the stepper's step, or the step before a
  * node's last firing for "Rerun from Here"), or, for a resume where the run
  * ended whose trace gives no step, why it gives none (`noStep`).
+ *
+ * `chosen` is `true` where the person chose the step (the stepper's, "Rerun
+ * from Here"), whatever step it is, the trace's last included, and absent
+ * where the platform took the trace's last step for a resume where the run
+ * ended: a product that tells running a run again at a step from going on
+ * where it ended reads it.
  */
-export type ResumeQuestion = { step: number } | { noStep: NoStepReason };
+export type ResumeQuestion = { step: number; chosen?: true } | { noStep: NoStepReason };
 
 /**
  * A product's answer to how a run is resumed (`cliResumeHow`), one of four,
@@ -161,7 +167,9 @@ export function productResumeHow(
         return ownRule(question);
     }
     try {
-        const given: ResumeQuestion = 'step' in question ? { step: question.step } : { noStep: question.noStep };
+        const given: ResumeQuestion = 'step' in question
+            ? { step: question.step, ...(question.chosen === true ? { chosen: true as const } : {}) }
+            : { noStep: question.noStep };
         return readHow(ask(runDir, given), question) ?? ownRule(question);
     } catch {
         return ownRule(question);
