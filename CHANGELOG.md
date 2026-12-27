@@ -111,6 +111,14 @@ platform API version.
   or, under make-room, what it covers moves aside by what the room grew.
   A picture node whose room is the record's did not grow, and a node the
   person put over it stays where they put it.
+- **The step the person is on is kept across a redraw of the same run.**
+  Any edit on the diagram (and a save, a refresh) draws the model again
+  with a request that names no step, and the server drew the run's last
+  step: the stepper went to the end of the run with no word. Such a
+  request now draws the step the editor drew last, where the run is the
+  one drawn then and its trace as long as it was; the last step of a new
+  run, or of a trace that grew (a run going on).
+
 - A diagram whose webview is loaded again in the same panel ("Developer:
   Reload Webviews", a webview process that restarts) is drawn again. It
   stayed on "Opening the diagram": the webview's endpoint told a webview

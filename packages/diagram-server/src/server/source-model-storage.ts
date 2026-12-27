@@ -1990,9 +1990,23 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             (root as any).args['wf:viewerOverlayOutDir'] = overlay.outDir;
 
             const stepOfThisRun = queueTraceStepRun === undefined || queueTraceStepRun === overlay.runId;
-            const queueTrace = queueTraceVisible === false
+            // A request that names no step (a redraw: an edit, a save, a refresh) draws the step
+            // drawn last where the run is the one drawn then and its trace as long as it was; the
+            // last step of a new run, or of a trace that grew (a run going on).
+            const drawn = this.stepDrawn;
+            const kept = queueTraceStep === undefined && queueTraceStepRun === undefined
+                && drawn !== undefined && drawn.runId === overlay.runId && drawn.outDir === overlay.outDir
+                ? drawn
+                : undefined;
+            let queueTrace = queueTraceVisible === false
                 ? undefined
-                : await this.tryLoadQueueTraceAtStep(overlay.outDir, stepOfThisRun ? queueTraceStep : undefined);
+                : await this.tryLoadQueueTraceAtStep(overlay.outDir, stepOfThisRun ? (queueTraceStep ?? kept?.step) : undefined);
+            if (kept && queueTrace && queueTrace.stepCount !== kept.stepCount) {
+                queueTrace = await this.tryLoadQueueTraceAtStep(overlay.outDir, undefined);
+            }
+            if (queueTrace) {
+                this.stepDrawn = { runId: overlay.runId, outDir: overlay.outDir, stepCount: queueTrace.stepCount, step: queueTrace.selectedStep };
+            }
             // The eye on the palette, off: nothing the run put on the edges is drawn, neither the
             // token an edge carried nor the queue size at a step. The nodes keep the run's state;
             // the ring is the live run, with its own setting.
@@ -3018,6 +3032,12 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
     private async runLogHasRun(runLogPath: string, runId: string): Promise<boolean> {
         return (await this.readRunLogEntries(runLogPath)).some(entry => entry.runId === runId);
     }
+
+    /**
+     * The step of the queue trace this editor drew last, with its run and the trace's length then:
+     * a redraw that names no step draws it again while the run and its trace are the same.
+     */
+    private stepDrawn?: { runId: string; outDir: string; stepCount: number; step: number };
 
     private async tryLoadQueueTraceAtStep(
         outDir: string,
