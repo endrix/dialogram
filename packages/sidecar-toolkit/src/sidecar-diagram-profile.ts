@@ -59,7 +59,9 @@ import {
     type CliRunDriverConfig,
     type CliRunDriverHost,
     type CliRunRequest,
-    type AgentToolEntitySettings
+    type AgentToolEntitySettings,
+    type BeforeRunQuestion,
+    type BeforeRunAnswer
 } from './cli-run-driver.js';
 
 /**
@@ -597,6 +599,19 @@ export interface SidecarProfileInput {
      * (extension-core `DiagramProfile.openTargetOf`).
      */
     openTargetOf?: (uri: string) => Promise<string | undefined>;
+    /**
+     * Asked once before each run's process starts, at every door (the
+     * header's Run, the chat's run tool, a resume), with the file, the
+     * workflow and the run's arguments: a product's check of what the run
+     * needs. `{ go: true, args }` starts it, `args` added for this run only
+     * before the person's own; `{ go: false, said }` starts nothing, records
+     * no run and says nothing of a failed run: the product has told the
+     * person already, and `said` is what the output and the chat's run tool
+     * are told. A throw or a reject is said in the output and the run goes as
+     * asked. No bound: a person may answer, or wait for a download. A
+     * Dialogram older than this option ignores it and asks nothing.
+     */
+    beforeRun?: (question: BeforeRunQuestion) => Promise<BeforeRunAnswer>;
     liveExecutionGlowSettingKey?: string;
     agentToolsSettingKey?: string;
     agentToolAuthSettingKey?: string;
@@ -1018,6 +1033,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             runOutputDirSettingKey: input.runOutputDirSettingKey,
             runOutputBase: input.runOutputBase,
             ...(input.openTargetOf ? { openTargetOf: input.openTargetOf } : {}),
+            ...(input.beforeRun ? { beforeRun: input.beforeRun } : {}),
             liveExecutionGlowSettingKey: input.liveExecutionGlowSettingKey,
             agentToolsSettingKey: input.agentToolsSettingKey,
             agentToolAuthSettingKey: input.agentToolAuthSettingKey,

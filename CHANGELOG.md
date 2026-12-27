@@ -268,6 +268,28 @@ platform API version.
 
 ### Added
 
+- A product is asked before a run starts (a sidecar profile's
+  `beforeRun`): once for each run, at every door (the header's Run, the
+  chat's run tool, a resume, the stepper's run again, a product's own
+  run), after the inputs and the resume's step are settled and before
+  anything is started. The question says the file, the workflow, the
+  resume, the arguments of the run as it will be started, which door
+  asked (`door`) and the arguments that start the same run again
+  (`again`). The answer is go, go with arguments of the product's before
+  the person's own, or stop with a sentence: a stopped run starts no
+  process and makes no folder, is no failed run, and its sentence is said
+  in the output and told to the chat's run tool. A product that throws,
+  or answers neither, is said in the output and the run starts as asked.
+  An argument of the product's that names a flag the run's line already
+  has (its folder, its id) is refused and the run does not start, since
+  the run would be written where nothing reads it. There is no bound on
+  the answer, since a person may be answering a dialog, and the wait is
+  the person's to end: Stop, closing the diagram that asked or closing
+  the window ends it, the run is not started, the question's `signal` is
+  aborted and a later answer is not read. The wait is one file's: a run
+  of another file is not held by it, and a second run of the same file
+  is told to answer or press Stop. The chat's run tool counts its wait
+  from its call.
 - A profile says what an "open" of a file opens in its place
   (`DiagramProfile.openTargetOf`, a sidecar profile's `openTargetOf`): a
   viewer's, an edge's or a node's open asks it once with the target's
