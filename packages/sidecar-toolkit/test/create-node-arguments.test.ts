@@ -102,6 +102,10 @@ async function create(options: {
         settingsNamespace: () => 'wfLang',
         sidecarOp: (op: string) => `wfpy.${op}`,
         hasFeature: async (_uri: string, feature: string) => (options.features ?? ['typeParameters', 'createNodeExpressions']).includes(feature),
+        askCapabilities: async () => ({
+            result: { ok: true },
+            capabilities: { features: Object.fromEntries((options.features ?? ['typeParameters', 'createNodeExpressions']).map(name => [name, true])) }
+        }),
         undoLabelSuffix: () => '',
         createNodeStrings: () => STRINGS,
         createNodeBehavior: () => BEHAVIOR,
@@ -224,5 +228,41 @@ describe('a node placed from a catalog of definitions', () => {
         expect(given.created).toMatchObject({ name: 'reader' });
         const other = await create({ type: 'Text', args: { placedFromCatalog: 'yes' }, features: [] });
         expect(other.asked.map(box => box.prompt)).toEqual(['Instance name']);
+    });
+});
+
+describe('a node placed from a catalog with arguments for the create (nodeArg:)', () => {
+    const features = ['typeParameters', 'createNodeExpressions', 'createNodeDefinedIn'];
+    const typed = (box: { prompt?: string; value?: string }) => box.prompt === 'Instance name' ? box.value : '"v"';
+
+    it('passes them to createNode where the producer declares the feature they name', async () => {
+        const { created } = await create({
+            type: 'Text', features, typed,
+            args: { nodeArgsFeature: 'createNodeDefinedIn', 'nodeArg:definedIn': '/ws/pkg/a.py' }
+        });
+        expect(created).toMatchObject({ workflow: 'Main', type: 'Text', name: 'text', definedIn: '/ws/pkg/a.py' });
+    });
+
+    it('never lets them take the place of the handler\'s own arguments, given or not', async () => {
+        const { created } = await create({
+            type: 'Text', features, typed,
+            args: {
+                nodeArgsFeature: 'createNodeDefinedIn', 'nodeArg:definedIn': '/ws/pkg/a.py',
+                'nodeArg:workflow': 'Other', 'nodeArg:type': 'Other', 'nodeArg:name': 'other', 'nodeArg:params': 'p', 'nodeArg:expressions': 'x'
+            },
+            parameters: []
+        });
+        expect(created).toMatchObject({ workflow: 'Main', type: 'Text', name: 'text', definedIn: '/ws/pkg/a.py' });
+        expect(created?.['params']).toBeUndefined();
+        expect(created?.['expressions']).toBeUndefined();
+    });
+
+    it('passes none where the producer does not declare the feature, or the placement names none', async () => {
+        const undeclared = await create({ type: 'Text', typed, args: { nodeArgsFeature: 'createNodeDefinedIn', 'nodeArg:definedIn': '/ws/pkg/a.py' } });
+        expect(undeclared.created).toBeDefined();
+        expect(undeclared.created?.['definedIn']).toBeUndefined();
+        const unnamed = await create({ type: 'Text', features, typed, args: { 'nodeArg:definedIn': '/ws/pkg/a.py' } });
+        expect(unnamed.created).toBeDefined();
+        expect(unnamed.created?.['definedIn']).toBeUndefined();
     });
 });

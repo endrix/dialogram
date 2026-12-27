@@ -111,6 +111,10 @@ function discoverWorkflowTypeNamesInSource(
     return names;
 }
 
+
+/** The arguments of `createNode` the handler sets itself: a placement never sets them (`nodeArgsOf`). */
+export const CREATE_NODE_OWN_ARGUMENTS: readonly string[] = ['workflow', 'type', 'name', 'params', 'expressions'];
+
 @injectable()
 export class CreateNodeOperationHandler extends OperationHandler {
     private static readonly projectTypeCache = new Map<string, ProjectTypeCacheEntry>();
@@ -529,7 +533,11 @@ export class CreateNodeOperationHandler extends OperationHandler {
                 const features = needsFeature
                     ? (await this.sidecar.askCapabilities(sourceUri, kept => kept !== undefined)).capabilities?.features
                     : undefined;
-                const placedNodeArgs = nodeArgsOf(operation.args as Record<string, unknown> | undefined, features);
+                const placedNodeArgs = nodeArgsOf(
+                    operation.args as Record<string, unknown> | undefined,
+                    features,
+                    [...CREATE_NODE_OWN_ARGUMENTS, ...Object.keys(pickedNodeArgs ?? {})]
+                );
                 let result: SidecarInvocationResult;
                 try {
                     result = await this.sendSidecarOpDetailed(sourceUri, {

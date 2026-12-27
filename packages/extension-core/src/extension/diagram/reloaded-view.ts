@@ -32,3 +32,20 @@ export function requestOfView(options: unknown, view: DiagramViewRecord): Record
     }
     return asked;
 }
+
+/**
+ * A client's model request, as the connector's hook is given it: the view
+ * the editor of a webview loaded again showed is asked for in place of its
+ * default one, the first time that client asks (`takeReloadedView`). The
+ * message is the one the webview sent, read from its post: changed in place.
+ */
+export function askForReloadedView(
+    message: { clientId?: unknown; action: { options?: unknown } },
+    editors: { takeReloadedView(clientId: string): DiagramViewRecord | undefined } | undefined
+): void {
+    const clientId = typeof message.clientId === 'string' ? message.clientId : undefined;
+    const view = clientId !== undefined ? editors?.takeReloadedView(clientId) : undefined;
+    if (view) {
+        message.action.options = requestOfView(message.action.options, view);
+    }
+}

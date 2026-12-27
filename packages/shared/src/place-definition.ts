@@ -25,29 +25,35 @@ export const NODE_ARG_PREFIX = 'nodeArg:';
 
 /**
  * The argument naming the feature flag of the producer's capabilities that
- * the `nodeArg:` arguments need: they are passed only where the producer
- * declares it `true`, and left out where it does not (an older producer
- * refusing an argument it does not know).
+ * the `nodeArg:` arguments need: they are passed only where the placement
+ * names one and the producer declares it `true`. With none named, none are
+ * passed: a producer that takes fixed arguments fails the whole create on a
+ * name it does not know.
  */
 export const NODE_ARGS_FEATURE_ARG = 'nodeArgsFeature';
 
 /**
  * The arguments `args` passes to the producer's create (`nodeArg:<name>`,
- * each a non-blank string), given the producer's feature flags; none when
- * `nodeArgsFeature` names a flag the producer does not declare `true`.
+ * each a non-blank string), given the producer's feature flags: none unless
+ * `nodeArgsFeature` names a flag the producer declares `true`, and never one
+ * of `reserved`, the names the create handler and its picked arguments use
+ * (a placement adds to the create, it never takes the place of the
+ * handler's own).
  */
-export function nodeArgsOf(args: Record<string, unknown> | undefined, features: Readonly<Record<string, boolean>> | undefined): Record<string, string> {
+export function nodeArgsOf(
+    args: Record<string, unknown> | undefined,
+    features: Readonly<Record<string, boolean>> | undefined,
+    reserved: readonly string[] = []
+): Record<string, string> {
     const out: Record<string, string> = {};
-    if (!args) {
-        return out;
-    }
-    const needs = args[NODE_ARGS_FEATURE_ARG];
-    if (typeof needs === 'string' && needs !== '' && features?.[needs] !== true) {
+    const needs = args?.[NODE_ARGS_FEATURE_ARG];
+    if (!args || typeof needs !== 'string' || needs === '' || features?.[needs] !== true) {
         return out;
     }
     for (const [key, value] of Object.entries(args)) {
-        if (key.startsWith(NODE_ARG_PREFIX) && key.length > NODE_ARG_PREFIX.length && typeof value === 'string' && value.trim() !== '') {
-            out[key.slice(NODE_ARG_PREFIX.length)] = value;
+        const name = key.slice(NODE_ARG_PREFIX.length);
+        if (key.startsWith(NODE_ARG_PREFIX) && name !== '' && !reserved.includes(name) && typeof value === 'string' && value.trim() !== '') {
+            out[name] = value;
         }
     }
     return out;

@@ -27,7 +27,7 @@ afterAll(() => {
 const { GlspVscodeConnector } = await import('@eclipse-glsp/vscode-integration');
 const { createWorkflowGlspVscodeServer } = await import('@dialogram/diagram-server');
 const { WorkflowEditorProvider } = await import('../src/extension/diagram/diagram-editor-provider');
-const { requestOfView } = await import('../src/extension/diagram/reloaded-view');
+const { askForReloadedView, requestOfView } = await import('../src/extension/diagram/reloaded-view');
 
 const FILE = vscodeMock.Uri.file('/w/top.dsl');
 
@@ -224,6 +224,19 @@ describe('a diagram whose webview is loaded again in its panel', () => {
             });
             // Once: a later request of the same client is its own.
             expect(provider.takeReloadedView(clientId)).toBeUndefined();
+
+            // Through the connector's hook: the reloaded client's request, as it posts it, is changed in place, once.
+            notify('ready');
+            const request = { clientId, action: { kind: 'requestModel', options: { sourceUri: FILE.toString(), diagramType: provider.diagramType } } };
+            askForReloadedView(request, provider);
+            expect(request.action.options).toEqual({ sourceUri: FILE.toString(), diagramType: provider.diagramType, networkName: 'deep_part', 'wf:navTrail': trail });
+            const later = { clientId, action: { kind: 'requestModel', options: { sourceUri: FILE.toString() } } };
+            askForReloadedView(later, provider);
+            expect(later.action.options).toEqual({ sourceUri: FILE.toString() });
+            // Another editor's request is not changed.
+            const other = { clientId: 'another', action: { kind: 'requestModel', options: { sourceUri: FILE.toString() } } };
+            askForReloadedView(other, provider);
+            expect(other.action.options).toEqual({ sourceUri: FILE.toString() });
         } finally {
             Object.assign(console, log);
             server.dispose();

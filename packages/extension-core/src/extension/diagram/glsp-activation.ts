@@ -27,7 +27,7 @@ import type { ContainerModule } from 'inversify';
 import { registerWorkflowEditorProvider } from './diagram-editor-provider';
 import { centerKeepingZoom } from './viewport-commands';
 import type { DiagramViewRecord, WorkflowEditorProvider } from './diagram-editor-provider';
-import { requestOfView } from './reloaded-view';
+import { askForReloadedView } from './reloaded-view';
 import { ExecutionOverlayRegistry } from './execution-overlay';
 import { forwardExecutionOverlayStates, forwardOverlayBatch, type ExecutionOverlayWebviewSink } from './execution-overlay-bridge';
 import { releasingAtRunStart, runRefreshOptions } from './run-start-release';
@@ -934,12 +934,7 @@ export async function activateGlspIntegration(
             if (ActionMessage.is(message) && RequestModelAction.is(message.action)) {
                 // A webview loaded again asks for its editor's default view: the
                 // editor's record of the view it showed is asked for in its place.
-                const reloadedClientId = typeof (message as any).clientId === 'string' ? (message as any).clientId as string : undefined;
-                const reloadedView = reloadedClientId !== undefined ? editorProvider?.takeReloadedView(reloadedClientId) : undefined;
-                if (reloadedView) {
-                    // The message is the one the webview sent, read from its post: changed in place.
-                    (message.action as { options?: unknown }).options = requestOfView(message.action.options, reloadedView);
-                }
+                askForReloadedView(message as unknown as { clientId?: unknown; action: { options?: unknown } }, editorProvider);
                 const queueTraceVisible = context.globalState.get<boolean>(queueTraceVisibleStateKey(profile), true);
                 const sourceUri = (message.action.options as any)?.sourceUri;
                 const requestedNetworkName = (message.action.options as any)?.networkName;
