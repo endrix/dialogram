@@ -818,6 +818,16 @@ function appendRunStopAtOnce(file: string, record: RunStopRecord): void {
     appendFileSync(file, lead + runStopLine(record));
 }
 
+/**
+ * A path or a port as a run's summary says it: its control characters
+ * escaped (`\n`, `\u001b`), so that a name holding one cannot make a line
+ * of the summary of its own.
+ */
+function said(text: string): string {
+    return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, c => c === '\n' ? '\\n' : c === '\r' ? '\\r' : c === '\t' ? '\\t'
+        : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+}
+
 /** A run of a watched diagram's file that the IDE did not start, followed. */
 interface FollowedRun {
     runId: string;
@@ -2395,34 +2405,74 @@ export class CliRunDriver {
 
     /**
      * What a finished run gave for the workflow's outputs, as its summary in
-     * the chat lists it. Where the run's record (`run.wf-run.json`) has
-     * `outputs` (each output port with the list of its values), the record's
-     * word: each value that is an absolute path to a file or a folder that is
-     * there, `<port>: <path>`, port by port in the record's order, a folder as
-     * the file the product's open rule names in its place (the one report it
-     * holds, say), else as the folder with a `/` at its end; a value that is
-     * no path, or a path that is gone, is not listed. Where the record has no
-     * `outputs` (another producer's run), the files at the top of the run's
-     * folder but its `run.` records.
+     * the chat lists it, one line an entry:
+     *
+     * - first what the run's record (`run.wf-run.json`) names in its
+     *   `outputs` (each output port with the list of its values): each value
+     *   that is an absolute path to a file or a folder that is there,
+     *   `<port>: <path>`, port by port in the record's order, a folder as the
+     *   file the product's open rule names in its place (the one report it
+     *   holds, say), else as the folder with a `/` at its end;
+     * - then the files at the top of the run's folder but its `run.` records
+     *   that the record did not name: a value that is no file (a number, a
+     *   text) is recorded as itself, and the file the runtime writes for it
+     *   there is listed so (the whole listing where there is no record, or it
+     *   has no `outputs`).
+     *
+     * At most {@link OUTPUTS_PER_PORT} values of one port and
+     * {@link OUTPUTS_AT_MOST} entries in all, each cut said as "and N more";
+     * the open rule is asked only of the folders listed. A path is said with
+     * its control characters escaped, so that no name makes a line of its own.
      */
     private async runOutputs(runDir: string): Promise<string[]> {
-        const recorded = await this.recordedOutputs(runDir);
-        if (recorded) {
-            return recorded;
-        }
+        const recorded = await this.recordedOutputs(runDir) ?? [];
+        const named = new Set(recorded.map(entry => path.resolve(entry.at)));
+        let top: string[] = [];
         try {
-            const entries = await fs.readdir(runDir, { withFileTypes: true });
-            return entries
+            top = (await fs.readdir(runDir, { withFileTypes: true }))
                 .filter(entry => entry.isFile() && !entry.name.startsWith('run.'))
                 .map(entry => path.join(runDir, entry.name))
+                .filter(file => !named.has(path.resolve(file)))
                 .sort();
         } catch {
-            return [];
+            // No folder to read: the record's word alone.
         }
+        const lines: Array<Promise<string>> = [];
+        let room = CliRunDriver.OUTPUTS_AT_MOST;
+        const ports = new Map<string, Array<{ at: string; folder: boolean }>>();
+        for (const entry of recorded) {
+            ports.set(entry.port, [...(ports.get(entry.port) ?? []), entry]);
+        }
+        for (const [port, entries] of ports) {
+            const shown = entries.slice(0, Math.max(0, Math.min(CliRunDriver.OUTPUTS_PER_PORT, room)));
+            room -= shown.length;
+            for (const entry of shown) {
+                lines.push((entry.folder ? this.listedFolder(entry.at) : Promise.resolve(entry.at)).then(at => `${said(port)}: ${said(at)}`));
+            }
+            if (entries.length > shown.length) {
+                lines.push(Promise.resolve(`${said(port)}: and ${entries.length - shown.length} more`));
+            }
+        }
+        const files = top.slice(0, Math.max(0, room));
+        for (const file of files) {
+            lines.push(Promise.resolve(said(file)));
+        }
+        if (top.length > files.length) {
+            lines.push(Promise.resolve(`and ${top.length - files.length} more files at the top of the run's folder`));
+        }
+        return Promise.all(lines);
     }
 
-    /** The record's `outputs` as the summary lists them; undefined where the record has none. */
-    private async recordedOutputs(runDir: string): Promise<string[] | undefined> {
+    /** How many values of one port a run's summary lists, and how many entries in all. */
+    private static readonly OUTPUTS_PER_PORT = 5;
+    private static readonly OUTPUTS_AT_MOST = 30;
+
+    /**
+     * The values of the record's `outputs` that are an absolute path to a file
+     * or a folder that is there, with their port, in the record's order; none
+     * where there is no record or its `outputs` is not an object of ports.
+     */
+    private async recordedOutputs(runDir: string): Promise<Array<{ port: string; at: string; folder: boolean }> | undefined> {
         let outputs: unknown;
         try {
             outputs = (JSON.parse(await fs.readFile(path.join(runDir, 'run.wf-run.json'), 'utf-8')) as { outputs?: unknown })?.outputs;
@@ -2432,19 +2482,16 @@ export class CliRunDriver {
         if (!outputs || typeof outputs !== 'object' || Array.isArray(outputs)) {
             return undefined;
         }
-        const listed = await Promise.all(Object.entries(outputs as Record<string, unknown>).map(async ([port, values]) => {
+        const ports = await Promise.all(Object.entries(outputs as Record<string, unknown>).map(async ([port, values]) => {
             const paths = (Array.isArray(values) ? values : [values])
                 .filter((value): value is string => typeof value === 'string' && path.isAbsolute(value));
-            const lines = await Promise.all(paths.map(async at => {
+            const entries = await Promise.all(paths.map(async at => {
                 const stat = await fs.stat(at).catch(() => undefined);
-                if (stat?.isDirectory()) {
-                    return `${port}: ${await this.listedFolder(at)}`;
-                }
-                return stat?.isFile() ? `${port}: ${at}` : undefined;
+                return stat?.isDirectory() || stat?.isFile() ? { port, at, folder: stat.isDirectory() } : undefined;
             }));
-            return lines.filter((line): line is string => line !== undefined);
+            return entries.filter((entry): entry is { port: string; at: string; folder: boolean } => entry !== undefined);
         }));
-        return listed.flat();
+        return ports.flat();
     }
 
     /** A folder output as a finished run's summary lists it: the file the open rule names, else the folder. */
@@ -2464,7 +2511,7 @@ export class CliRunDriver {
                 // The folder, as an open of it would open it.
             }
         }
-        return `${folder}${path.sep}`;
+        return folder.endsWith(path.sep) ? folder : `${folder}${path.sep}`;
     }
 
     /** How long the summary waits for the product's open rule for one folder (as an open does). */

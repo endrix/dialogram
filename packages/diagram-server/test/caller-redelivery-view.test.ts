@@ -50,3 +50,29 @@ it('sends it while the view it was opened for is shown', async () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].options['wf:navTrail']).toBe(trail('i1'));
 });
+
+it('sends it for the root view, where neither the view shown nor the request has a trail', async () => {
+    const shown = { root: { args: { sourceUri: SOURCE, 'wf:selectedWorkflow': 'nested_chain', 'wf:workflowName': 'nested_chain' } } as unknown };
+    const { storage: s, sent, find } = storage(shown);
+    s.scheduleDeferredCallerDiscovery(SOURCE, '/w/nested_chain.py', 'nested_chain', {}, {});
+    find();
+    await s.deferredCallerDiscovery;
+    expect(sent).toHaveLength(1);
+});
+
+it('reads a trail spelled otherwise (its keys in another order, a field more) as the same trail', async () => {
+    const shown = { root: undefined as unknown };
+    const { storage: s, sent, find } = storage(shown);
+    // The view shown carries the trail as the load wrote it.
+    const written = JSON.stringify(s.parseNavigationTrailArg(trail('i1')));
+    shown.root = { args: { ...rootOf('i1').args, 'wf:navTrail': written } };
+    const spelled = JSON.stringify([
+        { workflowName: 'nested_chain', sourceUri: SOURCE, note: 'more' },
+        { workflowInstanceName: 'i1', workflowName: 'inner', sourceUri: SOURCE }
+    ]);
+    expect(spelled).not.toBe(written);
+    s.scheduleDeferredCallerDiscovery(SOURCE, '/w/nested_chain.py', 'inner', {}, { 'wf:navTrail': spelled });
+    find();
+    await s.deferredCallerDiscovery;
+    expect(sent).toHaveLength(1);
+});

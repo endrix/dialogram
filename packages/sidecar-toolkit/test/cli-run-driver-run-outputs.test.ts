@@ -1,12 +1,15 @@
 /**
  * The chat's word on a finished run lists what the run gave for the
- * workflow's outputs, as the run's record says it (`run.wf-run.json`'s
- * `outputs`, each port with its values): each value that is a file or a
+ * workflow's outputs: first what the run's record says (`run.wf-run.json`'s
+ * `outputs`, each port with its values), each value that is a file or a
  * folder that is there, with its port, a folder as the file the product's
- * open rule names in its place, as an open of it opens. A record without
- * `outputs` (another producer's) is read as before: the files at the top
- * of the run's folder but its `run.` records.
+ * open rule names in its place, as an open of it opens; then the files at
+ * the top of the run's folder the record did not name (a value that is no
+ * file is recorded as itself, and the runtime writes a file for it there).
+ * "Made no output" only where both are empty. The list is bounded, and a
+ * name cannot make a line of its own.
  */
+import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -22,28 +25,36 @@ afterEach(() => {
 });
 
 /**
- * A run's folder as the runtime leaves it: its records, a file output copied
- * to its top, a folder output left where its task made it under `work`
- * (one report in it), a folder of frames, and the intermediates in `work`.
- * `outputs` is the record's field, or none.
+ * A run's folder as the runtime leaves it: its records, the intermediates in
+ * `work`, a folder output left where its task made it under `work` (one report
+ * in it), a folder of frames, and at its top the files of `top`. `outputs` is
+ * the record's field, or none.
  */
-function runFolder(outputs?: (dir: string) => unknown): string {
+function runFolder(outputs?: (dir: string) => unknown, top: string[] = ['Pair.png']): string {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'run-outputs-'));
     tempDirs.push(dir);
     fs.writeFileSync(path.join(dir, 'run.wf-queues.json'), '{}');
-    fs.writeFileSync(path.join(dir, '.lock'), '');
     fs.mkdirSync(path.join(dir, 'work', 'made', 'report'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'work', 'a.png'), '');
     fs.writeFileSync(path.join(dir, 'work', 'made', 'report', 'Report.md'), '# r');
-    fs.writeFileSync(path.join(dir, 'Pair.png'), '');
-    fs.writeFileSync(path.join(dir, 'Second.png'), '');
     fs.mkdirSync(path.join(dir, 'frames'));
     fs.writeFileSync(path.join(dir, 'frames', '0.png'), '');
     fs.writeFileSync(path.join(dir, 'frames', '1.png'), '');
+    for (const name of top) {
+        fs.writeFileSync(path.join(dir, name), '');
+    }
     const record = outputs ? { status: 'finished', outputs: outputs(dir) } : { status: 'finished' };
     fs.writeFileSync(path.join(dir, 'run.wf-run.json'), JSON.stringify(record));
     return dir;
 }
+
+/** The summary's list, a line an entry; or its whole text where it lists none. */
+async function listed(dir: string, more: Partial<CliRunDriverConfig> = {}): Promise<string[] | string> {
+    const said: string = await driver(more).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
+    return said.includes('\n') ? said.split('\n').slice(1) : said;
+}
+
+const NO_OUTPUT = (dir: string) => `The run finished, but made no output: an input without a token, or a node that never fired. Its records are in ${dir}.`;
 
 function driver(more: Partial<CliRunDriverConfig>): any {
     return new CliRunDriver({
@@ -79,35 +90,82 @@ it('lists the record\'s outputs port by port, a folder under `work` as the file 
 });
 
 it('lists each value of a port that gave two, and a folder as the folder where the rule names none', async () => {
-    const dir = runFolder(d => ({ Shots: [path.join(d, 'Pair.png'), path.join(d, 'Second.png')], Frames: [path.join(d, 'frames')] }));
-    const said: string = await driver({ openTargetOf: oneFile }).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
-    expect(said.split('\n').slice(1)).toEqual([
+    const dir = runFolder(d => ({ Shots: [path.join(d, 'Pair.png'), path.join(d, 'Second.png')], Frames: [path.join(d, 'frames')] }), ['Pair.png', 'Second.png']);
+    expect(await listed(dir, { openTargetOf: oneFile })).toEqual([
         `- Shots: ${path.join(dir, 'Pair.png')}`,
         `- Shots: ${path.join(dir, 'Second.png')}`,
         `- Frames: ${path.join(dir, 'frames')}${path.sep}`
     ]);
 });
 
-it('leaves out a value that is no path or a path that is gone, and says no output where nothing is left', async () => {
-    const dir = runFolder(d => ({ Note: ['a fox in snow', 'Pair.png', 3], Pair: [path.join(d, 'gone.png')], Report: [path.join(d, 'work', 'made', 'report')] }));
-    const said: string = await driver({}).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
-    expect(said.split('\n').slice(1)).toEqual([`- Report: ${path.join(dir, 'work', 'made', 'report')}${path.sep}`]);
+it('lists the file the runtime wrote for a value port, never "made no output"', async () => {
+    // `{"Out": [42]}`: the value itself in the record, `Out.json` at the top of the folder.
+    const dir = runFolder(() => ({ Out: [42] }), ['Out.json']);
+    expect(await listed(dir)).toEqual([`- ${path.join(dir, 'Out.json')}`]);
+});
 
-    const none = runFolder(d => ({ Note: ['a fox in snow'], Pair: [path.join(d, 'gone.png')] }));
-    expect(await driver({}).describeRunEnd({ kind: 'finished', runDir: none }, undefined, 1000))
-        .toBe(`The run finished, but made no output: an input without a token, or a node that never fired. Its records are in ${none}.`);
-    const empty = runFolder(() => ({}));
-    expect(await driver({}).describeRunEnd({ kind: 'finished', runDir: empty }, undefined, 1000)).toMatch(/made no output/);
+it('lists a port of paths and a value port together, nothing twice', async () => {
+    const dir = runFolder(d => ({ Pair: [path.join(d, 'Pair.png')], Note: ['a fox in snow'] }), ['Pair.png', 'Note.json']);
+    expect(await listed(dir)).toEqual([`- Pair: ${path.join(dir, 'Pair.png')}`, `- ${path.join(dir, 'Note.json')}`]);
+});
+
+it('says no output where every port is empty and the folder holds no file but its records', async () => {
+    const dir = runFolder(() => ({ Out: [], Note: null }), []);
+    expect(await listed(dir)).toBe(NO_OUTPUT(dir));
+});
+
+it('leaves out a value that is a relative path, a path that is gone, or an entry neither file nor folder', async () => {
+    const dir = runFolder(d => {
+        execFileSync('mkfifo', [path.join(d, 'work', 'pipe')]);
+        return {
+            // Relative to the process's own folder it names a file: still no path of the run's.
+            Relative: [path.relative(process.cwd(), path.join(d, 'work', 'a.png'))],
+            Gone: [path.join(d, 'gone.png')],
+            Pipe: [path.join(d, 'work', 'pipe')]
+        };
+    }, []);
+    expect(await listed(dir)).toBe(NO_OUTPUT(dir));
+});
+
+it('reads an `outputs` that is no object of ports as no record: the files at the top', async () => {
+    const dir = runFolder(d => [path.join(d, 'Pair.png')]);
+    expect(await listed(dir)).toEqual([`- ${path.join(dir, 'Pair.png')}`]);
 });
 
 it('lists the files at the top of the run\'s folder where its record has no `outputs`', async () => {
-    const dir = runFolder();
-    const said: string = await driver({ openTargetOf: oneFile }).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
-    expect(said.split('\n').slice(1)).toEqual([
-        `- ${path.join(dir, '.lock')}`,
-        `- ${path.join(dir, 'Pair.png')}`,
-        `- ${path.join(dir, 'Second.png')}`
-    ]);
+    const dir = runFolder(undefined, ['Pair.png', 'Second.png']);
+    expect(await listed(dir, { openTargetOf: oneFile })).toEqual([`- ${path.join(dir, 'Pair.png')}`, `- ${path.join(dir, 'Second.png')}`]);
+});
+
+it('lists a few values of a port and a bounded whole, each cut said, and asks the rule only of the folders listed', async () => {
+    const dir = runFolder(d => {
+        const folders = Array.from({ length: 40 }, (_, i) => path.join(d, 'work', `f${i}`));
+        folders.forEach(folder => fs.mkdirSync(folder));
+        const ports: Record<string, string[]> = { Frames: folders };
+        for (let p = 0; p < 7; p++) {
+            ports[`P${p}`] = Array.from({ length: 5 }, () => path.join(d, 'Pair.png'));
+        }
+        return ports;
+    });
+    let asked = 0;
+    const lines = await listed(dir, { openTargetOf: async () => { asked += 1; return undefined; } }) as string[];
+    expect(asked).toBe(5);
+    expect(lines.filter(line => line.startsWith('- Frames: ') && !line.includes('more'))).toHaveLength(5);
+    expect(lines).toContain('- Frames: and 35 more');
+    // 30 entries in all: Frames' 5 and five ports of 5; the sixth and seventh said as cut.
+    expect(lines.filter(line => !line.includes('more'))).toHaveLength(30);
+    expect(lines).toContain('- P5: and 5 more');
+    expect(lines).toContain('- P6: and 5 more');
+});
+
+it('says a name\'s control characters escaped, so that it makes no line, and the root folder once', async () => {
+    const dir = runFolder(d => {
+        const forged = path.join(d, 'work', 'made\n- Forged: etc passwd');
+        fs.mkdirSync(forged);
+        return { Dir: [forged], Root: ['/'] };
+    }, []);
+    const lines = await listed(dir) as string[];
+    expect(lines).toEqual([`- Dir: ${path.join(dir, 'work', 'made')}\\n- Forged: etc passwd${path.sep}`, '- Root: /']);
 });
 
 it('lists the folder where the rule fails, names anything but a file, or does not answer', async () => {

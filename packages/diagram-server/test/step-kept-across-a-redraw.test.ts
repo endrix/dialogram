@@ -90,3 +90,22 @@ it('draws the last step where the trace of the same run grew (a run going on)', 
     await writeTrace(dir, 5);
     expect(await draw()).toBe(4);
 });
+
+it('draws the last step of a run of another id in the same folder', async () => {
+    const dir = await runDir(4);
+    let shown = { runId: 'r1', outDir: dir };
+    const { draw } = editor(() => shown);
+    expect(await draw(1)).toBe(1);
+    shown = { runId: 'r2', outDir: dir };
+    expect(await draw()).toBe(3);
+});
+
+it('draws the last step of a run of the same id in another folder', async () => {
+    const first = await runDir(4);
+    const second = await runDir(4);
+    let shown = { runId: 'r1', outDir: first };
+    const { draw } = editor(() => shown);
+    expect(await draw(1)).toBe(1);
+    shown = { runId: 'r1', outDir: second };
+    expect(await draw()).toBe(3);
+});

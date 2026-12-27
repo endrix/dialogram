@@ -118,7 +118,6 @@ platform API version.
   request now draws the step the editor drew last, where the run is the
   one drawn then and its trace as long as it was; the last step of a new
   run, or of a trace that grew (a run going on).
-
 - A diagram whose webview is loaded again in the same panel ("Developer:
   Reload Webviews", a webview process that restarts) is drawn again. It
   stayed on "Opening the diagram": the webview's endpoint told a webview
@@ -281,10 +280,16 @@ platform API version.
 - A finished run's summary in the chat lists what the run's record
   (`run.wf-run.json`) says it gave: each output port's values that are a
   file or a folder that is there, with the port's name, a folder by the
-  open rule (the file it names, else the folder with a `/`). It listed
-  the files at the top of the run's folder, which left out a folder
-  output the runtime keeps where its task made it, under `work`. A
-  record without `outputs` (another producer's) is read as before.
+  open rule (the file it names, else the folder with a `/`); then the
+  files at the top of the run's folder the record did not name, as
+  before (the file the runtime writes for a value that is no file, a
+  number or a text). It listed those files alone, which left out a
+  folder output the runtime keeps where its task made it, under `work`.
+  It says "made no output" only where both are empty. It lists five
+  values of a port and thirty entries in all, each cut said as "and N
+  more", asks the open rule only of the folders it lists, and says a
+  path's control characters escaped, so that no name makes a line of
+  its own.
 - A view the file no longer has (a workflow nested in place removed from
   the file since it was asked: an edit while it is shown, or the record
   of a reloaded editor) is drawn as the root's view, its trail cut to the
