@@ -1119,12 +1119,13 @@ describe('a viewer whose room grows over the node beside it', () => {
      * picture on the edge into `shown`: a load finds it and asks for the
      * drawing again (`refresh`), and that drawing grows the room.
      */
-    async function editor(dir: string, positions: Map<string, Point> | undefined, toggleLayout?: 'make-room', shownBy: string[] = ['shown']) {
+    async function editor(dir: string, positions: Map<string, Point> | undefined, toggleLayout?: 'make-room', shownBy: string[] = ['shown'], typed = false) {
         const flow = path.join(dir, 'src', 'flow.src');
         const storage: any = new (WorkflowSourceModelStorage as any)();
         // Each viewer named is fed by `paint`, whose token is the picture.
         const graph = (): PyGraphDocument => {
-            const doc = plainDocument();
+            // Typed: `paint` says it gives a `.png`, so `shown` keeps its room from its first drawing.
+            const doc = typed ? documentOf() : plainDocument();
             if (shownBy.includes('report')) {
                 (doc.graph as any).edges.push({ id: 'e3', from: 'p:paint:out', to: 'p:report:in', scope: 'root' });
             }
@@ -1171,8 +1172,10 @@ describe('a viewer whose room grows over the node beside it', () => {
         // The drawing that finds the picture, then the one it asks for.
         await storage.loadSourceModelDocument({ options: {} }, `file://${flow}`);
         const small = boxOf(nodesOf(root).get('shown'));
-        expect(dispatched).toHaveLength(1);
-        await storage.loadSourceModelDocument(dispatched[0], `file://${flow}`);
+        if (!typed) {
+            expect(dispatched).toHaveLength(1);
+            await storage.loadSourceModelDocument(dispatched[0], `file://${flow}`);
+        }
         return { root, small, meta: state.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as any, written, storage };
     }
 
@@ -1283,5 +1286,27 @@ describe('a viewer whose room grows over the node beside it', () => {
             expect(later.meta.hasPersistedLayout).toBe(true);
             expect(later.meta.placesMoved).toBeUndefined();
         }
+    });
+
+    it('lays out again, or makes room, for a node that has its room from its first drawing and a record written before it had one', async () => {
+        // The record of a drawing without pictures (an earlier version, or the pictures
+        // off): `report` stacked 64 under the small `shown`.
+        const { dir, record } = await project();
+        const { root: before } = await editor(dir, record, undefined, ['shown'], true);
+        expect(before.children.length).toBeGreaterThan(0);
+        const relaid = await editor(dir, record, undefined, ['shown'], true);
+        expect(relaid.meta.hasPersistedLayout).toBe(false);
+        expect(relaid.meta.hasPersistedEdgeRoutes).toBe(false);
+        const roomy = await editor(dir, record, 'make-room', ['shown'], true);
+        expect(boxOf(nodesOf(roomy.root).get('shown')).height).toBeGreaterThan(roomy.small.height - 1);
+        expect(overlaps(roomy.root)).toEqual([]);
+        expect(roomy.meta.hasPersistedLayout).toBe(true);
+        expect(roomy.meta.placesMoved).toBe(true);
+        // A record whose places leave the room free is kept as it is.
+        const kept = collectNodePositions(roomy.root);
+        const again = await editor(dir, kept, undefined, ['shown'], true);
+        expect(again.meta.hasPersistedLayout).toBe(true);
+        expect(again.meta.placesMoved).toBeUndefined();
+        expect(collectNodePositions(again.root)).toEqual(kept);
     });
 });

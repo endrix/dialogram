@@ -68,6 +68,14 @@ platform API version.
 
 ### Fixed
 
+- A node that shows a picture no longer covers a sibling when a file
+  with a layout record is opened again. A record keeps places and no
+  sizes, and room was made only for a picture that grew in the
+  session: a node whose ports say that it shows a picture has its room
+  from its first drawing, and under a record written before that it
+  lay over its neighbour. It is now treated as a room that grew: the
+  view is laid out again and saved, or, under make-room, what it covers
+  moves aside.
 - **The hierarchy button stays after an edit made on the diagram.** An
   edit the diagram writes to the file (Add to Diagram, the palette's create,
   any operation) changes the editor's text, and the preview of that text

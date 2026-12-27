@@ -1130,13 +1130,18 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // node and saved (the submission's first layout), or, making
             // room, what it covers goes beside it and the record is written
             // with it. A view showing its fallback's layout makes room unsaved.
-            const grownOver = this.grownOver(gmodelRoot, growing);
+            // So is a node that keeps a picture's room from its first drawing
+            // (its ports say a picture) where the record was written before
+            // it had one: a record of an earlier version, or made with the
+            // pictures off. The record keeps places, not sizes, so such a node
+            // is known by what it covers; what it was is its size now.
+            const grownOver = this.grownOver(gmodelRoot, new Map([...growing, ...this.roomedNodeIds(gmodelRoot).map(id => [id, undefined] as const)]));
             if (grownOver.length > 0) {
                 if (this.storageOptions?.toggleLayout !== 'make-room' && !layoutIsFallbacks) {
                     layoutMeta['hasPersistedLayout'] = false;
                     layoutMeta['hasPersistedEdgeRoutes'] = false;
                 } else {
-                    grownOver.forEach(node => clearAround(node, growing.get(String(node.id))!, { moved: cleared }));
+                    grownOver.forEach(node => clearAround(node, growing.get(String(node.id)) ?? { width: node.size.width, height: node.size.height }, { moved: cleared }));
                 }
             }
             // And the frames of an `if` or a loop, from their members' places,
@@ -1347,6 +1352,19 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
     /** The nodes of `root` named in `ids` that lie over a node beside them. */
     private grownOver(root: GModelElement, ids: ReadonlyMap<string, unknown>): GNode[] {
         return [...ids.keys()].map(id => this.nodeOf(root, id)).filter((node): node is GNode => !!node && coversASibling(node));
+    }
+
+    /** The ids of the nodes of `root`, at any depth, that keep a picture's room. */
+    private roomedNodeIds(root: GModelElement): string[] {
+        const ids: string[] = [];
+        const visit = (element: GModelElement): void => {
+            if (element instanceof GNode && (element.args as Record<string, unknown> | undefined)?.[WorkflowDiagramMetadata.PICTURE_ROOM]) {
+                ids.push(String(element.id));
+            }
+            (element.children ?? []).forEach(visit);
+        };
+        visit(root);
+        return ids;
     }
 
     /** The node of `root` whose id is `id`. */
