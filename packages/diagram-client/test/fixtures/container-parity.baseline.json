@@ -467,6 +467,22 @@
         "to": "service:ReadOnlyViewMarker"
     },
     {
+        "id": "ViewStateReporter",
+        "op": "bind",
+        "scope": "singleton",
+        "to": "self"
+    },
+    {
+        "id": "Symbol(stub.IGModelRootListener)",
+        "op": "bind",
+        "to": "service:ViewStateReporter"
+    },
+    {
+        "handler": "PlaceDefinitionActionHandler",
+        "kind": "dialogram.placeDefinition",
+        "op": "actionHandler"
+    },
+    {
         "id": "LoadingIndicatorModelListener",
         "op": "bind",
         "scope": "singleton",

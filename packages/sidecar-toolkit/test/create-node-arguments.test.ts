@@ -202,3 +202,27 @@ describe('an instance', () => {
         expect(said).toEqual(["Workflow sidecar: an instance named 'av1_refdec' would hide the 'av1_refdec' it is made from — pass another args.name."]);
     });
 });
+
+describe('a node placed from a catalog of definitions', () => {
+    it('takes the name the box would offer without asking it, and asks every other question as the palette does', async () => {
+        const { asked, created } = await create({
+            type: 'Text',
+            args: { placedFromCatalog: true },
+            typed: box => box.prompt?.startsWith("'text'") ? 'FRONT_OPTIONS'
+                : box.prompt?.startsWith("'path'") ? 'File(path=TESTBENCH)' : undefined
+        });
+        expect(asked.map(box => box.prompt)).toEqual([
+            "'text' (str) has no default: the expression to give it",
+            "'path' (File) has no default: the expression to give it"
+        ]);
+        expect(created).toMatchObject({ type: 'Text', name: 'text' });
+    });
+
+    it('takes a name the placement gives, and asks it where the mark is anything but true', async () => {
+        const given = await create({ type: 'Text', args: { placedFromCatalog: true, name: 'reader' }, features: [] });
+        expect(given.asked).toEqual([]);
+        expect(given.created).toMatchObject({ name: 'reader' });
+        const other = await create({ type: 'Text', args: { placedFromCatalog: 'yes' }, features: [] });
+        expect(other.asked.map(box => box.prompt)).toEqual(['Instance name']);
+    });
+});

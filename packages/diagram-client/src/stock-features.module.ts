@@ -35,8 +35,9 @@ import { NodeListOutlinePanel } from './node-list-outline';
 import { TablesPanel } from './tables-panel';
 import { FocusAfterLoadService, RevealNodeActionHandler } from './focus-after-load';
 import { ReadOnlyViewMarker } from './read-only-view';
+import { PlaceDefinitionActionHandler, ViewStateReporter } from './place-definition-handler';
 import { NodeActionActionHandler } from './node-actions';
-import { EditOutcomeAction, NodeActionAction, RevealNodeAction } from '@dialogram/shared';
+import { EditOutcomeAction, NodeActionAction, PlaceDefinitionAction, RevealNodeAction } from '@dialogram/shared';
 import { EditOutcomeActionHandler } from './edit-outcome-action-handler';
 import { preloadLibavoid } from './libavoid-loader';
 import { LoadingIndicatorModelListener, installLoadingIndicator } from './loading-indicator';
@@ -101,6 +102,9 @@ export const workflowFeaturesModule = new ContainerModule((bind, unbind, isBound
     // Hides the palette's tools while the view shown is read-only.
     bind(ReadOnlyViewMarker).toSelf().inSingletonScope();
     bind(TYPES.IGModelRootListener).toService(ReadOnlyViewMarker);
+    // "Add to Diagram" from a catalog: the host is told the view at each model, and names the node to create.
+    bind(ViewStateReporter).toSelf().inSingletonScope();
+    bind(TYPES.IGModelRootListener).toService(ViewStateReporter);
 
     // The loading indicator: raised here for a product that starts the
     // diagram with a starter of its own (the stock starter has raised it
@@ -163,6 +167,7 @@ export const workflowFeaturesModule = new ContainerModule((bind, unbind, isBound
     // What a producer offers on a node or the canvas, to the product's command.
     configureActionHandler(context, NodeActionAction.KIND, NodeActionActionHandler);
     configureActionHandler(context, RevealNodeAction.KIND, RevealNodeActionHandler);
+    configureActionHandler(context, PlaceDefinitionAction.KIND, PlaceDefinitionActionHandler);
     configureActionHandler(context, WorkflowEditParametersAction.KIND, WorkflowEditParametersActionHandler);
     configureActionHandler(context, WorkflowEditAnnotationsAction.KIND, WorkflowEditAnnotationsActionHandler);
 
