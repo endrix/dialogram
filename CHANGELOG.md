@@ -8,6 +8,31 @@ platform API version.
 
 ### Changed
 
+- **The Running agents panel can be shown again, and the palette is
+  narrower.** The panel's own Hide emptied it, and nothing brought it
+  back before the next run. A button in the palette's header, after
+  Stop, and an entry of the diagram's context menu now show and hide it;
+  Hide keeps its agents, and a new run shows it again. The panel's
+  place, size and cards are unchanged. The palette's header is two rows
+  in place of one, and the palette is as wide as its content needs
+  (223 px where it was 383 px).
+
+- **Pictures on nodes is a toggle in the palette's header.** A view
+  option group of one on/off line can say `header: { icon }` and is then
+  drawn as a toggle button in the palette's header in place of a
+  section of its own. The pictures group does; its setting, its default
+  and the choice a person made are the same.
+
+- **The palette's header is ordered by category.** The first row is
+  what a person does: the run (Run, Stop, the Running agents button) and
+  the editing tools (Select, the box, the eraser, the check). The second
+  is what a person sees: the toggles of what is drawn (the queues, the
+  feedback highlight, a view option's header toggle) and the view (find,
+  Fit, the grid, the export), so that the two rows' lines stand one
+  above the other. The cluster names a product says keep
+  their meaning: `run` and `tools` stand on the first row, `edges` and
+  `view` on the second, a product's own before `view`.
+
 - **A run the person starts takes the view.** A run chosen in the run
   history kept the diagram on it when the person started another run
   (Run, Resume on a notice, the stepper's resume, "Rerun from Here")

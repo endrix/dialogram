@@ -2,15 +2,26 @@
  * The buttons of the palette's header: a product's own beside the platform's,
  * and the order all of them stand in.
  *
- * The header is one row of clusters with a line between two: `run` (Run and
- * Stop), `edges` (the eye and the feedback highlight), `view` (Fit and the
- * export) and `tools` (find, then GLSP's own: Select, the eraser, the box,
- * the check, the grid). A product's palette names buttons of its own
+ * The header is two rows of clusters with a line between two clusters of a
+ * row: on the first what a person does, on the second what a person sees.
+ *
+ * - First row: `run` (Run, Stop and the Running agents panel's button), then
+ *   `tools`, the editing tools (GLSP's Select, the box, the eraser and the
+ *   check).
+ * - Second row: `edges`, every toggle of what the diagram draws (the queues'
+ *   eye, the feedback highlight, a view option's toggle of the header, then
+ *   GLSP's debug), then `view` (find, Fit, GLSP's grid and the export). Each
+ *   row is three buttons, a line and four, so the two lines stand one above
+ *   the other.
+ *
+ * A product's palette names buttons of its own
  * (`ViewToolPalette.headerButtons`). Each stands in one of those clusters,
- * after the platform's, or in a cluster of the product's, which stands before
- * `view`. They look as the platform's do, and stay one row; a header with
- * buttons of a product's goes on in a second row where the palette has not
- * the width, so that none is cut off.
+ * after the platform's (before GLSP's debug in `edges`, with the other toggles),
+ * or in a cluster of the product's, which stands on the second row before
+ * `view`. They look as the platform's do. A row the product left empty is
+ * not drawn, and a line stands only between two clusters that are there; a
+ * row goes on in a second line where the palette has not the width, so that
+ * none is cut off.
  *
  * What the platform makes and a product does without is left out here too
  * (`clientBehavior.paletteButtons`). The header's own controls are added in
@@ -19,7 +30,11 @@
 import { lastPerKey } from './contributions';
 import { showsPaletteButton, type StockPaletteButton } from './profile';
 
-/** A cluster of the platform's, in the order they stand in the header. */
+/**
+ * A cluster of the platform's: `run` and `tools` (the editing tools) on the
+ * header's first row, `edges` (the toggles of what is drawn) and `view` (find,
+ * Fit, the grid, the export) on its second. The names are those products already give.
+ */
 export type PaletteCluster = 'run' | 'edges' | 'view' | 'tools';
 
 /** A button of a product's own in the palette's header. */
@@ -43,13 +58,29 @@ export interface PaletteButton {
 /** The class of a product's own button. */
 export const PALETTE_BUTTON_CLASS = 'palette-header-button';
 const SEPARATOR_CLASS = 'workflow-header-separator';
+/**
+ * A row of the header: the run and the editing tools on the first, the
+ * toggles of what is drawn and the view on the second. Each row a box of its own, so that the palette is as wide as
+ * the wider row (a wrapping line of one box would keep it one row wide).
+ */
+export const ROW_CLASS = 'palette-header-row';
+
+/** The header's children, a row's own in its place. */
+function flatChildren(headerTools: HTMLElement): HTMLElement[] {
+    return (Array.from(headerTools.children) as HTMLElement[])
+        .flatMap(child => child.classList.contains(ROW_CLASS) ? Array.from(child.children) as HTMLElement[] : [child]);
+}
 /** As the icons of `clientBehavior.paletteIcons` are named, and the codicons. */
 const ICON_NAME = /^[a-z][a-z0-9-]*$/;
 /** The cluster of a button that names none. */
 const OWN_CLUSTER = 'own';
 /** Where a cluster stands; a product's own have the place between `edges` and `view`. */
-const OWN_PLACE = 2;
-const CLUSTER_PLACES: ReadonlyMap<string, number> = new Map<PaletteCluster, number>([['run', 0], ['edges', 1], ['view', 3], ['tools', 4]]);
+const OWN_PLACE = 3;
+const CLUSTER_PLACES: ReadonlyMap<string, number> = new Map<PaletteCluster, number>([['run', 0], ['tools', 1], ['edges', 2], ['view', 4]]);
+/** The clusters of the first row; every other is on the second. */
+const FIRST_ROW: ReadonlySet<string> = new Set<PaletteCluster>(['run', 'tools']);
+/** In `edges`, after a product's own toggles: GLSP's debug. */
+const AFTER_OWN = 20000;
 
 /** GLSP's buttons by the icon each is made with (its `ToolPalette.createHeaderTools`). */
 export const GLSP_HEADER_ICONS: ReadonlyArray<readonly [StockPaletteButton, string]> = [
@@ -107,7 +138,7 @@ export function showPaletteButtons(headerTools: HTMLElement, buttons: readonly P
 }
 
 function ownButtons(headerTools: HTMLElement): HTMLElement[] {
-    return Array.from(headerTools.querySelectorAll<HTMLElement>(`:scope > .${PALETTE_BUTTON_CLASS}`));
+    return Array.from(headerTools.querySelectorAll<HTMLElement>(`:scope > .${PALETTE_BUTTON_CLASS}, :scope > .${ROW_CLASS} > .${PALETTE_BUTTON_CLASS}`));
 }
 
 /** The icon inside is what the header's rules draw, as they draw the platform's own. */
@@ -166,41 +197,67 @@ function hasCodicon(icon: HTMLElement, id: string): boolean {
 
 /** The cluster of one of the platform's buttons, and its place there. */
 function classifyHeaderTool(icon: HTMLElement, index: number): { order: number; cluster: PaletteCluster } {
+    // Run: what a run does.
     if (icon.classList.contains('cal-run-workflow') || hasCodicon(icon, 'play')) {
         return { order: 10, cluster: 'run' };
     }
     if (icon.classList.contains('cal-stop-workflow') || hasCodicon(icon, 'debug-stop')) {
         return { order: 11, cluster: 'run' };
     }
+    if (icon.classList.contains('cal-show-running-agents')) {
+        return { order: 12, cluster: 'run' };
+    }
+
+    // Edit: GLSP's tools that act on the diagram.
+    if (hasCodicon(icon, 'inspect')) {
+        return { order: 20, cluster: 'tools' };
+    }
+    if (hasCodicon(icon, 'screen-full')) {
+        return { order: 21, cluster: 'tools' };
+    }
+    if (hasCodicon(icon, 'eraser')) {
+        return { order: 22, cluster: 'tools' };
+    }
+    if (hasCodicon(icon, 'pass')) {
+        return { order: 23, cluster: 'tools' };
+    }
+
+    // Show: the toggles of what the diagram draws.
     if (icon.classList.contains('cal-toggle-queues') || hasCodicon(icon, 'eye') || hasCodicon(icon, 'eye-closed')) {
-        return { order: 20, cluster: 'edges' };
+        return { order: 30, cluster: 'edges' };
     }
     if (icon.classList.contains('cal-toggle-feedback-edges')) {
-        return { order: 21, cluster: 'edges' };
+        return { order: 31, cluster: 'edges' };
+    }
+    if (hasCodicon(icon, 'debug')) {
+        return { order: AFTER_OWN, cluster: 'edges' };
     }
 
-    // Layout/viewport cluster.
+    // View: find, then the viewport and what is made of it.
+    if (hasCodicon(icon, 'search')) {
+        return { order: 40, cluster: 'view' };
+    }
     if (hasCodicon(icon, 'screen-normal')) {
-        return { order: 30, cluster: 'view' };
+        return { order: 41, cluster: 'view' };
+    }
+    // GLSP's grid, before the export: each row three buttons, a line, four.
+    if (hasCodicon(icon, 'symbol-numeric')) {
+        return { order: 41.5, cluster: 'view' };
     }
     if (icon.classList.contains('cal-export-svg')) {
-        return { order: 31, cluster: 'view' };
+        return { order: 42, cluster: 'view' };
     }
     if (hasCodicon(icon, 'symbol-property')) {
-        return { order: 31, cluster: 'view' };
+        return { order: 42, cluster: 'view' };
     }
     if (hasCodicon(icon, 'target')) {
-        return { order: 32, cluster: 'view' };
+        return { order: 43, cluster: 'view' };
     }
     if (hasCodicon(icon, 'split-horizontal')) {
-        return { order: 33, cluster: 'view' };
+        return { order: 44, cluster: 'view' };
     }
     if (hasCodicon(icon, 'grid')) {
-        return { order: 34, cluster: 'view' };
-    }
-
-    if (hasCodicon(icon, 'search')) {
-        return { order: 40, cluster: 'tools' };
+        return { order: 45, cluster: 'view' };
     }
 
     return { order: 900 + index, cluster: 'tools' };
@@ -213,9 +270,15 @@ function createHeaderSeparator(): HTMLElement {
     return separator;
 }
 
-/** The header's buttons in their order, a line between two clusters; what is no button of either comes last, as it stood. */
+function createRow(): HTMLElement {
+    const row = document.createElement('div');
+    row.classList.add(ROW_CLASS);
+    return row;
+}
+
+/** The header's buttons in their order, a line between two clusters of a row, the run and the editing tools on the first row and the rest on the second; what is no button of either comes last, as it stood. */
 export function orderHeaderTools(headerTools: HTMLElement): void {
-    const children = (Array.from(headerTools.children) as HTMLElement[]).filter(child => !child.classList.contains(SEPARATOR_CLASS));
+    const children = flatChildren(headerTools).filter(child => !child.classList.contains(SEPARATOR_CLASS));
     const icons = children.filter(child => child.tagName.toLowerCase() === 'i');
     const own = ownButtons(headerTools);
     const others = children.filter(child => !icons.includes(child) && !own.includes(child));
@@ -235,16 +298,30 @@ export function orderHeaderTools(headerTools: HTMLElement): void {
         among: ownClusters.indexOf(tool.cluster)
     })).sort((a, b) => a.place - b.place || a.among - b.among || a.order - b.order);
 
-    for (const separator of Array.from(headerTools.querySelectorAll(`:scope > .${SEPARATOR_CLASS}`))) {
-        separator.remove();
+    for (const old of Array.from(headerTools.querySelectorAll(`:scope > .${SEPARATOR_CLASS}, :scope .${SEPARATOR_CLASS}`))) {
+        old.remove();
     }
+    const rowsBefore = Array.from(headerTools.querySelectorAll(`:scope > .${ROW_CLASS}`));
+    // Two rows where both have a button: what a person does, then what a person sees.
+    const twoRows = tools.some(tool => FIRST_ROW.has(tool.cluster)) && tools.some(tool => !FIRST_ROW.has(tool.cluster));
+    let row: HTMLElement = twoRows ? createRow() : headerTools;
     let previous: string | undefined;
     for (const { element, cluster } of tools) {
         if (previous !== undefined && previous !== cluster) {
-            headerTools.appendChild(createHeaderSeparator());
+            if (twoRows && FIRST_ROW.has(previous) && !FIRST_ROW.has(cluster)) {
+                row = createRow();
+            } else {
+                row.appendChild(createHeaderSeparator());
+            }
         }
-        headerTools.appendChild(element);
+        if (row !== headerTools && !row.isConnected) {
+            headerTools.appendChild(row);
+        }
+        row.appendChild(element);
         previous = cluster;
+    }
+    for (const old of rowsBefore) {
+        old.remove();
     }
     headerTools.append(...others);
 }

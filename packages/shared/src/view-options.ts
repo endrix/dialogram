@@ -80,6 +80,15 @@ export interface ViewOptionGroup {
      * several views of a file declare reloads if any of them says `true`.
      */
     reload?: boolean;
+    /**
+     * Drawn as a toggle button in the palette's header, in place of a
+     * section under the tools: for a group of one line that is on or off
+     * (pressed while the line is checked). `icon` is a codicon's name, without
+     * the `codicon-` prefix. The line is the same line, its choice kept and
+     * handed back as a section's is. A group of more than one line, a `one`
+     * group, or an icon that is no codicon's name is drawn as a section.
+     */
+    header?: { icon: string };
 }
 
 /**
@@ -253,9 +262,29 @@ export function normalizeViewOptionGroups(raw: unknown): ViewOptionGroup[] {
         if (source.reload === true) {
             group.reload = true;
         }
+        const header = headerToggleOf(source.header, group);
+        if (header) {
+            group.header = header;
+        }
         groups.push(group);
     }
     return groups;
+}
+
+/** As a codicon is named. */
+const CODICON_NAME = /^[a-z][a-z0-9-]*$/;
+
+/** A group's {@link ViewOptionGroup.header}, kept only where the group is one line that is on or off and the icon a codicon's name. */
+function headerToggleOf(raw: unknown, group: ViewOptionGroup): { icon: string } | undefined {
+    const icon = raw && typeof raw === 'object' ? (raw as { icon?: unknown }).icon : undefined;
+    return typeof icon === 'string' && CODICON_NAME.test(icon) && group.items.length === 1 && group.choice !== 'one'
+        ? { icon }
+        : undefined;
+}
+
+/** Whether a group is drawn as a toggle in the palette's header rather than as a section. */
+export function isHeaderToggle(group: ViewOptionGroup): boolean {
+    return !!group.header && group.items.length === 1 && group.choice !== 'one';
 }
 
 /** A `one` group with exactly one line checked: `first` if given, else the first that is, else the first that can be. */

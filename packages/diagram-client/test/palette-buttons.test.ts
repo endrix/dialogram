@@ -57,12 +57,16 @@ function header(buttons: PaletteButton[] = [], paletteButtons?: ProductClientBeh
 }
 
 /** The row as it stands: an icon's codicon, a product's button by its id, a line as `|`. */
-const row = (): string[] => Array.from(document.querySelectorAll<HTMLElement>('.header-tools > *')).map(element =>
-    element.classList.contains('workflow-header-separator') ? '|' : element.dataset.button ? `[${element.dataset.button}]` : element.classList[1].replace('codicon-', ''));
+const row = (): string[] => Array.from(document.querySelectorAll<HTMLElement>('.header-tools > *')).flatMap((element, index) =>
+    element.classList.contains('palette-header-row') ? [...(index > 0 ? [null] : []), ...Array.from(element.children) as HTMLElement[]] : [element]).map(element =>
+    element === null ? '/' : element.classList.contains('workflow-header-separator') ? '|' : element.dataset.button ? `[${element.dataset.button}]` : element.classList[1].replace('codicon-', ''));
 const own = (id: string): HTMLElement => document.querySelector<HTMLElement>(`[data-button="${id}"]`)!;
 
-const STOCK = ['play', 'debug-stop', '|', 'eye', 'debug-step-back', '|', 'screen-normal', 'export', '|',
-    'search', 'inspect', 'eraser', 'screen-full', 'pass', 'symbol-numeric', 'debug'];
+/** What a person does on the first row (run, edit), what a person sees on the second (what is drawn, the view). */
+const STOCK = ['play', 'debug-stop', 'broadcast', '|', 'inspect', 'screen-full', 'eraser', 'pass', '/',
+    'eye', 'debug-step-back', 'debug', '|', 'search', 'screen-normal', 'symbol-numeric', 'export'];
+/** Where the second row's line between what is drawn and the view stands. */
+const BEFORE_VIEW = 12;
 
 describe('the header of a product that asks for nothing', () => {
     it('is the platform\'s row, in the platform\'s order', () => {
@@ -77,20 +81,21 @@ describe('the header of a product that asks for nothing', () => {
 });
 
 describe('a product\'s buttons in the header', () => {
-    it('stand in clusters of their own before Fit, in the order they are named, with the platform\'s lines', () => {
+    it('stand in clusters of their own before find, in the order they are named, with the platform\'s lines', () => {
         header([button('undo', { cluster: 'history' }), button('rotate', { cluster: 'edit' }), button('redo', { cluster: 'history' }), button('loose')]);
-        expect(row()).toEqual([...STOCK.slice(0, 6), '[undo]', '[redo]', '|', '[rotate]', '|', '[loose]', '|', ...STOCK.slice(6)]);
+        expect(row()).toEqual([...STOCK.slice(0, BEFORE_VIEW), '|', '[undo]', '[redo]', '|', '[rotate]', '|', '[loose]', ...STOCK.slice(BEFORE_VIEW)]);
     });
 
     it('stand after the platform\'s in a cluster of the platform\'s', () => {
         header([button('zoom', { cluster: 'view' }), button('again', { cluster: 'run' }), button('ruler', { cluster: 'tools' }), button('names', { cluster: 'edges' })]);
-        expect(row()).toEqual(['play', 'debug-stop', '[again]', '|', 'eye', 'debug-step-back', '[names]', '|',
-            'screen-normal', 'export', '[zoom]', '|', ...STOCK.slice(9), '[ruler]']);
+        // A toggle of what is drawn stands with the others, before GLSP's debug.
+        expect(row()).toEqual(['play', 'debug-stop', 'broadcast', '[again]', '|', 'inspect', 'screen-full', 'eraser', 'pass', '[ruler]', '/',
+            'eye', 'debug-step-back', '[names]', 'debug', '|', 'search', 'screen-normal', 'symbol-numeric', 'export', '[zoom]']);
     });
 
     it('are in their order without the header\'s controls too, for a product with a starter of its own', () => {
         header([button('undo')], undefined, false);
-        expect(row()).toEqual(['[undo]', '|', 'screen-normal', '|', 'search', 'inspect', 'eraser', 'screen-full', 'pass', 'symbol-numeric', 'debug']);
+        expect(row()).toEqual(['inspect', 'screen-full', 'eraser', 'pass', '/', 'debug', '|', '[undo]', '|', 'search', 'screen-normal', 'symbol-numeric']);
     });
 
     it('are buttons with a name, drawn as the platform\'s icons are', () => {
@@ -118,7 +123,7 @@ describe('a product\'s buttons in the header', () => {
 
     it('may have an icon the platform\'s have, and leave the platform\'s theirs', () => {
         header([button('home', { icon: 'screen-normal' }), button('look', { icon: 'search', cluster: 'view' })], { find: false });
-        const fit = document.querySelector<HTMLElement>('.header-tools > i.codicon-screen-normal')!;
+        const fit = document.querySelector<HTMLElement>('.header-tools > i.codicon-screen-normal, .palette-header-row > i.codicon-screen-normal')!;
         expect(fit.title).toBe('Fit diagram into view (and center)');
         expect(own('home').title).toBe('Do home');
         own('home').click();
@@ -135,7 +140,7 @@ describe('a product\'s buttons in the header', () => {
             icon.click();
         }
         expect(pressed).toEqual(['home', 'send', 'pick']);
-        expect(document.querySelector('.header-tools > i.codicon-screen-normal, .header-tools > i.codicon-export, .header-tools > i.codicon-inspect')).toBeNull();
+        expect(document.querySelector('.palette-header-row > i.codicon-screen-normal, .palette-header-row > i.codicon-export, .palette-header-row > i.codicon-inspect, .header-tools > i.codicon-screen-normal, .header-tools > i.codicon-export, .header-tools > i.codicon-inspect')).toBeNull();
     });
 
     it('take no class but their icon\'s from its name, and say one that is no name', () => {
@@ -189,12 +194,12 @@ describe('the buttons asked for again', () => {
         expect(row()).toEqual(STOCK);
         palette.buttons = [button('undo'), button('copy')];
         palette.headerButtonsChanged();
-        expect(row()).toEqual([...STOCK.slice(0, 6), '[undo]', '[copy]', '|', ...STOCK.slice(6)]);
+        expect(row()).toEqual([...STOCK.slice(0, BEFORE_VIEW), '|', '[undo]', '[copy]', ...STOCK.slice(BEFORE_VIEW)]);
         const copy = own('copy');
         copy.focus();
         palette.buttons = [button('copy'), button('paste')];
         palette.headerButtonsChanged();
-        expect(row()).toEqual([...STOCK.slice(0, 6), '[copy]', '[paste]', '|', ...STOCK.slice(6)]);
+        expect(row()).toEqual([...STOCK.slice(0, BEFORE_VIEW), '|', '[copy]', '[paste]', ...STOCK.slice(BEFORE_VIEW)]);
         expect(own('copy')).toBe(copy);
         expect(document.activeElement).toBe(copy);
         palette.buttons = [];
@@ -236,9 +241,13 @@ describe('a palette that has a createHeader of its own, as before', () => {
 describe('the platform\'s buttons a product does without', () => {
     it('are not made, each by its name, and leave no line behind', () => {
         header([], { select: false, eraser: false, marquee: false, validate: false, grid: false, debug: false, find: false, feedback: false });
-        expect(row()).toEqual(['play', 'debug-stop', '|', 'eye', '|', 'screen-normal', 'export']);
+        expect(row()).toEqual(['play', 'debug-stop', 'broadcast', '/', 'eye', '|', 'screen-normal', 'export']);
         header([button('undo')], { run: false, stop: false, feedback: false, fit: false, export: false });
-        expect(row()).toEqual(['eye', '|', '[undo]', '|', 'search', 'inspect', 'eraser', 'screen-full', 'pass', 'symbol-numeric', 'debug']);
+        expect(row()).toEqual(['inspect', 'screen-full', 'eraser', 'pass', '/', 'eye', 'debug', '|', '[undo]', '|', 'search', 'symbol-numeric']);
+        // A row left empty is not drawn: one row, and no line at an end.
+        header([], { select: false, eraser: false, marquee: false, validate: false, run: false, stop: false });
+        expect(row()).toEqual(['eye', 'debug-step-back', 'debug', '|', 'search', 'screen-normal', 'symbol-numeric', 'export']);
+        expect(document.querySelectorAll('.palette-header-row')).toHaveLength(0);
     });
 
     it('are those said to be false alone', () => {

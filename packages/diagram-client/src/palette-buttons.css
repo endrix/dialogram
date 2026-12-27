@@ -69,3 +69,26 @@ body.dialogram-has-surface .minimize-palette-button {
     flex-wrap: wrap;
     row-gap: 2px;
 }
+
+/* Two rows: the run and the view on the first, the editing tools on the
+   second, each a box of its own, so that the palette is as wide as the wider
+   row. A narrower palette wraps a row again, and no button is cut off. */
+.tool-palette .header-tools:has(> .palette-header-row) {
+    flex-direction: column;
+    align-items: flex-start;
+    row-gap: 2px;
+}
+
+.tool-palette .header-tools > .palette-header-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 3px;
+    row-gap: 2px;
+}
+
+/* The Running agents panel's button while there is no run to show: dim, its
+   tooltip still said. */
+.tool-palette .header-tools i.cal-agents-panel-unavailable {
+    opacity: 0.4;
+}

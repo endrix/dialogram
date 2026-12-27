@@ -50,6 +50,67 @@ export function agentsBarPlacement(
     return { right, width: Math.min(BAR_WIDTH_PX, room) };
 }
 
+/** Fired when the panel is shown or hidden, or when it can be: the palette's button and the menu's entry read {@link runningAgentsPanel}. */
+export const RUNNING_AGENTS_SHOWN_EVENT = 'dialogram.runAgents.shown';
+
+/**
+ * Whether the panel is shown, and whether it can be: what the panel, the
+ * palette's button and the context menu's entry all read. The panel has
+ * something to show while a run is active or its agents are kept; the reader
+ * hides it (its Hide, the button, the menu) and shows it again, and a run
+ * that starts shows it again. The chat, while it shows the run, is the one
+ * place for it.
+ */
+const panelState = { hiddenByReader: false, behindChat: false, wasActive: false };
+
+export interface RunningAgentsPanelState {
+    /** A run is active, or its agents are kept: there is something to show. */
+    readonly available: boolean;
+    /** The chat shows the run's agents: the panel stays hidden. */
+    readonly behindChat: boolean;
+    /** The panel is on screen. */
+    readonly shown: boolean;
+}
+
+export function runningAgentsPanel(): RunningAgentsPanelState {
+    const active = RunAgentStreamActionHandler.isRunActive();
+    if (active && !panelState.wasActive) {
+        // A run that starts is shown, whatever the last one was left as.
+        panelState.hiddenByReader = false;
+    }
+    panelState.wasActive = active;
+    const available = active || RunAgentStreamActionHandler.getAgents().length > 0;
+    return { available, behindChat: panelState.behindChat, shown: available && !panelState.behindChat && !panelState.hiddenByReader };
+}
+
+/** Shows the panel, or hides it: the palette's button and the menu's entry. Nothing while there is nothing to show or the chat shows the run. */
+export function toggleRunningAgentsPanel(show?: boolean): void {
+    const now = runningAgentsPanel();
+    if (!now.available || now.behindChat) {
+        return;
+    }
+    panelState.hiddenByReader = !(show ?? !now.shown);
+    window.dispatchEvent(new CustomEvent(RUNNING_AGENTS_SHOWN_EVENT));
+}
+
+/** The words of the button and of the menu's entry for the panel as it is. */
+export function runningAgentsPanelWords(state: RunningAgentsPanelState): string {
+    if (state.behindChat) {
+        return 'Running agents: shown in the chat';
+    }
+    if (!state.available) {
+        return 'Running agents: no run to show';
+    }
+    return state.shown ? 'Hide Running Agents' : 'Show Running Agents';
+}
+
+/** Back to its start: for tests. */
+export function resetRunningAgentsPanel(): void {
+    panelState.hiddenByReader = false;
+    panelState.behindChat = false;
+    panelState.wasActive = false;
+}
+
 /** Whether `text` is an outputs object with no port in it: `{"outputs": {}}`. */
 function isEmptyOutputs(text: string): boolean {
     try {
@@ -65,16 +126,16 @@ function isEmptyOutputs(text: string): boolean {
 export class RunningAgentsBar implements IDiagramStartup {
     private host?: HTMLElement;
     private scheduled = false;
-    /** The chat panel shows a running agent: one place for the run, not two. */
-    private behindChat = false;
 
     postModelInitialization(): void {
         this.ensureHost();
         window.addEventListener('dialogram.runAgents.updated', () => this.scheduleRender());
         window.addEventListener('dialogram.chat.runView', (e) => {
-            this.behindChat = Boolean((e as CustomEvent<{ visible?: boolean }>).detail?.visible);
-            this.scheduleRender();
+            // The chat panel shows a running agent: one place for the run, not two.
+            panelState.behindChat = Boolean((e as CustomEvent<{ visible?: boolean }>).detail?.visible);
+            window.dispatchEvent(new CustomEvent(RUNNING_AGENTS_SHOWN_EVENT));
         });
+        window.addEventListener(RUNNING_AGENTS_SHOWN_EVENT, () => this.scheduleRender());
         // The outlines open in the same corner: keep clear of them.
         window.addEventListener(FLOATING_PANELS_MOVED, () => this.placeBesidePanels());
         window.addEventListener('resize', () => this.placeBesidePanels());
@@ -111,7 +172,7 @@ export class RunningAgentsBar implements IDiagramStartup {
         }
         const agents = RunAgentStreamActionHandler.getAgents();
         const active = RunAgentStreamActionHandler.isRunActive();
-        const visible = !this.behindChat && (active || agents.length > 0);
+        const visible = runningAgentsPanel().shown;
         // eslint-disable-next-line no-console
         console.log(`[wf-lang overlay] RunningAgentsBar render: agents=${agents.length} active=${active} visible=${visible}`);
         this.host.classList.toggle('hidden', !visible);
@@ -158,9 +219,9 @@ export class RunningAgentsBar implements IDiagramStartup {
                 ${active ? html`<span class="wf-rab-live">live</span>` : nothing}
                 <button
                     class="wf-rab-close"
-                    title="Hide (read-only view; clears when a new run starts)"
+                    title="Hide (shown again by a new run, or by Show Running Agents)"
                     aria-label="Hide running agents"
-                    @click=${() => RunAgentStreamActionHandler.reset()}
+                    @click=${() => toggleRunningAgentsPanel(false)}
                 >
                     <span class="codicon codicon-close"></span>
                 </button>
