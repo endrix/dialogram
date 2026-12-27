@@ -581,9 +581,6 @@ export interface CliRunDriverConfig {
     /** What an open of an output opens in its place (`SidecarDiagramProfileInput.openTargetOf`):
      *  a folder output is listed in a finished run's summary as the file it names. */
     openTargetOf?: (uri: string) => Promise<string | undefined>;
-    /** The entries of a run's folder that are the run's own, beside its `run.` records
-     *  (`SidecarDiagramProfileInput.runOwnEntries`): never listed as an output. */
-    runOwnEntries?: readonly string[];
     liveExecutionGlowSettingKey: string;
     agentToolsSettingKey: string;
     agentToolAuthSettingKey: string;
@@ -2392,33 +2389,62 @@ export class CliRunDriver {
             return `${which} finished.`;
         }
         return outputs.length > 0
-            ? `${which} finished. Its outputs, one file or folder per workflow output:\n${outputs.map(file => `- ${file}`).join('\n')}`
+            ? `${which} finished. Its outputs:\n${outputs.map(file => `- ${file}`).join('\n')}`
             : `${which} finished, but made no output: an input without a token, or a node that never fired. Its records are in ${end.runDir}.`;
     }
 
     /**
-     * The files and folders a run made for the workflow's outputs: its
-     * directory less the run's own records (`run.`, a hidden name, and the
-     * entries the product names its own). A folder is listed as the file the
-     * product's open rule names in its place (the one report it holds, say),
-     * as an open of it opens; else as the folder, with a `/` at its end.
+     * What a finished run gave for the workflow's outputs, as its summary in
+     * the chat lists it. Where the run's record (`run.wf-run.json`) has
+     * `outputs` (each output port with the list of its values), the record's
+     * word: each value that is an absolute path to a file or a folder that is
+     * there, `<port>: <path>`, port by port in the record's order, a folder as
+     * the file the product's open rule names in its place (the one report it
+     * holds, say), else as the folder with a `/` at its end; a value that is
+     * no path, or a path that is gone, is not listed. Where the record has no
+     * `outputs` (another producer's run), the files at the top of the run's
+     * folder but its `run.` records.
      */
     private async runOutputs(runDir: string): Promise<string[]> {
-        let entries: import('fs').Dirent[];
+        const recorded = await this.recordedOutputs(runDir);
+        if (recorded) {
+            return recorded;
+        }
         try {
-            entries = await fs.readdir(runDir, { withFileTypes: true });
+            const entries = await fs.readdir(runDir, { withFileTypes: true });
+            return entries
+                .filter(entry => entry.isFile() && !entry.name.startsWith('run.'))
+                .map(entry => path.join(runDir, entry.name))
+                .sort();
         } catch {
             return [];
         }
-        const own = new Set(this.config.runOwnEntries ?? []);
-        const outputs = await Promise.all(entries
-            .filter(entry => !entry.name.startsWith('run.') && !entry.name.startsWith('.') && !own.has(entry.name))
-            .filter(entry => entry.isFile() || entry.isDirectory())
-            .map(async entry => {
-                const at = path.join(runDir, entry.name);
-                return entry.isDirectory() ? this.listedFolder(at) : at;
+    }
+
+    /** The record's `outputs` as the summary lists them; undefined where the record has none. */
+    private async recordedOutputs(runDir: string): Promise<string[] | undefined> {
+        let outputs: unknown;
+        try {
+            outputs = (JSON.parse(await fs.readFile(path.join(runDir, 'run.wf-run.json'), 'utf-8')) as { outputs?: unknown })?.outputs;
+        } catch {
+            return undefined;
+        }
+        if (!outputs || typeof outputs !== 'object' || Array.isArray(outputs)) {
+            return undefined;
+        }
+        const listed = await Promise.all(Object.entries(outputs as Record<string, unknown>).map(async ([port, values]) => {
+            const paths = (Array.isArray(values) ? values : [values])
+                .filter((value): value is string => typeof value === 'string' && path.isAbsolute(value));
+            const lines = await Promise.all(paths.map(async at => {
+                const stat = await fs.stat(at).catch(() => undefined);
+                if (stat?.isDirectory()) {
+                    return `${port}: ${await this.listedFolder(at)}`;
+                }
+                return stat?.isFile() ? `${port}: ${at}` : undefined;
             }));
-        return outputs.sort();
+            return lines.filter((line): line is string => line !== undefined);
+        }));
+        return listed.flat();
     }
 
     /** A folder output as a finished run's summary lists it: the file the open rule names, else the folder. */

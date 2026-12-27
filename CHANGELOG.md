@@ -264,10 +264,14 @@ platform API version.
   or has not answered within three seconds. A product whose token stands
   for something inside it (a folder opened as the one report it holds)
   gives its rule there. Not asked for an `openWith`, a `command`, a
-  `diff` or a reveal. A finished run's summary in the chat lists a folder
-  output by the same rule (the file it names, else the folder with a
-  `/`), beside its file outputs; a profile's `runOwnEntries` names the
-  entries of a run's folder that are the run's own and no output.
+  `diff` or a reveal.
+- A finished run's summary in the chat lists what the run's record
+  (`run.wf-run.json`) says it gave: each output port's values that are a
+  file or a folder that is there, with the port's name, a folder by the
+  open rule (the file it names, else the folder with a `/`). It listed
+  the files at the top of the run's folder, which left out a folder
+  output the runtime keeps where its task made it, under `work`. A
+  record without `outputs` (another producer's) is read as before.
 - A view the file no longer has (a workflow nested in place removed from
   the file since it was asked: an edit while it is shown, or the record
   of a reloaded editor) is drawn as the root's view, its trail cut to the

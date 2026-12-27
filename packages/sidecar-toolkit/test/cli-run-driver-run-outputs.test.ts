@@ -1,8 +1,11 @@
 /**
- * The chat's word on a finished run lists its outputs: every file and folder
- * of the run's folder but the run's own records (`run.`, a hidden name, the
- * entries the product names its own). A folder output is listed as the file
- * the product's open rule names in its place, as an open of it opens.
+ * The chat's word on a finished run lists what the run gave for the
+ * workflow's outputs, as the run's record says it (`run.wf-run.json`'s
+ * `outputs`, each port with its values): each value that is a file or a
+ * folder that is there, with its port, a folder as the file the product's
+ * open rule names in its place, as an open of it opens. A record without
+ * `outputs` (another producer's) is read as before: the files at the top
+ * of the run's folder but its `run.` records.
  */
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -18,21 +21,27 @@ afterEach(() => {
     }
 });
 
-/** A run's folder: its records, a kept folder of intermediates, a file output, a folder output with one report, one with two files. */
-function runFolder(): string {
+/**
+ * A run's folder as the runtime leaves it: its records, a file output copied
+ * to its top, a folder output left where its task made it under `work`
+ * (one report in it), a folder of frames, and the intermediates in `work`.
+ * `outputs` is the record's field, or none.
+ */
+function runFolder(outputs?: (dir: string) => unknown): string {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'run-outputs-'));
     tempDirs.push(dir);
-    for (const name of ['run.wf-run.json', 'run.wf-queues.json', '.lock']) {
-        fs.writeFileSync(path.join(dir, name), '{}');
-    }
-    fs.mkdirSync(path.join(dir, 'work'));
+    fs.writeFileSync(path.join(dir, 'run.wf-queues.json'), '{}');
+    fs.writeFileSync(path.join(dir, '.lock'), '');
+    fs.mkdirSync(path.join(dir, 'work', 'made', 'report'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'work', 'a.png'), '');
-    fs.writeFileSync(path.join(dir, 'picture.png'), '');
-    fs.mkdirSync(path.join(dir, 'report'));
-    fs.writeFileSync(path.join(dir, 'report', 'Report.md'), '# r');
+    fs.writeFileSync(path.join(dir, 'work', 'made', 'report', 'Report.md'), '# r');
+    fs.writeFileSync(path.join(dir, 'Pair.png'), '');
+    fs.writeFileSync(path.join(dir, 'Second.png'), '');
     fs.mkdirSync(path.join(dir, 'frames'));
     fs.writeFileSync(path.join(dir, 'frames', '0.png'), '');
     fs.writeFileSync(path.join(dir, 'frames', '1.png'), '');
+    const record = outputs ? { status: 'finished', outputs: outputs(dir) } : { status: 'finished' };
+    fs.writeFileSync(path.join(dir, 'run.wf-run.json'), JSON.stringify(record));
     return dir;
 }
 
@@ -59,38 +68,58 @@ const oneFile = async (uri: string): Promise<string | undefined> => {
     return files.length === 1 ? vscode.Uri.file(path.join(folder, files[0])).toString() : undefined;
 };
 
-it('lists every file and folder of the run but its own records, a folder as the file the open rule names', async () => {
-    const dir = runFolder();
-    const said: string = await driver({ openTargetOf: oneFile, runOwnEntries: ['work'] }).describeRunEnd({ kind: 'finished', runDir: dir }, 'top', 1000);
+it('lists the record\'s outputs port by port, a folder under `work` as the file the open rule names', async () => {
+    const dir = runFolder(d => ({ Pair: [path.join(d, 'Pair.png')], Report: [path.join(d, 'work', 'made', 'report')] }));
+    const said: string = await driver({ openTargetOf: oneFile }).describeRunEnd({ kind: 'finished', runDir: dir }, 'top', 1000);
     expect(said).toBe([
-        'The run of top finished. Its outputs, one file or folder per workflow output:',
-        `- ${path.join(dir, 'frames')}${path.sep}`,
-        `- ${path.join(dir, 'picture.png')}`,
-        `- ${path.join(dir, 'report', 'Report.md')}`
+        'The run of top finished. Its outputs:',
+        `- Pair: ${path.join(dir, 'Pair.png')}`,
+        `- Report: ${path.join(dir, 'work', 'made', 'report', 'Report.md')}`
     ].join('\n'));
 });
 
-it('lists a folder as the folder where the product has no rule, and the product\'s own entries where it names none', async () => {
-    const dir = runFolder();
-    const said: string = await driver({}).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
+it('lists each value of a port that gave two, and a folder as the folder where the rule names none', async () => {
+    const dir = runFolder(d => ({ Shots: [path.join(d, 'Pair.png'), path.join(d, 'Second.png')], Frames: [path.join(d, 'frames')] }));
+    const said: string = await driver({ openTargetOf: oneFile }).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
     expect(said.split('\n').slice(1)).toEqual([
-        `- ${path.join(dir, 'frames')}${path.sep}`,
-        `- ${path.join(dir, 'picture.png')}`,
-        `- ${path.join(dir, 'report')}${path.sep}`,
-        `- ${path.join(dir, 'work')}${path.sep}`
+        `- Shots: ${path.join(dir, 'Pair.png')}`,
+        `- Shots: ${path.join(dir, 'Second.png')}`,
+        `- Frames: ${path.join(dir, 'frames')}${path.sep}`
+    ]);
+});
+
+it('leaves out a value that is no path or a path that is gone, and says no output where nothing is left', async () => {
+    const dir = runFolder(d => ({ Note: ['a fox in snow', 'Pair.png', 3], Pair: [path.join(d, 'gone.png')], Report: [path.join(d, 'work', 'made', 'report')] }));
+    const said: string = await driver({}).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
+    expect(said.split('\n').slice(1)).toEqual([`- Report: ${path.join(dir, 'work', 'made', 'report')}${path.sep}`]);
+
+    const none = runFolder(d => ({ Note: ['a fox in snow'], Pair: [path.join(d, 'gone.png')] }));
+    expect(await driver({}).describeRunEnd({ kind: 'finished', runDir: none }, undefined, 1000))
+        .toBe(`The run finished, but made no output: an input without a token, or a node that never fired. Its records are in ${none}.`);
+    const empty = runFolder(() => ({}));
+    expect(await driver({}).describeRunEnd({ kind: 'finished', runDir: empty }, undefined, 1000)).toMatch(/made no output/);
+});
+
+it('lists the files at the top of the run\'s folder where its record has no `outputs`', async () => {
+    const dir = runFolder();
+    const said: string = await driver({ openTargetOf: oneFile }).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
+    expect(said.split('\n').slice(1)).toEqual([
+        `- ${path.join(dir, '.lock')}`,
+        `- ${path.join(dir, 'Pair.png')}`,
+        `- ${path.join(dir, 'Second.png')}`
     ]);
 });
 
 it('lists the folder where the rule fails, names anything but a file, or does not answer', async () => {
-    const dir = runFolder();
+    const dir = runFolder(d => ({ Report: [path.join(d, 'work', 'made', 'report')] }));
     for (const rule of [async () => { throw new Error('no'); }, async () => 'https://example.invalid/Report.md']) {
-        const said: string = await driver({ openTargetOf: rule, runOwnEntries: ['work'] }).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
-        expect(said).toContain(`- ${path.join(dir, 'report')}${path.sep}`);
+        const said: string = await driver({ openTargetOf: rule }).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
+        expect(said).toContain(`- Report: ${path.join(dir, 'work', 'made', 'report')}${path.sep}`);
     }
 });
 
 it('lists the folder where the rule never answers, once its wait is past', async () => {
-    const dir = runFolder();
+    const dir = runFolder(d => ({ Report: [path.join(d, 'work', 'made', 'report')], Frames: [path.join(d, 'frames')] }));
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
         let asked = 0;
@@ -98,25 +127,16 @@ it('lists the folder where the rule never answers, once its wait is past', async
             asked += 1;
             return new Promise<string>(() => undefined);
         };
-        const said = driver({ openTargetOf: rule, runOwnEntries: ['work'] }).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
+        const said = driver({ openTargetOf: rule }).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
         // The rule is asked of each folder output; the wait for its answer is the one timer.
         while (asked < 2) {
             await new Promise(resolve => setImmediate(resolve));
         }
         await vi.advanceTimersByTimeAsync(3000);
         const text: string = await said;
-        expect(text).toContain(`- ${path.join(dir, 'report')}${path.sep}`);
-        expect(text).toContain(`- ${path.join(dir, 'frames')}${path.sep}`);
+        expect(text).toContain(`- Report: ${path.join(dir, 'work', 'made', 'report')}${path.sep}`);
+        expect(text).toContain(`- Frames: ${path.join(dir, 'frames')}${path.sep}`);
     } finally {
         vi.useRealTimers();
     }
-});
-
-it('says the run made no output where its folder holds only its own records', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'run-outputs-'));
-    tempDirs.push(dir);
-    fs.writeFileSync(path.join(dir, 'run.wf-run.json'), '{}');
-    fs.mkdirSync(path.join(dir, 'work'));
-    const said: string = await driver({ runOwnEntries: ['work'] }).describeRunEnd({ kind: 'finished', runDir: dir }, undefined, 1000);
-    expect(said).toBe(`The run finished, but made no output: an input without a token, or a node that never fired. Its records are in ${dir}.`);
 });
