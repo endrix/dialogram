@@ -63,6 +63,20 @@ interface CachedPlan {
  */
 const LOCAL_WORKFLOW_NAMES = new WeakMap<object, FileMemo<{ names: string[]; entries: string[] }>>();
 
+/**
+ * Whether `text` is the text of the file at `filePath` as it is on disk (a
+ * byte order mark, which an editor's text leaves out, set aside); not where
+ * the file cannot be read.
+ */
+async function isTheFilesOwnText(filePath: string, text: string): Promise<boolean> {
+    try {
+        const onDisk = await fs.readFile(filePath, 'utf8');
+        return (onDisk.startsWith('\uFEFF') ? onDisk.slice(1) : onDisk) === text;
+    } catch {
+        return false;
+    }
+}
+
 function localNamesMemo(key: object): FileMemo<{ names: string[]; entries: string[] }> {
     let memo = LOCAL_WORKFLOW_NAMES.get(key);
     if (!memo) {
@@ -293,7 +307,14 @@ export class CliGraphModelSource implements DiagramModelSource {
         /** The run root of `workflowFilePath`, already resolved. */
         cwd: string
     ): Promise<GraphDocument | undefined> {
-        if (!this.cfg.cliHierarchyArgs || typeof opts.content === 'string') {
+        if (!this.cfg.cliHierarchyArgs) {
+            return undefined;
+        }
+        // Text being previewed is the runtime's to export only where it is
+        // the file's own: an edit the diagram wrote to the file, which the
+        // editor then shows and a change of the document previews. Unsaved
+        // text is planned on its own, without an outline.
+        if (typeof opts.content === 'string' && !(await isTheFilesOwnText(workflowFilePath, opts.content))) {
             return undefined;
         }
         const trail = parseNavigationTrailArg(opts[NAV_TRAIL_ARG]);
