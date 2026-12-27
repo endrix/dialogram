@@ -56,7 +56,7 @@
  *
  * Where the record and the firing's end disagree, the firing's end is drawn:
  * it is that firing's own, the record's error names one node by a guess for a
- * stop ("the last one seen active"), and the strip and the chat beside the
+ * stop ("the last one seen active"), and the bar and the chat beside the
  * node say the firing's end. The record alone draws a node no event ended (a
  * task, a run whose stream was not joined, a diagram opened after the run).
  *

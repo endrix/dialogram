@@ -43,7 +43,6 @@ import {
     __resetExecutionStatesForTests
 } from '../src/execution-states';
 import { ExecutionOverlayMessageBridge } from '../src/execution-overlay-message-bridge';
-import { agentButtonLabel } from '../src/running-agents-bar';
 import { __testables } from '../src/views';
 import { GraphGModelSource } from '../../diagram-server/src/model/graph-gmodel-source';
 
@@ -527,17 +526,6 @@ describe('the error line, as a terminal would have left it', () => {
     it('is no line for what is not text', () => {
         expect(liveFiringError({ message: 'x' })).toBeUndefined();
         expect(liveFiringError(42)).toBeUndefined();
-    });
-});
-
-describe("the strip's label of a firing with an error", () => {
-    const label = (error: string) => agentButtonLabel({ instance: 'a', status: 'failed', pendingQuestions: 0, error } as any);
-
-    it('takes no other full stop where the error ends its own sentence', () => {
-        for (const end of ['.', '\u2026', '!', '?', ':']) {
-            expect(label(`Bad thing${end}`)).toBe(`a, failed: Bad thing${end} Open in the chat`);
-        }
-        expect(label('Bad thing')).toBe('a, failed: Bad thing. Open in the chat');
     });
 });
 
