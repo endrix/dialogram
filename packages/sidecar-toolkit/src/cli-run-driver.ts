@@ -578,6 +578,12 @@ export interface CliRunDriverConfig {
     /** The folder a relative run-output setting is read from (diagram-server
      *  `run-output-folder.ts`). Absent, the file's own folder. */
     runOutputBase?: (file: string) => string;
+    /** What an open of an output opens in its place (`SidecarDiagramProfileInput.openTargetOf`):
+     *  a folder output is listed in a finished run's summary as the file it names. */
+    openTargetOf?: (uri: string) => Promise<string | undefined>;
+    /** The entries of a run's folder that are the run's own, beside its `run.` records
+     *  (`SidecarDiagramProfileInput.runOwnEntries`): never listed as an output. */
+    runOwnEntries?: readonly string[];
     liveExecutionGlowSettingKey: string;
     agentToolsSettingKey: string;
     agentToolAuthSettingKey: string;
@@ -2386,22 +2392,57 @@ export class CliRunDriver {
             return `${which} finished.`;
         }
         return outputs.length > 0
-            ? `${which} finished. Its outputs, one file per workflow output:\n${outputs.map(file => `- ${file}`).join('\n')}`
+            ? `${which} finished. Its outputs, one file or folder per workflow output:\n${outputs.map(file => `- ${file}`).join('\n')}`
             : `${which} finished, but made no output: an input without a token, or a node that never fired. Its records are in ${end.runDir}.`;
     }
 
-    /** The files a run made for the workflow's outputs: its directory less the run's own records. */
+    /**
+     * The files and folders a run made for the workflow's outputs: its
+     * directory less the run's own records (`run.`, a hidden name, and the
+     * entries the product names its own). A folder is listed as the file the
+     * product's open rule names in its place (the one report it holds, say),
+     * as an open of it opens; else as the folder, with a `/` at its end.
+     */
     private async runOutputs(runDir: string): Promise<string[]> {
+        let entries: import('fs').Dirent[];
         try {
-            const entries = await fs.readdir(runDir, { withFileTypes: true });
-            return entries
-                .filter(entry => entry.isFile() && !entry.name.startsWith('run.'))
-                .map(entry => path.join(runDir, entry.name))
-                .sort();
+            entries = await fs.readdir(runDir, { withFileTypes: true });
         } catch {
             return [];
         }
+        const own = new Set(this.config.runOwnEntries ?? []);
+        const outputs = await Promise.all(entries
+            .filter(entry => !entry.name.startsWith('run.') && !entry.name.startsWith('.') && !own.has(entry.name))
+            .filter(entry => entry.isFile() || entry.isDirectory())
+            .map(async entry => {
+                const at = path.join(runDir, entry.name);
+                return entry.isDirectory() ? this.listedFolder(at) : at;
+            }));
+        return outputs.sort();
     }
+
+    /** A folder output as a finished run's summary lists it: the file the open rule names, else the folder. */
+    private async listedFolder(folder: string): Promise<string> {
+        const rule = this.config.openTargetOf;
+        if (rule) {
+            try {
+                const named = await Promise.race([
+                    rule(vscode.Uri.file(folder).toString()),
+                    new Promise<undefined>(resolve => setTimeout(() => resolve(undefined), CliRunDriver.OPEN_TARGET_WAIT_MS))
+                ]);
+                const uri = typeof named === 'string' && named.trim() !== '' ? vscode.Uri.parse(named.trim()) : undefined;
+                if (uri?.scheme === 'file') {
+                    return uri.fsPath;
+                }
+            } catch {
+                // The folder, as an open of it would open it.
+            }
+        }
+        return `${folder}${path.sep}`;
+    }
+
+    /** How long the summary waits for the product's open rule for one folder (as an open does). */
+    private static readonly OPEN_TARGET_WAIT_MS = 3000;
 
     private inputMemoryKey(sourceUri: vscode.Uri, workflowName: string | undefined, input: string): string {
         return `${sourceUri.toString()}#${workflowName ?? ''}#${input}`;

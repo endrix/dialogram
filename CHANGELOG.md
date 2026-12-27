@@ -227,10 +227,20 @@ platform API version.
   (`DiagramProfile.openTargetOf`, a sidecar profile's `openTargetOf`): a
   viewer's, an edge's or a node's open asks it once with the target's
   URI and opens the file it answers, or the target as it is where it
-  answers nothing, throws or rejects. A product whose token stands for
-  something inside it (a folder opened as the one report it holds)
+  answers nothing, throws, rejects, answers anything but a `file:` URI,
+  or has not answered within three seconds. A product whose token stands
+  for something inside it (a folder opened as the one report it holds)
   gives its rule there. Not asked for an `openWith`, a `command`, a
-  `diff` or a reveal.
+  `diff` or a reveal. A finished run's summary in the chat lists a folder
+  output by the same rule (the file it names, else the folder with a
+  `/`), beside its file outputs; a profile's `runOwnEntries` names the
+  entries of a run's folder that are the run's own and no output.
+- A view the file no longer has (a workflow nested in place removed from
+  the file since it was asked: an edit while it is shown, or the record
+  of a reloaded editor) is drawn as the root's view, its trail cut to the
+  root, with no error, where the root's hierarchy elaborated whole. It
+  showed a static drawing of another workflow under the old trail, and
+  "CLI plan failed" at the top.
 - A placement can pass arguments to the producer's create: a create
   operation's `nodeArg:<name>` arguments (`NODE_ARG_PREFIX`, each a
   string) are given to the producer as `<name>`, what a catalog's row

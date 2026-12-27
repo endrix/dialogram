@@ -830,7 +830,8 @@ export interface DiagramProfile {
    * place (a `file:` URI as `vscode.Uri.toString()` spells it), or undefined to
    * open it as it is: a product's rule of what a token stands for (a folder
    * opened as the one report it holds, say). Asked once per open; what it
-   * throws or rejects opens the target as it is. Not asked for an
+   * throws or rejects, an answer that is not a `file:` URI, or no answer
+   * within a few seconds opens the target as it is. Not asked for an
    * `openWith`, a `command`, a `diff` or a reveal.
    */
   openTargetOf?: (uri: string) => Promise<string | undefined>;

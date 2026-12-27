@@ -597,6 +597,13 @@ export interface SidecarProfileInput {
      * (extension-core `DiagramProfile.openTargetOf`).
      */
     openTargetOf?: (uri: string) => Promise<string | undefined>;
+    /**
+     * The names of the entries of a run's folder that are the run's own and
+     * no output, beside its `run.` records (a folder of intermediates the
+     * runtime keeps, say): a finished run's summary in the chat lists every
+     * other file and folder of the run's folder as an output.
+     */
+    runOwnEntries?: readonly string[];
     liveExecutionGlowSettingKey?: string;
     agentToolsSettingKey?: string;
     agentToolAuthSettingKey?: string;
@@ -1017,6 +1024,8 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             cliVariablesSettingKey: input.cliVariablesSettingKey,
             runOutputDirSettingKey: input.runOutputDirSettingKey,
             runOutputBase: input.runOutputBase,
+            ...(input.openTargetOf ? { openTargetOf: input.openTargetOf } : {}),
+            ...(input.runOwnEntries ? { runOwnEntries: input.runOwnEntries } : {}),
             liveExecutionGlowSettingKey: input.liveExecutionGlowSettingKey,
             agentToolsSettingKey: input.agentToolsSettingKey,
             agentToolAuthSettingKey: input.agentToolAuthSettingKey,

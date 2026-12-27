@@ -288,6 +288,40 @@ describe('a view read from the hierarchy', () => {
         expect(doc).toBeUndefined();
     });
 
+    it('draws the root, its trail cut to its first crumb, for a nested view the root no longer has, and no error', async () => {
+        const { src, top, trail } = await source();
+        const topUri = URI.file(top).toString();
+        const root = { sourceUri: topUri, workflowName: 'top' };
+        // `gone`, nested as `g` in the file shown, removed from it since the view was asked.
+        const doc = await src.getGraph(topUri, {
+            requestOptions: { networkName: 'gone', 'wf:navTrail': trail(root, { sourceUri: topUri, workflowName: 'gone', workflowInstanceName: 'g' }), 'wf:runId': 'r1' }
+        });
+        expect(doc.graph.id).toBe('wf:top-view');
+        expect(doc.errors).toBeUndefined();
+        expect(doc.hierarchy.workflowName).toBe('top');
+        expect(doc.goneTo).toBeUndefined();
+        expect(doc.resolvedOptions).toEqual({ networkName: 'top', 'wf:navTrail': trail(root), 'wf:runId': 'r1' });
+    });
+
+    it('does not say gone an instance under one that failed, nor a view of another file than the root\'s', async () => {
+        const { src, top, block, trail } = await source();
+        const viewFromHierarchy = src.viewFromHierarchy.bind(src);
+        const topUri = URI.file(top).toString();
+        const blockUri = URI.file(block).toString();
+        // Under `b2`, whose elaboration failed: what it holds is not known.
+        expect(await viewFromHierarchy(topUri, top, 'leaf', {
+            'wf:navTrail': trail(
+                { sourceUri: topUri, workflowName: 'top' },
+                { sourceUri: blockUri, workflowName: 'block', workflowInstanceName: 'b2' },
+                { sourceUri: topUri, workflowName: 'leaf', workflowInstanceName: 'x' }
+            )
+        }, path.dirname(top))).toBeUndefined();
+        // The editor shows `block.py`: the root's view is not this editor's to draw.
+        expect(await viewFromHierarchy(blockUri, block, 'gone', {
+            'wf:navTrail': trail({ sourceUri: topUri, workflowName: 'top' }, { sourceUri: blockUri, workflowName: 'gone', workflowInstanceName: 'g' })
+        }, path.dirname(block))).toBeUndefined();
+    });
+
     it('leaves unsaved text being previewed to a plan of its own', async () => {
         const { src, top } = await source();
         const doc = await src.viewFromHierarchy(URI.file(top).toString(), top, 'top', { content: 'unsaved' }, path.dirname(top));

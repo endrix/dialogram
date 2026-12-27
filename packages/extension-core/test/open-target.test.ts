@@ -16,4 +16,19 @@ describe('what an open of a target opens (DiagramProfile.openTargetOf)', () => {
         expect(await openInPlaceOf(target, async () => ' ')).toBe(target);
         expect(await openInPlaceOf(target, async () => { throw new Error('no'); })).toBe(target);
     });
+
+    it('is the target where the rule has not answered within the bound, and the answer that comes later is not taken', async () => {
+        let answer: ((uri: string) => void) | undefined;
+        const started = Date.now();
+        const opened = await openInPlaceOf(target, () => new Promise<string>(resolve => { answer = resolve; }), 50);
+        expect(opened).toBe(target);
+        expect(Date.now() - started).toBeLessThan(2000);
+        answer?.(vscode.Uri.file('/w/run/report/Report.md').toString());
+    });
+
+    it('is the target where the rule names anything but a file: URI', async () => {
+        expect(await openInPlaceOf(target, async () => 'https://example.invalid/Report.md')).toBe(target);
+        expect(await openInPlaceOf(target, async () => 'command:workbench.action.quit')).toBe(target);
+        expect(await openInPlaceOf(target, async () => 'untitled:Report.md')).toBe(target);
+    });
 });

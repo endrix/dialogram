@@ -22,7 +22,9 @@ import type {
 import { hierarchyRootAt, trailInstancePath } from '@dialogram/shared';
 import {
     GRAPH_SOURCE_URI_ARG,
+    INSTANCE_PATH_ARG,
     NAV_TRAIL_ARG,
+    ROOT_WORKFLOW_ARG,
     VIEW_ARG,
     parseNavigationTrailArg,
     parseViewArg
@@ -149,7 +151,8 @@ export class CliGraphModelSource implements DiagramModelSource {
         const view = parseViewArg(opts[VIEW_ARG]);
         const fromHierarchy = view ? undefined : await this.viewFromHierarchy(sourceUri, workflowFilePath, selectedWorkflowName, opts, cwd);
         if (fromHierarchy) {
-            return this.fallback.attachDiagnostics({ ...fromHierarchy, resolvedOptions: opts });
+            const { goneTo, ...drawn } = fromHierarchy as GraphDocument & { goneTo?: Record<string, unknown> };
+            return this.fallback.attachDiagnostics({ ...drawn, resolvedOptions: goneTo ?? opts });
         }
 
         const args: string[] = [...cliInvocation.argsPrefix, ...this.cfg.cliGraphArgs(workflowFilePath, selectedWorkflowName)];
@@ -355,6 +358,21 @@ export class CliGraphModelSource implements DiagramModelSource {
             view = rootDoc as unknown as GraphDocument;
         } else {
             const instance = findInstance(exported.hierarchy, path);
+            // A view the root no longer has (the workflow nested there
+            // removed from the file since it was asked: an edit, a reloaded
+            // editor's record), with the root elaborated whole: the root's
+            // own view, its trail cut to its first crumb, as a first open of
+            // the file draws it, and no error. Only for a root of the file
+            // shown, and not under a unit a past run answered.
+            if (!instance && at === 0 && root.file === workflowFilePath && this.instanceGone(exported.hierarchy, path)) {
+                const { hierarchy: _tree, ...rootDoc } = exported;
+                const top: Record<string, unknown> = { ...opts, networkName: root.workflow, [NAV_TRAIL_ARG]: JSON.stringify([trail[0]]) };
+                delete top[GRAPH_SOURCE_URI_ARG];
+                delete top[INSTANCE_PATH_ARG];
+                delete top[ROOT_WORKFLOW_ARG];
+                const graphs = this.cfg.listsNodes ? await withRecordedUnits(graphsOf(exported), exportOf) : graphsOf(exported);
+                return { ...(rootDoc as unknown as GraphDocument), hierarchy: outlineOf(exported.hierarchy), hierarchyGraphs: graphs, goneTo: top } as GraphDocument;
+            }
             if (
                 !instance?.graph
                 || (workflowName && instance.workflowName !== workflowName)
@@ -374,6 +392,27 @@ export class CliGraphModelSource implements DiagramModelSource {
         }
         const graphs = this.cfg.listsNodes ? await withRecordedUnits(graphsOf(listed), exportOf) : graphsOf(listed);
         return { ...view, hierarchy: outlineOf(listed.hierarchy), hierarchyGraphs: graphs };
+    }
+
+    /**
+     * Whether the instance at `path` is not in a hierarchy that would have it:
+     * the entry where the path breaks was elaborated whole (no error, not cut
+     * short) and has no child of that name. An instance under an entry that
+     * failed or was cut short may be there, and is not said gone.
+     */
+    private instanceGone(root: HierarchyExport['hierarchy'], path: string[]): boolean {
+        let current = root;
+        for (const name of path) {
+            if (current.error || current.truncated) {
+                return false;
+            }
+            const next = current.children.find(child => child.path[child.path.length - 1] === name);
+            if (!next) {
+                return true;
+            }
+            current = next;
+        }
+        return false;
     }
 
     /** Runs the runtime's hierarchy export from `cwd`, the root file's run root, with `variables`; its stdout, or undefined when it fails. */
