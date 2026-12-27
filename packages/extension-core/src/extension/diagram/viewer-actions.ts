@@ -158,3 +158,23 @@ export async function executeViewerOpen(targetUri: vscode.Uri, viewType: unknown
         await executeViewerCommand(viewType, targetUri, [targetUri]);
     }
 }
+
+/**
+ * What an "open" of `target` opens: the file the product's
+ * `DiagramProfile.openTargetOf` names in its place, else `target`. A rule
+ * that throws, rejects or names nothing opens `target`.
+ */
+export async function openInPlaceOf(
+    target: vscode.Uri,
+    rule: ((uri: string) => Promise<string | undefined>) | undefined
+): Promise<vscode.Uri> {
+    if (!rule) {
+        return target;
+    }
+    try {
+        const other = await rule(target.toString());
+        return typeof other === 'string' && other.trim() !== '' ? vscode.Uri.parse(other) : target;
+    } catch {
+        return target;
+    }
+}

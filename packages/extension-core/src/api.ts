@@ -826,6 +826,15 @@ export interface DiagramProfile {
    */
   onEditorClosed?: (uri: string) => void | Promise<void>;
   /**
+   * What a viewer's, an edge's or a node's "open" of a file opens in its
+   * place (a `file:` URI as `vscode.Uri.toString()` spells it), or undefined to
+   * open it as it is: a product's rule of what a token stands for (a folder
+   * opened as the one report it holds, say). Asked once per open; what it
+   * throws or rejects opens the target as it is. Not asked for an
+   * `openWith`, a `command`, a `diff` or a reveal.
+   */
+  openTargetOf?: (uri: string) => Promise<string | undefined>;
+  /**
    * The words the loading indicator shows for the platform's own steps of a
    * load ("Reading top.def", "Drawing the diagram | 1 node, 0 edges",
    * "Laying out the diagram", "Routing the connections"), or none.

@@ -49,7 +49,7 @@ import {
 import { matchesSourceExtension, sourceFileNoun } from './source-extensions';
 import { normalizeSourceUriKey } from '@dialogram/diagram-server/server/uri-keys';
 import { routeDiagramChat, type DocumentChatHost } from './diagram-chat-routing';
-import { executeViewerCommand, executeViewerOpen, executeViewerReveal } from './viewer-actions';
+import { executeViewerCommand, executeViewerOpen, executeViewerReveal, openInPlaceOf } from './viewer-actions';
 import { registerLauncher } from './launcher';
 import { decideDiagramOpen } from './diagram-open-decision';
 import { readMcpServerUrl } from './mcp-server-url';
@@ -724,9 +724,11 @@ export async function activateGlspIntegration(
                         return;
                     }
 
-                    // Default open
-                    const openIn = openColumnFor(targetUri, { default: true, exceptViewType: profile.customEditorViewType });
-                    void vscode.commands.executeCommand('vscode.open', ...(openIn === undefined ? [targetUri] : [targetUri, { viewColumn: openIn }]));
+                    // Default open, of what the product opens in the target's place.
+                    void openInPlaceOf(targetUri, profile.openTargetOf).then(opened => {
+                        const openIn = openColumnFor(opened, { default: true, exceptViewType: profile.customEditorViewType });
+                        return vscode.commands.executeCommand('vscode.open', ...(openIn === undefined ? [opened] : [opened, { viewColumn: openIn }]));
+                    });
                     callback(message, false);
                     return;
                 }

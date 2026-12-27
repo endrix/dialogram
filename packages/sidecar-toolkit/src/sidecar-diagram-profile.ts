@@ -587,6 +587,16 @@ export interface SidecarProfileInput {
      * under the base (extension-core `DiagramStorageOptions.runOutputBase`).
      */
     runOutputBase?: (file: string) => string;
+    /**
+     * What a viewer's, an edge's or a node's "open" of a file opens in its
+     * place (a `file:` URI as `vscode.Uri.toString()` spells it), or undefined to
+     * open it as it is: a product's rule of what a token stands for (a folder
+     * opened as the one report it holds, say). Asked once per open; what it
+     * throws or rejects opens the target as it is. Not asked for an
+     * `openWith`, a `command`, a `diff` or a reveal.
+     * (extension-core `DiagramProfile.openTargetOf`).
+     */
+    openTargetOf?: (uri: string) => Promise<string | undefined>;
     liveExecutionGlowSettingKey?: string;
     agentToolsSettingKey?: string;
     agentToolAuthSettingKey?: string;
@@ -1199,6 +1209,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             agentStart: input.chat.agentStart
         },
         runDriver,
+        ...(input.openTargetOf ? { openTargetOf: input.openTargetOf } : {}),
         statusSource: input.statusSource ? createCliStatusSource(input.statusSource, runtimeConfig) : undefined,
         newSourceFile,
         /**

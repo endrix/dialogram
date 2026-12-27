@@ -223,6 +223,14 @@ platform API version.
 
 ### Added
 
+- A profile says what an "open" of a file opens in its place
+  (`DiagramProfile.openTargetOf`, a sidecar profile's `openTargetOf`): a
+  viewer's, an edge's or a node's open asks it once with the target's
+  URI and opens the file it answers, or the target as it is where it
+  answers nothing, throws or rejects. A product whose token stands for
+  something inside it (a folder opened as the one report it holds)
+  gives its rule there. Not asked for an `openWith`, a `command`, a
+  `diff` or a reveal.
 - A placement can pass arguments to the producer's create: a create
   operation's `nodeArg:<name>` arguments (`NODE_ARG_PREFIX`, each a
   string) are given to the producer as `<name>`, what a catalog's row
