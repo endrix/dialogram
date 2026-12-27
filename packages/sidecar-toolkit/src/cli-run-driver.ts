@@ -2750,8 +2750,9 @@ export class CliRunDriver {
             // The product is asked again: its answer now is the one done. A
             // run whose trace gives no step is asked about only where it is
             // resumed where it ended; a step or a node names a step of the trace.
+            // A step the person chose (the stepper's, a node's) is said as chosen, the trace's last too.
             const question: ResumeQuestion | undefined = 'step' in resolved
-                ? { step: resolved.step }
+                ? { step: resolved.step, ...(atLastStep ? {} : { chosen: true as const }) }
                 : resolved.noStep !== undefined && atLastStep ? { noStep: resolved.noStep } : undefined;
             const how = question ? productResumeHow(resumeFrom, question, this.config.cliResumeHow) : undefined;
             if (!how || how.resume === 'none') {

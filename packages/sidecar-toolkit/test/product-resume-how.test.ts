@@ -59,6 +59,15 @@ describe('the four answers', () => {
         expect(asked).toEqual([['/runs/r1', { step: 2 }], ['/runs/r1', { noStep: 'unreadable' }]]);
         expect(question).toEqual({ step: 2 });
     });
+
+    it('says a step the person chose as chosen, on its own copy, and nothing else of the field', () => {
+        const asked: unknown[] = [];
+        const ask = (_runDir: string, q: unknown) => { asked.push({ ...(q as object) }); return undefined; };
+        productResumeHow('/runs/r1', { step: 3, chosen: true }, ask);
+        productResumeHow('/runs/r1', { step: 3 }, ask);
+        productResumeHow('/runs/r1', { step: 3, chosen: 'yes' } as never, ask);
+        expect(asked).toEqual([{ step: 3, chosen: true }, { step: 3 }, { step: 3 }]);
+    });
 });
 
 describe('what is the platform’s own rule: at the trace’s step, or not at all', () => {
