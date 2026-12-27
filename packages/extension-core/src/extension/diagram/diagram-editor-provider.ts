@@ -162,6 +162,24 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
     /** How many editors this provider has resolved: each one's client id is numbered by it, as GLSP's own provider numbers them. */
     private resolvedEditors = 0;
 
+    /** The editors whose webview was loaded again and has not asked for its model since. */
+    private readonly reloadedClients = new Set<string>();
+
+    /**
+     * The view an editor whose webview was loaded again showed (its record:
+     * the file, the graph, the crumbs, the run), for the first model request
+     * of its new client, once; undefined for any other request. The client
+     * starts again with no memory of the view; the host holds it, and the
+     * request asks for it, crumbs included, so that the diagram is drawn as
+     * it was, its breadcrumb and its buttons with it.
+     */
+    takeReloadedView(clientId: string): DiagramViewRecord | undefined {
+        if (!this.reloadedClients.delete(clientId)) {
+            return undefined;
+        }
+        return this.editors.get(clientId)?.view;
+    }
+
     /**
      * GLSP's own resolve (2.9.0), with an endpoint that answers a webview
      * loaded again in the same panel (`reloadableWebviewEndpoint`): GLSP's
@@ -178,11 +196,12 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
             uri: glspUriOf(document.uri),
             clientId: `${this.diagramType}_${this.resolvedEditors++}`
         };
+        const clientId = diagramIdentifier.clientId;
         const endpoint = reloadableWebviewEndpoint({
             diagramIdentifier,
             messenger: this.glspVscodeConnector.messenger,
             webviewPanel
-        });
+        }, () => this.reloadedClients.add(clientId));
         this.glspVscodeConnector.registerClient({
             clientId: diagramIdentifier.clientId,
             diagramType: diagramIdentifier.diagramType,

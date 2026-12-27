@@ -288,6 +288,62 @@ describe('a view read from the hierarchy', () => {
         expect(doc).toBeUndefined();
     });
 
+    it('draws the root, its trail cut to its first crumb, for a nested view the root no longer has, and says so once', async () => {
+        const { src, top, trail } = await source();
+        const topUri = URI.file(top).toString();
+        const root = { sourceUri: topUri, workflowName: 'top' };
+        // `gone`, nested as `g` in the file shown, removed from it since the view was asked.
+        const doc = await src.getGraph(topUri, {
+            requestOptions: { networkName: 'gone', 'wf:navTrail': trail(root, { sourceUri: topUri, workflowName: 'gone', workflowInstanceName: 'g' }), 'wf:runId': 'r1' }
+        });
+        expect(doc.graph.id).toBe('wf:top-view');
+        // A notice, not an error: which view is gone, from which file, and that the top is shown.
+        expect(doc.errors).toEqual([
+            { message: `The view g is no longer in ${path.basename(top)}: its top view, top, is shown.`, severity: 'info', code: 'view_gone' }
+        ]);
+        expect(doc.hierarchy.workflowName).toBe('top');
+        expect(doc.goneTo).toBeUndefined();
+        expect(doc.resolvedOptions).toEqual({ networkName: 'top', 'wf:navTrail': trail(root), 'wf:runId': 'r1' });
+    });
+
+    it('does not say gone an instance under one that failed, nor a view of another file than the root\'s', async () => {
+        const { src, top, block, trail } = await source();
+        const viewFromHierarchy = src.viewFromHierarchy.bind(src);
+        const topUri = URI.file(top).toString();
+        const blockUri = URI.file(block).toString();
+        // Under `b2`, whose elaboration failed: what it holds is not known.
+        expect(await viewFromHierarchy(topUri, top, 'leaf', {
+            'wf:navTrail': trail(
+                { sourceUri: topUri, workflowName: 'top' },
+                { sourceUri: blockUri, workflowName: 'block', workflowInstanceName: 'b2' },
+                { sourceUri: topUri, workflowName: 'leaf', workflowInstanceName: 'x' }
+            )
+        }, path.dirname(top))).toBeUndefined();
+        // The editor shows `block.py`: the root's view is not this editor's to draw.
+        expect(await viewFromHierarchy(blockUri, block, 'gone', {
+            'wf:navTrail': trail({ sourceUri: topUri, workflowName: 'top' }, { sourceUri: blockUri, workflowName: 'gone', workflowInstanceName: 'g' })
+        }, path.dirname(block))).toBeUndefined();
+    });
+
+    it('does not say gone an instance under an entry the export cut short', async () => {
+        const { src, top, block, trail } = await source();
+        src.exportHierarchy = async () => {
+            const hierarchy = tree(top, block);
+            hierarchy.children[0] = { ...hierarchy.children[0], truncated: true };
+            return JSON.stringify({ ...graph('top-view'), hierarchy });
+        };
+        const topUri = URI.file(top).toString();
+        // Under `b1`, cut short: `x` may be there.
+        const doc = await src.viewFromHierarchy(topUri, top, 'leaf', {
+            'wf:navTrail': trail(
+                { sourceUri: topUri, workflowName: 'top' },
+                { sourceUri: URI.file(block).toString(), workflowName: 'block', workflowInstanceName: 'b1' },
+                { sourceUri: topUri, workflowName: 'leaf', workflowInstanceName: 'x' }
+            )
+        }, path.dirname(top));
+        expect(doc).toBeUndefined();
+    });
+
     it('leaves unsaved text being previewed to a plan of its own', async () => {
         const { src, top } = await source();
         const doc = await src.viewFromHierarchy(URI.file(top).toString(), top, 'top', { content: 'unsaved' }, path.dirname(top));
@@ -379,6 +435,14 @@ describe('a view under a unit answered by a past run', () => {
         const toFlow = [...toInst, { sourceUri: uri(files.flow), workflowName: 'flow', workflowInstanceName: 'f' }];
         return { src, files, uri, toInst, toFlow, asked };
     }
+
+    it('keeps the person\'s view below a unit a past run answered, where the unit has no such instance', async () => {
+        const { src, files, uri, toInst } = await source();
+        // `g` is not under the unit's export: no root's view is drawn in its place.
+        const below = [...toInst, { sourceUri: uri(files.inst), workflowName: 'gone', workflowInstanceName: 'g' }];
+        const doc = await src.viewFromHierarchy(uri(files.inst), files.inst, 'gone', { 'wf:navTrail': JSON.stringify(below) }, path.dirname(files.inst));
+        expect(doc).toBeUndefined();
+    });
 
     it('reads the unit and the views under it from the hierarchy rooted at the unit', async () => {
         const { src, files, uri, toInst, toFlow, asked } = await source();
