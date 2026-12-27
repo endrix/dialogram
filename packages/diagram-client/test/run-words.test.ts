@@ -34,7 +34,8 @@ function header(run?: unknown, runDriver = true): HTMLElement[] {
     document.body.innerHTML = '<div class="tool-palette"><div class="palette-header"><div class="header-tools">'
         + '<i class="codicon codicon-screen-normal"></i><i class="codicon codicon-search"></i></div></div></div>';
     installToolPaletteHeaderControls();
-    return Array.from(document.querySelectorAll<HTMLElement>('.header-tools i'));
+    // The Running agents panel's button (after Stop) has words of its own: running-agents-shown.test.ts.
+    return Array.from(document.querySelectorAll<HTMLElement>('.header-tools i:not(.cal-show-running-agents)'));
 }
 
 const said = (icons: HTMLElement[]): string[][] => icons.slice(0, 3).map(icon => [icon.title, icon.getAttribute('aria-label') ?? '']);

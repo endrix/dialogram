@@ -5,6 +5,42 @@ import { SURFACE_MOUNTED_EVENT, mountedSurfaceHost } from './diagram-surface-hos
 import { orderHeaderTools } from './palette-buttons';
 import { commandId, feedbackEdgesVisibleStorageKey, offersRun, queueTraceVisibleStorageKey, runHeaderControls, runHeaderWords, showsPaletteButton } from './profile';
 import { RUN_STOP_UPDATED_EVENT, runStopState } from './run-stop-state';
+import { RUNNING_AGENTS_SHOWN_EVENT, runningAgentsPanel, runningAgentsPanelWords, toggleRunningAgentsPanel } from './running-agents-bar';
+
+/** The run's agents panel's button: pressed while it is shown, dim while there is nothing to show. */
+export function sayHowTheAgentsPanelStands(icon: HTMLElement): void {
+    const state = runningAgentsPanel();
+    const usable = state.available && !state.behindChat;
+    icon.title = runningAgentsPanelWords(state);
+    icon.setAttribute('aria-label', icon.title);
+    icon.setAttribute('role', 'button');
+    icon.setAttribute('aria-pressed', String(state.shown));
+    icon.setAttribute('aria-disabled', String(!usable));
+    icon.classList.toggle('clicked', state.shown);
+    icon.classList.toggle('cal-agents-panel-unavailable', !usable);
+}
+
+/** The button that shows and hides the Running agents panel, after Stop. */
+export function createAgentsPanelIcon(): HTMLElement {
+    const icon = createHeaderIcon('broadcast');
+    icon.classList.add('cal-show-running-agents');
+    const press = (): void => {
+        toggleRunningAgentsPanel();
+        sayHowTheAgentsPanelStands(icon);
+    };
+    icon.onclick = press;
+    icon.addEventListener('keydown', event => {
+        if ((event.key === 'Enter' || event.key === ' ') && !event.repeat) {
+            event.preventDefault();
+            press();
+        }
+    });
+    const update = (): void => sayHowTheAgentsPanelStands(icon);
+    window.addEventListener(RUNNING_AGENTS_SHOWN_EVENT, update);
+    window.addEventListener('dialogram.runAgents.updated', update);
+    update();
+    return icon;
+}
 
 type DiagramContext = {
     sourceUri?: string;
@@ -89,7 +125,7 @@ function patchHeaderTools(headerTools: HTMLElement): void {
     const offered = runHeaderControls();
     const words = runHeaderWords();
     // 1) Replace reset-viewport behavior: screen-normal -> fit + center
-    const resetIcon = headerTools.querySelector(':scope > i.codicon.codicon-screen-normal') as HTMLElement | null;
+    const resetIcon = headerTools.querySelector(':scope > i.codicon.codicon-screen-normal, :scope > .palette-header-row > i.codicon.codicon-screen-normal') as HTMLElement | null;
     if (resetIcon) {
         resetIcon.title = 'Fit diagram into view (and center)';
         resetIcon.setAttribute('aria-label', resetIcon.title);
@@ -144,6 +180,11 @@ function patchHeaderTools(headerTools: HTMLElement): void {
         headerTools.insertBefore(stopIcon, headerTools.firstChild);
         sayHowTheStopStands(stopIcon, words.stop);
         window.addEventListener(RUN_STOP_UPDATED_EVENT, () => sayHowTheStopStands(stopIcon, words.stop));
+    }
+
+    // 3b) The Running agents panel, shown and hidden at will, where the diagram runs.
+    if (offered.run && !headerTools.querySelector('i.codicon.cal-show-running-agents')) {
+        headerTools.insertBefore(createAgentsPanelIcon(), headerTools.firstChild);
     }
 
     // 4) Add queue visibility toggle icon: what a run puts on the edges, so only where something runs.

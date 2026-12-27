@@ -2,9 +2,9 @@
  * The buttons of the palette's header: a product's own beside the platform's,
  * and the order all of them stand in.
  *
- * The header is one row of clusters with a line between two: `run` (Run and
- * Stop), `edges` (the eye and the feedback highlight), `view` (Fit and the
- * export) and `tools` (find, then GLSP's own: Select, the eraser, the box,
+ * The header is two rows of clusters with a line between two: `run` (Run,
+ * Stop and the Running agents panel's button), `edges` (the eye and the feedback highlight), `view` (Fit and the
+ * export) on the first, and `tools` on the second (find, then GLSP's own: Select, the eraser, the box,
  * the check, the grid). A product's palette names buttons of its own
  * (`ViewToolPalette.headerButtons`). Each stands in one of those clusters,
  * after the platform's, or in a cluster of the product's, which stands before
@@ -43,6 +43,18 @@ export interface PaletteButton {
 /** The class of a product's own button. */
 export const PALETTE_BUTTON_CLASS = 'palette-header-button';
 const SEPARATOR_CLASS = 'workflow-header-separator';
+/**
+ * A row of the header: the run and the view on the first, the editing tools
+ * on the second. Each row a box of its own, so that the palette is as wide as
+ * the wider row (a wrapping line of one box would keep it one row wide).
+ */
+export const ROW_CLASS = 'palette-header-row';
+
+/** The header's children, a row's own in its place. */
+function flatChildren(headerTools: HTMLElement): HTMLElement[] {
+    return (Array.from(headerTools.children) as HTMLElement[])
+        .flatMap(child => child.classList.contains(ROW_CLASS) ? Array.from(child.children) as HTMLElement[] : [child]);
+}
 /** As the icons of `clientBehavior.paletteIcons` are named, and the codicons. */
 const ICON_NAME = /^[a-z][a-z0-9-]*$/;
 /** The cluster of a button that names none. */
@@ -107,7 +119,7 @@ export function showPaletteButtons(headerTools: HTMLElement, buttons: readonly P
 }
 
 function ownButtons(headerTools: HTMLElement): HTMLElement[] {
-    return Array.from(headerTools.querySelectorAll<HTMLElement>(`:scope > .${PALETTE_BUTTON_CLASS}`));
+    return Array.from(headerTools.querySelectorAll<HTMLElement>(`:scope > .${PALETTE_BUTTON_CLASS}, :scope > .${ROW_CLASS} > .${PALETTE_BUTTON_CLASS}`));
 }
 
 /** The icon inside is what the header's rules draw, as they draw the platform's own. */
@@ -172,6 +184,9 @@ function classifyHeaderTool(icon: HTMLElement, index: number): { order: number; 
     if (icon.classList.contains('cal-stop-workflow') || hasCodicon(icon, 'debug-stop')) {
         return { order: 11, cluster: 'run' };
     }
+    if (icon.classList.contains('cal-show-running-agents')) {
+        return { order: 12, cluster: 'run' };
+    }
     if (icon.classList.contains('cal-toggle-queues') || hasCodicon(icon, 'eye') || hasCodicon(icon, 'eye-closed')) {
         return { order: 20, cluster: 'edges' };
     }
@@ -213,9 +228,15 @@ function createHeaderSeparator(): HTMLElement {
     return separator;
 }
 
-/** The header's buttons in their order, a line between two clusters; what is no button of either comes last, as it stood. */
+function createRow(): HTMLElement {
+    const row = document.createElement('div');
+    row.classList.add(ROW_CLASS);
+    return row;
+}
+
+/** The header's buttons in their order, a line between two clusters, the editing tools on a second row; what is no button of either comes last, as it stood. */
 export function orderHeaderTools(headerTools: HTMLElement): void {
-    const children = (Array.from(headerTools.children) as HTMLElement[]).filter(child => !child.classList.contains(SEPARATOR_CLASS));
+    const children = flatChildren(headerTools).filter(child => !child.classList.contains(SEPARATOR_CLASS));
     const icons = children.filter(child => child.tagName.toLowerCase() === 'i');
     const own = ownButtons(headerTools);
     const others = children.filter(child => !icons.includes(child) && !own.includes(child));
@@ -235,16 +256,30 @@ export function orderHeaderTools(headerTools: HTMLElement): void {
         among: ownClusters.indexOf(tool.cluster)
     })).sort((a, b) => a.place - b.place || a.among - b.among || a.order - b.order);
 
-    for (const separator of Array.from(headerTools.querySelectorAll(`:scope > .${SEPARATOR_CLASS}`))) {
-        separator.remove();
+    for (const old of Array.from(headerTools.querySelectorAll(`:scope > .${SEPARATOR_CLASS}, :scope .${SEPARATOR_CLASS}`))) {
+        old.remove();
     }
+    const rowsBefore = Array.from(headerTools.querySelectorAll(`:scope > .${ROW_CLASS}`));
+    // Two rows where the editing tools follow others: the run and the view on the first.
+    const twoRows = tools.some(tool => tool.cluster === 'tools') && tools.some(tool => tool.cluster !== 'tools');
+    let row: HTMLElement = twoRows ? createRow() : headerTools;
     let previous: string | undefined;
     for (const { element, cluster } of tools) {
         if (previous !== undefined && previous !== cluster) {
-            headerTools.appendChild(createHeaderSeparator());
+            if (twoRows && cluster === 'tools') {
+                row = createRow();
+            } else {
+                row.appendChild(createHeaderSeparator());
+            }
         }
-        headerTools.appendChild(element);
+        if (row !== headerTools && !row.isConnected) {
+            headerTools.appendChild(row);
+        }
+        row.appendChild(element);
         previous = cluster;
+    }
+    for (const old of rowsBefore) {
+        old.remove();
     }
     headerTools.append(...others);
 }

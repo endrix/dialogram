@@ -10,6 +10,19 @@ import { inject, injectable } from 'inversify';
 import { focusInSight } from './in-sight';
 import { offeredMenuItems } from './node-actions';
 import { PostEditSelectionService } from './post-edit-selection-service';
+import { runningAgentsPanel, runningAgentsPanelWords, toggleRunningAgentsPanel } from './running-agents-bar';
+
+/** The menu's entry that shows or hides the Running agents panel. */
+export const TOGGLE_AGENTS_PANEL = 'dialogram.toggleRunningAgents';
+
+/** The entry, where the panel has something to show and the chat does not show it. */
+export function agentsPanelItems(): AnyMenuItem[] {
+    const state = runningAgentsPanel();
+    if (!state.available || state.behindChat) {
+        return [];
+    }
+    return [{ label: runningAgentsPanelWords(state), group: 'z-run', actions: [{ kind: TOGGLE_AGENTS_PANEL } as Action] }];
+}
 
 type AnyMenuItem = {
     label?: string;
@@ -94,7 +107,7 @@ export class WorkflowContextMenuService implements IContextMenuService {
         }
         this.hide();
 
-        const menuItems = menuToShow(offeredMenuItems(items));
+        const menuItems = menuToShow([...offeredMenuItems(items), ...agentsPanelItems()]);
         if (menuItems.length === 0) {
             if (debug) {
                 // eslint-disable-next-line no-console
@@ -206,6 +219,11 @@ export class WorkflowContextMenuService implements IContextMenuService {
         const shown = this.menus[0];
         for (const action of item.actions ?? []) {
             const kind = (action as any)?.kind as string | undefined;
+            if (kind === TOGGLE_AGENTS_PANEL) {
+                // The client's own: the panel is the page's, no server is asked.
+                toggleRunningAgentsPanel();
+                continue;
+            }
             if (kind === 'dialogram.duplicate') {
                 const elementIds = ((action as any)?.elementIds ?? []) as string[];
                 this.postEditSelection.prepareForDuplicate(elementIds, (this.editorContext as any).modelRoot);
