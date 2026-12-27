@@ -30,6 +30,7 @@ import type { DiagramViewRecord, WorkflowEditorProvider } from './diagram-editor
 import { ExecutionOverlayRegistry } from './execution-overlay';
 import { forwardExecutionOverlayStates, forwardOverlayBatch, type ExecutionOverlayWebviewSink } from './execution-overlay-bridge';
 import { releasingAtRunStart, runRefreshOptions } from './run-start-release';
+import { placeDefinition } from './place-definition';
 import { registerStatusSource } from './status-source';
 import { OutlineHost } from './outline-host';
 import { openabilityOf, registerMarkedSources } from './marked-sources-vscode';
@@ -1791,6 +1792,16 @@ function registerCalDiagramCommands(
                 vscode.window.setStatusBarMessage(message, 5000);
             }
         }));
+    }
+
+    // A catalog's "Add to Diagram" (`placeDefinition`): what the diagram in front
+    // shows, then its node created there by the diagram, as the palette creates it.
+    const placeCommand = profile.commands.placeDefinition;
+    if (placeCommand) {
+        context.subscriptions.push(vscode.commands.registerCommand(placeCommand, (request: unknown) => placeDefinition(request, {
+            editorsOf: documentUri => editorProvider.placementEditors(documentUri),
+            dispatch: (action, clientId) => connector.dispatchAction(action, clientId)
+        })));
     }
 
     context.subscriptions.push(

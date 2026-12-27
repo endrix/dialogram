@@ -152,7 +152,92 @@ export interface DefinitionItem {
     icon?: DefinitionIconFiles;
     /** The row's own codicon, read as {@link DefinitionKind.codicon}. */
     codicon?: string;
+    /**
+     * How the definition is put on a diagram: the node the palette's row of
+     * its kind creates, with the type already named. Absent, the row offers
+     * no "Add to Diagram". See {@link DefinitionPlacement}.
+     */
+    place?: DefinitionPlacement;
 }
+
+/** The value of one argument of a placement: what an operation's `args` hold. */
+export type PlacementArgument = string | number | boolean;
+
+/**
+ * The node a definition is put on a diagram as: the shape of a palette's row
+ * (its element type, and the arguments the row gives its create operation),
+ * with the definition's own type among the arguments, as the product's create
+ * handler reads it. "Add to Diagram" sends the create operation the palette
+ * would send, to the diagram editor in front, so that the product's own
+ * create handler does what it does for the palette: the questions it must
+ * ask, the write, the node's place, undo, and the outcome. Nothing else
+ * writes a file.
+ */
+export interface DefinitionPlacement {
+    /** The element type of the node, as the palette's row names it. */
+    elementTypeId: string;
+    /** The arguments of the create operation: the row's own, and the definition's type. */
+    args?: Record<string, PlacementArgument>;
+}
+
+/** The diagram a definition would be put on: what {@link DefinitionCatalogProvider.canPlace} is asked about. */
+export interface PlacementTarget {
+    /** The URI of the file whose graph the diagram shows: the file a node would be written into. */
+    uri: string;
+    /** The URI of the diagram editor's own document: {@link uri}, or the file a nested view is shown inside. */
+    documentUri: string;
+    /** The root of the catalog's project that holds {@link uri}, the deepest one. Absent when no project holds it. */
+    rootUri?: string;
+    /** That project's id. */
+    projectId?: string;
+    /** The name of the graph the diagram shows, when the diagram says it. */
+    view?: string;
+    /** Whether the view takes no new node. The platform refuses a read-only view itself, before it asks. */
+    readOnly: boolean;
+}
+
+/**
+ * Whether a definition may go on a diagram: yes, with arguments to add to
+ * its placement's, or no, with the reason the person is told.
+ */
+export type PlacementAnswer =
+    | { ok: true; args?: Record<string, PlacementArgument> }
+    | { ok: false; reason: string };
+
+/**
+ * What the catalog asks of the platform's place command (the profile's
+ * `placeDefinition`), on the diagram editor in front: what it shows
+ * (`target`), then to put the definition there (`place`).
+ */
+export interface DefinitionPlacementRequest {
+    step: 'target' | 'place';
+    /** The diagram editor's document, as the tab in front names it. */
+    documentUri: string;
+    /** The editor group of that tab: of two editors of one document, the one in front. */
+    viewColumn?: number;
+    /** For `place`: the operation, its arguments merged with those the provider's answer added. */
+    placement?: DefinitionPlacement;
+    /** For `place`: the definition, as the person is told of it (`task 'A'`). */
+    label?: string;
+    /**
+     * For `place`: the view the provider's `canPlace` was asked about, as the
+     * `target` step gave it. The command places nothing on an editor that
+     * shows another view by then, or for a request that names none.
+     */
+    checked?: PlacementChecked;
+}
+
+/** The view a placement was checked for: the editor's document, the file it draws and its graph. */
+export interface PlacementChecked {
+    documentUri: string;
+    uri: string;
+    view?: string;
+}
+
+/** The place command's answer: the target, or that the placement is sent; or why not, in words for the person. */
+export type DefinitionPlacementReply =
+    | { ok: true; target?: Omit<PlacementTarget, 'rootUri' | 'projectId'> }
+    | { ok: false; reason: string };
 
 /** A file, or a part of one, that could not be read: a row of the problems group. */
 export interface DefinitionFault {
@@ -291,4 +376,14 @@ export interface DefinitionCatalogProvider {
     timeoutMs?: number;
     /** The files to watch. Absent, the catalog changes only at a refresh. */
     watch?: DefinitionWatch;
+    /**
+     * Whether `item` may go on the diagram `target` shows, asked before each
+     * "Add to Diagram" of an item that has a {@link DefinitionItem.place}.
+     * Refuse what the diagram's file cannot reach (a definition of another
+     * project, one no import path leads to) and a graph put inside itself,
+     * each with its reason; the answer's `args` are added to the placement's.
+     * Absent, every placement is sent, and the product's create handler says
+     * what it refuses. A throw is said as the reason.
+     */
+    canPlace?(item: DefinitionItem, target: PlacementTarget): Promise<PlacementAnswer> | PlacementAnswer;
 }

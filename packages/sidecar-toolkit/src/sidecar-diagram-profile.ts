@@ -694,6 +694,11 @@ export function resolveSidecarCommandIds(
     if (launch) {
         resolved.launch = launch;
     }
+    // A catalog's Add to Diagram places through the diagram: a product has it by naming it.
+    const placeDefinition = nonBlank(given.placeDefinition);
+    if (placeDefinition) {
+        resolved.placeDefinition = placeDefinition;
+    }
     return resolved as unknown as SidecarProfileCommandIds;
 }
 

@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
 import { URI } from 'vscode-uri';
-import { isBoundaryNodeType, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes, portTypesUsed, withArticle } from '@dialogram/shared';
+import { PLACED_FROM_CATALOG_ARG, isBoundaryNodeType, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes, portTypesUsed, withArticle } from '@dialogram/shared';
 import { LayoutPersistenceService } from '@dialogram/diagram-server/services/layout-persistence-service';
 import { layoutTargetOf } from '@dialogram/diagram-server/server/layout-target';
 
@@ -464,7 +464,11 @@ export class CreateNodeOperationHandler extends OperationHandler {
                 // Headless: use a caller-supplied `args.name`, else auto-generate the same unique
                 // default the dialog pre-fills — never open the instance-name input box.
                 const providedName = (operation.args?.['name'] as string | undefined)?.trim();
-                const entityName = headless
+                // A node put on the diagram from a catalog of definitions takes
+                // the name the box would offer (renamed after, as any node);
+                // every other question is asked as for the palette.
+                const fromCatalog = operation.args?.[PLACED_FROM_CATALOG_ARG] === true;
+                const entityName = headless || fromCatalog
                     ? (providedName || defaultName)
                     : ((await vscode.window.showInputBox({
                         prompt: 'Instance name',

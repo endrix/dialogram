@@ -9,7 +9,7 @@
 // right thing with two.
 import { describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
-import { LOADING_MESSAGE_TYPE, RELOAD_REQUEST_ID_PREFIX, reloadOfRequestId } from '@dialogram/shared';
+import { LOADING_MESSAGE_TYPE, RELOAD_REQUEST_ID_PREFIX, VIEW_STATE_MESSAGE, reloadOfRequestId } from '@dialogram/shared';
 import type { DiagramProfile } from '../src/api';
 
 vi.mock('@eclipse-glsp/vscode-integration', () => ({
@@ -30,6 +30,8 @@ const OTHER = vscode.Uri.file('/w/other.dsl');
 interface FakeEditor {
     panel: vscode.WebviewPanel;
     posted: unknown[];
+    /** A message of the editor's webview, as the host receives it. */
+    receive(message: unknown): Promise<void>;
     close(): void;
     focus(): void;
 }
@@ -53,12 +55,13 @@ function makeProvider(profile: Partial<DiagramProfile> = {}) {
     /** Open an editor on `uri` as VS Code does: a panel, resolved with a client of its own. */
     const open = (uri: vscode.Uri, clientId: string): FakeEditor => {
         const posted: unknown[] = [];
+        const received: Array<(message: unknown) => unknown> = [];
         const disposeCbs: Array<() => void> = [];
         const viewStateCbs: Array<(e: { webviewPanel: vscode.WebviewPanel }) => void> = [];
         const webview = {
             cspSource: 'vscode-webview://webview',
             asWebviewUri: (u: vscode.Uri) => vscode.Uri.parse(`https://webview${u.fsPath}`),
-            onDidReceiveMessage: () => ({ dispose() {} }),
+            onDidReceiveMessage: (cb: (message: unknown) => unknown) => { received.push(cb); return { dispose() {} }; },
             postMessage: async (message: unknown) => { posted.push(message); return true; },
             options: {},
             html: ''
@@ -73,6 +76,11 @@ function makeProvider(profile: Partial<DiagramProfile> = {}) {
         return {
             panel,
             posted,
+            receive: async (message: unknown) => {
+                for (const cb of received) {
+                    await cb(message);
+                }
+            },
             close: () => disposeCbs.forEach(cb => cb()),
             focus: () => {
                 panel.active = true;
@@ -415,5 +423,24 @@ describe('what a product says its diagram is doing (DiagramProfileHandle.loading
         provider.postLoadingToDocument(FILE.toString(), { state: 'progress', message: '  ' });
 
         expect(editor.posted).toEqual([]);
+    });
+});
+
+describe('what each editor\'s diagram says it shows (VIEW_STATE_MESSAGE), as "Add to Diagram" reads it', () => {
+    it('is the URI of a nested view\'s own file, else the source the diagram named, per editor', async () => {
+        const { provider, open } = makeProvider();
+        const left = open(FILE, 'client-0');
+        const right = open(FILE, 'client-1');
+        await left.receive({ type: VIEW_STATE_MESSAGE, payload: { sourceUri: FILE.toString(), workflowFile: '/w/inner dir/inner.dsl', view: 'inner', readOnly: false } });
+        await right.receive({ type: VIEW_STATE_MESSAGE, payload: { sourceUri: FILE.toString(), view: 'top', readOnly: false } });
+        const states = Object.fromEntries(provider.placementEditors(FILE.toString()).map((editor: any) => [editor.clientId, editor.viewState]));
+        expect(states).toEqual({
+            'client-0': { sourceUri: 'file:///w/inner%20dir/inner.dsl', view: 'inner', readOnly: false },
+            'client-1': { sourceUri: FILE.toString(), view: 'top', readOnly: false }
+        });
+        // Anything but `true` is a view that takes a node; a payload that is no object changes nothing.
+        await right.receive({ type: VIEW_STATE_MESSAGE, payload: { readOnly: 'yes' } });
+        await right.receive({ type: VIEW_STATE_MESSAGE, payload: 'x' });
+        expect(provider.placementEditors(FILE.toString()).find((editor: any) => editor.clientId === 'client-1').viewState).toEqual({ readOnly: false });
     });
 });
