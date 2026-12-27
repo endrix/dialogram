@@ -268,9 +268,16 @@ platform API version.
   process and makes no folder, is no failed run, and its sentence is said
   in the output and told to the chat's run tool. A product that throws,
   or answers neither, is said in the output and the run starts as asked.
-  There is no bound on the answer, since a person may be answering a
-  dialog; a second run of the file asked meanwhile is told the first is
-  waiting.
+  An argument of the product's that names a flag the run's line already
+  has (its folder, its id) is refused and the run does not start, since
+  the run would be written where nothing reads it. There is no bound on
+  the answer, since a person may be answering a dialog, and the wait is
+  the person's to end: Stop, closing the diagram that asked or closing
+  the window ends it, the run is not started, the question's `signal` is
+  aborted and a later answer is not read. The wait is one file's: a run
+  of another file is not held by it, and a second run of the same file
+  is told to answer or press Stop. The chat's run tool counts its wait
+  from its call.
 - A profile says what an "open" of a file opens in its place
   (`DiagramProfile.openTargetOf`, a sidecar profile's `openTargetOf`): a
   viewer's, an edge's or a node's open asks it once with the target's

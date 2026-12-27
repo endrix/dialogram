@@ -201,7 +201,7 @@ describe('the product asked before a run', () => {
 
         expect(p.asked).toHaveLength(1);
         expect(p.asked[0]).toEqual({
-            door: 'product', file, workflowName: 'top', args,
+            door: 'product', file, workflowName: 'top', args, signal: expect.any(AbortSignal),
             again: { sourceUri: `file://${file}`, workflowName: 'top', [RUN_EXTRA_ARGS]: ONE }
         });
         expect(p.asked[0].resumeFrom).toBeUndefined();
@@ -302,7 +302,7 @@ describe('the product asked before a run', () => {
         await vi.waitFor(() => expect(p.asked).toHaveLength(1));
         const second = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
 
-        expect(second).toEqual({ error: 'A workflow run is waiting to start: answer or cancel it first.' });
+        expect(second).toEqual({ error: 'A run of this workflow is waiting to start: answer what it asks, or press Stop to end the wait.' });
         expect(p.asked).toHaveLength(1);
         release({ go: true });
         await first;
@@ -380,3 +380,233 @@ describe('the door a run was asked for by, and what starts it again', () => {
         vi.restoreAllMocks();
     });
 });
+
+/** A product that never answers until told, and the signal it was given. */
+function held() {
+    const asked: BeforeRunQuestion[] = [];
+    let release: (answer: BeforeRunAnswer) => void = () => {};
+    const beforeRun = (question: BeforeRunQuestion) => {
+        asked.push(question);
+        return new Promise<BeforeRunAnswer>(resolve => { release = resolve; });
+    };
+    return { asked, beforeRun, answer: (answer: BeforeRunAnswer) => release(answer) };
+}
+
+describe('the wait before a run, which the person can end', () => {
+    it('Stop ends it (probe C): the run not started, said, the product\'s signal aborted, a later go not read, the next run free', async () => {
+        const p = held();
+        makeDriver({ beforeRun: p.beforeRun });
+        const file = topFile();
+        const first = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+        await vi.waitFor(() => expect(p.asked).toHaveLength(1));
+
+        expect(await vscode.commands.executeCommand(STOP_CMD)).toEqual({ ok: true, message: 'The run was stopped before it started.' });
+        expect(await first).toEqual({ error: 'the run was stopped before it started.' });
+        expect(p.asked[0]!.signal.aborted).toBe(true);
+        expect(lines).toContain('[wf-lang] Not started: the run was stopped before it started.');
+        p.answer({ go: true });
+        await new Promise(resolve => setTimeout(resolve, 10));
+        expect(started).toHaveLength(0);
+
+        // Nothing is held after it: the next run is asked about and starts.
+        const next = held();
+        makeDriver({ beforeRun: next.beforeRun });
+        const again = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+        await vi.waitFor(() => expect(next.asked).toHaveLength(1));
+        next.answer({ go: true });
+        await again;
+        expect(started).toHaveLength(1);
+    });
+
+    it('holds no run of another file: that one starts, and the first, answered go after it, is not started and says why', async () => {
+        const p = held();
+        makeDriver({ beforeRun: async question => (question.file.endsWith('other.py') ? { go: true } : p.beforeRun(question)) });
+        const file = topFile();
+        const other = path.join(path.dirname(file), 'other.py');
+        fs.writeFileSync(other, '# other\n');
+        exits.push({ code: 0, held: true });
+        const first = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+        await vi.waitFor(() => expect(p.asked).toHaveLength(1));
+        void vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${other}`, workflowName: 'other' });
+        await vi.waitFor(() => expect(started).toHaveLength(1));
+        expect(started[0]!.args).toContain(other);
+
+        p.answer({ go: true });
+        expect(await first).toEqual({ error: 'a run of other started while this one waited to start; the run was not started.' });
+        expect(started).toHaveLength(1);
+        started[0]!.child.emit('close', 0, null);
+    });
+
+    it('the close of the diagram that asked ends it; a run asked with no diagram open is not ended by a tab change', async () => {
+        const file = topFile();
+        const tabs: Array<{ input: unknown }> = [{ input: { viewType: 'beforeRun.diagram', uri: vscode.Uri.file(file) } }];
+        let changed: () => void = () => {};
+        (vscode.window as any).tabGroups = {
+            all: [{ tabs }], activeTabGroup: { activeTab: undefined },
+            onDidChangeTabs: (listener: () => void) => { changed = listener; return { dispose() {} }; }
+        };
+        try {
+            const p = held();
+            makeDriver({ beforeRun: p.beforeRun });
+            const first = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+            await vi.waitFor(() => expect(p.asked).toHaveLength(1));
+            changed();
+            expect(p.asked[0]!.signal.aborted).toBe(false);
+            tabs.length = 0;
+            changed();
+            expect(await first).toEqual({ error: 'the diagram was closed while the run waited to start; the run was not started.' });
+            expect(p.asked[0]!.signal.aborted).toBe(true);
+
+            const q = held();
+            makeDriver({ beforeRun: q.beforeRun });
+            const second = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+            await vi.waitFor(() => expect(q.asked).toHaveLength(1));
+            changed();
+            expect(q.asked[0]!.signal.aborted).toBe(false);
+            q.answer({ go: true });
+            await second;
+            expect(started).toHaveLength(1);
+        } finally {
+            delete (vscode.window as any).tabGroups;
+        }
+    });
+
+    it('the close of the window ends it', async () => {
+        const p = held();
+        const driver = makeDriver({ beforeRun: p.beforeRun });
+        const first = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${topFile()}`, workflowName: 'top' });
+        await vi.waitFor(() => expect(p.asked).toHaveLength(1));
+        driver.dispose();
+        expect(await first).toEqual({ error: 'the diagram was closed while the run waited to start; the run was not started.' });
+        expect(started).toHaveLength(0);
+    });
+
+    it('the chat\'s run tool is answered within its waitSeconds, counted from the call (probe D), and its run starts later', async () => {
+        const p = held();
+        makeDriver({ beforeRun: p.beforeRun });
+        const file = topFile();
+        const at = Date.now();
+        const said = await vscode.commands.executeCommand(runFromChatCommandId(RUN_CMD), { file, workflowName: 'top', waitSeconds: 1 });
+        expect(Date.now() - at).toBeLessThan(2000);
+        expect(said).toBe("The run has not started after 1 s: it waits for the user's answer before it starts. Call run_workflow again on this file later; the user can end the wait with Stop.");
+        p.answer({ go: true });
+        await vi.waitFor(() => expect(started).toHaveLength(1));
+    });
+
+    it('the chat\'s waitSeconds after an answer is what the call has left of it, not counted again from the start', async () => {
+        makeDriver({ beforeRun: async () => { await new Promise(resolve => setTimeout(resolve, 600)); return { go: true }; } });
+        exits.push({ code: 0, held: true });
+        const at = Date.now();
+        const asking = vscode.commands.executeCommand(runFromChatCommandId(RUN_CMD), { file: topFile(), workflowName: 'top', waitSeconds: 1 });
+        // The process says it started (the fake's spawn), and goes on.
+        await vi.waitFor(() => expect(started).toHaveLength(1));
+        started[0]!.child.emit('spawn');
+        const said = await asking;
+        expect(String(said)).toMatch(/is still going after 1 s/);
+        expect(Date.now() - at).toBeLessThan(1400);
+        started[0]!.child.emit('close', 0, null);
+    });
+
+    it('the window\'s run is claimed again at the answer: a press of another file in the start that follows starts no second run', async () => {
+        if (process.platform === 'win32') {
+            return; // no socket there, and no wait after the answer
+        }
+        const p = held();
+        const driver = makeDriver({ elicitSocket: true, beforeRun: async question => (question.file.endsWith('other.py') ? { go: true } : p.beforeRun(question)) });
+        try {
+            const file = topFile();
+            const other = path.join(path.dirname(file), 'other.py');
+            fs.writeFileSync(other, '# other\n');
+            const first = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+            await vi.waitFor(() => expect(p.asked).toHaveLength(1));
+            p.answer({ go: true });
+            await new Promise(resolve => setTimeout(resolve, 0));
+            const second = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${other}`, workflowName: 'other' });
+            await first;
+            expect(started).toHaveLength(1);
+            expect(second).toEqual({ error: 'A workflow run is starting: wait for it, and stop it first if needed.' });
+        } finally {
+            driver.dispose();
+        }
+    });
+
+    it('after an answer the wait is gone: a press while that run goes is told it is active, not waiting', async () => {
+        makeDriver({ beforeRun: product().beforeRun });
+        const file = topFile();
+        exits.push({ code: 0, held: true });
+        const first = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
+        await vi.waitFor(() => expect(started).toHaveLength(1));
+        expect(await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' }))
+            .toEqual({ error: expect.stringMatching(/^A workflow run is already active/) });
+        started[0]!.child.emit('close', 0, null);
+        await first;
+    });
+});
+
+describe('the flags the platform sets for a run are not the product\'s', () => {
+    for (const [what, given, said] of [
+        ['--out-dir and --run-id (probe B)', ['--out-dir', '/elsewhere', '--run-id', 'theirs'], '--out-dir, --run-id'],
+        ['a flag with its value after =', ['--out-dir=/elsewhere'], '--out-dir'],
+        ['the elicit socket\'s', ['--elicit-socket', '/x.sock'], '--elicit-socket']
+    ] as const) {
+        it(`${what}: the run is not started, and the output says which and why`, async () => {
+            makeDriver({ beforeRun: product({ go: true, args: given }).beforeRun });
+            const answer = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${topFile()}`, workflowName: 'top' });
+            const why = `the product gave the run ${said}, which the platform sets for the run and reads back; the run was not started.`;
+            expect(answer).toEqual({ error: why });
+            expect(lines).toContain(`[wf-lang] Not started: ${why}`);
+            expect(started).toHaveLength(0);
+        });
+    }
+
+    it('a resume\'s flags too', async () => {
+        makeDriver({ cliResumeArgs: RESUME_ARGS, beforeRun: async question => (question.resumeFrom ? { go: true, args: ['--at-step', '0'] } : { go: true }) });
+        const file = topFile();
+        await run({ sourceUri: `file://${file}`, workflowName: 'top' });
+        const answer = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', resumeFrom: started[0]!.runDir, atStep: 1 });
+        expect(answer).toEqual({ error: expect.stringContaining('--at-step') });
+        expect(started).toHaveLength(1);
+    });
+});
+
+describe('what starts the run again', () => {
+    const PLAN = { workflowName: 'top', inputs: [{ name: 'In', type: 'str' }, { name: 'Note', type: 'str' }] };
+
+    it('carries the inputs typed at Run, the empty one too, and asks for none (L1)', async () => {
+        const p = product({ go: false, said: 'later.' });
+        makeDriver({ beforeRun: p.beforeRun, planRun: async () => PLAN });
+        const typed = ['a cat', ''];
+        const original = (vscode.window as any).showInputBox;
+        (vscode.window as any).showInputBox = vi.fn(async () => typed.shift());
+        try {
+            const file = topFile();
+            await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}` });
+            expect(p.asked[0]!.again).toEqual({ sourceUri: `file://${file}`, workflowName: 'top', inputs: { In: 'a cat', Note: '' }, askInputs: false });
+            const asked = (vscode.window as any).showInputBox.mock.calls.length;
+            await run(p.asked[0]!.again);
+            expect((vscode.window as any).showInputBox.mock.calls.length).toBe(asked);
+            expect(started[0]!.args).toEqual(expect.arrayContaining(['--input', 'In="a cat"']));
+            expect(p.asked[0]!.args).toEqual(expect.arrayContaining(['--input', 'In="a cat"']));
+        } finally {
+            (vscode.window as any).showInputBox = original;
+        }
+    });
+
+    it('names the workflow the plan found, and keeps no plan (L2)', async () => {
+        const p = product({ go: false, said: 'later.' });
+        makeDriver({ beforeRun: p.beforeRun, planRun: async () => ({ workflowName: 'top', inputs: [] }) });
+        const file = topFile();
+        await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}` });
+        expect(p.asked[0]!.again).toEqual({ sourceUri: `file://${file}`, workflowName: 'top' });
+        await vscode.commands.executeCommand(runFromChatCommandId(RUN_CMD), { file, waitSeconds: 5 });
+        expect(p.asked[1]!.door).toBe('chat');
+        expect(p.asked[1]!.again).not.toHaveProperty('planned');
+    });
+
+    it('says the product\'s words trimmed (L2)', async () => {
+        makeDriver({ beforeRun: product({ go: false, said: '  the model is missing.  ' }).beforeRun });
+        expect(await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${topFile()}`, workflowName: 'top' }))
+            .toEqual({ error: 'the model is missing.' });
+    });
+});
+

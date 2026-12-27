@@ -129,6 +129,13 @@ export type BeforeRunQuestion = {
      * again, by the door `product` or `stepper` its arguments make it.
      */
     again: RunWorkflowArgs;
+    /**
+     * Aborted when the wait before the run ends without the product: Stop
+     * pressed, the diagram that asked closed, the window closed. The run is
+     * then not started and an answer after it is not read; what the product
+     * started meanwhile (a download) is its own to say.
+     */
+    signal: AbortSignal;
 };
 
 /**
@@ -139,7 +146,8 @@ export type BeforeRunQuestion = {
  * (the stepper's resume, a node's Rerun from Here), `product` the run command
  * given arguments for one run by the product's own code (`RUN_EXTRA_ARGS`).
  * A door of the chat (`chat`, `chat-resume`) is a tool call that waits for
- * the answer: a product does not hold it for long.
+ * the answer within its own bound (`run_workflow`'s `waitSeconds`, from the
+ * call): a product answers it without waiting for a download.
  */
 export type RunDoor = 'run' | 'chat' | 'end-resume' | 'chat-resume' | 'stepper' | 'product';
 
@@ -176,6 +184,12 @@ export function oneRunArgsOf(args: unknown): { args: string[]; said?: string } {
         return { args: [], said: `The arguments given for this run only are ignored: they are not a list of strings (${describeValue(given)}). The run starts without them.` };
     }
     return { args: [...given] };
+}
+
+/** A flag's name: `--out-dir` of `--out-dir` and of `--out-dir=x`. */
+function flagName(arg: string): string {
+    const at = arg.indexOf('=');
+    return at > 0 ? arg.slice(0, at) : arg;
 }
 
 /** A value, in a few words, for a line of the output. */
@@ -897,8 +911,13 @@ export class CliRunDriver {
     private readonly lastInputValues = new Map<string, string>();
     /** A run is asking for its inputs: another waits for it. */
     private askingForInputs = false;
-    /** A run waits for its product's answer before its start (`beforeRun`). */
-    private askingBeforeRun = false;
+    /**
+     * The runs waiting for their product's answer before their start
+     * (`beforeRun`), by file: each ended by Stop, by the close of the diagram
+     * that asked (where one was open) or of the window. A wait holds no claim
+     * on the window's run: another file's run may start meanwhile.
+     */
+    private readonly beforeRunWaits = new Map<string, { abort: AbortController; hadDiagram: boolean }>();
     /** The run claimed by a press, from before its first wait until its process starts or it is not started. */
     private startingRun: { started: boolean } | undefined;
     /** Told once when the run in progress ends: the chat's run waits on it. */
@@ -950,6 +969,21 @@ export class CliRunDriver {
         context.subscriptions.push(
             vscode.commands.registerCommand(this.config.stopWorkflowCommandId, async () => this.stopWorkflow())
         );
+        // A wait before a run (`beforeRun`) whose diagram was open ends when no tab shows it any more.
+        try {
+            const tabs = vscode.window.tabGroups?.onDidChangeTabs?.(() => {
+                for (const [file, wait] of [...this.beforeRunWaits]) {
+                    if (wait.hadDiagram && !this.diagramOpen(file)) {
+                        this.endBeforeRunWaits('closed', file);
+                    }
+                }
+            });
+            if (tabs) {
+                context.subscriptions.push(tabs);
+            }
+        } catch {
+            // A host without tab events: Stop and the window's close end the wait.
+        }
 
         // Command: resume the last failed run, at the user's word -- what the
         // chat's `resume_failed_run` tool runs once the agent's fix is in.
@@ -1035,6 +1069,7 @@ export class CliRunDriver {
         // released after it is released apart, so that nothing that throws
         // costs the signal, or what follows it.
         CliRunDriver.whateverHappens(() => this.stopRunLeftBehind());
+        CliRunDriver.whateverHappens(() => void this.endBeforeRunWaits('closed'));
         CliRunDriver.whateverHappens(() => this.stopLiveOverlayWatchTimer());
         for (const key of [...this.followedRuns.keys()]) {
             CliRunDriver.whateverHappens(() => this.stopFollowedRun(key, 'the IDE stopped following the run'));
@@ -2369,27 +2404,36 @@ export class CliRunDriver {
                     + 'and ask the user for any you do not know.';
             }
         }
-        // The wait is timed from the run's start, not from the call: planning and resolving the
-        // CLI take their own time, and a run that never started is not "still going".
+        // The wait is timed from the call: a product asked before the run
+        // (`beforeRun`) may wait on the person, and the call is not held past its bound.
+        const calledAt = Date.now();
         let ended: Promise<RunEnd | undefined> | undefined;
         let onStart: (() => void) | undefined;
         const begun = new Promise<void>(resolve => {
             onStart = (): void => {
                 this.runStartListeners.delete(onStart!);
-                ended = this.nextRunEnd(waitMs);
+                ended = this.nextRunEnd(Math.max(0, waitMs - (Date.now() - calledAt)));
                 resolve();
             };
             this.runStartListeners.add(onStart);
         });
         const started = this.runWorkflow({ sourceUri: sourceUri.toString(), workflowName, inputs, askInputs: false, planned }, undefined, undefined, 'chat');
+        let timer: ReturnType<typeof setTimeout> | undefined;
         const early = await Promise.race([
             begun.then(() => undefined),
             started.then(result => (result && typeof result === 'object' && 'error' in result
                 ? String((result as { error: unknown }).error)
-                : 'it ended before its process started.'))
-        ]);
+                : 'it ended before its process started.')),
+            new Promise<'unanswered'>(resolve => { timer = setTimeout(() => resolve('unanswered'), waitMs); })
+        ]).finally(() => clearTimeout(timer));
         if (!ended) {
             this.runStartListeners.delete(onStart!);
+            if (early === 'unanswered') {
+                return this.beforeRunWaits.has(sourceUri.fsPath)
+                    ? `The run has not started after ${Math.round(waitMs / 1000)} s: it waits for the user's answer before it starts. `
+                        + 'Call run_workflow again on this file later; the user can end the wait with Stop.'
+                    : `The run has not started after ${Math.round(waitMs / 1000)} s: it is still being started. Call run_workflow again on this file to wait for it.`;
+            }
             return `The run did not start: ${early ?? 'it ended before its process started.'}`;
         }
         return this.describeRunEnd(await ended, workflowName, waitMs);
@@ -2537,6 +2581,17 @@ export class CliRunDriver {
 
     private async stopWorkflow(): Promise<{ ok: boolean; message: string }> {
         const active = this.activeRun;
+        if (!active && this.beforeRunWaits.size > 0) {
+            // A run waiting to start: the one of the diagram in front, else every one.
+            let front: string | undefined;
+            try {
+                front = this.getActiveWorkflowDiagramUri()?.fsPath;
+            } catch {
+                front = undefined;
+            }
+            this.endBeforeRunWaits('stop', front !== undefined && this.beforeRunWaits.has(front) ? front : undefined);
+            return { ok: true, message: 'The run was stopped before it started.' };
+        }
         if (!active) {
             // Said for a moment: a notification that stayed would outlive the moment it is true.
             const message = 'No workflow run is currently active.';
@@ -2623,21 +2678,35 @@ export class CliRunDriver {
      * The product's answer before a run (`beforeRun`), read: arguments that
      * are not a list of strings are said and left out, and a question that
      * throws or rejects is said and the run goes as asked, since a check that
-     * could not be made stops no run. No bound: a person may answer a dialog,
-     * or wait for a download the product starts; the product bounds what it
-     * reads itself, and a second press meanwhile is told the run waits.
+     * could not be made stops no run. No time bound: a person may answer a
+     * dialog. The wait is the run's, and the person can end it: Stop, or a
+     * close of the diagram that asked or of the window, ends it (`ended`), the
+     * product's signal aborted and a later answer not read.
      */
-    private async askBeforeRun(question: BeforeRunQuestion): Promise<{ go: true; args: string[] } | { go: false; said?: string }> {
-        this.askingBeforeRun = true;
+    private async askBeforeRun(question: Omit<BeforeRunQuestion, 'signal'>): Promise<
+        { go: true; args: string[] } | { go: false; said?: string } | { ended: 'stop' | 'closed' }
+    > {
+        const abort = new AbortController();
+        this.beforeRunWaits.set(question.file, { abort, hadDiagram: this.diagramOpen(question.file) });
+        const ended = new Promise<{ ended: 'stop' | 'closed' }>(resolve => {
+            abort.signal.addEventListener('abort', () => resolve({ ended: abort.signal.reason === 'closed' ? 'closed' : 'stop' }), { once: true });
+        });
         let answer: unknown;
         try {
-            answer = await this.config.beforeRun!(question);
+            const raced = await Promise.race([
+                Promise.resolve().then(() => this.config.beforeRun!({ ...question, signal: abort.signal })).then(value => ({ value })),
+                ended
+            ]);
+            if ('ended' in raced) {
+                return raced;
+            }
+            answer = raced.value;
         } catch (error) {
             const why = error instanceof Error ? error.message : String(error);
             this.host.output.appendLine(`[wf-lang] The product's check before the run could not be made (${why}); the run starts as asked.`);
             return { go: true, args: [] };
         } finally {
-            this.askingBeforeRun = false;
+            this.beforeRunWaits.delete(question.file);
         }
         const given = answer && typeof answer === 'object' ? answer as { go?: unknown; args?: unknown; said?: unknown } : undefined;
         if (given?.go === false) {
@@ -2655,6 +2724,34 @@ export class CliRunDriver {
             return { go: true, args: [] };
         }
         return { go: true, args: [...given.args] };
+    }
+
+    /** Whether a diagram of `file` is open in a tab of the window. */
+    private diagramOpen(file: string): boolean {
+        try {
+            return vscode.window.tabGroups.all.some(group => group.tabs.some(tab => {
+                const input: any = tab.input;
+                return input && typeof input === 'object' && input.viewType === this.config.customEditorViewType
+                    && input.uri?.fsPath === file;
+            }));
+        } catch {
+            return false;
+        }
+    }
+
+    /**
+     * Ends the waits before a run (`beforeRun`): of `file`, or every one.
+     * `closed` for the close of the diagram or the window, `stop` for Stop.
+     */
+    private endBeforeRunWaits(how: 'stop' | 'closed', file?: string): number {
+        let count = 0;
+        for (const [each, wait] of [...this.beforeRunWaits]) {
+            if (file === undefined || each === file) {
+                wait.abort.abort(how);
+                count += 1;
+            }
+        }
+        return count;
     }
 
     /** The plan of a run. A plan that fails is none; why is in the run output, and in `failure`. */
@@ -2736,6 +2833,8 @@ export class CliRunDriver {
         // token there and "finishes" with nothing to show.
         const inputArgs: string[] = [];
         const givenInputs: CliRunRequest['inputs'] = [];
+        // The values of a new run's inputs, as given or typed, for `again`.
+        const typedInputs: Record<string, string> = {};
         const resuming = typeof args?.resumeFrom === 'string' && args.resumeFrom.trim() !== '';
         // A namespace's run is not the diagram's workflow: its inputs are not the plan's.
         const namespaceOnly = Boolean(namespaceName) && !workflowName;
@@ -2749,10 +2848,13 @@ export class CliRunDriver {
         }
         // Claimed before the first wait: a second press in the same moment
         // (the notice's Resume and the run command, say) starts no second run.
+        if (this.beforeRunWaits.has(sourceUri.fsPath)) {
+            const message = 'A run of this workflow is waiting to start: answer what it asks, or press Stop to end the wait.';
+            CliRunDriver.sayForAMoment(message);
+            return { error: message };
+        }
         if (this.startingRun) {
-            const message = this.askingBeforeRun
-                ? 'A workflow run is waiting to start: answer or cancel it first.'
-                : 'A workflow run is starting: wait for it, and stop it first if needed.';
+            const message = 'A workflow run is starting: wait for it, and stop it first if needed.';
             CliRunDriver.sayForAMoment(message);
             return { error: message };
         }
@@ -2766,6 +2868,7 @@ export class CliRunDriver {
                 }
                 const inputs = planned?.inputs ?? [];
                 for (const [index, input] of inputs.entries()) {
+                    // Every value given, an empty one too: what starts this run again asks for none.
                     const given = args?.inputs?.[input.name];
                     const value = given !== undefined
                         ? String(given)
@@ -2775,6 +2878,7 @@ export class CliRunDriver {
                     if (value === undefined) {
                         return { error: `Run cancelled: no value was given for the input '${input.name}'.` };
                     }
+                    typedInputs[input.name] = value;
                     if (value !== '') {
                         this.lastInputValues.set(this.inputMemoryKey(sourceUri, workflowName, input.name), value);
                         inputArgs.push('--input', `${input.name}=${runInputValue(value, input.type)}`);
@@ -2947,10 +3051,18 @@ export class CliRunDriver {
             if (workflowName) {
                 again.workflowName = workflowName;
             }
+            if (!resuming && Object.keys(typedInputs).length > 0) {
+                again.inputs = { ...(args?.inputs ?? {}), ...typedInputs };
+                again.askInputs = false;
+            }
             const door: RunDoor = givenDoor
                 ?? (offeredAt ? (offeredAt.at === 'chat' ? 'chat-resume' : 'end-resume')
                     : args && Object.prototype.hasOwnProperty.call(args, RUN_EXTRA_ARGS) ? 'product'
                         : resumeFrom ? 'stepper' : 'run');
+            // The wait holds no claim: a run of another file may start meanwhile.
+            if (this.startingRun === begun) {
+                this.startingRun = undefined;
+            }
             const answer = await this.askBeforeRun({
                 door,
                 again,
@@ -2960,8 +3072,38 @@ export class CliRunDriver {
                 ...(resumeFrom ? { resumeFrom } : {}),
                 args: [...cliArgs.slice(cli.argsPrefix.length), ...oneRun.args]
             });
+            if ('ended' in answer) {
+                const said = answer.ended === 'closed'
+                    ? 'the diagram was closed while the run waited to start; the run was not started.'
+                    : 'the run was stopped before it started.';
+                output.appendLine(`[wf-lang] Not started: ${said}`);
+                return { error: said };
+            }
             if (answer.go === false) {
                 const said = typeof answer.said === 'string' && answer.said.trim() ? answer.said.trim() : 'the product did not start it.';
+                output.appendLine(`[wf-lang] Not started: ${said}`);
+                return { error: said };
+            }
+            // The window's run is claimed again: another may have started while this one waited.
+            if (this.activeRun || this.startingRun) {
+                const other = this.activeRun
+                    ? (this.activeRun.workflowName?.trim() || path.basename(this.activeRun.sourceUri.fsPath))
+                    : 'another workflow';
+                const said = `a run of ${other} started while this one waited to start; the run was not started.`;
+                output.appendLine(`[wf-lang] Not started: ${said}`);
+                return { error: said };
+            }
+            this.startingRun = begun;
+            // The flags the platform sets for this run and reads back (its folder,
+            // its id, the resume's, the elicit socket's, and every other of the
+            // line so far) are not the product's: a second value would send the
+            // run where the driver does not follow it. Such an answer starts no
+            // run, since the run without them would not be the one the product asked for.
+            const own = new Set(cliArgs.slice(cli.argsPrefix.length).filter(arg => arg.startsWith('-')).map(flagName));
+            own.add('--elicit-socket');
+            const clashing = [...new Set(answer.args.filter(arg => arg.startsWith('-') && own.has(flagName(arg))).map(flagName))];
+            if (clashing.length > 0) {
+                const said = `the product gave the run ${clashing.join(', ')}, which the platform sets for the run and reads back; the run was not started.`;
                 output.appendLine(`[wf-lang] Not started: ${said}`);
                 return { error: said };
             }
