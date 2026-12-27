@@ -34,7 +34,7 @@ const FILE = vscodeMock.Uri.file('/w/top.dsl');
 function fakeMessenger() {
     const requests = new Map<string, (params: unknown) => unknown>();
     const notifications = new Map<string, Array<(params: unknown) => void>>();
-    const sent: Array<{ method: string; params: unknown }> = [];
+    const sent: Array<{ method: string; params: unknown; handlers: number }> = [];
     const messenger = {
         registerWebviewPanel: () => ({ webviewId: 'panel-1' }),
         onRequest: (type: { method: string }, handler: (params: unknown) => unknown) => {
@@ -45,7 +45,8 @@ function fakeMessenger() {
             notifications.set(type.method, [...(notifications.get(type.method) ?? []), handler]);
             return { dispose() {} };
         },
-        sendNotification: (type: { method: string }, _to: unknown, params: unknown) => void sent.push({ method: type.method, params }),
+        // With how many request handlers the host had registered when it sent it.
+        sendNotification: (type: { method: string }, _to: unknown, params: unknown) => void sent.push({ method: type.method, params, handlers: requests.size }),
         sendRequest: async () => undefined
     };
     const notify = (method: string, params?: unknown) => (notifications.get(method) ?? []).forEach(handler => handler(params));
@@ -128,6 +129,60 @@ describe('a diagram whose webview is loaded again in its panel', () => {
             await settle(() => sent.filter(message => message.method === 'initialize').length >= 2);
             const ids = sent.filter(message => message.method === 'initialize').map(message => (message.params as { clientId: string }).clientId);
             expect(new Set(ids)).toEqual(new Set([`${provider.diagramType}_0`, `${provider.diagramType}_1`]));
+        } finally {
+            Object.assign(console, log);
+            server.dispose();
+        }
+    }, 30_000);
+
+    it('is told once the endpoint is hooked up when it says ready again before that, and at each ready after', async () => {
+        const profile = { key: 'fixture', settingsNamespace: 'fixture', sourceExtensions: ['.dsl'] } as unknown as DiagramProfile;
+        const server = createWorkflowGlspVscodeServer({ clientId: 'fixture', clientName: 'fixture', modelSourceFactory: () => ({ getGraph: async () => undefined }), loadProgress: () => undefined });
+        void server.start();
+        const { messenger, requests, notify, sent } = fakeMessenger();
+        const connector = new GlspVscodeConnector({ server, messenger: messenger as any });
+        const context = { subscriptions: [] as Array<{ dispose(): void }> } as unknown as vscodeMock.ExtensionContext;
+        const provider = new WorkflowEditorProvider(context as any, connector, profile, vscodeMock.Uri.file('/fake-ext') as any);
+        const log = { log: console.log, info: console.info, warn: console.warn, debug: console.debug };
+        console.log = console.info = console.debug = console.warn = () => undefined;
+        try {
+            await provider.resolveCustomEditor({ uri: FILE } as any, fakePanel() as any, {} as any);
+            // The first load, then the webview loaded again, both while the server still starts.
+            expect(requests.has('start')).toBe(false);
+            notify('ready');
+            notify('ready');
+            const initializes = () => sent.filter(message => message.method === 'initialize');
+            await settle(() => initializes().length >= 1);
+            await new Promise(resolve => setTimeout(resolve, 50));
+            // One, sent once the requests the webview's client sends at once are answered.
+            expect(initializes()).toHaveLength(1);
+            expect(requests.has('start')).toBe(true);
+            expect(initializes()[0].handlers).toBe(requests.size);
+            // Loaded again after the hook-up: answered at once.
+            notify('ready');
+            await settle(() => initializes().length === 2);
+            expect(initializes()).toHaveLength(2);
+        } finally {
+            Object.assign(console, log);
+            server.dispose();
+        }
+    }, 30_000);
+
+    it('names a file on a Windows drive as GLSP does, its drive\'s colon not escaped', async () => {
+        const profile = { key: 'fixture', settingsNamespace: 'fixture', sourceExtensions: ['.dsl'] } as unknown as DiagramProfile;
+        const server = createWorkflowGlspVscodeServer({ clientId: 'fixture', clientName: 'fixture', modelSourceFactory: () => ({ getGraph: async () => undefined }), loadProgress: () => undefined });
+        void server.start();
+        const { messenger, notify, sent } = fakeMessenger();
+        const connector = new GlspVscodeConnector({ server, messenger: messenger as any });
+        const context = { subscriptions: [] as Array<{ dispose(): void }> } as unknown as vscodeMock.ExtensionContext;
+        const provider = new WorkflowEditorProvider(context as any, connector, profile, vscodeMock.Uri.file('/fake-ext') as any);
+        const log = { log: console.log, info: console.info, warn: console.warn, debug: console.debug };
+        console.log = console.info = console.debug = console.warn = () => undefined;
+        try {
+            await provider.resolveCustomEditor({ uri: vscodeMock.Uri.parse('file:///c%3A/w/top.dsl') } as any, fakePanel() as any, {} as any);
+            notify('ready');
+            await settle(() => sent.some(message => message.method === 'initialize'));
+            expect((sent.find(message => message.method === 'initialize')!.params as { uri: string }).uri).toBe('file:///c:/w/top.dsl');
         } finally {
             Object.assign(console, log);
             server.dispose();

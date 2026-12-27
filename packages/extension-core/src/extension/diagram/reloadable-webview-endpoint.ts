@@ -10,7 +10,14 @@
  * stayed on "Opening the diagram". This endpoint answers every later `ready`
  * of its own webview with the same identifier, so that the client starts its
  * session again under the same client id and asks for the model.
+ *
+ * A later `ready` is answered only once the connector has hooked the endpoint
+ * up to the server's client (`initialize`), which registers the requests the
+ * webview's client sends at once (`start`, `initializeServer`, ...). One that
+ * comes before (a webview loaded again while the server still starts) is
+ * answered by the base's own `initialize`, sent once the hook-up is made.
  */
+import type { GLSPClient } from '@eclipse-glsp/protocol';
 import {
     InitializeNotification,
     WebviewEndpoint,
@@ -27,20 +34,29 @@ export function reloadableWebviewEndpoint(options: WebviewEndpointOptions): Webv
         /** How many times this endpoint's webview has said `ready`. */
         private readies = 0;
 
+        /** Whether the connector has hooked this endpoint up to the server's client. */
+        private hooked = false;
+
         constructor(given: WebviewEndpointOptions) {
             super(given);
             this.toDispose.push(
                 this.messenger.onNotification(
                     WebviewReadyNotification,
                     () => {
-                        // The first is the base's: it answers once the client is hooked up.
-                        if (this.readies++ > 0 && this.diagramIdentifier) {
+                        // The first is the base's: it answers once the endpoint is hooked up,
+                        // and so does it for a later one that comes before the hook-up.
+                        if (this.readies++ > 0 && this.hooked && this.diagramIdentifier) {
                             this.messenger.sendNotification(InitializeNotification, this.messageParticipant, this.diagramIdentifier);
                         }
                     },
                     { sender: this.messageParticipant }
                 )
             );
+        }
+
+        override initialize(glspClient: GLSPClient): ReturnType<WebviewEndpoint['initialize']> {
+            this.hooked = true;
+            return super.initialize(glspClient);
         }
     };
     return new endpointClass(options);
