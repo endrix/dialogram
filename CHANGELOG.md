@@ -76,6 +76,11 @@ platform API version.
   open's own model was sent (a view opened within seconds of the last
   search, or a short one), and stayed hidden otherwise, a nested view
   opened in place most of all. The update now tells them as the set does.
+- **The callers' redelivery is sent only for the view still shown, its
+  trail included.** It was held back for another workflow or file, but
+  not for another place of the same workflow (a second instance of it in
+  the same file): a person who stepped from one to the other before the
+  callers were found got the view they left back, with its trail.
 - **The banner and the card of a file that does not draw whole say where
   its fault is.** They said the producer's message alone ("Partial graph:
   SyntaxError: invalid syntax"); they now add its line as the producer
@@ -106,6 +111,13 @@ platform API version.
   or, under make-room, what it covers moves aside by what the room grew.
   A picture node whose room is the record's did not grow, and a node the
   person put over it stays where they put it.
+- **The step the person is on is kept across a redraw of the same run.**
+  Any edit on the diagram (and a save, a refresh) draws the model again
+  with a request that names no step, and the server drew the run's last
+  step: the stepper went to the end of the run with no word. Such a
+  request now draws the step the editor drew last, where the run is the
+  one drawn then and its trace as long as it was; the last step of a new
+  run, or of a trace that grew (a run going on).
 - A diagram whose webview is loaded again in the same panel ("Developer:
   Reload Webviews", a webview process that restarts) is drawn again. It
   stayed on "Opening the diagram": the webview's endpoint told a webview
@@ -286,10 +298,20 @@ platform API version.
   or has not answered within three seconds. A product whose token stands
   for something inside it (a folder opened as the one report it holds)
   gives its rule there. Not asked for an `openWith`, a `command`, a
-  `diff` or a reveal. A finished run's summary in the chat lists a folder
-  output by the same rule (the file it names, else the folder with a
-  `/`), beside its file outputs; a profile's `runOwnEntries` names the
-  entries of a run's folder that are the run's own and no output.
+  `diff` or a reveal.
+- A finished run's summary in the chat lists what the run's record
+  (`run.wf-run.json`) says it gave: each output port's values that are a
+  file or a folder that is there, with the port's name, a folder by the
+  open rule (the file it names, else the folder with a `/`); then the
+  files at the top of the run's folder the record did not name, as
+  before (the file the runtime writes for a value that is no file, a
+  number or a text). It listed those files alone, which left out a
+  folder output the runtime keeps where its task made it, under `work`.
+  It says "made no output" only where both are empty. It lists five
+  values of a port and thirty entries in all, each cut said as "and N
+  more", asks the open rule only of the folders it lists, and says a
+  path's control characters escaped, so that no name makes a line of
+  its own.
 - A view the file no longer has (a workflow nested in place removed from
   the file since it was asked: an edit while it is shown, or the record
   of a reloaded editor) is drawn as the root's view, its trail cut to the
