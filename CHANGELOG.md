@@ -223,6 +223,13 @@ platform API version.
 
 ### Added
 
+- A placement can pass arguments to the producer's create: a create
+  operation's `nodeArg:<name>` arguments (`NODE_ARG_PREFIX`, each a
+  string) are given to the producer as `<name>`, what a catalog's row
+  knows of its definition that the type's name alone does not say.
+  `nodeArgsFeature` names the flag of the producer's capabilities they
+  need: they are left out where the producer does not declare it, so
+  that an older producer is asked as before (`nodeArgsOf`).
 - **Add to Diagram on a catalog's rows.** A provider may give a definition
   a placement (`DefinitionItem.place`, a palette row's element type and
   arguments) and refuse one (`canPlace`, with a reason); both are optional,
