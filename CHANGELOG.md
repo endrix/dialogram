@@ -76,6 +76,11 @@ platform API version.
   open's own model was sent (a view opened within seconds of the last
   search, or a short one), and stayed hidden otherwise, a nested view
   opened in place most of all. The update now tells them as the set does.
+- **The callers' redelivery is sent only for the view still shown, its
+  trail included.** It was held back for another workflow or file, but
+  not for another place of the same workflow (a second instance of it in
+  the same file): a person who stepped from one to the other before the
+  callers were found got the view they left back, with its trail.
 - **The banner and the card of a file that does not draw whole say where
   its fault is.** They said the producer's message alone ("Partial graph:
   SyntaxError: invalid syntax"); they now add its line as the producer

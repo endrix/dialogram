@@ -1646,7 +1646,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 if (references.length === 0) {
                     return;
                 }
-                if (!this.isModelStillCurrent(sourceUri, workflowName)) {
+                if (!this.isModelStillCurrent(sourceUri, workflowName, opts)) {
                     return;
                 }
                 this.dispatchCallerReferenceRefresh(sourceUri, opts);
@@ -1661,11 +1661,12 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
     }
 
     /**
-     * True when the currently submitted model still corresponds to `sourceUri`+`workflowName`, so a
-     * deferred caller-reference refresh would land on the right diagram (the user has not navigated
-     * to a different workflow/file in the meantime).
+     * True when the currently submitted model still corresponds to `sourceUri`+`workflowName` and to
+     * the trail of `opts`, so a deferred caller-reference refresh would land on the right diagram (the
+     * user has not navigated to a different workflow/file in the meantime, nor to another place of the
+     * same workflow: the refresh loads the view of `opts`, its trail included).
      */
-    private isModelStillCurrent(sourceUri: string, workflowName: string): boolean {
+    private isModelStillCurrent(sourceUri: string, workflowName: string, opts: Record<string, unknown>): boolean {
         try {
             const args = (this.modelState.root as any)?.args as Record<string, unknown> | undefined;
             if (!args) {
@@ -1673,7 +1674,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             }
             const sameSource = args['sourceUri'] === sourceUri;
             const sameWorkflow = args['wf:selectedWorkflow'] === workflowName || args['wf:workflowName'] === workflowName;
-            return sameSource && sameWorkflow;
+            // The root carries the trail as the load wrote it from `opts`, and none for an empty one.
+            const trail = this.parseNavigationTrailArg(opts[NAV_TRAIL_ARG]);
+            const shownTrail = typeof args[NAV_TRAIL_ARG] === 'string' ? args[NAV_TRAIL_ARG] : undefined;
+            const sameTrail = shownTrail === (trail.length > 0 ? JSON.stringify(trail) : undefined);
+            return sameSource && sameWorkflow && sameTrail;
         } catch {
             return false;
         }
