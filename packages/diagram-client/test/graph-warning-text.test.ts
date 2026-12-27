@@ -52,4 +52,32 @@ describe('the graph warning chip', () => {
         // No line, the message alone, as before.
         expect(graphErrorText({ message: 'detected a cycle', file: '/w/src/broken2.py' }, shown)).toBe('detected a cycle');
     });
+
+    it('says the place once where the message already ends with it, as a syntax error\'s own text does', () => {
+        const shown = 'file:///w/src/flow.py';
+        // The file and the line, as Python words a SyntaxError raised at an import.
+        expect(graphErrorText({ message: 'SyntaxError: invalid syntax (flow.py, line 5)', file: '/w/src/flow.py', line: 5 }, shown))
+            .toBe('SyntaxError: invalid syntax (flow.py, line 5)');
+        expect(graphErrorText({ message: 'SyntaxError: invalid syntax (a.py, line 3)', file: '/w/src/pkg/a.py', line: 3 }, shown))
+            .toBe('SyntaxError: invalid syntax (a.py, line 3)');
+        // The line alone.
+        expect(graphErrorText({ message: 'bad indent (line 7)', file: '/w/src/flow.py', line: 7 }, shown)).toBe('bad indent (line 7)');
+        // Neither: the place is added.
+        expect(graphErrorText({ message: 'SyntaxError: invalid syntax', file: '/w/src/flow.py', line: 5 }, shown))
+            .toBe('SyntaxError: invalid syntax (line 5)');
+        // Another line in the message, or a line number inside a longer one, is no place of this fault.
+        expect(graphErrorText({ message: 'unexpected indent (flow.py, line 4)', file: '/w/src/flow.py', line: 5 }, shown))
+            .toBe('unexpected indent (flow.py, line 4) (line 5)');
+        expect(graphErrorText({ message: 'invalid syntax (flow.py, line 15)', file: '/w/src/flow.py', line: 5 }, shown))
+            .toBe('invalid syntax (flow.py, line 15) (line 5)');
+    });
+
+    it('says a line only where it is a line number, 1 or more', () => {
+        const fault = { message: 'SyntaxError: invalid syntax', file: '/w/src/flow.py' };
+        expect(graphErrorText({ ...fault, line: 0 }, 'file:///w/src/flow.py')).toBe('SyntaxError: invalid syntax');
+        expect(graphErrorText({ ...fault, line: -1 }, 'file:///w/src/flow.py')).toBe('SyntaxError: invalid syntax');
+        expect(graphErrorText({ ...fault, line: 2.5 }, 'file:///w/src/flow.py')).toBe('SyntaxError: invalid syntax');
+        expect(graphErrorText({ ...fault, line: Number.NaN }, 'file:///w/src/flow.py')).toBe('SyntaxError: invalid syntax');
+        expect(graphErrorText({ ...fault, line: 1 }, 'file:///w/src/flow.py')).toBe('SyntaxError: invalid syntax (line 1)');
+    });
 });

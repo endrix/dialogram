@@ -31,16 +31,22 @@ function pathOf(fileOrUri: string): string {
  * where it is, as the producer gives it. The line alone where the fault is
  * in the file shown, or names no file; the file's name and the line where
  * it is in another file (a module the shown one imports). A fault that names
- * no line is its message.
+ * no line (none, or not a line number of 1 or more) is its message, and so
+ * is one whose message already ends with its place, `line N)` or
+ * `(a.py, line N)` (a syntax error's own text, as a runtime words it).
  */
 export function graphErrorText(error: GraphLoadError, shownSource?: string): string {
-    if (typeof error.line !== 'number') {
+    const line = error.line;
+    if (typeof line !== 'number' || !Number.isInteger(line) || line < 1) {
+        return error.message;
+    }
+    if (new RegExp(`\\bline ${line}\\)\\s*$`).test(error.message)) {
         return error.message;
     }
     const file = error.file && error.file.trim() !== '' ? pathOf(error.file) : undefined;
     const shown = shownSource && shownSource.trim() !== '' ? pathOf(shownSource) : undefined;
     const elsewhere = file !== undefined && shown !== undefined && file !== shown;
-    const where = elsewhere ? `${file!.slice(file!.lastIndexOf('/') + 1)}, line ${error.line}` : `line ${error.line}`;
+    const where = elsewhere ? `${file!.slice(file!.lastIndexOf('/') + 1)}, line ${line}` : `line ${line}`;
     return `${error.message} (${where})`;
 }
 

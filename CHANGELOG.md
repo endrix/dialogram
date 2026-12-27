@@ -81,7 +81,9 @@ platform API version.
   SyntaxError: invalid syntax"); they now add its line as the producer
   gives it, and the file's name where the fault is in another file than
   the one shown ("SyntaxError: invalid syntax (line 5)", "... (a.py, line
-  3)"). Their look is unchanged. The faults reach the Problems panel at
+  3)"), once: a message that already ends with its place, as a syntax
+  error's own text does, is said as it is, and a line below 1 is not said.
+  Their look is unchanged. The faults reach the Problems panel at
   their lines where the product sets `documentErrorsToProblems`.
 - **The hierarchy button stays after an edit made on the diagram.** An
   edit the diagram writes to the file (Add to Diagram, the palette's create,
