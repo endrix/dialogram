@@ -293,6 +293,34 @@ describe('a view read from the hierarchy', () => {
         const doc = await src.viewFromHierarchy(URI.file(top).toString(), top, 'top', { content: 'unsaved' }, path.dirname(top));
         expect(doc).toBeUndefined();
     });
+
+    it('reads text that is the file\'s own (an edit the diagram wrote, which the editor then shows) from the hierarchy, with the outline', async () => {
+        const { src, top, block, trail } = await source();
+        const topUri = URI.file(top).toString();
+        const blockUri = URI.file(block).toString();
+        // The editor's text after an edit written to the file: the file's, byte for byte.
+        const written = await fs.readFile(top, 'utf8');
+        const rootDoc = await src.getGraph(topUri, { requestOptions: { networkName: 'top', content: written } });
+        expect(rootDoc.graph.id).toBe('wf:top-view');
+        expect(rootDoc.hierarchy.children.map((c: any) => c.path)).toEqual([['b1'], ['b2']]);
+        // A nested view's own file, previewed in the editor of the file above it.
+        const nestedDoc = await src.viewFromHierarchy(blockUri, block, 'block', {
+            content: await fs.readFile(block, 'utf8'),
+            'wf:navTrail': trail(
+                { sourceUri: topUri, workflowName: 'top' },
+                { sourceUri: blockUri, workflowName: 'block', workflowInstanceName: 'b1' }
+            )
+        }, path.dirname(block));
+        expect(nestedDoc.graph.id).toBe('wf:b1-view');
+        expect(nestedDoc.hierarchy.workflowName).toBe('top');
+        // One character more than the file is unsaved text: no hierarchy.
+        expect(await src.viewFromHierarchy(topUri, top, 'top', { content: `${written} ` }, path.dirname(top))).toBeUndefined();
+        // A file with a byte order mark, which the editor's text leaves out.
+        await fs.writeFile(top, `\uFEFF${written}`);
+        expect((await src.viewFromHierarchy(topUri, top, 'top', { content: written }, path.dirname(top))).graph.id).toBe('wf:top-view');
+        // A file that cannot be read is no file's text.
+        expect(await src.viewFromHierarchy(URI.file(`${top}.gone`).toString(), `${top}.gone`, 'top', { content: written }, path.dirname(top))).toBeUndefined();
+    });
 });
 
 /**
