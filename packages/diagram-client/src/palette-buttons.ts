@@ -10,11 +10,13 @@
  *   check).
  * - Second row: `edges`, every toggle of what the diagram draws (the queues'
  *   eye, the feedback highlight, a view option's toggle of the header, then
- *   GLSP's grid and debug), then `view` (find, Fit and the export).
+ *   GLSP's debug), then `view` (find, Fit, GLSP's grid and the export). Each
+ *   row is three buttons, a line and four, so the two lines stand one above
+ *   the other.
  *
  * A product's palette names buttons of its own
  * (`ViewToolPalette.headerButtons`). Each stands in one of those clusters,
- * after the platform's (before the grid in `edges`, with the other toggles),
+ * after the platform's (before GLSP's debug in `edges`, with the other toggles),
  * or in a cluster of the product's, which stands on the second row before
  * `view`. They look as the platform's do. A row the product left empty is
  * not drawn, and a line stands only between two clusters that are there; a
@@ -31,7 +33,7 @@ import { showsPaletteButton, type StockPaletteButton } from './profile';
 /**
  * A cluster of the platform's: `run` and `tools` (the editing tools) on the
  * header's first row, `edges` (the toggles of what is drawn) and `view` (find,
- * Fit, the export) on its second. The names are those products already give.
+ * Fit, the grid, the export) on its second. The names are those products already give.
  */
 export type PaletteCluster = 'run' | 'edges' | 'view' | 'tools';
 
@@ -77,7 +79,7 @@ const OWN_PLACE = 3;
 const CLUSTER_PLACES: ReadonlyMap<string, number> = new Map<PaletteCluster, number>([['run', 0], ['tools', 1], ['edges', 2], ['view', 4]]);
 /** The clusters of the first row; every other is on the second. */
 const FIRST_ROW: ReadonlySet<string> = new Set<PaletteCluster>(['run', 'tools']);
-/** In `edges`, after a product's own toggles: GLSP's grid and debug. */
+/** In `edges`, after a product's own toggles: GLSP's debug. */
 const AFTER_OWN = 20000;
 
 /** GLSP's buttons by the icon each is made with (its `ToolPalette.createHeaderTools`). */
@@ -227,11 +229,8 @@ function classifyHeaderTool(icon: HTMLElement, index: number): { order: number; 
     if (icon.classList.contains('cal-toggle-feedback-edges')) {
         return { order: 31, cluster: 'edges' };
     }
-    if (hasCodicon(icon, 'symbol-numeric')) {
-        return { order: AFTER_OWN, cluster: 'edges' };
-    }
     if (hasCodicon(icon, 'debug')) {
-        return { order: AFTER_OWN + 1, cluster: 'edges' };
+        return { order: AFTER_OWN, cluster: 'edges' };
     }
 
     // View: find, then the viewport and what is made of it.
@@ -240,6 +239,10 @@ function classifyHeaderTool(icon: HTMLElement, index: number): { order: number; 
     }
     if (hasCodicon(icon, 'screen-normal')) {
         return { order: 41, cluster: 'view' };
+    }
+    // GLSP's grid, before the export: each row three buttons, a line, four.
+    if (hasCodicon(icon, 'symbol-numeric')) {
+        return { order: 41.5, cluster: 'view' };
     }
     if (icon.classList.contains('cal-export-svg')) {
         return { order: 42, cluster: 'view' };

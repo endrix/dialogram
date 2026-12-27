@@ -27,8 +27,9 @@ platform API version.
   what a person does: the run (Run, Stop, the Running agents button) and
   the editing tools (Select, the box, the eraser, the check). The second
   is what a person sees: the toggles of what is drawn (the queues, the
-  feedback highlight, a view option's header toggle, the grid) and the
-  view (find, Fit, the export). The cluster names a product says keep
+  feedback highlight, a view option's header toggle) and the view (find,
+  Fit, the grid, the export), so that the two rows' lines stand one
+  above the other. The cluster names a product says keep
   their meaning: `run` and `tools` stand on the first row, `edges` and
   `view` on the second, a product's own before `view`.
 

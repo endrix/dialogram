@@ -64,9 +64,9 @@ const own = (id: string): HTMLElement => document.querySelector<HTMLElement>(`[d
 
 /** What a person does on the first row (run, edit), what a person sees on the second (what is drawn, the view). */
 const STOCK = ['play', 'debug-stop', 'broadcast', '|', 'inspect', 'screen-full', 'eraser', 'pass', '/',
-    'eye', 'debug-step-back', 'symbol-numeric', 'debug', '|', 'search', 'screen-normal', 'export'];
+    'eye', 'debug-step-back', 'debug', '|', 'search', 'screen-normal', 'symbol-numeric', 'export'];
 /** Where the second row's line between what is drawn and the view stands. */
-const BEFORE_VIEW = 13;
+const BEFORE_VIEW = 12;
 
 describe('the header of a product that asks for nothing', () => {
     it('is the platform\'s row, in the platform\'s order', () => {
@@ -88,14 +88,14 @@ describe('a product\'s buttons in the header', () => {
 
     it('stand after the platform\'s in a cluster of the platform\'s', () => {
         header([button('zoom', { cluster: 'view' }), button('again', { cluster: 'run' }), button('ruler', { cluster: 'tools' }), button('names', { cluster: 'edges' })]);
-        // A toggle of what is drawn stands with the others, before GLSP's grid.
+        // A toggle of what is drawn stands with the others, before GLSP's debug.
         expect(row()).toEqual(['play', 'debug-stop', 'broadcast', '[again]', '|', 'inspect', 'screen-full', 'eraser', 'pass', '[ruler]', '/',
-            'eye', 'debug-step-back', '[names]', 'symbol-numeric', 'debug', '|', 'search', 'screen-normal', 'export', '[zoom]']);
+            'eye', 'debug-step-back', '[names]', 'debug', '|', 'search', 'screen-normal', 'symbol-numeric', 'export', '[zoom]']);
     });
 
     it('are in their order without the header\'s controls too, for a product with a starter of its own', () => {
         header([button('undo')], undefined, false);
-        expect(row()).toEqual(['inspect', 'screen-full', 'eraser', 'pass', '/', 'symbol-numeric', 'debug', '|', '[undo]', '|', 'search', 'screen-normal']);
+        expect(row()).toEqual(['inspect', 'screen-full', 'eraser', 'pass', '/', 'debug', '|', '[undo]', '|', 'search', 'screen-normal', 'symbol-numeric']);
     });
 
     it('are buttons with a name, drawn as the platform\'s icons are', () => {
@@ -243,10 +243,10 @@ describe('the platform\'s buttons a product does without', () => {
         header([], { select: false, eraser: false, marquee: false, validate: false, grid: false, debug: false, find: false, feedback: false });
         expect(row()).toEqual(['play', 'debug-stop', 'broadcast', '/', 'eye', '|', 'screen-normal', 'export']);
         header([button('undo')], { run: false, stop: false, feedback: false, fit: false, export: false });
-        expect(row()).toEqual(['inspect', 'screen-full', 'eraser', 'pass', '/', 'eye', 'symbol-numeric', 'debug', '|', '[undo]', '|', 'search']);
+        expect(row()).toEqual(['inspect', 'screen-full', 'eraser', 'pass', '/', 'eye', 'debug', '|', '[undo]', '|', 'search', 'symbol-numeric']);
         // A row left empty is not drawn: one row, and no line at an end.
         header([], { select: false, eraser: false, marquee: false, validate: false, run: false, stop: false });
-        expect(row()).toEqual(['eye', 'debug-step-back', 'symbol-numeric', 'debug', '|', 'search', 'screen-normal', 'export']);
+        expect(row()).toEqual(['eye', 'debug-step-back', 'debug', '|', 'search', 'screen-normal', 'symbol-numeric', 'export']);
         expect(document.querySelectorAll('.palette-header-row')).toHaveLength(0);
     });
 
