@@ -581,9 +581,6 @@ export interface CliRunDriverConfig {
     /** What an open of an output opens in its place (`SidecarDiagramProfileInput.openTargetOf`):
      *  a folder output is listed in a finished run's summary as the file it names. */
     openTargetOf?: (uri: string) => Promise<string | undefined>;
-    /** The entries of a run's folder that are the run's own, beside its `run.` records
-     *  (`SidecarDiagramProfileInput.runOwnEntries`): never listed as an output. */
-    runOwnEntries?: readonly string[];
     liveExecutionGlowSettingKey: string;
     agentToolsSettingKey: string;
     agentToolAuthSettingKey: string;
@@ -819,6 +816,16 @@ function appendRunStopAtOnce(file: string, record: RunStopRecord): void {
         // No file yet.
     }
     appendFileSync(file, lead + runStopLine(record));
+}
+
+/**
+ * A path or a port as a run's summary says it: its control characters
+ * escaped (`\n`, `\u001b`), so that a name holding one cannot make a line
+ * of the summary of its own.
+ */
+function said(text: string): string {
+    return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, c => c === '\n' ? '\\n' : c === '\r' ? '\\r' : c === '\t' ? '\\t'
+        : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
 /** A run of a watched diagram's file that the IDE did not start, followed. */
@@ -2392,33 +2399,99 @@ export class CliRunDriver {
             return `${which} finished.`;
         }
         return outputs.length > 0
-            ? `${which} finished. Its outputs, one file or folder per workflow output:\n${outputs.map(file => `- ${file}`).join('\n')}`
+            ? `${which} finished. Its outputs:\n${outputs.map(file => `- ${file}`).join('\n')}`
             : `${which} finished, but made no output: an input without a token, or a node that never fired. Its records are in ${end.runDir}.`;
     }
 
     /**
-     * The files and folders a run made for the workflow's outputs: its
-     * directory less the run's own records (`run.`, a hidden name, and the
-     * entries the product names its own). A folder is listed as the file the
-     * product's open rule names in its place (the one report it holds, say),
-     * as an open of it opens; else as the folder, with a `/` at its end.
+     * What a finished run gave for the workflow's outputs, as its summary in
+     * the chat lists it, one line an entry:
+     *
+     * - first what the run's record (`run.wf-run.json`) names in its
+     *   `outputs` (each output port with the list of its values): each value
+     *   that is an absolute path to a file or a folder that is there,
+     *   `<port>: <path>`, port by port in the record's order, a folder as the
+     *   file the product's open rule names in its place (the one report it
+     *   holds, say), else as the folder with a `/` at its end;
+     * - then the files at the top of the run's folder but its `run.` records
+     *   that the record did not name: a value that is no file (a number, a
+     *   text) is recorded as itself, and the file the runtime writes for it
+     *   there is listed so (the whole listing where there is no record, or it
+     *   has no `outputs`).
+     *
+     * At most {@link OUTPUTS_PER_PORT} values of one port and
+     * {@link OUTPUTS_AT_MOST} entries in all, each cut said as "and N more";
+     * the open rule is asked only of the folders listed. A path is said with
+     * its control characters escaped, so that no name makes a line of its own.
      */
     private async runOutputs(runDir: string): Promise<string[]> {
-        let entries: import('fs').Dirent[];
+        const recorded = await this.recordedOutputs(runDir) ?? [];
+        const named = new Set(recorded.map(entry => path.resolve(entry.at)));
+        let top: string[] = [];
         try {
-            entries = await fs.readdir(runDir, { withFileTypes: true });
+            top = (await fs.readdir(runDir, { withFileTypes: true }))
+                .filter(entry => entry.isFile() && !entry.name.startsWith('run.'))
+                .map(entry => path.join(runDir, entry.name))
+                .filter(file => !named.has(path.resolve(file)))
+                .sort();
         } catch {
-            return [];
+            // No folder to read: the record's word alone.
         }
-        const own = new Set(this.config.runOwnEntries ?? []);
-        const outputs = await Promise.all(entries
-            .filter(entry => !entry.name.startsWith('run.') && !entry.name.startsWith('.') && !own.has(entry.name))
-            .filter(entry => entry.isFile() || entry.isDirectory())
-            .map(async entry => {
-                const at = path.join(runDir, entry.name);
-                return entry.isDirectory() ? this.listedFolder(at) : at;
+        const lines: Array<Promise<string>> = [];
+        let room = CliRunDriver.OUTPUTS_AT_MOST;
+        const ports = new Map<string, Array<{ at: string; folder: boolean }>>();
+        for (const entry of recorded) {
+            ports.set(entry.port, [...(ports.get(entry.port) ?? []), entry]);
+        }
+        for (const [port, entries] of ports) {
+            const shown = entries.slice(0, Math.max(0, Math.min(CliRunDriver.OUTPUTS_PER_PORT, room)));
+            room -= shown.length;
+            for (const entry of shown) {
+                lines.push((entry.folder ? this.listedFolder(entry.at) : Promise.resolve(entry.at)).then(at => `${said(port)}: ${said(at)}`));
+            }
+            if (entries.length > shown.length) {
+                lines.push(Promise.resolve(`${said(port)}: and ${entries.length - shown.length} more`));
+            }
+        }
+        const files = top.slice(0, Math.max(0, room));
+        for (const file of files) {
+            lines.push(Promise.resolve(said(file)));
+        }
+        if (top.length > files.length) {
+            lines.push(Promise.resolve(`and ${top.length - files.length} more files at the top of the run's folder`));
+        }
+        return Promise.all(lines);
+    }
+
+    /** How many values of one port a run's summary lists, and how many entries in all. */
+    private static readonly OUTPUTS_PER_PORT = 5;
+    private static readonly OUTPUTS_AT_MOST = 30;
+
+    /**
+     * The values of the record's `outputs` that are an absolute path to a file
+     * or a folder that is there, with their port, in the record's order; none
+     * where there is no record or its `outputs` is not an object of ports.
+     */
+    private async recordedOutputs(runDir: string): Promise<Array<{ port: string; at: string; folder: boolean }> | undefined> {
+        let outputs: unknown;
+        try {
+            outputs = (JSON.parse(await fs.readFile(path.join(runDir, 'run.wf-run.json'), 'utf-8')) as { outputs?: unknown })?.outputs;
+        } catch {
+            return undefined;
+        }
+        if (!outputs || typeof outputs !== 'object' || Array.isArray(outputs)) {
+            return undefined;
+        }
+        const ports = await Promise.all(Object.entries(outputs as Record<string, unknown>).map(async ([port, values]) => {
+            const paths = (Array.isArray(values) ? values : [values])
+                .filter((value): value is string => typeof value === 'string' && path.isAbsolute(value));
+            const entries = await Promise.all(paths.map(async at => {
+                const stat = await fs.stat(at).catch(() => undefined);
+                return stat?.isDirectory() || stat?.isFile() ? { port, at, folder: stat.isDirectory() } : undefined;
             }));
-        return outputs.sort();
+            return entries.filter((entry): entry is { port: string; at: string; folder: boolean } => entry !== undefined);
+        }));
+        return ports.flat();
     }
 
     /** A folder output as a finished run's summary lists it: the file the open rule names, else the folder. */
@@ -2438,7 +2511,7 @@ export class CliRunDriver {
                 // The folder, as an open of it would open it.
             }
         }
-        return `${folder}${path.sep}`;
+        return folder.endsWith(path.sep) ? folder : `${folder}${path.sep}`;
     }
 
     /** How long the summary waits for the product's open rule for one folder (as an open does). */

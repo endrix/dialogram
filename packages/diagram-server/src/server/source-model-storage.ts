@@ -1646,7 +1646,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 if (references.length === 0) {
                     return;
                 }
-                if (!this.isModelStillCurrent(sourceUri, workflowName)) {
+                if (!this.isModelStillCurrent(sourceUri, workflowName, opts)) {
                     return;
                 }
                 this.dispatchCallerReferenceRefresh(sourceUri, opts);
@@ -1661,11 +1661,12 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
     }
 
     /**
-     * True when the currently submitted model still corresponds to `sourceUri`+`workflowName`, so a
-     * deferred caller-reference refresh would land on the right diagram (the user has not navigated
-     * to a different workflow/file in the meantime).
+     * True when the currently submitted model still corresponds to `sourceUri`+`workflowName` and to
+     * the trail of `opts`, so a deferred caller-reference refresh would land on the right diagram (the
+     * user has not navigated to a different workflow/file in the meantime, nor to another place of the
+     * same workflow: the refresh loads the view of `opts`, its trail included).
      */
-    private isModelStillCurrent(sourceUri: string, workflowName: string): boolean {
+    private isModelStillCurrent(sourceUri: string, workflowName: string, opts: Record<string, unknown>): boolean {
         try {
             const args = (this.modelState.root as any)?.args as Record<string, unknown> | undefined;
             if (!args) {
@@ -1673,7 +1674,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             }
             const sameSource = args['sourceUri'] === sourceUri;
             const sameWorkflow = args['wf:selectedWorkflow'] === workflowName || args['wf:workflowName'] === workflowName;
-            return sameSource && sameWorkflow;
+            // The root carries the trail as the load wrote it from `opts`, and none for an empty one.
+            const trail = this.parseNavigationTrailArg(opts[NAV_TRAIL_ARG]);
+            const shownTrail = typeof args[NAV_TRAIL_ARG] === 'string' ? args[NAV_TRAIL_ARG] : undefined;
+            const sameTrail = shownTrail === (trail.length > 0 ? JSON.stringify(trail) : undefined);
+            return sameSource && sameWorkflow && sameTrail;
         } catch {
             return false;
         }
@@ -1985,9 +1990,23 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             (root as any).args['wf:viewerOverlayOutDir'] = overlay.outDir;
 
             const stepOfThisRun = queueTraceStepRun === undefined || queueTraceStepRun === overlay.runId;
-            const queueTrace = queueTraceVisible === false
+            // A request that names no step (a redraw: an edit, a save, a refresh) draws the step
+            // drawn last where the run is the one drawn then and its trace as long as it was; the
+            // last step of a new run, or of a trace that grew (a run going on).
+            const drawn = this.stepDrawn;
+            const kept = queueTraceStep === undefined && queueTraceStepRun === undefined
+                && drawn !== undefined && drawn.runId === overlay.runId && drawn.outDir === overlay.outDir
+                ? drawn
+                : undefined;
+            let queueTrace = queueTraceVisible === false
                 ? undefined
-                : await this.tryLoadQueueTraceAtStep(overlay.outDir, stepOfThisRun ? queueTraceStep : undefined);
+                : await this.tryLoadQueueTraceAtStep(overlay.outDir, stepOfThisRun ? (queueTraceStep ?? kept?.step) : undefined);
+            if (kept && queueTrace && queueTrace.stepCount !== kept.stepCount) {
+                queueTrace = await this.tryLoadQueueTraceAtStep(overlay.outDir, undefined);
+            }
+            if (queueTrace) {
+                this.stepDrawn = { runId: overlay.runId, outDir: overlay.outDir, stepCount: queueTrace.stepCount, step: queueTrace.selectedStep };
+            }
             // The eye on the palette, off: nothing the run put on the edges is drawn, neither the
             // token an edge carried nor the queue size at a step. The nodes keep the run's state;
             // the ring is the live run, with its own setting.
@@ -3013,6 +3032,12 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
     private async runLogHasRun(runLogPath: string, runId: string): Promise<boolean> {
         return (await this.readRunLogEntries(runLogPath)).some(entry => entry.runId === runId);
     }
+
+    /**
+     * The step of the queue trace this editor drew last, with its run and the trace's length then:
+     * a redraw that names no step draws it again while the run and its trace are the same.
+     */
+    private stepDrawn?: { runId: string; outDir: string; stepCount: number; step: number };
 
     private async tryLoadQueueTraceAtStep(
         outDir: string,
