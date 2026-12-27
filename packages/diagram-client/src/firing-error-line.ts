@@ -1,6 +1,6 @@
 /**
  * An error as one line a reader can be shown: the first line with text, as a
- * terminal would have left it. The strip of running agents shows a firing's
+ * terminal would have left it. The Running agents bar shows a firing's
  * error so, and a failed node's title says it so (`titleErrorLine`, cut to a
  * length a tooltip holds), whether the run's events gave it or its record.
  */

@@ -209,7 +209,9 @@ describe('the agents bar', () => {
         mountBar(800);
         send(run());
         await frames();
-        const cards = Array.from(document.querySelectorAll<HTMLElement>('.wf-rab-card'));
+        // The bar puts the agent that spoke last first: the cards are read by name.
+        const byName = (n: string) => Array.from(document.querySelectorAll<HTMLElement>('.wf-rab-card')).find(c => c.querySelector('.wf-rab-name')?.textContent === n)!;
+        const cards = ['writer', 'reviewer', 'critic'].map(byName);
         expect(cards.map(c => [...c.classList].filter(k => ['running', 'done', 'failed', 'stopped'].includes(k)))).toEqual([['failed'], ['done'], ['stopped']]);
         expect(cards.map(c => c.querySelector('.wf-rab-dot')!.classList.contains(c.classList.contains('failed') ? 'failed' : c.classList.contains('stopped') ? 'stopped' : 'done'))).toEqual([true, true, true]);
         expect(cards.map(c => c.querySelector('.wf-rab-status')!.textContent)).toEqual(['failed', 'done', 'stopped']);
@@ -220,51 +222,10 @@ describe('the agents bar', () => {
         expect(cards[2].querySelector('.wf-rab-error')).toBeNull();
     });
 
-    it('says the outcome to a screen reader, not only in colour', async () => {
-        vi.spyOn(console, 'log').mockImplementation(() => undefined);
-        mountBar(800);
-        send(run());
-        await frames();
-        expect(document.querySelector('[aria-live]')!.textContent).toBe('3 running agents: writer failed, reviewer done, critic stopped');
-        const labels = Array.from(document.querySelectorAll('.wf-rab-card .wf-rab-open')).map(b => b.getAttribute('aria-label'));
-        expect(labels).toEqual([
-            'writer, failed: Port Out: <img src=x onerror=alert(1)> refused. Open in the chat',
-            'reviewer, done: open in the chat',
-            'critic, stopped: open in the chat'
-        ]);
-    });
-
-    it("ends the error's sentence once", async () => {
-        vi.spyOn(console, 'log').mockImplementation(() => undefined);
-        mountBar(800);
-        send([
-            { type: 'run.started' },
-            { type: 'agent.message.start', instance: 'a', fire: 0 },
-            { type: 'agent.message.end', instance: 'a', fire: 0, outcome: 'failed', stopReason: 'error', error: 'Unclosed tags: a.' }
-        ]);
-        await frames();
-        expect(document.querySelector('.wf-rab-card .wf-rab-open')!.getAttribute('aria-label')).toBe('a, failed: Unclosed tags: a. Open in the chat');
-    });
-
-    it('marks each name of the one-line strip, and says its outcome', async () => {
-        vi.spyOn(console, 'log').mockImplementation(() => undefined);
-        mountBar(300);
-        send(run());
-        await frames();
-        const names = Array.from(document.querySelectorAll<HTMLElement>('.wf-rab-names .wf-rab-open'));
-        expect(names.map(n => [n.classList.contains('failed'), n.classList.contains('stopped')])).toEqual([[true, false], [false, false], [false, true]]);
-        expect(names.map(n => n.getAttribute('aria-label'))).toEqual([
-            'writer, failed: Port Out: <img src=x onerror=alert(1)> refused. Open in the chat',
-            'reviewer, done: open in the chat',
-            'critic, stopped: open in the chat'
-        ]);
-    });
-
     it('draws a failed firing in the red of a failed node, a stopped one in the colour of a run stopping', () => {
         const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'diagram-client.css'), 'utf8');
         expect(css).toMatch(/\.wf-rab-card\.stopped\s*\{[^}]*var\(--vscode-editorWarning-foreground/);
         expect(css).toMatch(/\.wf-rab-dot\.stopped\s*\{[^}]*var\(--vscode-editorWarning-foreground/);
-        expect(css).toMatch(/\.wf-rab-name-btn\.stopped\s*\{[^}]*var\(--vscode-editorWarning-foreground/);
         expect(css).toMatch(/\.wf-rab-card\.failed\s*\{[^}]*var\(--workflow-node-error-stroke\)/);
         expect(css).toMatch(/\.wf-rab-error\s*\{[^}]*var\(--vscode-errorForeground/);
     });

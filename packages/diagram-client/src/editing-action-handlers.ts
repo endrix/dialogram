@@ -747,8 +747,7 @@ export class RunAgentStreamActionHandler implements IActionHandler {
     }
 
     /**
-     * The run's agents in the order each started, which no token changes:
-     * for a view whose places must hold still (the Running agents strip),
+     * The run's agents in the order each started, which no token changes,
      * where `getAgents` puts the latest to speak first.
      */
     static getAgentsInStartOrder(): LiveAgentState[] {
