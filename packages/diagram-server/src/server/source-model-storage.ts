@@ -49,7 +49,7 @@ import { portBusStateOf } from '../model/port-bundles';
 import { applyKeptPortOrders, keptPortOrderChanges, withPortOrderChanges } from '../model/definition-port-order';
 import { allowsStateEdits, placeHeldStates, withUnwrittenStates } from '../model/unwritten-states';
 import { tunedLayoutOptions } from '../operations/layout-tuned-handler';
-import { LayoutPersistenceService } from '../services/layout-persistence-service';
+import { LayoutPersistenceService, type PictureRoomSize } from '../services/layout-persistence-service';
 import { AgentStructuralEditSignal } from './agent-structural-edit-signal';
 import { STORAGE_RUNTIME_OPTIONS, type StorageRuntimeOptions } from './storage-runtime-options';
 import { LoadProgressReporter, counted, isBackgroundLoad } from './load-progress';
@@ -59,7 +59,7 @@ import { relativeToParent, restoreGroupGeometry } from './group-geometry';
 import { clearAround, coversASibling, savedForOtherFrames, settleStructureFrames, unrouteEdgesOf, unstairFrameRoutes } from './structure-frame-geometry';
 import { withBoundaryBusPositions } from './boundary-bus-positions';
 import { withOpenNodePositions } from '../model/open-nodes';
-import { collectEdgeRoutes, collectNodePositions, type LayoutPersistenceMeta } from './layout-snapshot';
+import { collectEdgeRoutes, collectNodePositions, nodeLayoutKeyOf, type LayoutPersistenceMeta } from './layout-snapshot';
 import { PERF_ENABLED, perfNow, GraphLoadPerf, nextBuildCount } from './graph-load-perf';
 import { DEFAULT_DIAGNOSTIC_COLLECTION, DEFAULT_DIAGNOSTIC_SOURCE, DIAGNOSTIC_COLLECTION, DIAGNOSTIC_SOURCE, getGraphDiagnosticsCollection } from './graph-diagnostics';
 import { LoadAbandoned, LoadCancellation } from './load-cancellation';
@@ -1123,6 +1123,15 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // saved positions and routes before the routes are snapped to ports.
         let framed = false;
         const cleared: GNode[] = [];
+        // The rooms the record kept for its picture nodes, as it was written:
+        // read for a drawing that has picture nodes only. A drawing without
+        // (none in the view, or the pictures off) neither reads nor writes
+        // them, and a record keeps the rooms it had.
+        const drawnRooms = this.pictureRoomsOf(gmodelRoot);
+        const recordedRooms = drawnRooms.size === 0 ? undefined : await this.layoutPersistence.loadPictureRooms?.(
+            layoutIsFallbacks && fallbackLayout ? fallbackLayout.filePath : workflowFilePath,
+            layoutIsFallbacks && fallbackLayout ? fallbackLayout.networkId : networkId
+        );
         if (hasPersistedLayout) {
             restoreGroupGeometry(gmodelRoot as any, edgeRoutes);
             // A node whose room grew where it stands, over its neighbours, is
@@ -1130,13 +1139,26 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // node and saved (the submission's first layout), or, making
             // room, what it covers goes beside it and the record is written
             // with it. A view showing its fallback's layout makes room unsaved.
-            const grownOver = this.grownOver(gmodelRoot, growing);
+            // So is a picture node whose room is larger than the room the
+            // record kept for it, or that the record keeps no room for (a
+            // record written before rooms were kept, by an earlier version or
+            // with the pictures off): its room grew since the record was
+            // written, and what it was is its size now less what the room
+            // grew by. A picture node whose room is the record's did not
+            // grow: what lies over it was put there, and stays.
+            const roomGrown = new Map(growing);
+            for (const [id, before] of this.roomsGrownSince(drawnRooms, recordedRooms)) {
+                if (!roomGrown.has(id)) {
+                    roomGrown.set(id, before);
+                }
+            }
+            const grownOver = this.grownOver(gmodelRoot, roomGrown);
             if (grownOver.length > 0) {
                 if (this.storageOptions?.toggleLayout !== 'make-room' && !layoutIsFallbacks) {
                     layoutMeta['hasPersistedLayout'] = false;
                     layoutMeta['hasPersistedEdgeRoutes'] = false;
                 } else {
-                    grownOver.forEach(node => clearAround(node, growing.get(String(node.id))!, { moved: cleared }));
+                    grownOver.forEach(node => clearAround(node, roomGrown.get(String(node.id))!, { moved: cleared }));
                 }
             }
             // And the frames of an `if` or a loop, from their members' places,
@@ -1151,6 +1173,13 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 layoutMeta['movedNodeIds'] = cleared.map(node => String(node.id));
                 layoutMeta['unroutedEdgesUnsaved'] = layoutIsFallbacks;
             }
+        }
+        // The rooms this drawing has, which the record keeps with the places
+        // it writes next for this view: the places made for them, by a layout
+        // or by the room made above, or put by the person after. Nothing is
+        // written at the load.
+        if (drawnRooms.size > 0) {
+            this.layoutPersistence.noteDrawnRooms?.(workflowFilePath, networkId, new Map([...drawnRooms].map(([key, { room }]) => [key, room] as const)));
         }
         if (hasPersistedLayout && edgeRoutes && edgeRoutes.size > 0) {
             const squared = new Set<string>();
@@ -1347,6 +1376,45 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
     /** The nodes of `root` named in `ids` that lie over a node beside them. */
     private grownOver(root: GModelElement, ids: ReadonlyMap<string, unknown>): GNode[] {
         return [...ids.keys()].map(id => this.nodeOf(root, id)).filter((node): node is GNode => !!node && coversASibling(node));
+    }
+
+    /** The rooms of the picture nodes of `root`, at any depth, by node layout key. */
+    private pictureRoomsOf(root: GModelElement): Map<string, { node: GNode; room: PictureRoomSize }> {
+        const rooms = new Map<string, { node: GNode; room: PictureRoomSize }>();
+        const visit = (element: GModelElement): void => {
+            const room = (element.args as Record<string, unknown> | undefined)?.[WorkflowDiagramMetadata.PICTURE_ROOM] as Partial<PictureRoomSize> | undefined;
+            const key = element instanceof GNode ? nodeLayoutKeyOf(element) : undefined;
+            if (key !== undefined && room && typeof room.width === 'number' && typeof room.height === 'number') {
+                rooms.set(key, { node: element as GNode, room: { width: room.width, height: room.height } });
+            }
+            (element.children ?? []).forEach(visit);
+        };
+        visit(root);
+        return rooms;
+    }
+
+    /**
+     * The picture nodes `drawn` whose room grew since `recorded` was
+     * written, by id, each with the size it had then: its size now less
+     * what its room grew by, or its size now where `recorded` keeps no room
+     * for it (what it was then is not known).
+     */
+    private roomsGrownSince(
+        drawn: ReadonlyMap<string, { node: GNode; room: PictureRoomSize }>,
+        recorded: ReadonlyMap<string, PictureRoomSize> | undefined
+    ): Map<string, { width: number; height: number }> {
+        const grown = new Map<string, { width: number; height: number }>();
+        for (const [key, { node, room }] of drawn) {
+            const was = recorded?.get(key);
+            if (was && room.width <= was.width && room.height <= was.height) {
+                continue;
+            }
+            const size = node.size ?? { width: 0, height: 0 };
+            grown.set(String(node.id), was
+                ? { width: size.width - Math.max(0, room.width - was.width), height: size.height - Math.max(0, room.height - was.height) }
+                : { width: size.width, height: size.height });
+        }
+        return grown;
     }
 
     /** The node of `root` whose id is `id`. */
