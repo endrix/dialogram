@@ -5,7 +5,7 @@ import { NavigateToExternalTargetAction, RequestModelAction } from '@eclipse-gls
 import { inject, injectable } from 'inversify';
 import { VscodeUi } from './vscode-ui';
 import { clientBehavior, commandId, queueTraceVisibleStorageKey } from './profile';
-import { type GraphLoadError } from './graph-load-issue-overlay';
+import { graphErrorText, type GraphLoadError } from './graph-load-issue-overlay';
 import { chosenRunOf, chosenRunReleases } from './chosen-run';
 import { keptRunOptions, keptStepOptions, type ShownStep } from './kept-step';
 
@@ -546,7 +546,7 @@ export class WorkflowNavigationUi {
         // Partial-graph warning is a small floating chip (top-center). The
         // card of a graph with nothing to draw is the platform's, for every
         // product (graph-status.ts).
-        this.renderGraphWarning(meta);
+        this.renderGraphWarning(meta, sourceUri);
     }
 
     /**
@@ -554,7 +554,7 @@ export class WorkflowNavigationUi {
      * banner that used to live in the now-removed bottom bar; the prominent
      * center overlay still handles severe cases separately.
      */
-    private renderGraphWarning(meta: RenderMeta): void {
+    private renderGraphWarning(meta: RenderMeta, sourceUri?: string): void {
         if (!meta.isPartialGraph) {
             if (this.graphWarningEl) {
                 this.graphWarningEl.hidden = true;
@@ -569,7 +569,7 @@ export class WorkflowNavigationUi {
             this.graphWarningEl = chip;
         }
         this.graphWarningEl.textContent = graphWarningText(
-            meta.graphErrors.map(error => error.message),
+            meta.graphErrors.map(error => graphErrorText(error, sourceUri)),
             meta.graphIsTruncated
         );
         this.graphWarningEl.title = meta.graphErrors.length > 0

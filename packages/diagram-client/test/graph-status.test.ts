@@ -142,6 +142,16 @@ describe('the view', () => {
         expect(document.getElementById('workflow-center-issue-overlay')).toBeNull();
     });
 
+    it('says the line of the fault on the card, and the file where it is another', () => {
+        const { view: statusView } = view();
+        const errors = [{ message: 'SyntaxError: invalid syntax', file: '/w/src/broken.py', line: 3, column: 5 }];
+        statusView.modelRootChanged({ type: 'graph', args: { sourceUri: 'file:///w/src/broken.py', 'wf:partial': true, 'wf:errors': errors }, children: [] });
+        const card = () => document.querySelector('#workflow-center-issue-overlay .workflow-center-issue-card')!;
+        expect(card().textContent).toContain('SyntaxError: invalid syntax (line 3)');
+        statusView.modelRootChanged({ type: 'graph', args: { sourceUri: 'file:///w/src/flow.py', 'wf:partial': true, 'wf:errors': errors }, children: [] });
+        expect(card().textContent).toContain('SyntaxError: invalid syntax (broken.py, line 3)');
+    });
+
     it('counts the nodes the model draws, at every depth', () => {
         expect(countRenderableNodes({ children: [{ type: 'node:a', children: [{ type: 'node:b' }, { type: 'edge' }] }, { type: 'port' }] })).toBe(2);
         expect(countRenderableNodes({})).toBe(0);

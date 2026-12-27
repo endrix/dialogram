@@ -197,7 +197,8 @@ export class GraphStatusView {
             : computeGraphLoadIssueOverlayState({
                 isPartialGraph: args['wf:partial'] === true || graphErrors.length > 0,
                 graphErrors,
-                renderableNodeCount: countRenderableNodes(root)
+                renderableNodeCount: countRenderableNodes(root),
+                ...(typeof args.sourceUri === 'string' ? { shownSource: args.sourceUri } : {})
             });
         this.renderCenterIssue(issue, graphErrors);
     }
