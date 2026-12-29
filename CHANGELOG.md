@@ -278,7 +278,7 @@ platform API version.
   its editor is hidden and when a run starts. The button and the position
   are worked by the mouse and the keyboard and named to a screen reader.
   The player follows the pictures toggle and stands between the ports'
-  names, in a low room of at most 240 by 84 pixels. Its bytes are handed
+  names, in a low room of at most 240 by 83 pixels. Its bytes are handed
   over by the host under a picture's checks, and the webview's policy gains
   `media-src blob:` to play them.
 

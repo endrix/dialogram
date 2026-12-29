@@ -255,7 +255,8 @@ export const NodePictureRule = {
      * line, a clock and a name.
      */
     SOUND_WIDTH_PX: 240,
-    SOUND_HEIGHT_PX: 84,
+    /** Odd, so that the middle of the room, where the node's one port is, falls on the row of a normal node's first port. */
+    SOUND_HEIGHT_PX: 83,
     /** A file larger than this is not read. */
     MAX_BYTES: 50 * 1024 * 1024,
     /** A picture wider or taller than this is not decoded. */

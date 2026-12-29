@@ -99,6 +99,12 @@ function drawn(doc: PyGraphDocument, specs: NodePictureSpec[], more: Record<stri
 }
 
 describe('the room of a sound', () => {
+    it('puts the port on a whole row of a normal node, so that the edge between them is straight', () => {
+        const { node } = drawn(documentOf('a.txt'), SOUNDS);
+        const portY = (name: string): number => (node(name).children as any[]).find(child => String(child.type).includes('port')).position.y;
+        expect(Number.isInteger(portY('shown') - portY('make'))).toBe(true);
+    });
+
     it('is kept from the first drawing where the port says a sound, low and no wider than a normal picture node', () => {
         const { node, room } = drawn(documentOf('a.txt'), SOUNDS);
         expect(room('shown')).toMatchObject({ kind: 'sound', sounds: true, inputs: ['In'], height: NodePictureRule.SOUND_HEIGHT_PX });

@@ -18,7 +18,7 @@ import {
     clock, installSoundControls, setSoundEnvironment, SOUND_ANSWER_WITHIN_MS, soundPlays, TICK_MS, type SoundEnvironment, type SoundMedia
 } from '../src/node-sound-player';
 
-const ROOM: NodePictureRoom = { x: 50, y: 40, width: 200, height: 84, inputs: ['In'], kind: 'sound', sounds: true };
+const ROOM: NodePictureRoom = { x: 50, y: 40, width: 200, height: 83, inputs: ['In'], kind: 'sound', sounds: true };
 const sound = (name: string, mtimeMs = 1): NodePictureFacts => ({ state: 'sound', path: `/run/${name}`, mtimeMs, bytes: 9 });
 const argsOf = (node: string, facts?: NodePictureFacts, room: NodePictureRoom = ROOM): Record<string, unknown> => ({
     [WorkflowDiagramMetadata.AST_PATH]: node, [WorkflowDiagramMetadata.PICTURE_ROOM]: room, ...(facts ? { [WorkflowDiagramMetadata.PICTURE]: facts } : {})
@@ -131,10 +131,11 @@ describe('a sound\'s player', () => {
             const [group] = renderNodePicture(argsOf('a', sound('one.wav'), room)).map(element);
             const frame = group.querySelector('.node-picture-frame')!;
             const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(name => Number(frame.getAttribute(name)));
-            expect(x + width / 2).toBeCloseTo(room.x + room.width / 2, 0);
-            expect(y + height / 2).toBeCloseTo(room.y + room.height / 2, 0);
+            // On whole pixels: at most half a one off.
+            expect(Math.abs(x + width / 2 - room.x - room.width / 2)).toBeLessThanOrEqual(0.5);
+            expect(Math.abs(y + height / 2 - room.y - room.height / 2)).toBeLessThanOrEqual(0.5);
             expect(width).toBeLessThanOrEqual(room.width);
-            expect(height).toBeLessThanOrEqual(84);
+            expect(height).toBeLessThanOrEqual(83);
         }
     });
 
