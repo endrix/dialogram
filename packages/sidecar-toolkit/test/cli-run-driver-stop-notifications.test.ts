@@ -252,7 +252,7 @@ describe('what a press of Stop, or a start, says about a run that is over, absen
 
         const refused = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: 'file:///elsewhere/other.py', workflowName: 'other' });
 
-        expect(refused).toEqual({ error: 'A workflow run is already active (top): stop it first.' });
+        expect(refused).toEqual({ error: 'A workflow run is already active (top): stop it first.', told: true });
         expect(shown.filter(note => note.kind === 'message')).toEqual([]);
         expect(statusSaid).toEqual([]);
         expect(await saidForAMoment()).toEqual(['A workflow run is already active (top): stop it first.']);
@@ -276,7 +276,7 @@ describe('what a press of Stop, or a start, says about a run that is over, absen
 
         const refused = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}` });
 
-        expect(refused).toEqual({ error: 'A run is waiting for its inputs: answer or cancel it first.' });
+        expect(refused).toEqual({ error: 'A run is waiting for its inputs: answer or cancel it first.', told: true });
         expect(shown.filter(note => note.kind === 'message')).toEqual([]);
         expect(statusSaid).toEqual([]);
         expect(await saidForAMoment()).toEqual(['A run is waiting for its inputs: answer or cancel it first.']);

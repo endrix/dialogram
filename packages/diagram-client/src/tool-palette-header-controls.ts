@@ -116,7 +116,9 @@ function createHeaderIcon(codiconId: string): HTMLElement {
 
 async function exec(command: string, args: unknown[] = []): Promise<void> {
     const res: any = await VscodeUi.instance.executeCommand(command, args);
-    if (res && typeof res === 'object' && typeof res.error === 'string') {
+    // `told`: the command has told the person already (a failed run's own
+    // message, with its buttons). One failure, one message.
+    if (res && typeof res === 'object' && typeof res.error === 'string' && res.told !== true) {
         VscodeUi.instance.errorMessage(res.error);
     }
 }

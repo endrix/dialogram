@@ -358,7 +358,7 @@ describe("a run of a CLI with a `run` of its own", () => {
         const first = vscode.commands.executeCommand(RUN_CMD, { sourceUri: uri, resumeFrom: runDir, atStep: 2 });
         const second = vscode.commands.executeCommand(RUN_CMD, { sourceUri: uri, resumeFrom: runDir, atStep: 2 });
         planReady();
-        expect(await second).toEqual({ error: 'A run is waiting for its inputs: answer or cancel it first.' });
+        expect(await second).toEqual({ error: 'A run is waiting for its inputs: answer or cancel it first.', told: true });
         await first;
         expect(spawns).toHaveLength(1);
         await vi.waitFor(() => expect(finished).toContain('Workflow run finished.'), { timeout: 4000 });

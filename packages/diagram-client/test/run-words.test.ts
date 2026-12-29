@@ -90,3 +90,22 @@ describe('the run controls of the header', () => {
         }
     });
 });
+
+describe('what a command of the header answers', () => {
+    async function answered(answer: unknown): Promise<string[]> {
+        const shown: string[] = [];
+        vi.spyOn(VscodeUi.instance, 'errorMessage').mockImplementation(message => void shown.push(message));
+        vi.spyOn(VscodeUi.instance, 'executeCommand').mockImplementation(async (command: string) => command.endsWith('runWorkflow') ? answer : undefined);
+        header()[0].click();
+        await new Promise(resolve => setTimeout(resolve, 0));
+        return shown;
+    }
+
+    it('is shown where it is an error nobody told', async () => {
+        expect(await answered({ error: 'Run cancelled.' })).toEqual(['Run cancelled.']);
+    });
+
+    it('is not shown a second time where the person was told: one failure, one message', async () => {
+        expect(await answered({ error: 'Run failed in x: ValueError', told: true })).toEqual([]);
+    });
+});

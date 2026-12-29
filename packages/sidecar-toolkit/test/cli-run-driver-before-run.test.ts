@@ -302,7 +302,7 @@ describe('the product asked before a run', () => {
         await vi.waitFor(() => expect(p.asked).toHaveLength(1));
         const second = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
 
-        expect(second).toEqual({ error: 'A run of this workflow is waiting to start: answer what it asks, or press Stop to end the wait.' });
+        expect(second).toEqual({ error: 'A run of this workflow is waiting to start: answer what it asks, or press Stop to end the wait.', told: true });
         expect(p.asked).toHaveLength(1);
         release({ go: true });
         await first;
@@ -524,7 +524,7 @@ describe('the wait before a run, which the person can end', () => {
             const second = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${other}`, workflowName: 'other' });
             await first;
             expect(started).toHaveLength(1);
-            expect(second).toEqual({ error: 'A workflow run is starting: wait for it, and stop it first if needed.' });
+            expect(second).toEqual({ error: 'A workflow run is starting: wait for it, and stop it first if needed.', told: true });
         } finally {
             driver.dispose();
         }
@@ -537,7 +537,7 @@ describe('the wait before a run, which the person can end', () => {
         const first = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
         await vi.waitFor(() => expect(started).toHaveLength(1));
         expect(await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' }))
-            .toEqual({ error: expect.stringMatching(/^A workflow run is already active/) });
+            .toEqual({ error: expect.stringMatching(/^A workflow run is already active/), told: true });
         started[0]!.child.emit('close', 0, null);
         await first;
     });
