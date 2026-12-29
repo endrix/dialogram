@@ -138,6 +138,15 @@ describe('a sound\'s player', () => {
         }
     });
 
+    it('keeps a long name in its frame, its extension with it, and says it whole in its title', () => {
+        const long = 'the_sound_of_a_fox_that_walks_over_dry_leaves_in_the_evening__0.wav';
+        const [group] = renderNodePicture(argsOf('a', sound(long))).map(element);
+        const shown = [...group.querySelectorAll('text')].pop()!.textContent!;
+        expect(shown.length).toBeLessThan(32);
+        expect(shown).toMatch(/^the_sound_of.*….*__0\.wav$/);
+        expect(group.querySelector('title')!.textContent).toBe(`Sound: ${long}`);
+    });
+
     it('plays nothing by itself: its length is read once, one file at a time, and the bytes let go', async () => {
         expect(webview.asked()).toEqual(['/run/one.wav', '/run/two.wav']);
         expect(webview.media.map(media => [media.playing, media.closed])).toEqual([[false, true], [false, true]]);

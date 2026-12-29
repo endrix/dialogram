@@ -119,6 +119,17 @@ function soundGlyph(cx: number, cy: number, crossed: boolean): VNode {
 /** Beside the player's button and line, inside its frame. */
 const PLAYER_MARGIN_PX = 12;
 const PLAYER_BUTTON_R_PX = 14;
+/** About a character's width in the words' type, for a name to stay in the frame. */
+const PLAYER_CHAR_PX = 6.2;
+
+/** A name of at most `most` characters, cut in its middle so that its extension stays; the title says it whole. */
+function cutName(name: string, most: number): string {
+    if (name.length <= most) {
+        return name;
+    }
+    const end = Math.floor((most - 1) / 2);
+    return `${name.slice(0, most - 1 - end)}…${name.slice(name.length - end)}`;
+}
 
 /**
  * A sound's player in the middle of `room`: the button and the line on one
@@ -175,7 +186,7 @@ function renderPlayer(room: NodePictureRoom, node: string, facts: NodePictureFac
     svg('rect', { class: { 'node-sound-done': true }, attrs: { x: 0, y: -1.5, width: done, height: 3, rx: 1.5 } }),
     svg('circle', { class: { 'node-sound-thumb': true }, attrs: { cx: done, cy: 0, r: 5 } })),
     words(soundWords(state), { x: lineX, y: row + 11, anchor: 'start' }, { 'node-sound-clock': true }),
-    words(name, { x: x + size.width / 2, y: y + size.height - 21, anchor: 'middle' }, {}));
+    words(cutName(name, Math.floor((size.width - 2 * PLAYER_MARGIN_PX) / PLAYER_CHAR_PX)), { x: x + size.width / 2, y: y + size.height - 21, anchor: 'middle' }, {}));
 }
 
 /**

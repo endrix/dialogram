@@ -523,7 +523,7 @@ export function installSoundControls(page: Document = document): () => void {
             stopSound();
         }
     };
-    const presses = ['pointerdown', 'mousedown', 'mouseup', 'click', 'dblclick'];
+    const presses = ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick'];
     presses.forEach(type => page.addEventListener(type, onPress, true));
     page.addEventListener('keydown', onKey, true);
     page.addEventListener('visibilitychange', onHidden);
