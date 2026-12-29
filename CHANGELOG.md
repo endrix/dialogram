@@ -268,6 +268,13 @@ platform API version.
 
 ### Added
 
+- **A product can say where a running agent is.** `AgentStatusText`
+  (`@dialogram/diagram-client`) is a function that reads an event of the
+  run's stream and gives words for it, with the time they began. The
+  Running agents panel, the chat's header of an agent and its list of
+  agents show them in place of `streaming…` and `done`, and count the
+  time. Without it every word is as before.
+
 - A product is asked before a run starts (a sidecar profile's
   `beforeRun`): once for each run, at every door (the header's Run, the
   chat's run tool, a resume, the stepper's run again, a product's own

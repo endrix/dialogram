@@ -1,3 +1,4 @@
+import { AGENT_STATUS_TICK_EVENT, shownStatusWords } from './agent-status-text';
 import { inject, injectable, optional, postConstruct } from 'inversify';
 import { IDiagramStartup, ISelectionListener } from '@eclipse-glsp/client';
 import { CHAT_IMAGE_MAX_COUNT, chatImageRefusal, type ChatImage, type SurfaceSelectionSummary } from '@dialogram/shared';
@@ -396,6 +397,7 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
     // bar renders; the panel shows them too, as a read-only viewer.
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       window.addEventListener('dialogram.runAgents.updated', () => this.update());
+      window.addEventListener(AGENT_STATUS_TICK_EVENT, () => this.countOn());
       window.addEventListener('dialogram.chat.showAgent', (e) => {
         const instance = (e as CustomEvent<{ instance?: string }>).detail?.instance;
         if (instance) this.showAgent(instance);
@@ -1914,6 +1916,13 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
     });
   }
 
+  /** The time an agent's words count: drawn again where one is shown, but not under a reader who has the list open. */
+  private countOn(): void {
+    if (!this.isVisible || this.view.kind !== 'agent') return;
+    const list = this.panel?.querySelector('.chat-agent-select') as (HTMLElement & { open?: boolean }) | null | undefined;
+    if (list?.open !== true) this.update();
+  }
+
   /** Re-render the panel from state and keep the scroll pinned to the end. */
   private update(): void {
     if (!this.panel) return;
@@ -2130,12 +2139,17 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
    * first one (streaming) for good.
    */
   private agentOptionsTemplate(instance: string): TemplateResult[] {
-    const label = (a: LiveAgentState): string =>
-      `${a.instance}${a.pendingQuestions > 0 ? ' (asking…)' : a.status === 'running' ? ' (streaming…)' : ` (${a.status})`}`;
+    const label = (a: LiveAgentState): string => `${a.instance} (${this.agentStanding(a)})`;
     return RunAgentStreamActionHandler.getAgents().map((a) => {
       const text = label(a);
       return html`<vscode-option value=${a.instance} ?selected=${a.instance === instance}>${keyed(text, text)}</vscode-option>`;
     });
+  }
+
+  /** How an agent stands: a question that waits first, else the product's words where it gives any, else the platform's. */
+  private agentStanding(a: LiveAgentState): string {
+    if (a.pendingQuestions > 0) return 'asking…';
+    return shownStatusWords(a) ?? (a.status === 'running' ? 'streaming…' : a.status);
   }
 
   /** A running agent's transcript: its turns, reasoning, text, tool calls and questions, in order. */
@@ -2153,7 +2167,7 @@ export class ChatPanel implements IDiagramStartup, ISelectionListener {
         <div class="chat-run-agent-head ${a.status}">
           <span class="chat-run-dot ${a.status}"></span>
           <span class="chat-run-name" title=${a.instance}>${a.instance}</span>
-          <span class="chat-run-status">${a.pendingQuestions > 0 ? 'asking…' : a.status === 'running' ? 'streaming…' : a.status}</span>
+          <span class="chat-run-status">${this.agentStanding(a)}</span>
         </div>
         ${a.error ? html`<div class="chat-run-error" role="note" aria-label="${a.status}: ${a.error}">${a.error}</div>` : nothing}
         ${a.parts.length === 0 ? html`<div class="chat-run-empty">Waiting for the agent…</div>` : nothing}
