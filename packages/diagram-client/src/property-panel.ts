@@ -2416,11 +2416,14 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                 errors.length === 1 ? 'Message' : `Issue ${index + 1}`,
                 location ? `${error.message} (${location})` : error.message
             );
+            if (error.detail) {
+                this.addProperty(section, 'Detail', error.detail);
+            }
         }
         return section;
     }
 
-    protected normalizeGraphLoadErrors(raw: unknown): Array<{ message: string; file?: string; line?: number; column?: number }> {
+    protected normalizeGraphLoadErrors(raw: unknown): Array<{ message: string; file?: string; line?: number; column?: number; detail?: string }> {
         if (!Array.isArray(raw)) {
             return [];
         }
@@ -2436,10 +2439,11 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                     message,
                     ...(typeof entry.file === 'string' && entry.file.trim() !== '' ? { file: entry.file.trim() } : {}),
                     ...(typeof entry.line === 'number' && Number.isFinite(entry.line) ? { line: entry.line } : {}),
-                    ...(typeof entry.column === 'number' && Number.isFinite(entry.column) ? { column: entry.column } : {})
+                    ...(typeof entry.column === 'number' && Number.isFinite(entry.column) ? { column: entry.column } : {}),
+                    ...(typeof entry.detail === 'string' && entry.detail.trim() !== '' ? { detail: entry.detail.trim() } : {})
                 };
             })
-            .filter((entry): entry is { message: string; file?: string; line?: number; column?: number } => entry !== undefined);
+            .filter((entry): entry is { message: string; file?: string; line?: number; column?: number; detail?: string } => entry !== undefined);
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

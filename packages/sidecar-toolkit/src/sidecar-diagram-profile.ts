@@ -11,7 +11,7 @@
  * needs no `@dialogram/extension-core` dependency; the shell annotates the
  * result as `DiagramProfile` at the assignment site.
  */
-import type { DiagramClientAssets, DiagramCommandIds, EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, NodePictureBase, NodePictureSpec, ProductClientBehavior, ReadOnlyParameter, RecordedFiringOutcome } from '@dialogram/shared';
+import type { DiagramClientAssets, DiagramCommandIds, EntityPaletteItemSpec, GraphProblem, NodeFamilySpec, NodeListSpec, NodePictureBase, NodePictureSpec, ProductClientBehavior, ReadOnlyParameter, RecordedFiringOutcome } from '@dialogram/shared';
 import * as vscode from 'vscode';
 import { DEFAULT_EXPORT_OP, invokeSidecarOp } from './sidecar-graph-export.js';
 import { createSourceReferenceContext } from './chat-source-reference.js';
@@ -464,6 +464,14 @@ export interface SidecarProfileInput {
      * field. Called for every node; nothing for most.
      */
     readOnlyParameters?: (meta: Readonly<Record<string, unknown>>) => readonly ReadOnlyParameter[] | undefined;
+    /**
+     * The sentence a person reads where the graph the runtime gave cannot be
+     * drawn (two elements of one id, a part that cannot be read, no graph),
+     * or a connection of it is left out: a product knows its runtime and what
+     * to do about it. What is wrong first, what to do last; the ids stay in
+     * the detail. Synchronous. Nothing, or a throw: the platform's words.
+     */
+    graphProblem?: (problem: GraphProblem) => string | undefined;
     /**
      * Whether a layout record is kept beside each source
      * (`.layout/<file>.layout.json`). Default `true`; `false` keeps none and
@@ -1192,6 +1200,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             headerWrap: input.headerWrap,
             keepLayoutRecord: input.keepLayoutRecord,
             readOnlyParameters: input.readOnlyParameters,
+            graphProblem: input.graphProblem,
             runOutputDirSettingKey: input.runOutputDirSettingKey,
             runOutputBase: input.runOutputBase
         },

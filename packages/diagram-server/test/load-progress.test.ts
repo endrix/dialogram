@@ -318,13 +318,14 @@ describe('a load', () => {
         expect(told[1]).toEqual({ state: 'progress', message: 'Drawing the diagram', detail: '' });
     });
 
-    it('says it is over when reading failed: no model follows to say so', async () => {
-        const failure = new Error('the sidecar did not start');
-        const { load, told } = storageWith(async () => { throw failure; });
+    it('goes on to a model that says it when reading failed', async () => {
+        const { load, told, built } = storageWith(async () => { throw new Error('the sidecar did not start'); });
 
-        await expect(load('open-1')).rejects.toBe(failure);
+        await load('open-1');
 
-        expect(told).toEqual([{ state: 'progress', message: 'Reading Top.fir' }, { state: 'done' }]);
+        expect(told.at(0)).toEqual({ state: 'progress', message: 'Reading Top.fir' });
+        expect(told).not.toContainEqual({ state: 'done' });
+        expect(built()).toBe(1);
     });
 
     it('says it is over when building the model failed', async () => {
@@ -340,9 +341,10 @@ describe('a load', () => {
     it('does not say the wait is over when there is nothing to draw anew', async () => {
         // The handler goes on to submit what there was, and a model follows:
         // said to be over here, the indicator went one round trip before it.
-        // (That the handler ends it, at that model or at the failure of a
-        // first load with nothing to submit, is its own suite's.)
-        const { load, told, built } = storageWith(async () => undefined);
+        // (That the handler ends it, at that model, is its own suite's; a
+        // first load with nothing to submit is graph-problem.test.ts's.)
+        const { load, told, built, storage } = storageWith(async () => undefined);
+        storage.modelState = { root: { id: 'before' } };
 
         await load('refresh-1');
 

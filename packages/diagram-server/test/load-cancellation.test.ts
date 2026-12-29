@@ -416,7 +416,8 @@ describe('requests in the session\'s queue', () => {
 
     it('a diagram\'s first load is let finish when a newer request comes, so that a failing newer one leaves its picture', async () => {
         // Without the first load's exemption, the first load was abandoned for
-        // the save and the save's failure left the diagram with no model at all.
+        // the save and the save's failure left the diagram with no graph at all.
+        // Let finish, it is the graph kept under the failure's bar.
         const source = heldSource();
         const s = queuedSession(source.getGraph);
         try {
@@ -432,9 +433,9 @@ describe('requests in the session\'s queue', () => {
             source.calls[1].fail(new Error('the compiler stopped'));
             await r2;
 
-            expect(s.shown).toEqual(['L1']);
+            expect(s.shown).toEqual(['L1', 'L1']);
             expect(s.modelState.root?.id).toBe('L1');
-            expect(s.failed).toEqual(['save-2: the compiler stopped']);
+            expect(s.failed).toEqual([]);
             expect(source.calls[0].signal?.aborted).toBe(false);
         } finally {
             s.done();
@@ -660,8 +661,9 @@ describe('a refresh asked with `reload`', () => {
 
             expect(source.calls[0].signal?.aborted).toBe(false);
             expect(source.calls[1].options).not.toHaveProperty('reload');
-            expect(s.failed).toEqual([`${reload('v1')}: the compiler stopped`]);
-            expect(s.shown).toEqual(['R2']);
+            // The failure is drawn, as a graph that says it (graph-problem.ts).
+            expect(s.failed).toEqual([]);
+            expect(s.shown).toEqual(['graph', 'R2']);
         } finally {
             s.done();
         }

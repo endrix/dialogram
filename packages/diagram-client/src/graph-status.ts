@@ -58,7 +58,8 @@ export function staleGraphOf(root: unknown): StaleGraphState | undefined {
             message,
             ...(typeof raw?.file === 'string' && raw.file.trim() !== '' ? { file: raw.file.trim() } : {}),
             ...(isLine(raw?.line) ? { line: raw.line } : {}),
-            ...(isLine(raw?.line) && isLine(raw?.column) ? { column: raw.column } : {})
+            ...(isLine(raw?.line) && isLine(raw?.column) ? { column: raw.column } : {}),
+            ...(typeof raw?.detail === 'string' && raw.detail.trim() !== '' ? { detail: raw.detail.trim() } : {})
         };
     const sourceUri = typeof args?.sourceUri === 'string' && args.sourceUri.trim() !== '' ? args.sourceUri.trim() : undefined;
     return { since, ...(error ? { error } : {}), ...(sourceUri ? { sourceUri } : {}) };
@@ -167,7 +168,8 @@ function graphLoadErrorsOf(raw: unknown): GraphLoadError[] {
                 message,
                 ...(typeof entry.file === 'string' && entry.file.trim() !== '' ? { file: entry.file.trim() } : {}),
                 ...(typeof entry.line === 'number' && Number.isFinite(entry.line) ? { line: entry.line } : {}),
-                ...(typeof entry.column === 'number' && Number.isFinite(entry.column) ? { column: entry.column } : {})
+                ...(typeof entry.column === 'number' && Number.isFinite(entry.column) ? { column: entry.column } : {}),
+                ...(typeof entry.detail === 'string' && entry.detail.trim() !== '' ? { detail: entry.detail.trim() } : {})
             } as GraphLoadError;
         })
         .filter((entry): entry is GraphLoadError => entry !== undefined);
@@ -175,7 +177,8 @@ function graphLoadErrorsOf(raw: unknown): GraphLoadError[] {
 
 function describeError(error: GraphLoadError): string {
     const where = error.file ? `${error.file}${error.line ? `:${error.line}${error.column ? `:${error.column}` : ''}` : ''}` : '';
-    return where ? `${where}: ${error.message}` : error.message;
+    const said = where ? `${where}: ${error.message}` : error.message;
+    return error.detail ? `${said}\n${error.detail}` : said;
 }
 
 @injectable()

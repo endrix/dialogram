@@ -103,6 +103,11 @@ a product that loads the platform late) and `@dialogram/sidecar-toolkit/python-t
   node's Instance Parameters, without a field. Called for every node: give nothing for a node that has none. It is
   synchronous and given a copy of the metadata. A value that is not a string is shown as JSON. A function that throws
   leaves that node without them (said in one line for the graph), and a Promise it returns gives nothing (said once).
+- `graphProblem(problem)` gives the sentence a person reads where the graph the sidecar or the CLI gave cannot be drawn
+  (`problem.kind`: `same-id`, `unreadable`, `no-graph`, `failed`) or a connection of it is left out (`loose-connection`).
+  It shows on the card of the empty canvas, in the bar over the last graph drawn, or on the chip. What is wrong first,
+  what to do last; `problem.detail`, with the ids, is shown on hover and in the Problems panel by the platform. It is
+  synchronous. Nothing, or a throw: the platform's words.
 - A product with no sidecar sets `readOnly: true`, `graphAcquisition: 'cli-plan'` and `cliGraphArgs`: the tool named in
   `cliCommandDefault` prints the graph, and the diagram takes no edits.
 - `nodePictures` (shared `NodePictureSpec`) is passed to the platform as `storageOptions.nodePictures`: the families whose nodes

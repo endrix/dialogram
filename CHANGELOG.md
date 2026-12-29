@@ -268,6 +268,16 @@ platform API version.
 
 ### Added
 
+- **A graph that cannot be drawn says why.** Two elements with one id, a
+  part of the wrong type, a model source that throws or gives nothing: each
+  left an empty canvas and no word. Each is now a build that failed, on the
+  card of the empty canvas or in the bar over the last graph drawn. A
+  connection whose end is not in the graph was left out without a word, and
+  is now said on the chip. The sentence is plain; the ids are on hover, in
+  the property panel and in Problems. A product
+  gives its own sentence with `graphProblem` (storage options, the sidecar
+  profile), called with a `GraphProblem`.
+
 - A product is asked before a run starts (a sidecar profile's
   `beforeRun`): once for each run, at every door (the header's Run, the
   chat's run tool, a resume, the stepper's run again, a product's own

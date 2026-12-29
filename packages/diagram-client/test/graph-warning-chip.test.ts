@@ -44,3 +44,9 @@ it('names the other file of a fault outside the file shown, and the line alone o
     ui.onModelChanged(rootWith([{ message: 'SyntaxError: invalid syntax', file: '/w/src/flow.py', line: 5 }]));
     expect(chip()?.textContent).toBe('SyntaxError: invalid syntax (line 5)');
 });
+
+it('keeps what the message leaves out for the hover', () => {
+    navigation().onModelChanged(rootWith([{ message: 'A connection is not drawn.', detail: 'n:9 is not in the graph' }]));
+    expect(chip()?.textContent).toBe('A connection is not drawn.');
+    expect(chip()?.title).toBe('A connection is not drawn.\nn:9 is not in the graph');
+});

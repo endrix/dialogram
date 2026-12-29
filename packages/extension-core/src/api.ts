@@ -31,6 +31,7 @@ import type {
   NodePictureBase,
   NodePictureSpec,
   ReadOnlyParameter,
+  GraphProblem,
   ExecutionNodeState,
   ExecutionOverlaySink,
   LoadPhaseWords,
@@ -166,6 +167,10 @@ export interface DiagramStorageOptions {
    *  (`ReadOnlyParameter`, shared `read-only-parameters.ts`). Listed in the
    *  node's Instance Parameters after the editable ones, without a field. */
   readOnlyParameters?: (meta: Readonly<Record<string, unknown>>) => readonly ReadOnlyParameter[] | undefined;
+  /** The sentence a person reads where a graph cannot be drawn, or a
+   *  connection of it is left out (`GraphProblem`, shared
+   *  `graph-problem.ts`). Nothing: the platform's words. */
+  graphProblem?: (problem: GraphProblem) => string | undefined;
   /** The setting, under `settingsNamespace`, naming the folder the runs of a
    *  file go to. Absent, `runOutputDir`. A Dialogram older than this ignores
    *  it and reads `runOutputDir`: a product whose run driver (a newer
