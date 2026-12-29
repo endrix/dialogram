@@ -8,7 +8,8 @@
  * (`nodePictureLabel`):
  *
  * - `none`: an empty dashed frame, a picture glyph and "no picture yet": the
- *   run has not reached the node;
+ *   run has not reached the node; a video's or a sound's glyph and words
+ *   where the product says that is what will come (`NodePictureSpec.kinds`);
  * - `loading`: the frame and "loading", while the copy is made
  *   (node-picture-thumbnails.ts);
  * - `image`, `animated`: the picture, its aspect kept, never larger than its
@@ -16,6 +17,9 @@
  *   saying so;
  * - `video`: a film glyph and the file's name: a video is not played in
  *   the node;
+ * - `sound`: a small player (node-sound-player.ts): a button, the position on
+ *   a line, the clock and the file's name; `role="group"`, its button and its
+ *   line each reached by the keyboard;
  * - `too-large`, `missing`, `unsupported` and `unreadable` (the host would
  *   not hand it over, or it did not decode): a glyph and the reason.
  *
@@ -27,11 +31,16 @@ import { svg } from '@eclipse-glsp/client';
 import {
     fitPicture,
     nodePictureLabel,
+    soundRoom,
     WorkflowDiagramMetadata,
+    type NodeMediaKind,
     type NodePictureFacts,
     type NodePictureRoom
 } from '@dialogram/shared';
 import { thumbnailOf } from './node-picture-thumbnails';
+import {
+    SOUND_CONTROL_ATTR, SOUND_PLAYER_ATTR, soundButtonLabel, soundPlayerId, soundProgress, soundStateOf, soundValueText, soundWords
+} from './node-sound-player';
 import { ZOOM_TEXT_CLASSES } from './zoom-detail';
 
 /** What the node shows, as drawn: the server's states, and the client's own two. */
@@ -49,8 +58,8 @@ export function pictureFactsOf(args: Record<string, unknown> | undefined): NodeP
     return facts && typeof facts === 'object' && typeof facts.state === 'string' ? facts : { state: 'none' };
 }
 
-/** The words under a glyph, by state. */
-const WORDS: Readonly<Record<Exclude<DrawnPictureState, 'image' | 'animated'>, string>> = {
+/** The words under a glyph, by state, for a picture; a sound's and a video's own after them. */
+const WORDS: Readonly<Record<Exclude<DrawnPictureState, 'image' | 'animated' | 'sound'>, string>> = {
     none: 'no picture yet',
     loading: 'loading',
     video: 'video',
@@ -58,6 +67,10 @@ const WORDS: Readonly<Record<Exclude<DrawnPictureState, 'image' | 'animated'>, s
     'too-large': 'too large to show',
     unsupported: 'not a picture',
     unreadable: 'cannot be read'
+};
+const WORDS_OF: Readonly<Partial<Record<NodeMediaKind, Partial<typeof WORDS>>>> = {
+    video: { none: 'no video yet' },
+    sound: { none: 'no sound yet', 'too-large': 'too large to play here', unsupported: 'not a sound' }
 };
 
 function fileName(path: string | undefined): string {
@@ -91,6 +104,80 @@ function filmGlyph(cx: number, cy: number): VNode {
     );
 }
 
+/** A sound's glyph: a loudspeaker and its waves; crossed for a sound that cannot be played. */
+function soundGlyph(cx: number, cy: number, crossed: boolean): VNode {
+    const x = cx - 20;
+    const y = cy - 16;
+    return svg('g', { class: { 'node-picture-glyph': true }, attrs: { transform: `translate(${x}, ${y})` } },
+        svg('path', { attrs: { d: 'M4,11 L11,11 L20,4 L20,28 L11,21 L4,21 Z' } }),
+        svg('path', { attrs: { d: 'M26,11 Q29,16 26,21' } }),
+        svg('path', { attrs: { d: 'M31,7 Q37,16 31,25' } }),
+        ...(crossed ? [svg('path', { class: { 'node-picture-cross': true }, attrs: { d: 'M-4,-4 L44,36' } })] : [])
+    );
+}
+
+/** Beside the player's button and line, inside its frame. */
+const PLAYER_MARGIN_PX = 12;
+const PLAYER_BUTTON_R_PX = 14;
+
+/**
+ * A sound's player in the middle of `room`: the button and the line on one
+ * row, the clock under the line, the file's name under both. What it says is
+ * the sound's state now; while the sound plays, node-sound-player.ts writes
+ * it on the elements themselves.
+ */
+function renderPlayer(room: NodePictureRoom, node: string, facts: NodePictureFacts, label: string): VNode {
+    const size = soundRoom(room);
+    const x = room.x + Math.round((room.width - size.width) / 2);
+    const y = room.y + Math.round((room.height - size.height) / 2);
+    const name = fileName(facts.path);
+    const state = soundStateOf(node, facts);
+    const row = y + 28;
+    const lineX = x + PLAYER_MARGIN_PX + 2 * PLAYER_BUTTON_R_PX + PLAYER_MARGIN_PX;
+    const lineWidth = Math.max(20, x + size.width - PLAYER_MARGIN_PX - 5 - lineX);
+    const done = Math.round(soundProgress(state) * lineWidth * 10) / 10;
+    const words = (text: string, at: { x: number; y: number; anchor: string }, classes: Record<string, boolean>): VNode => svg('text', {
+        class: { 'node-picture-words': true, [ZOOM_TEXT_CLASSES.detail]: true, ...classes },
+        // Inline: the stock `text` rule centres every text.
+        style: { 'text-anchor': at.anchor },
+        attrs: { x: at.x, y: at.y, 'text-anchor': at.anchor, 'dominant-baseline': 'hanging' }
+    }, text);
+    return svg('g', {
+        class: { 'node-picture': true, 'node-picture-sound': true, 'node-sound': true, playing: state.playing, failed: state.failed !== undefined },
+        attrs: { role: 'group', 'aria-label': label, [SOUND_PLAYER_ATTR]: soundPlayerId(node, facts) }
+    },
+    svg('title', {}, label),
+    svg('rect', { class: { 'node-picture-frame': true }, attrs: { x, y, width: size.width, height: size.height, rx: 2 } }),
+    svg('g', {
+        class: { 'node-sound-button': true },
+        attrs: {
+            transform: `translate(${x + PLAYER_MARGIN_PX + PLAYER_BUTTON_R_PX}, ${row})`,
+            role: 'button', tabindex: 0, 'aria-label': soundButtonLabel(state, name), 'aria-disabled': String(state.failed !== undefined),
+            [SOUND_CONTROL_ATTR]: 'toggle', 'data-sound-name': name
+        }
+    },
+    svg('circle', { attrs: { r: PLAYER_BUTTON_R_PX } }),
+    svg('path', { class: { 'node-sound-play': true }, attrs: { d: 'M-4,-6.5 L7,0 L-4,6.5 Z' } }),
+    svg('path', { class: { 'node-sound-pause': true }, attrs: { d: 'M-5,-6 h3.5 v12 h-3.5 Z M1.5,-6 h3.5 v12 h-3.5 Z' } })),
+    svg('g', {
+        class: { 'node-sound-line': true },
+        attrs: {
+            transform: `translate(${lineX}, ${row})`,
+            role: 'slider', tabindex: 0, 'aria-label': `Position in ${name}`,
+            'aria-valuemin': 0, 'aria-valuemax': Math.round(state.length ?? 0), 'aria-valuenow': Math.floor(state.at),
+            'aria-valuetext': soundValueText(state), 'aria-disabled': String(state.length === undefined),
+            [SOUND_CONTROL_ATTR]: 'seek', 'data-sound-width': lineWidth
+        }
+    },
+    // As tall as a pointer needs, seen or not; as wide as the line, which a press is measured on.
+    svg('rect', { class: { 'node-sound-reach': true }, attrs: { x: 0, y: -9, width: lineWidth, height: 18 } }),
+    svg('rect', { class: { 'node-sound-track': true }, attrs: { x: 0, y: -1.5, width: lineWidth, height: 3, rx: 1.5 } }),
+    svg('rect', { class: { 'node-sound-done': true }, attrs: { x: 0, y: -1.5, width: done, height: 3, rx: 1.5 } }),
+    svg('circle', { class: { 'node-sound-thumb': true }, attrs: { cx: done, cy: 0, r: 5 } })),
+    words(soundWords(state), { x: lineX, y: row + 11, anchor: 'start' }, { 'node-sound-clock': true }),
+    words(name, { x: x + size.width / 2, y: y + size.height - 21, anchor: 'middle' }, {}));
+}
+
 /**
  * The picture of a node whose room is `room`, in the node's own coordinates,
  * or nothing for a node that keeps none.
@@ -113,7 +200,11 @@ export function renderNodePicture(args: Record<string, unknown> | undefined): VN
             state = copy.state === 'loading' ? 'loading' : 'unreadable';
         }
     }
-    const label = nodePictureLabel(state, facts, room.alt);
+    const kind = room.kind ?? 'picture';
+    const label = nodePictureLabel(state, facts, room.alt, kind);
+    if (state === 'sound') {
+        return [renderPlayer(room, String(args![WorkflowDiagramMetadata.AST_PATH] ?? ''), facts, label)];
+    }
     const cx = room.x + room.width / 2;
     const cy = room.y + room.height / 2;
     const frame = (dashed: boolean): VNode => svg('rect', {
@@ -143,13 +234,15 @@ export function renderNodePicture(args: Record<string, unknown> | undefined): VN
     } else if (state === 'video') {
         content = [frame(false), filmGlyph(cx, cy - 10), words(WORDS.video, 14), ...(facts.path ? [words(fileName(facts.path), 28, true)] : [])];
     } else {
-        const shown = state as Exclude<DrawnPictureState, 'image' | 'animated' | 'video'>;
+        const shown = state as Exclude<DrawnPictureState, 'image' | 'animated' | 'video' | 'sound'>;
         const crossed = shown === 'missing' || shown === 'unsupported' || shown === 'unreadable' || shown === 'too-large';
         const size = shown === 'too-large' && facts.width && facts.height ? [words(`${facts.width} × ${facts.height}`, 28, true)] : [];
         content = [
             frame(shown === 'none'),
-            ...(shown === 'loading' ? [] : [pictureGlyph(cx, cy - 10, crossed)]),
-            words(WORDS[shown], shown === 'loading' ? -6 : 14),
+            ...(shown === 'loading' ? []
+                : [kind === 'sound' ? soundGlyph(cx, cy - 10, crossed)
+                    : kind === 'video' && shown === 'none' ? filmGlyph(cx, cy - 10) : pictureGlyph(cx, cy - 10, crossed)]),
+            words(WORDS_OF[kind]?.[shown] ?? WORDS[shown], shown === 'loading' ? -6 : 14),
             ...size
         ];
     }

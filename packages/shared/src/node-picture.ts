@@ -64,6 +64,18 @@ export interface NodePictureSpec {
      */
     growOnFirstPicture?: boolean;
     /**
+     * Which port types and extensions say a video, and which a sound, matched
+     * as {@link portTypes} are. A node one of whose ports matches keeps a
+     * room from the first drawing, and before a run its empty body says that
+     * kind ("no video yet", "no sound yet"); one that matches
+     * {@link portTypes} alone says a picture. With `argument`, a file with an
+     * extension of `sound` takes a room where it is a sound.
+     *
+     * `sound` is also what turns sounds on: a node of a spec without it shows
+     * no player, and a sound that reaches it is a file it cannot show.
+     */
+    kinds?: { video?: string[]; sound?: string[] };
+    /**
      * How large the node may grow, in normal node widths, on each side:
      * {@link NodePictureRule.MIN_SCALE} to {@link NodePictureRule.MAX_SCALE},
      * {@link NodePictureRule.DEFAULT_SCALE} when absent. A value outside is
@@ -88,7 +100,12 @@ export type NodePictureMeta = false | {
     alt?: string;
     /** With no `path`: the input port whose edge carries the picture. Absent: the first that does. */
     port?: string;
+    /** What it is, for the empty body before a run; `sound` is needed for a sound to be played ({@link NodePictureSpec.kinds}). Absent: a picture. */
+    kind?: NodeMediaKind;
 };
+
+/** What a node's body shows. */
+export type NodeMediaKind = 'picture' | 'video' | 'sound';
 
 /**
  * The room a node keeps for its picture (`wf:pictureRoom`, set by the
@@ -107,6 +124,10 @@ export interface NodePictureRoom {
     inputs?: string[];
     /** What a screen reader says of it, when the producer gave it. */
     alt?: string;
+    /** What will come, where the product says it is no picture: the empty body's words and glyph. */
+    kind?: Exclude<NodeMediaKind, 'picture'>;
+    /** The product shows sounds in this node ({@link NodePictureSpec.kinds}). */
+    sounds?: true;
 }
 
 /**
@@ -115,12 +136,13 @@ export interface NodePictureRoom {
  * - `image`: a PNG, JPEG or WebP to draw;
  * - `animated`: a GIF, drawn at its first frame;
  * - `video`: a video, which the node does not play (its placeholder);
+ * - `sound`: a sound, with a small player;
  * - `missing`: no file at the path;
  * - `too-large`: over {@link NodePictureRule.MAX_BYTES} or
  *   {@link NodePictureRule.MAX_SIDE_PX} on a side;
  * - `unsupported`: anything else (a URL, an SVG, a file of another kind).
  */
-export type NodePictureState = 'none' | 'image' | 'animated' | 'video' | 'missing' | 'too-large' | 'unsupported';
+export type NodePictureState = 'none' | 'image' | 'animated' | 'video' | 'sound' | 'missing' | 'too-large' | 'unsupported';
 
 /** What the server found at a picture's path (`wf:picture`). */
 export interface NodePictureFacts {
@@ -152,6 +174,9 @@ export const PICTURE_EXTENSIONS: readonly string[] = ['.png', '.jpg', '.jpeg', '
 /** The extensions a path that names a video has, before the file is there to be read. */
 export const VIDEO_EXTENSIONS: readonly string[] = ['.mp4', '.m4v', '.mov', '.webm'];
 
+/** The extensions a path that names a sound a node plays has. */
+export const SOUND_EXTENSIONS: readonly string[] = ['.wav', '.mp3', '.ogg', '.flac'];
+
 /** Whether a path's extension, compared without case, is one of `extensions`. */
 export function hasExtension(path: string, extensions: readonly string[]): boolean {
     const lower = path.toLowerCase().replace(/[?#].*$/, '');
@@ -165,13 +190,15 @@ export function hasExtension(path: string, extensions: readonly string[]): boole
  * path to another machine) with a picture's or a video's extension; or there
  * with a picture's extension and other bytes, to say it is not a picture. A
  * folder, a URL, a file of other bytes or a missing file of another
- * extension take none.
+ * extension take none. A sound takes one where `sounds`, the extensions the
+ * product shows as sounds, has the file's.
  */
-export function takesPictureRoom(path: string, facts: NodePictureFacts | undefined): boolean {
+export function takesPictureRoom(path: string, facts: NodePictureFacts | undefined, sounds: readonly string[] = []): boolean {
     if (isRemotePicturePath(path)) {
         return false;
     }
-    const named = hasExtension(path, PICTURE_EXTENSIONS) || hasExtension(path, VIDEO_EXTENSIONS);
+    const sound = hasExtension(path, sounds);
+    const named = sound || hasExtension(path, PICTURE_EXTENSIONS) || hasExtension(path, VIDEO_EXTENSIONS);
     if (!facts) {
         return named;
     }
@@ -181,10 +208,12 @@ export function takesPictureRoom(path: string, facts: NodePictureFacts | undefin
         case 'video':
         case 'too-large':
             return true;
+        case 'sound':
+            return sound;
         case 'missing':
             return named;
         case 'unsupported':
-            return !facts.notAFile && (facts.bytes === undefined ? named : hasExtension(path, PICTURE_EXTENSIONS));
+            return !facts.notAFile && (facts.bytes === undefined ? named : sound || hasExtension(path, PICTURE_EXTENSIONS));
         default:
             return false;
     }
@@ -220,6 +249,13 @@ export const NodePictureRule = {
     NAME_COLUMN_SHARE: 0.25,
     /** The width over height of the room of a picture not known yet. */
     EMPTY_ASPECT: 1,
+    /**
+     * The room of a sound's player, or of a sound not made yet: as wide as
+     * the cap leaves, and no more than this; a low node, since a player is a
+     * line, a clock and a name.
+     */
+    SOUND_WIDTH_PX: 240,
+    SOUND_HEIGHT_PX: 84,
     /** A file larger than this is not read. */
     MAX_BYTES: 50 * 1024 * 1024,
     /** A picture wider or taller than this is not decoded. */
@@ -336,6 +372,49 @@ export function pictureNodeSize(
         },
         middle: { y: frame.top, height: middle }
     };
+}
+
+/** The room of a sound in `box` ({@link NodePictureRule.SOUND_WIDTH_PX}). */
+export function soundRoom(box: { width: number; height: number }): { width: number; height: number } {
+    return {
+        width: Math.max(1, Math.round(Math.min(box.width, NodePictureRule.SOUND_WIDTH_PX))),
+        height: Math.max(1, Math.round(Math.min(box.height, NodePictureRule.SOUND_HEIGHT_PX)))
+    };
+}
+
+/** The four kinds of sound a node plays. */
+export type SoundFormat = 'wav' | 'mp3' | 'ogg' | 'flac';
+
+export const SOUND_MIME_TYPES: Readonly<Record<SoundFormat, string>> = {
+    wav: 'audio/wav',
+    mp3: 'audio/mpeg',
+    ogg: 'audio/ogg',
+    flac: 'audio/flac'
+};
+
+/**
+ * What kind of sound a file is, by its first bytes: WAV (RIFF, WAVE), FLAC,
+ * Ogg, and MP3 (an ID3 tag, or the header of a layer III frame).
+ */
+export function sniffSound(bytes: Uint8Array): SoundFormat | undefined {
+    const ascii = (offset: number, text: string): boolean =>
+        bytes.length >= offset + text.length && [...text].every((char, i) => bytes[offset + i] === char.charCodeAt(0));
+    if (ascii(0, 'RIFF') && ascii(8, 'WAVE')) {
+        return 'wav';
+    }
+    if (ascii(0, 'fLaC')) {
+        return 'flac';
+    }
+    if (ascii(0, 'OggS')) {
+        return 'ogg';
+    }
+    if (ascii(0, 'ID3')) {
+        return 'mp3';
+    }
+    // A frame's sync, a version that exists, layer III, a bit rate and a sample rate that exist.
+    const frame = bytes.length >= 4 && bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0 && (bytes[1] & 0x18) !== 0x08
+        && (bytes[1] & 0x06) === 0x02 && (bytes[2] & 0xf0) !== 0xf0 && (bytes[2] & 0xf0) !== 0 && (bytes[2] & 0x0c) !== 0x0c;
+    return frame ? 'mp3' : undefined;
 }
 
 /** A picture's kind and size, from its first bytes. */
@@ -497,14 +576,29 @@ function fileNameOf(path: string | undefined): string {
 export function nodePictureLabel(
     state: NodePictureState | 'loading' | 'unreadable',
     facts?: Pick<NodePictureFacts, 'path' | 'width' | 'height'>,
-    alt?: string
+    alt?: string,
+    kind: NodeMediaKind = 'picture'
 ): string {
     const name = fileNameOf(facts?.path);
     const size = facts?.width && facts?.height ? `, ${facts.width} by ${facts.height} pixels` : '';
     const named = (what: string): string => (name ? `${what}: ${name}` : what);
+    if (kind === 'sound') {
+        switch (state) {
+            case 'missing':
+                return named('Sound not found');
+            case 'too-large':
+                return named('Sound too large to play here');
+            case 'unsupported':
+                return named('Not a sound that can be played');
+            case 'unreadable':
+                return named('Sound could not be read');
+        }
+    }
     switch (state) {
         case 'none':
-            return 'Picture: none yet';
+            return kind === 'video' ? 'Video: none yet' : kind === 'sound' ? 'Sound: none yet' : 'Picture: none yet';
+        case 'sound':
+            return alt ? `Sound: ${alt}` : named('Sound');
         case 'loading':
             return named('Picture loading');
         case 'image':
@@ -545,7 +639,12 @@ export function picturesShown(groups: readonly ViewOptionGroup[] | undefined, ch
     return line?.checked !== false;
 }
 
-/** Webview to host: the bytes of a picture the server published. */
+/** Webview to host: a node of this diagram began to play its sound. */
+export const NODE_SOUND_PLAYING_MESSAGE = 'dialogram.sound.playing';
+/** Host to the window's other diagrams: a sound plays elsewhere, stop yours. One sound at a time. */
+export const NODE_SOUND_STOP_MESSAGE = 'dialogram.sound.stop';
+
+/** Webview to host: the bytes of a picture, or of a sound, the server published. */
 export const NODE_PICTURE_READ_MESSAGE = 'dialogram.picture.read';
 /** Host to webview: the answer. */
 export const NODE_PICTURE_BYTES_MESSAGE = 'dialogram.picture.bytes';

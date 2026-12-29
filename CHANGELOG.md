@@ -268,6 +268,26 @@ platform API version.
 
 ### Added
 
+- A sound in a node's body. A node whose file is a sound (WAV, MP3, Ogg,
+  FLAC) shows a small player where a picture would be: play and pause, the
+  position on a line, the clock with the length, and the file's name. The
+  product says which ports and files are a sound, by type or extension, in
+  the spec it gives for pictures (`NodePictureSpec.kinds.sound`); one that
+  says none is drawn as before. Nothing plays by itself, one sound plays at
+  a time in the window, and it stops when its node leaves the screen, when
+  its editor is hidden and when a run starts. The button and the position
+  are worked by the mouse and the keyboard and named to a screen reader.
+  The player follows the pictures toggle and stands between the ports'
+  names, in a low room of at most 240 by 84 pixels. Its bytes are handed
+  over by the host under a picture's checks, and the webview's policy gains
+  `media-src blob:` to play them.
+
+- An empty body says what will come. A node that waits for its first file
+  says "no video yet" or "no sound yet", with that kind's glyph, where the
+  product says so (`NodePictureSpec.kinds`; `meta.picture.kind` for one
+  node). "no picture yet" is unchanged for a picture, and for a product
+  that gives no kinds.
+
 - A product is asked before a run starts (a sidecar profile's
   `beforeRun`): once for each run, at every door (the header's Run, the
   chat's run tool, a resume, the stepper's run again, a product's own

@@ -121,7 +121,8 @@ size stay the same. Without `nodePictures`, and with the reader's view option of
 is the same as without the feature. A relative path is read from the folder `nodePictureBase` gives (for a run's token, with the
 run's folder), else from the folder of the file shown. A node of an `inputs` family whose port types say no picture is drawn as
 a normal node, and is noted by the transform; when a token on its inputs names a picture, the storage keeps its id for the
-session and asks for the model once more (`refresh-live-overlay-pictures-`), and that drawing gives it its room.
+session and asks for the model once more (`refresh-live-overlay-pictures-`), and that drawing gives it its room. A spec's `kinds`
+says which ports and files are a video or a sound: the room carries the `kind`, and a sound's room is its player's (`soundRoom`).
 
 ## The six packages
 

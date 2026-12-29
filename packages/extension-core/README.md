@@ -266,7 +266,12 @@ const profile: DiagramProfile = {
             // The file named by the `file` argument of the node's `display` annotation.
             { family: 'holder', from: 'argument', argument: { annotation: 'display', name: 'file' } },
             // The file a run hands the node, for a node whose input is typed as a picture; up to 3 normal widths.
-            { family: 'display', from: 'inputs', portTypes: ['.png', '.jpg', '.webp', '.gif', '.mp4'], scale: 3 }
+            // `kinds`: which types say a video and which a sound. The node is empty before a run and says
+            // which will come; a sound is played there, by a small player.
+            {
+                family: 'display', from: 'inputs', portTypes: ['.png', '.jpg', '.webp', '.gif', '.mp4'], scale: 3,
+                kinds: { video: ['.mp4'], sound: ['.wav', '.mp3', '.ogg', '.flac'] }
+            }
         ],
         // Optional: the folder a relative path is read from (see below).
         nodePictureBase: ({ file, runFolder }) => runFolder ? folderTheRunRanIn(runFolder) : projectRootOf(file)

@@ -871,6 +871,13 @@ the node), `loading`, `image`, `animated` (a GIF, at its first frame), `video`, 
 `unreadable`. Its colours are the stylesheet's, from the theme's variables: a stylesheet of your own restyles
 `.node-picture-frame`, `.node-picture-glyph`, `.node-picture-words` and `.node-picture-chip`.
 
+A sound (`sound`, where the spec's `kinds.sound` turns it on) is a small player in the room, a group `node-sound` with
+`role="group"`: a button, the position on a line, the clock and the file's name (`node-sound-player.ts`). Its bytes come as a
+picture's do and play from a `blob:` address, the one source the policy's `media-src` allows. Nothing plays by itself, one sound
+plays at a time in the window, and it stops when its node leaves the screen and when a run starts. Enter and Space work the button;
+the arrows (five seconds), Home and End the line. The empty body of a room whose `kind` is `video` or `sound` says "no video yet"
+or "no sound yet", with that kind's glyph.
+
 ## The six packages
 
 | Package | What it holds |

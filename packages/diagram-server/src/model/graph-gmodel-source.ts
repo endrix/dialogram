@@ -14,8 +14,8 @@ import { stableNodeId as stableNodeIdOf, stableNodeIds, stablePortNames } from '
 import { canOpen, openNodes, openScopeId, startsOpen } from './open-nodes';
 import { compressAutomaton, type OpenRuns } from './automaton-compress';
 import { listColumns, listRowOf, type ListColumns, type ListMember } from './list-rows';
-import { picturePlanOf, pictureRoomOf, typedForPicture, type PictureOptions, type PortTyping } from './node-pictures';
-import { NodePictureRule, pictureNameColumnAtMost, takesPictureRoom } from '@dialogram/shared';
+import { kindForPicture, picturePlanOf, pictureRoomOf, type PictureOptions, type PortTyping } from './node-pictures';
+import { NodePictureRule, pictureNameColumnAtMost, SOUND_EXTENSIONS, takesPictureRoom } from '@dialogram/shared';
 import { armMinimum, armPadding, controlFrameGeometry, controlFrameTitle, controlsHolding, elkMinimum, elkPadding, frameLayoutOf, FRAME_PIN_LABEL_CLASS, framePinLabelBox, INWARD_PORT_ARG, inwardFramePorts, pinNameRoom, StructureFrameRule } from './structure-frames';
 
 /** What an openable node's header toggle takes from its start: its ring and a gap. */
@@ -765,11 +765,16 @@ export class GraphGModelSource {
             // inputs: a room when their types say a picture, or once one has
             // reached them in this session; until then, a candidate the
             // storage looks at after the run's overlay.
+            const typed = picturePlan && picturePlan.path === undefined
+                ? kindForPicture(node, picturePlan, id => feedingTypes.get(id) ?? [])
+                : undefined;
             const roomed = picturePlan === undefined ? false
-                : picturePlan.path !== undefined ? takesPictureRoom(picturePlan.path, pictures!.facts?.get(picturePlan.path))
-                    : typedForPicture(node, picturePlan.portTypes, id => feedingTypes.get(id) ?? []) || (picturePlan.grows === true && pictures!.grown?.has(node.id) === true);
+                : picturePlan.path !== undefined
+                    ? takesPictureRoom(picturePlan.path, pictures!.facts?.get(picturePlan.path), picturePlan.kinds?.sound ?? (picturePlan.kind === 'sound' ? SOUND_EXTENSIONS : []))
+                    : typed !== undefined || (picturePlan.grows === true && pictures!.grown?.has(node.id) === true);
+            const kind = typed ?? (roomed && pictures?.grownSounds?.has(node.id) ? 'sound' : undefined);
             if (picturePlan && !roomed && picturePlan.grows && picturePlan.inputs && picturePlan.inputs.length > 0) {
-                pictures!.candidates?.set(stableNodeId, { key: node.id, inputs: picturePlan.inputs });
+                pictures!.candidates?.set(stableNodeId, { key: node.id, inputs: picturePlan.inputs, ...(picturePlan.sounds ? { sounds: true as const } : {}) });
             }
             // The picture in the middle, between the column of the inputs'
             // names and the outputs', each column at most a part of the cap
@@ -784,7 +789,7 @@ export class GraphGModelSource {
                 count === 0 ? 0 : count * portRowH - WorkflowDiagramConstants.PORT_ROW_VERTICAL_GAP_PX + portH;
             const picture = picturePlan && roomed
                 ? pictureRoomOf(
-                    picturePlan,
+                    { ...picturePlan, ...(kind ? { kind } : {}) },
                     {
                         top: headerH + areaPad,
                         bottom: areaPad + linesHeight,

@@ -116,6 +116,7 @@ describe('WorkflowEditorProvider default webview assets (no clientAssets)', () =
                   connect-src vscode-webview://webview blob:;
                   font-src vscode-webview://webview data:;
                   img-src vscode-webview://webview data:;
+                  media-src blob:;
               ">
               <link href="https://webview/fake-ext/dist/webview/diagram-client.css" rel="stylesheet" />
               <title>Workflow Network Diagram</title>
