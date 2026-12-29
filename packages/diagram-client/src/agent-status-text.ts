@@ -41,12 +41,19 @@ export const AgentStatusText = Symbol.for('dialogram.AgentStatusText');
 export const AGENT_STATUS_TICK_EVENT = 'dialogram.runAgents.tick';
 
 let reader: AgentStatusText | undefined;
+let known = false;
 let warned = false;
 
 /** The product's function, from the container to the fold of the run's events, which has none. */
 export function setAgentStatusText(product: AgentStatusText | undefined): void {
     reader = product;
+    known = true;
     warned = false;
+}
+
+/** Whether the container has said which function a product bound, if any. */
+export function agentStatusTextKnown(): boolean {
+    return known;
 }
 
 /** What the product says for `event`; nothing where it says none, or fails. */

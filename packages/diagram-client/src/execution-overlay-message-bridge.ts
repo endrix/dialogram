@@ -104,6 +104,7 @@ export class ExecutionOverlayMessageBridge implements IDiagramStartup {
     postModelInitialization(): void {
         setOverlayActionDispatcher(this.actionDispatcher);
         setAgentStatusText(this.agentStatusText?.at(-1));
+        RunAgentStreamActionHandler.readEarlierEvents();
         const feedback = this.feedbackDispatcher;
         if (!feedback) {
             return;
