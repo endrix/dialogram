@@ -1132,10 +1132,11 @@ export async function activateGlspIntegration(
     // in `clientActions`, so it silently drops this batch — see the bridge note.
     // sendMessageToClient is protected on GlspVscodeConnector (same reason the
     // showGrid toggle below casts) — the bridge only needs that one method.
-    // Live batches go to every editor of the file; a replay to the one editor
-    // that has just (re)registered, since the others have had them already.
+    // Live batches go to every editor of the file whose page listens; a replay
+    // to the one editor whose page has just begun to, since the others have had
+    // them already. A page that still loads has all of it in its replay.
     const sendOverlayBatch = (uri: string, events: unknown[], origin: 'live' | 'replay', onlyClientId?: string): void => {
-        const clientIds = onlyClientId !== undefined ? [onlyClientId] : editorProvider.getClientIdsForDocumentUri(uri);
+        const clientIds = onlyClientId !== undefined ? [onlyClientId] : editorProvider.getListeningClientIds(uri);
         // eslint-disable-next-line no-console
         console.log(`[wf-lang overlay] host: bridge ${origin} uri=${uri} events=${events.length} clientId=${clientIds.join(',') || 'undefined'}`);
         forwardOverlayBatch(glspVscodeConnector as unknown as ExecutionOverlayWebviewSink, clientIds, uri, events, origin);
@@ -1152,7 +1153,7 @@ export async function activateGlspIntegration(
     // Unlike the events they are kept, so a diagram that registers later gets
     // the set it should be showing.
     const sendOverlayStates = (uri: string, onlyClientId?: string): void => {
-        const clientIds = onlyClientId !== undefined ? [onlyClientId] : editorProvider.getClientIdsForDocumentUri(uri);
+        const clientIds = onlyClientId !== undefined ? [onlyClientId] : editorProvider.getListeningClientIds(uri);
         for (const clientId of clientIds) {
             forwardExecutionOverlayStates(
                 glspVscodeConnector as unknown as ExecutionOverlayWebviewSink,
@@ -1163,13 +1164,13 @@ export async function activateGlspIntegration(
         }
     };
     const executionStatesSubscription = executionOverlay.onDidChange(uri => sendOverlayStates(uri));
-    // Replay-on-(re)registration: when a webview registers for a source URI, drain
-    // its bounded replay window through the SAME bridge BEFORE any subsequent live
-    // batch. The drain is synchronous within the provider's registration event, so
+    // Replay when a page listens: its source's bounded replay window goes
+    // through the SAME bridge BEFORE any subsequent live
+    // batch. The drain is synchronous within the provider's event, so
     // on the single-threaded host loop the replayed window is enqueued ahead of any
     // live batch emitted afterwards (postMessage preserves order). A fresh source
     // has an empty window → nothing is sent. The states it should show go first.
-    const executionOverlayReplaySubscription = editorProvider.onDidRegisterEditor(({ uri, clientId }) => {
+    const executionOverlayReplaySubscription = editorProvider.onDidPageListen(({ uri, clientId }) => {
         if (executionOverlay.get(uri).length > 0) {
             sendOverlayStates(uri, clientId);
         }

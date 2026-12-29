@@ -201,7 +201,10 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
             diagramIdentifier,
             messenger: this.glspVscodeConnector.messenger,
             webviewPanel
-        }, () => this.reloadedClients.add(clientId));
+        }, {
+            onReload: () => this.reloadedClients.add(clientId),
+            onReady: () => this.pageListens(clientId, document.uri.toString())
+        });
         this.glspVscodeConnector.registerClient({
             clientId: diagramIdentifier.clientId,
             diagramType: diagramIdentifier.diagramType,
@@ -245,17 +248,32 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
     outlineHost?: Pick<OutlineHost, 'onWebviewRequest' | 'onWebviewActivate'>;
 
     /**
-     * Fires each time a webview (re)registers for a document (initial open and
-     * every reopen), with the document's URI string and the client that
-     * registered. The host wires this to drain the execution-overlay replay
-     * buffer through the bridge so a webview reopened mid-run comes back with
-     * the live "Running agents" bar rather than empty: to the editor that is
-     * new, and not to the file's other editor, which has it already. The URI
-     * is emitted as `document.uri.toString()` — the same representation run
-     * drivers emit with — so the replay lookup keys match.
+     * Fires each time an editor's page listens (at its first load, and when it
+     * is loaded again), with the document's URI string and the client. The
+     * host sends it the run's history then, so that a diagram opened during a
+     * run shows the run's agents: to the editor that is new, and not to the
+     * file's other editor, which has it already. Not when the editor is set
+     * up: its page loads for seconds, and what is posted to it meanwhile may
+     * be lost. The URI is emitted as `document.uri.toString()`, the same
+     * representation run drivers emit with, so the replay lookup keys match.
      */
-    private readonly registerEditorEmitter = new vscode.EventEmitter<{ uri: string; clientId: string }>();
-    readonly onDidRegisterEditor: vscode.Event<{ uri: string; clientId: string }> = this.registerEditorEmitter.event;
+    private readonly pageListensEmitter = new vscode.EventEmitter<{ uri: string; clientId: string }>();
+    readonly onDidPageListen: vscode.Event<{ uri: string; clientId: string }> = this.pageListensEmitter.event;
+    /** The editors whose page listens. */
+    private readonly listening = new Set<string>();
+
+    /** The page of `clientId`, an editor of `uri`, said it is ready. */
+    pageListens(clientId: string, uri: string): void {
+        if (this.editors.has(clientId)) {
+            this.listening.add(clientId);
+            this.pageListensEmitter.fire({ uri, clientId });
+        }
+    }
+
+    /** The editors of a file whose page listens: a page still loading is given the run's history once it does. */
+    getListeningClientIds(uri: vscode.Uri | string): string[] {
+        return this.getClientIdsForDocumentUri(uri).filter(clientId => this.listening.has(clientId));
+    }
 
     /** How many diagram editors are open, told each time one opens or closes: the chat gives its agent back with none. */
     private readonly openEditorsEmitter = new vscode.EventEmitter<number>();
@@ -372,7 +390,7 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
     ) {
         super(glspVscodeConnector);
 
-        extensionContext.subscriptions.push(this.registerEditorEmitter, this.openEditorsEmitter);
+        extensionContext.subscriptions.push(this.pageListensEmitter, this.openEditorsEmitter);
 
         // Listen for document changes for live preview (debounced)
         extensionContext.subscriptions.push(
@@ -435,12 +453,6 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
         if (first) {
             this.startLiveOverlayWatch(canonicalDocumentUri, document.uri);
         }
-
-        // Announce the (re)registration so the host can replay any buffered
-        // execution-overlay events for this source into the (re)opened webview.
-        // Fired synchronously here: the drain runs before any later live batch on
-        // the single-threaded host loop, preserving replay-before-live order.
-        this.registerEditorEmitter.fire({ uri: document.uri.toString(), clientId });
 
         // Which of a file's editors was used last: the one a command for "the"
         // diagram of the file goes to when neither is focused.
@@ -1891,6 +1903,7 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
 
     /** Stop tracking an editor; `last` when its document has no other left. */
     private untrackEditor(clientId: string): { key: string; last: boolean } | undefined {
+        this.listening.delete(clientId);
         const editor = this.editors.get(clientId);
         if (!editor) {
             return undefined;

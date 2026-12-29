@@ -95,10 +95,17 @@ describe('a diagram whose webview is loaded again in its panel', () => {
             await settle(() => requests.has('initializeClientSession'));
             const initializes = () => sent.filter(message => message.method === 'initialize').map(message => message.params);
             const identifier = { diagramType: provider.diagramType, uri: FILE.toString(), clientId: `${provider.diagramType}_0` };
+            // The host sends a page the run's history when it listens: at each load, not before.
+            const listens: unknown[] = [];
+            provider.onDidPageListen(page => listens.push(page));
+            expect(provider.getListeningClientIds(FILE)).toEqual([]);
 
             notify('ready');
             await settle(() => initializes().length === 1);
             expect(initializes()).toEqual([identifier]);
+            const page = { uri: FILE.toString(), clientId: identifier.clientId };
+            expect(listens).toEqual([page]);
+            expect(provider.getListeningClientIds(FILE)).toEqual([identifier.clientId]);
 
             // The webview is loaded again: its client says `ready` again, and is answered.
             notify('ready');
@@ -107,6 +114,7 @@ describe('a diagram whose webview is loaded again in its panel', () => {
             notify('ready');
             await settle(() => initializes().length === 3);
             expect(initializes()).toEqual([identifier, identifier, identifier]);
+            expect(listens).toEqual([page, page, page]);
         } finally {
             Object.assign(console, log);
             server.dispose();

@@ -1,9 +1,10 @@
-// Task 4: the editor provider announces each webview (re)registration via
-// `onDidRegisterEditor` so the host can drain the execution-overlay replay buffer
-// into a webview reopened mid-run. This pins the seam: the event fires on every
-// setUpWebview with the document URI string (the same representation run drivers
-// emit with) and the client that registered, and it fires again on reopen. The provider is exercised through the
-// same GLSP-base stub the sibling provider tests use.
+// The editor provider says when an editor's page listens (`onDidPageListen`), so
+// that the host sends it the history of the run its file has: at its first
+// load, at each load after, and for a diagram reopened during the run. Not when
+// the editor is set up: its page loads for seconds, and what is posted to it
+// meanwhile may be lost. The event carries the document's URI string (the
+// representation run drivers emit with) and the client. The provider is run
+// with the GLSP base stub the sibling provider tests use.
 import { describe, it, expect, vi } from 'vitest';
 import * as vscode from 'vscode';
 import type { DiagramProfile } from '../src/api';
@@ -50,35 +51,40 @@ function makeProvider() {
     return new WorkflowEditorProvider(context, connector, STOCK_PROFILE, vscode.Uri.file('/fake-ext'));
 }
 
-describe('WorkflowEditorProvider.onDidRegisterEditor (Task 4 replay seam)', () => {
-    it('fires with the document URI string when a webview registers', () => {
+describe('WorkflowEditorProvider.onDidPageListen', () => {
+    const document = { uri: vscode.Uri.parse(DOCUMENT_URI) } as vscode.CustomDocument;
+    const open = (provider: WorkflowEditorProvider, clientId: string) => {
+        const made = makeWebviewPanel();
+        provider.setUpWebview(document, made.panel, {} as vscode.CancellationToken, clientId);
+        return made;
+    };
+
+    it('says nothing while the page loads, and then its document and client, at each load', () => {
         const provider = makeProvider();
         const seen: Array<{ uri: string; clientId: string }> = [];
-        provider.onDidRegisterEditor(registered => seen.push(registered));
+        provider.onDidPageListen(page => seen.push(page));
+        open(provider, 'client-0');
+        expect(seen).toEqual([]);
+        expect(provider.getListeningClientIds(DOCUMENT_URI)).toEqual([]);
 
-        const { panel } = makeWebviewPanel();
-        const document = { uri: vscode.Uri.parse(DOCUMENT_URI) } as vscode.CustomDocument;
-        provider.setUpWebview(document, panel, {} as vscode.CancellationToken, 'client-0');
-
-        expect(seen).toEqual([{ uri: DOCUMENT_URI, clientId: 'client-0' }]);
+        provider.pageListens('client-0', DOCUMENT_URI);
+        provider.pageListens('client-0', DOCUMENT_URI);
+        expect(seen).toEqual([{ uri: DOCUMENT_URI, clientId: 'client-0' }, { uri: DOCUMENT_URI, clientId: 'client-0' }]);
+        expect(provider.getListeningClientIds(DOCUMENT_URI)).toEqual(['client-0']);
     });
 
-    it('fires again on reopen (close then re-register the same source)', () => {
+    it('says it again for a diagram closed and reopened, and nothing of the one that is gone', () => {
         const provider = makeProvider();
-        const seen: Array<{ uri: string; clientId: string }> = [];
-        provider.onDidRegisterEditor(registered => seen.push(registered));
-        const document = { uri: vscode.Uri.parse(DOCUMENT_URI) } as vscode.CustomDocument;
-
-        const first = makeWebviewPanel();
-        provider.setUpWebview(document, first.panel, {} as vscode.CancellationToken, 'client-0');
-        first.fireDispose(); // webview closed
-
-        const second = makeWebviewPanel();
-        provider.setUpWebview(document, second.panel, {} as vscode.CancellationToken, 'client-1');
-
-        expect(seen).toEqual([
-            { uri: DOCUMENT_URI, clientId: 'client-0' },
-            { uri: DOCUMENT_URI, clientId: 'client-1' }
-        ]);
+        const seen: string[] = [];
+        provider.onDidPageListen(page => seen.push(page.clientId));
+        const first = open(provider, 'client-0');
+        provider.pageListens('client-0', DOCUMENT_URI);
+        first.fireDispose();
+        provider.pageListens('client-0', DOCUMENT_URI);
+        open(provider, 'client-1');
+        expect(provider.getListeningClientIds(DOCUMENT_URI)).toEqual([]);
+        provider.pageListens('client-1', DOCUMENT_URI);
+        expect(seen).toEqual(['client-0', 'client-1']);
+        expect(provider.getListeningClientIds(DOCUMENT_URI)).toEqual(['client-1']);
     });
 });
