@@ -2733,7 +2733,7 @@ export class CliRunDriver {
         }
         return vscode.window.showInputBox({
             title,
-            prompt: `The value of '${input.name}'${input.type ? ` (${input.type})` : ''}. Empty: no token on that input.`,
+            prompt: `Type a value for '${input.name}'${input.type ? ` (${input.type})` : ''}. Leave it empty to send nothing.`,
             value: last ?? '',
             ignoreFocusOut: true
         });

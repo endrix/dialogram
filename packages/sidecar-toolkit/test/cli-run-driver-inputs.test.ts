@@ -129,6 +129,7 @@ describe('a run of the diagram', () => {
         expect(after(spawns[0], '--workflow')).toEqual(['shout']);
         // Text stays text; a File input is the file picked.
         expect(after(spawns[0], '--input')).toEqual(['Text="hello"', 'Doc=/data/in.txt']);
+        expect((vscode.window as any).showInputBox.mock.calls[0][0].prompt).toMatch(/^Type a value for 'Text'.*\. Leave it empty to send nothing\.$/);
     });
 
     it('keeps the workflow its caller named, and takes the inputs it gives without asking', async () => {
