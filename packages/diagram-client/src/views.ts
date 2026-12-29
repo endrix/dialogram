@@ -1246,7 +1246,7 @@ function renderEntityNode(
         // node that is its header and its lines has none.
         ...(marked && !pictured && family?.icon && markFits(openHeight, headerH) ? [renderNodeCenterIcon(family, width, openHeight, headerH)] : []),
         ...(marked && !pictured && family?.image && markFits(openHeight, headerH) ? renderNodeCenterImage(family, width, openHeight, headerH) : []),
-        ...renderNodePicture((node as any).args),
+        ...renderNodePicture((node as any).args, context.targetKind),
         ...renderNodeBody(middle, width),
         ...renderNodeSummary(summary, openHeight),
         ...renderNodeLines(lines, width, linesBottom, portRows.bottom === 0),

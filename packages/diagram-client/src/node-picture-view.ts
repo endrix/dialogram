@@ -133,7 +133,9 @@ function cutName(name: string, most: number): string {
 
 /**
  * A sound's player in the middle of `room`: the button and the line on one
- * row, the clock under the line, the file's name under both. What it says is
+ * row, the clock under the line, the file's name under both. Zoomed out, the
+ * clock stays as long as a picture's state does, and the name goes with a
+ * picture's. What it says is
  * the sound's state now; while the sound plays, node-sound-player.ts writes
  * it on the elements themselves.
  */
@@ -147,8 +149,8 @@ function renderPlayer(room: NodePictureRoom, node: string, facts: NodePictureFac
     const lineX = x + PLAYER_MARGIN_PX + 2 * PLAYER_BUTTON_R_PX + PLAYER_MARGIN_PX;
     const lineWidth = Math.max(20, x + size.width - PLAYER_MARGIN_PX - 5 - lineX);
     const done = Math.round(soundProgress(state) * lineWidth * 10) / 10;
-    const words = (text: string, at: { x: number; y: number; anchor: string }, classes: Record<string, boolean>): VNode => svg('text', {
-        class: { 'node-picture-words': true, [ZOOM_TEXT_CLASSES.detail]: true, ...classes },
+    const words = (text: string, at: { x: number; y: number; anchor: string }, zoom: string, clock = false): VNode => svg('text', {
+        class: { 'node-picture-words': true, [zoom]: true, 'node-sound-clock': clock },
         // Inline: the stock `text` rule centres every text.
         style: { 'text-anchor': at.anchor },
         attrs: { x: at.x, y: at.y, 'text-anchor': at.anchor, 'dominant-baseline': 'hanging' }
@@ -185,15 +187,17 @@ function renderPlayer(room: NodePictureRoom, node: string, facts: NodePictureFac
     svg('rect', { class: { 'node-sound-track': true }, attrs: { x: 0, y: -1.5, width: lineWidth, height: 3, rx: 1.5 } }),
     svg('rect', { class: { 'node-sound-done': true }, attrs: { x: 0, y: -1.5, width: done, height: 3, rx: 1.5 } }),
     svg('circle', { class: { 'node-sound-thumb': true }, attrs: { cx: done, cy: 0, r: 5 } })),
-    words(soundWords(state), { x: lineX, y: row + 11, anchor: 'start' }, { 'node-sound-clock': true }),
-    words(cutName(name, Math.floor((size.width - 2 * PLAYER_MARGIN_PX) / PLAYER_CHAR_PX)), { x: x + size.width / 2, y: y + size.height - 21, anchor: 'middle' }, {}));
+    words(soundWords(state), { x: lineX, y: row + 11, anchor: 'start' }, ZOOM_TEXT_CLASSES.name, true),
+    words(cutName(name, Math.floor((size.width - 2 * PLAYER_MARGIN_PX) / PLAYER_CHAR_PX)), { x: x + size.width / 2, y: y + size.height - 21, anchor: 'middle' }, ZOOM_TEXT_CLASSES.detail));
 }
 
 /**
  * The picture of a node whose room is `room`, in the node's own coordinates,
- * or nothing for a node that keeps none.
+ * or nothing for a node that keeps none. The render that only measures the
+ * nodes (`hidden`) draws no player: no one sees it, and the Tab key and a
+ * screen reader would find every sound twice.
  */
-export function renderNodePicture(args: Record<string, unknown> | undefined): VNode[] {
+export function renderNodePicture(args: Record<string, unknown> | undefined, targetKind?: string): VNode[] {
     const room = pictureRoomOf(args);
     if (!room) {
         return [];
@@ -214,7 +218,7 @@ export function renderNodePicture(args: Record<string, unknown> | undefined): VN
     const kind = room.kind ?? 'picture';
     const label = nodePictureLabel(state, facts, room.alt, kind);
     if (state === 'sound') {
-        return [renderPlayer(room, String(args![WorkflowDiagramMetadata.AST_PATH] ?? ''), facts, label)];
+        return targetKind === 'hidden' ? [] : [renderPlayer(room, String(args![WorkflowDiagramMetadata.AST_PATH] ?? ''), facts, label)];
     }
     const cx = room.x + room.width / 2;
     const cy = room.y + room.height / 2;

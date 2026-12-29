@@ -138,6 +138,19 @@ describe('a sound\'s player', () => {
         }
     });
 
+    it('is drawn where it is seen only, not in the render that measures the nodes', () => {
+        expect(renderNodePicture(argsOf('a', sound('rain.wav')), 'hidden')).toEqual([]);
+        expect(renderNodePicture(argsOf('a', sound('rain.wav')), 'main')).toHaveLength(1);
+    });
+
+    it('keeps its clock as far out as a body says its state, and its name as far as a picture does', () => {
+        const [group] = renderNodePicture(argsOf('a', sound('rain.wav'))).map(element);
+        const [clock, name] = [...group.querySelectorAll('text')].map(each => [...each.classList]);
+        expect(clock).toEqual(expect.arrayContaining(['node-sound-clock', 'zoom-name']));
+        expect(clock).not.toContain('zoom-detail');
+        expect(name).toContain('zoom-detail');
+    });
+
     it('keeps a long name in its frame, its extension with it, and says it whole in its title', () => {
         const long = 'the_sound_of_a_fox_that_walks_over_dry_leaves_in_the_evening__0.wav';
         const [group] = renderNodePicture(argsOf('a', sound(long))).map(element);
