@@ -38,7 +38,9 @@ export class GlspMcpClient {
 
     constructor(
         private readonly url: string,
-        private readonly fetchImpl: FetchLike = (url, init) => fetch(url, init)
+        private readonly fetchImpl: FetchLike = (url, init) => fetch(url, init),
+        /** What the server asks each request to carry: its key. */
+        private readonly headers: Record<string, string> = {}
     ) {}
 
     async callTool(name: string, args: Record<string, unknown>): Promise<GlspMcpToolAnswer> {
@@ -109,6 +111,7 @@ export class GlspMcpClient {
         return this.fetchImpl(this.url, {
             method: 'POST',
             headers: {
+                ...this.headers,
                 'content-type': 'application/json',
                 accept: 'application/json, text/event-stream',
                 ...(this.session ? { 'mcp-session-id': this.session, 'mcp-protocol-version': PROTOCOL_VERSION } : {})

@@ -6,6 +6,7 @@ import {
   OpencodeServiceClient,
   opencodeApiRunner,
   probeOpencodeFlavour,
+  tooOldOpencode,
   type ApiResult,
 } from '../src/extension/opencode-service.js';
 
@@ -127,7 +128,7 @@ describe('the opencode flavour and api runner, with a stand-in binary', () => {
 
   it('an acp whose help offers a --port option is 1.x; one whose help does not is 2', async () => {
     await withBinary('echo "opencode acp"; echo "start ACP (Agent Client Protocol) server"; echo "      --port      port to listen on  [number]"', async (bin) => {
-      await expect(probeOpencodeFlavour(bin, ['acp'], process.env)).resolves.toBe('own-port');
+      await expect(probeOpencodeFlavour(bin, ['acp'], process.env)).resolves.toBe('too-old');
     });
     await withBinary('echo "  Start an Agent Client Protocol server"; echo "  --login    Run auth login instead of starting the server"', async (bin) => {
       await expect(probeOpencodeFlavour(bin, ['acp'], process.env)).resolves.toBe('service');
@@ -140,15 +141,27 @@ describe('the opencode flavour and api runner, with a stand-in binary', () => {
   it('a help that says nothing about acp falls back on the version', async () => {
     const script = (version: string) => `if [ "$1" = "--version" ]; then echo "${version}"; else exit 1; fi`;
     await withBinary(script('1.17.3'), async (bin) => {
-      await expect(probeOpencodeFlavour(bin, ['acp'], process.env)).resolves.toBe('own-port');
+      await expect(probeOpencodeFlavour(bin, ['acp'], process.env)).resolves.toBe('too-old');
     });
     await withBinary(script('opencode v2.4.0'), async (bin) => {
       await expect(probeOpencodeFlavour(bin, ['acp'], process.env)).resolves.toBe('service');
     });
   });
 
-  it('when neither tells, undo is off and the chat starts without the flags', async () => {
+  it('when neither tells, it is none of them', async () => {
     await expect(probeOpencodeFlavour('/nonexistent/opencode', ['acp'], process.env)).resolves.toBe('none');
+  });
+
+  it('an opencode before 2 says so as it connects; no other agent, version or build is one', () => {
+    expect(tooOldOpencode({ name: 'OpenCode', version: '1.19.6' })).toBe('1.19.6');
+    expect(tooOldOpencode({ name: 'opencode', version: 'v1.0.0' })).toBe('v1.0.0');
+    expect(tooOldOpencode({ name: 'opencode', version: '0.15.3' })).toBe('0.15.3');
+    for (const agent of [
+      { name: 'OpenCode', version: '2.4.0' }, { name: 'OpenCode', version: '10.1.0' }, { name: 'OpenCode', version: '0.0.0-dev' },
+      { name: 'OpenCode' }, { name: 'claude-agent-acp', version: '1.2.0' }, {}, undefined, null,
+    ]) {
+      expect(tooOldOpencode(agent)).toBeUndefined();
+    }
   });
 
   it('runs `opencode api` with its arguments and reports a failure with its stderr', async () => {

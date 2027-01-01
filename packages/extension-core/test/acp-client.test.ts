@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { ACPClientService } from '../src/extension/acp-client.js';
+import { AgentTooOldError } from '../src/extension/opencode-service.js';
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
 import { spawn } from 'node:child_process';
@@ -101,7 +102,7 @@ describe('ACPClientService', () => {
       pid: 12345,
     });
 
-    // opencode 1.17+ returns modes and models as `configOptions` on the
+    // opencode returns modes and models as `configOptions` on the
     // session response, and changes are applied via `setSessionConfigOption`.
     const configOptions = [
       {
@@ -156,15 +157,14 @@ describe('ACPClientService', () => {
 
   describe('start', () => {
     it('should spawn opencode subprocess and initialize connection', async () => {
-      client = new ACPClientService(async () => 'own-port');
+      client = new ACPClientService(async () => 'service');
       await client.start('/test/workspace');
 
       // The command may resolve to a full path (e.g. ~/.opencode/bin/opencode)
       // and the env is PATH-augmented, so assert loosely.
-      // opencode 1.x's `opencode acp` is spawned with a pinned HTTP --port (for revert/unrevert).
       expect(spawn).toHaveBeenCalledWith(
         expect.stringContaining('opencode'),
-        expect.arrayContaining(['acp', '--hostname', '127.0.0.1', '--port']),
+        ['acp'],
         expect.objectContaining({
           cwd: '/test/workspace',
           stdio: ['pipe', 'pipe', 'pipe'],
@@ -266,16 +266,14 @@ describe('ACPClientService', () => {
         expect(spawnEnv()).not.toHaveProperty(KEY);
       });
 
-      it('is not touched on opencode 1.x, nor on an opencode the chat cannot tell', async () => {
-        for (const flavour of ['own-port', 'none'] as const) {
-          client = new ACPClientService(async () => flavour);
-          await client.start('/test/workspace');
-          expect(spawnEnv()).not.toHaveProperty(KEY);
-          client.stop();
-        }
+      it('is not touched on an opencode the chat cannot tell', async () => {
+        client = new ACPClientService(async () => 'none');
+        await client.start('/test/workspace');
+        expect(spawnEnv()).not.toHaveProperty(KEY);
+        client.stop();
         const own = JSON.stringify({ model: 'a/b' });
         process.env[KEY] = own;
-        client = new ACPClientService(async () => 'own-port');
+        client = new ACPClientService(async () => 'none');
         await client.start('/test/workspace');
         expect(spawnEnv()[KEY]).toBe(own);
       });
@@ -286,14 +284,6 @@ describe('ACPClientService', () => {
         await client.start('/test/workspace', { name: 'oc', argv: ['/opt/oc/bin/opencode', 'acp'], httpApi: false });
         expect(probe).toHaveBeenCalledTimes(1);
         expect(JSON.parse(spawnEnv()[KEY]!)).toEqual({ permission: { execute: 'deny' } });
-        expect((client as any).http).toBeNull();
-        client.stop();
-
-        // An opencode 1.x without the HTTP API gets no port either.
-        client = new ACPClientService(async () => 'own-port');
-        await client.start('/test/workspace', { name: 'oc', argv: ['opencode', 'acp'], httpApi: false });
-        expect(vi.mocked(spawn).mock.calls.at(-1)![1]).toEqual(['acp']);
-        expect(spawnEnv()).not.toHaveProperty(KEY);
         expect((client as any).http).toBeNull();
       });
 
@@ -316,7 +306,27 @@ describe('ACPClientService', () => {
       });
     });
 
-    it('starts an opencode it cannot tell without --port, and leaves undo off', async () => {
+    it('does not start an opencode 1.x, with or without its HTTP API, and says what to do', async () => {
+      for (const httpApi of [true, false]) {
+        client = new ACPClientService(async () => 'too-old');
+        const started = client.start('/test/workspace', { name: 'oc', argv: ['opencode', 'acp'], httpApi });
+        await expect(started).rejects.toBeInstanceOf(AgentTooOldError);
+        await expect(started).rejects.toThrow(/^The chat needs opencode 2, .*opencodePath setting\.$/);
+      }
+      expect(spawn).not.toHaveBeenCalled();
+      expect(client.isClientConnected()).toBe(false);
+    });
+
+    it('stops an opencode 1.x known only as it connects, before a session is made', async () => {
+      mockConnection.initialize.mockResolvedValueOnce({ protocolVersion: 1, agentInfo: { name: 'OpenCode', version: '1.19.6' } });
+      await expect(client.start('/test/workspace', { name: 'mine', argv: ['my-agent'], httpApi: false }))
+        .rejects.toThrow('The chat needs opencode 2, and my-agent is opencode 1.19.6.');
+      expect(mockProcess.kill).toHaveBeenCalled();
+      expect(mockConnection.newSession).not.toHaveBeenCalled();
+      expect(client.isClientConnected()).toBe(false);
+    });
+
+    it('starts an opencode it cannot tell, and leaves undo off', async () => {
       client = new ACPClientService(async () => 'none');
       await client.start('/test/workspace');
 
@@ -372,7 +382,7 @@ describe('ACPClientService', () => {
     });
 
     it('asks no agent but opencode which flavour it is', async () => {
-      const probe = vi.fn(async () => 'own-port' as const);
+      const probe = vi.fn(async () => 'service' as const);
       client = new ACPClientService(probe);
       await client.start('/test/workspace', { name: 'claude', argv: ['claude-agent-acp'], httpApi: false });
       expect(probe).not.toHaveBeenCalled();
@@ -879,7 +889,7 @@ describe('ACPClientService', () => {
 
       await client.setProvider('test-session-123', 'provider-2');
 
-      // setProvider now drives the `model` config option in opencode 1.17+.
+      // setProvider now drives the `model` config option.
       expect(mockConnection.setSessionConfigOption).toHaveBeenCalledWith({
         sessionId: 'test-session-123',
         configId: 'model',

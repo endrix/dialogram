@@ -25,16 +25,19 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync } from "node:fs";
 import * as fs from "node:fs/promises";
-import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { Readable, Writable } from "node:stream";
-import { OpencodeHttpClient, type OpencodeMessage, type OpencodeSessionApi } from "./opencode-http.js";
 import {
   OpencodeServiceClient,
   opencodeApiRunner,
+  AgentTooOldError,
+  opencodeTooOld,
   probeOpencodeFlavour,
+  tooOldOpencode,
   type OpencodeFlavourProbe,
+  type OpencodeMessage,
+  type OpencodeSessionApi,
 } from "./opencode-service.js";
 import { withOpencodeCodeModeOff } from "./opencode-code-mode.js";
 import type { ChatImage } from "@dialogram/shared";
@@ -149,9 +152,9 @@ export declare interface ACPClientService {
 /**
  * The agent the chat spawns: an ACP connector as the platform reads it
  * (`chat/acp-connectors.ts`). `argv` is the command and its arguments;
- * `httpApi` says the process also serves opencode's HTTP API, which the
- * client then pins to a port for the capabilities ACP does not expose
- * (revert / unrevert / message ids). Without it those stay off.
+ * `httpApi` says the agent is an opencode, whose HTTP API (`opencode api`)
+ * gives what ACP does not expose (revert / unrevert / message ids). Without
+ * it those stay off.
  */
 export interface AcpAgentSpec {
   name: string;
@@ -191,8 +194,7 @@ export interface AcpStartOptions {
    * Leave opencode 2's Code Mode on: its MCP tools behind its `execute`
    * tool, their pictures never reaching the model. Off by default, the
    * `opencode acp` of an opencode 2 starts with `permission.execute` denied
-   * ({@link withOpencodeCodeModeOff}). No other agent, nor opencode 1.x, is
-   * touched either way.
+   * ({@link withOpencodeCodeModeOff}). No other agent is touched either way.
    */
   opencodeCodeMode?: boolean;
 }
@@ -216,8 +218,8 @@ export function effectiveAgent(agent?: AcpAgentSpec): AcpAgentSpec {
  */
 export class ACPClientService extends EventEmitter {
   /**
-   * @param probeOpencode reads whether an `opencode acp` takes `--port`
-   *   (1.x) or keeps its sessions in the user's service (2); tests stub it.
+   * @param probeOpencode reads which opencode a command is: 2, or a 1.x,
+   *   which is not started; tests stub it.
    * @param options.opencodePath the opencode binary this client's product
    *   names (its `<ns>.chat.opencodePath`), read each time the agent starts.
    *   It is this client's own: another product's client never sees it.
@@ -250,10 +252,9 @@ export class ACPClientService extends EventEmitter {
 
   /**
    * opencode's HTTP API, for what ACP doesn't expose (revert / unrevert /
-   * message-id listing): opencode 1.x serves it from the `opencode acp`
-   * process on a port we pin at spawn time, opencode 2 from the user's
-   * background service, through `opencode api`. Null until the process is
-   * spawned, and for an agent without it.
+   * message-id listing), served by the user's background service and reached
+   * through `opencode api`. Null until the process is spawned, and for an
+   * agent without it.
    */
   private http: OpencodeSessionApi | null = null;
 
@@ -440,33 +441,26 @@ export class ACPClientService extends EventEmitter {
       const env = { ...resolved.env, ...(spec.env ?? {}) };
       const args = spec.argv.slice(1);
 
-      // An agent with opencode's HTTP API serves the HTTP-only capabilities
-      // (revert/unrevert/message ids) over the sessions ACP uses. opencode
-      // 1.x serves it from this very process, on a free port pinned here;
-      // opencode 2 takes no --port and keeps its sessions in the user's
-      // background service, reached through `opencode api`. Without one
-      // they stay off. An opencode is asked which it is even without the
-      // HTTP API, for its Code Mode below.
+      // An opencode is asked which it is before it is started. A 1.x is not:
+      // its `opencode acp` serves the whole HTTP API itself, on a local port
+      // that asks nobody for a password. opencode 2 keeps its sessions in the
+      // user's background service, whose HTTP API (revert/unrevert/message
+      // ids) `opencode api` reaches; without one those stay off.
       const opencode = spec.httpApi || isOpencodeCommand(spec.argv[0]);
       const flavour = opencode ? await this.probeOpencode(command, args, env) : "none";
-      const httpFlavour = spec.httpApi ? flavour : "none";
-      if (httpFlavour === "own-port") {
-        const httpPort = await this.findFreePort();
-        this.http = new OpencodeHttpClient(`http://127.0.0.1:${httpPort}`);
-        args.push("--hostname", "127.0.0.1", "--port", String(httpPort));
-      } else if (httpFlavour === "service") {
-        this.http = new OpencodeServiceClient(opencodeApiRunner(command, env, cwd));
-      } else {
-        this.http = null;
+      if (flavour === "too-old") {
+        throw opencodeTooOld(command);
       }
+      this.http = spec.httpApi && flavour === "service"
+        ? new OpencodeServiceClient(opencodeApiRunner(command, env, cwd))
+        : null;
       if (spec.httpApi) {
-        console.info(`[acp] ${command}: HTTP API ${flavour === "own-port" ? "on its own port (opencode 1.x)" : flavour === "service" ? "through `opencode api` (opencode 2)" : "unknown, undo off"}`);
+        console.info(`[acp] ${command}: HTTP API ${flavour === "service" ? "through `opencode api` (opencode 2)" : "unknown, undo off"}`);
       }
 
       // opencode 2's Code Mode hides the MCP tools behind its `execute`
       // tool, and a tool result's picture never reaches the model: the chat
-      // starts it off, for this process only. opencode 1.x has no Code Mode,
-      // and an opencode that cannot be told may be 1.x.
+      // starts it off, for this process only.
       let spawnEnv: NodeJS.ProcessEnv = env;
       if (flavour === "service" && options.opencodeCodeMode) {
         console.info(`[acp] ${command}: Code Mode left on, as the chat's setting says`);
@@ -539,12 +533,22 @@ export class ACPClientService extends EventEmitter {
         },
       });
 
+      // An opencode that could not be told, or under another name, says its
+      // version here: a 1.x is stopped before a session is made.
+      const tooOld = tooOldOpencode(initialized?.agentInfo);
+      if (tooOld) {
+        throw opencodeTooOld(command, tooOld);
+      }
+
       // An agent says whether it reads images; one that says nothing does not.
       this.promptImages = initialized?.agentCapabilities?.promptCapabilities?.image === true;
       this.isConnected = true;
       this.emit("connected");
     } catch (error) {
       this.handleDisconnect();
+      if (error instanceof AgentTooOldError) {
+        throw error;
+      }
       throw new Error(
         `Failed to start ACP client: ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -595,7 +599,7 @@ export class ACPClientService extends EventEmitter {
     // connection — no need to re-attach if the user later switches back to it.
     this.loadedSessionIds.add(sessionId);
 
-    // opencode 1.17+ returns the available modes and models as `configOptions`
+    // opencode returns the available modes and models as `configOptions`
     // on the session response (the old top-level `modes` field is gone).
     this.applyConfigOptions(connection, sessionInfo, (response as any).configOptions);
 
@@ -676,7 +680,7 @@ export class ACPClientService extends EventEmitter {
       throw new Error(`Mode '${mode}' is not available for this session`);
     }
 
-    // opencode 1.17+ drives mode through the generic config-option API.
+    // opencode drives mode through the generic config-option API.
     const connection = this.connection;
     const response = await connection.setSessionConfigOption({
       sessionId,
@@ -826,21 +830,6 @@ export class ACPClientService extends EventEmitter {
     await this.connection.deleteSession({ sessionId });
     this.sessions.delete(sessionId);
     this.loadedSessionIds.delete(sessionId);
-  }
-
-  /** Pick a free localhost TCP port for opencode's HTTP server. */
-  private findFreePort(): Promise<number> {
-    return new Promise((resolve, reject) => {
-      const server = net.createServer();
-      server.on("error", reject);
-      server.listen(0, "127.0.0.1", () => {
-        const address = server.address();
-        const port = typeof address === "object" && address ? address.port : 0;
-        server.close(() =>
-          port ? resolve(port) : reject(new Error("Could not allocate a port")),
-        );
-      });
-    });
   }
 
   // ── Revert / unrevert (opencode HTTP API) ──────────────────────────────────

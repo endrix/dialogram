@@ -2189,6 +2189,21 @@ platform API version.
 
 ### Security
 
+- **The chat's tool servers answer the chat's agent alone.** The agent
+  reaches a product's tools and the diagram's own over HTTP on a local
+  port, which another program or account of the same machine can reach
+  too, and a web page can send a request to. Each server now makes a
+  random key as it starts, which the agent gets in the `headers` of the
+  server's descriptor, as ACP carries them, and a request without it is
+  refused before its body is read. The key of a product's tools is made
+  for the file of each session and opens no other. A request that names
+  an `Origin`, as a browser's does, or a host that is not this machine is
+  refused even with the key, which is in no URL and no log. The chat's
+  slash commands carry it as the agent does. A product needs no change,
+  unless it calls the diagram's tools itself: it then sends the
+  `mcpServerHeaders` that stand beside `mcpServerUrl` on the activation's
+  handle.
+
 - **Two advisories are gone from a product's install**, with GLSP 2.9.0:
   lodash 4.17.21, which `@eclipse-glsp/server` 2.7.0 pinned exactly
   (`_.template`, `_.unset`, `_.omit` and `_.pullAt`; GLSP dropped lodash in
@@ -2196,6 +2211,16 @@ platform API version.
   2.7.0 (`serveStatic`; no 1.x has the fix, and `server-mcp` 2.9.0 asks for
   `^2.1.11`). `npm audit` of a product that installs the packages alone
   finds no vulnerability, where it found 10 (1 moderate, 9 high).
+
+### Removed
+
+- **opencode 1 is no longer supported: the chat needs opencode 2.** An
+  opencode 1 serves its HTTP API on a local port of its own, without a
+  password unless the environment sets one. The chat does not start one
+  any more, and says so in its status, with the command it found and the
+  setting that names another. An opencode under another name is known by
+  the version it gives as it connects, and stopped before a session is
+  made. Undo goes through opencode 2's `opencode api`, as before.
 
 ## [0.9.0] - 2026-11-30
 

@@ -148,10 +148,11 @@ describe('a product\'s chat functions, over activateDiagramProfile', () => {
 
     it('calls the tool when the agent calls it over the chat\'s MCP server', async () => {
         await hoisted.runtime.ensureMcpServer();
-        const url = hoisted.runtime.mcpHttp.urlFor(sourceFile);
-        const response = await fetch(url, {
+        // As the agent is told of it: the address, and the headers each request carries.
+        const server = hoisted.runtime.acp.mcpServersProvider(sourceFile).find((s: any) => s.url.includes('?f='));
+        const response = await fetch(server.url, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...Object.fromEntries(server.headers.map((h: any) => [h.name, h.value])) },
             body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'design_summary', arguments: { depth: 2 } } })
         });
         const reply = await response.json() as any;

@@ -4,8 +4,8 @@
 
 Dialogram is a general-purpose diagram platform for VS Code extensions, built
 on [Eclipse GLSP](https://eclipse.dev/glsp/), with an integrated agent chat
-driven by [opencode](https://opencode.ai) over the Agent Client Protocol
-(ACP). A consumer extension contributes a **diagram profile** — its model
+driven by [opencode](https://opencode.ai) (2 or later) over the Agent Client
+Protocol (ACP). A consumer extension contributes a **diagram profile** — its model
 source, edit strategy, command ids, chat configuration — and gets the full
 platform in return:
 
@@ -48,7 +48,9 @@ to each chat session over loopback HTTP (no spawned stdio process): the in-host
 **GLSP-MCP** server, hosted on the diagram's GLSP server and exposing the
 diagram read and operation tools (opt-in via `DiagramProfile.mcp`), and the
 in-process **read-tools** MCP server, which serves the profile registry's
-read-only tools.
+read-only tools. Each makes a key as it starts, which the chat gives to its
+agent, and answers no request without it: not another program's, nor a web
+page's.
 
 ```mermaid
 flowchart LR

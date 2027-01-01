@@ -22,8 +22,8 @@
  * itself (`agent.<name>.permission`) is read after it, so an agent's own
  * wildcard "allow" lets `execute` back in for that agent.
  *
- * opencode 1.x has no Code Mode and may refuse a permission it does not know:
- * the caller applies this to opencode 2 only.
+ * An opencode the chat cannot tell is left as its config says: the caller
+ * applies this to opencode 2 only.
  */
 
 /** The variable opencode reads a config layer from (JSON text). */

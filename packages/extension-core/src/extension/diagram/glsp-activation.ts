@@ -52,7 +52,7 @@ import { routeDiagramChat, type DocumentChatHost } from './diagram-chat-routing'
 import { executeViewerCommand, executeViewerOpen, executeViewerReveal, openInPlaceOf } from './viewer-actions';
 import { registerLauncher } from './launcher';
 import { decideDiagramOpen } from './diagram-open-decision';
-import { readMcpServerUrl } from './mcp-server-url';
+import { readMcpServer } from './mcp-server-url';
 import { composeStorageRuntimeOptions } from './profile-storage-options';
 import { elkServerOptionsOf, formerElkServerKeysInUse, isSetIn } from './profile-elk-server-options';
 import { openReference } from './open-reference-host';
@@ -335,6 +335,8 @@ export interface GlspIntegrationHandle extends vscode.Disposable {
      * initialize result (no stdout parsing). The chat runtime hands it to the agent clients.
      */
     mcpServerUrl?: string;
+    /** What each request to {@link mcpServerUrl} carries: the server's key. Never put into a log. */
+    mcpServerHeaders?: Record<string, string>;
     /**
      * Who answers a running agent's question for a diagram. The run driver is
      * wired here, before the chat runtime exists; the profile runtime installs
@@ -541,9 +543,9 @@ export async function activateGlspIntegration(
     // Start the server
     await workflowServer.start();
 
-    // When MCP is on, read the announced loopback URL from the typed initialize result
+    // When MCP is on, read the announced loopback URL and its key from the typed initialize result
     // (no stdout parsing). Skipped when off so activation never awaits an absent MCP field.
-    const mcpServerUrl = await readMcpServerUrl(workflowServer, mcpEnabled);
+    const mcpServer = await readMcpServer(workflowServer, mcpEnabled);
 
     // Cross-file navigation provider, supplied by the profile (undefined = no
     // cross-file resolution; navigation falls through to the referenced target).
@@ -1216,7 +1218,8 @@ export async function activateGlspIntegration(
         connector: glspVscodeConnector,
         editorProvider,
         executionOverlay,
-        mcpServerUrl,
+        mcpServerUrl: mcpServer?.url,
+        mcpServerHeaders: mcpServer?.headers,
         outline,
         setRunQuestionHandler: (handler) => {
             state.runQuestionHandler = handler;

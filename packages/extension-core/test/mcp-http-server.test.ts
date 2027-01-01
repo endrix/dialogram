@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import * as http from 'node:http';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { McpHttpServer } from '../src/extension/chat/mcp-http-server';
 import type { InProcessChatTool } from '../src/api';
 
@@ -22,7 +23,7 @@ const TOOLS: InProcessChatTool[] = [
 async function rpc(server: McpHttpServer, file: string, body: unknown): Promise<any> {
     const res = await fetch(server.urlFor(file), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...server.headersFor(file) },
         body: JSON.stringify(body)
     });
     return res.json();
@@ -83,9 +84,69 @@ describe('McpHttpServer', () => {
         expect(reply.error.code).toBe(-32601);
         const res = await fetch(server.urlFor('/tmp/a.mlir'), {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...server.headersFor('/tmp/a.mlir') },
             body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
         });
         expect(res.status).toBe(202);
+    });
+
+    describe('without the key of its file', () => {
+        const call = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'edit', arguments: {} } });
+        const ran = vi.fn(() => 'edited');
+
+        async function start(): Promise<McpHttpServer> {
+            ran.mockClear();
+            server = new McpHttpServer('testsrv', [{ name: 'edit', description: '', inputSchema: { type: 'object' }, handler: ran }]);
+            await server.start();
+            return server;
+        }
+
+        /** One request, its `Host` and `Origin` as given: `fetch` would not send them. */
+        function send(url: string, headers: Record<string, string>, method = 'POST'): Promise<{ status: number; text: string; allowed?: string }> {
+            return new Promise((resolve, reject) => {
+                const req = http.request(url, { method, headers: { 'content-type': 'application/json', ...headers } }, res => {
+                    let text = '';
+                    res.on('data', chunk => (text += chunk));
+                    res.on('end', () => resolve({ status: res.statusCode!, text, allowed: res.headers['access-control-allow-origin'] }));
+                });
+                req.on('error', reject);
+                req.end(method === 'POST' ? call : undefined);
+            });
+        }
+
+        it('runs no tool: not for a stranger, a web page, another host, nor the key of another file', async () => {
+            const s = await start();
+            const url = s.urlFor('/tmp/a.py');
+            const key = s.headersFor('/tmp/a.py');
+            const bare = url.slice(0, url.indexOf('?'));
+            const answers = [
+                await send(url, {}),
+                await send(url, { Authorization: 'Bearer wrong' }),
+                await send(url, s.headersFor('/tmp/b.py')),
+                await send(bare, {}),
+                await send(bare, key),
+                await send(url, { 'content-type': 'text/plain', origin: 'https://example.com' }),
+                await send(url, { ...key, origin: 'https://example.com' }),
+                await send(url, { ...key, host: 'example.com' }),
+                // A page's browser asks first whether it may send the key: it may not.
+                await send(url, { origin: 'https://example.com', 'access-control-request-headers': 'authorization' }, 'OPTIONS'),
+                await send(url, key, 'GET')
+            ];
+            expect(answers.map(answer => answer.status)).toEqual([401, 401, 401, 401, 401, 403, 403, 403, 403, 405]);
+            expect(answers.every(answer => answer.allowed === undefined)).toBe(true);
+            expect(ran).not.toHaveBeenCalled();
+            expect((await send(url, key)).status).toBe(200);
+            expect(ran).toHaveBeenCalledWith('/tmp/a.py', {});
+        });
+
+        it('has a key that is in no URL and new at each start', async () => {
+            const first = await start();
+            const key = first.headersFor('/tmp/a.py').Authorization.split(' ')[1];
+            expect(key.length).toBeGreaterThan(40);
+            expect(first.urlFor('/tmp/a.py')).not.toContain(key);
+            first.stop();
+            const second = await start();
+            expect(second.headersFor('/tmp/a.py').Authorization).not.toContain(key);
+        });
     });
 });

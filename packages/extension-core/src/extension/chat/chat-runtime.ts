@@ -16,6 +16,7 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { platformChatSetting } from "./platform-chat-settings";
 import { ACPClientService, effectiveAgent, type AcpAgentSpec, type TurnPart } from "../acp-client.js";
+import { AgentTooOldError } from "../opencode-service.js";
 import type { DiagramChatConfirm, DiagramChatConfirmAnswer, DiagramRunAnswer, DiagramRunQuestion } from "../../api";
 import { SessionManager, type MessageData, type SessionData } from "../session-manager.js";
 import { FileSessionStore, chatSessionRoot } from "../session-store.js";
@@ -165,6 +166,8 @@ export interface ChatRuntimeConfig {
    * (see {@link glspMcpEnabled}).
    */
   mcpServerUrl?: string;
+  /** What each request to {@link mcpServerUrl} carries, as the server announced it: its key. */
+  mcpServerHeaders?: Record<string, string>;
   /**
    * `true` when the diagram profile enabled GLSP-MCP (`profile.mcp.enabled`).
    * The coarse gate for advertising {@link mcpServerUrl} to the agent; a
@@ -274,15 +277,25 @@ export function agentKey(agent: AcpAgentSpec | undefined): string {
   return JSON.stringify({ name: spawned.name, argv: spawned.argv, env: spawned.env ?? {}, httpApi: spawned.httpApi ?? false });
 }
 
+/** A server's headers as ACP's http descriptor takes them. */
+function acpHeaders(headers: Record<string, string> = {}): Array<{ name: string; value: string }> {
+  return Object.entries(headers).map(([name, value]) => ({ name, value }));
+}
+
 /** The chosen connector could not be resolved: no agent was spawned, so none is named. */
 class AgentChoiceError extends Error {}
+
+/** Why an agent was not started: a sentence written for the person as it is, any other error with its kind. */
+function startFailedReason(err: unknown): string {
+  return err instanceof AgentChoiceError || err instanceof AgentTooOldError ? err.message : String(err);
+}
 
 /** The status of an agent that could not be started, as the panels say it. */
 function startFailedStatus(err: unknown, agent: string): ChatPayload {
   const choice = err instanceof AgentChoiceError;
   return {
     type: "chat.connectionStatus",
-    data: { connected: false, reason: choice ? err.message : String(err), ...(choice ? {} : { agent }) },
+    data: { connected: false, reason: startFailedReason(err), ...(choice ? {} : { agent }) },
   };
 }
 
@@ -1046,13 +1059,14 @@ export class ChatRuntime {
       const servers: any[] = [];
       // GLSP-MCP: advertise the in-host diagram server's loopback URL to
       // opencode, gated by the profile opt-in and the per-user rollback
-      // setting. `headers` is an ARRAY here (the opencode http descriptor shape).
+      // setting. `headers` is an ARRAY here (ACP's http descriptor shape) and
+      // carries each server's key.
       if (this.glspAdvertised()) {
         servers.push({
           type: "http",
           name: `${this.config.key}-glsp`,
           url: this.config.mcpServerUrl,
-          headers: [],
+          headers: acpHeaders(this.config.mcpServerHeaders),
         } as any);
       }
       if (this.mcpEnabled() && this.mcpHttp) {
@@ -1060,7 +1074,7 @@ export class ChatRuntime {
           type: "http",
           name: this.config.key,
           url: this.mcpHttp.urlFor(file),
-          headers: [],
+          headers: acpHeaders(this.mcpHttp.headersFor(file)),
         } as any);
       }
       return servers;
@@ -1479,7 +1493,7 @@ export class ChatRuntime {
       // A connector that could not be resolved spawned nothing: the agent
       // named would be the one before it.
       const choice = err instanceof AgentChoiceError;
-      const reason = choice ? err.message : String(err);
+      const reason = startFailedReason(err);
       const message = choice ? `Could not start the chat agent: ${reason}` : `Could not start the chat agent (${this.acp.agent}): ${reason}`;
       this.output.appendLine(message);
       if (reply) reply(startFailedStatus(err, this.acp.agent));
