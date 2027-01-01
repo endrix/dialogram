@@ -2,27 +2,68 @@
  * opencode 2's HTTP API, for what the chat needs beside ACP: a session's
  * message ids, revert / unrevert, and whether it is reverted.
  *
- * opencode 1.x served the HTTP API from the `opencode acp` process itself, on
- * a `--port` the chat pinned ({@link OpencodeHttpClient}). opencode 2 runs one
- * background service per user: `opencode acp` takes no `--port` and keeps its
+ * opencode 2 runs one background service per user: `opencode acp` keeps its
  * sessions there, and the service asks for its password. `opencode api`
  * finds the service and signs in, so the chat goes through it rather than
  * reading opencode's own files.
+ *
+ * opencode 1.x is not supported: its `opencode acp` serves the whole HTTP API
+ * itself, on a local port and without a password unless the environment sets
+ * one, so the chat does not start it ({@link AgentTooOldError}).
  *
  * Routes (opencode 2.4, from the service's /openapi.json):
  *   GET    /api/session/{id}/message?order=asc&type=user  -> { data: [...], cursor: { next } }
  *   GET    /api/session/{id}                              -> { data: { ..., revert?: { messageID } } }
  *   POST   /api/session/{id}/revert/stage  { messageID, files: true }  (undoes the files too; a
- *                                          new prompt over ACP commits it, as on 1.x)
+ *                                          new prompt over ACP commits it)
  *   DELETE /api/session/{id}/revert                       (restores what the stage undid)
  */
 
 import { execFile } from 'node:child_process';
-import type { OpencodeMessage, OpencodeSessionApi } from './opencode-http.js';
 
-/** How an `opencode acp` serves its HTTP API: on a port it is given (1.x), through the user's
- *  service (2), or not that the chat can tell ('none': it starts with no flags, undo off). */
-export type OpencodeHttpFlavour = 'own-port' | 'service' | 'none';
+export interface OpencodeMessage {
+  /** opencode message id (e.g. "msg_..."). */
+  id: string;
+  role: string;
+  /** Concatenated text of the message's text parts (used to align with the UI). */
+  text: string;
+  /** How many images it carries (file parts of an image kind), when any: an
+   *  image-only message has no text to align on. */
+  images?: number;
+}
+
+/** What the chat asks of opencode beside ACP. */
+export interface OpencodeSessionApi {
+  listMessages(sessionId: string): Promise<OpencodeMessage[]>;
+  revert(sessionId: string, messageID: string): Promise<void>;
+  unrevert(sessionId: string): Promise<void>;
+  isReverted(sessionId: string): Promise<boolean>;
+}
+
+/** Which opencode this is: 2 or later, its HTTP API through the user's service; 1.x, which the
+ *  chat does not start; or none that the chat can tell (it starts with undo off, and is asked
+ *  again as it connects, {@link tooOldOpencode}). */
+export type OpencodeHttpFlavour = 'service' | 'too-old' | 'none';
+
+/** An agent the chat does not work with: its message is a sentence for the person. */
+export class AgentTooOldError extends Error {}
+
+/** What the chat says of an opencode 1.x, naming the one it found. */
+export function opencodeTooOld(command: string, version?: string): AgentTooOldError {
+  return new AgentTooOldError(
+    `The chat needs opencode 2, and ${command} is ${version ? `opencode ${version}` : 'an older one'}. ` +
+      "Update opencode, or name an opencode 2 in the chat's opencodePath setting.",
+  );
+}
+
+/** The version an agent gives of itself as it connects, when it is an opencode before 2 (whatever
+ *  its command is called); undefined for any other. */
+export function tooOldOpencode(agent: { name?: string; version?: string } | null | undefined): string | undefined {
+  if (!/^opencode$/i.test(agent?.name ?? '')) return undefined;
+  // 0.0.0 is a build from source, of no version.
+  const version = /^v?(?!0\.0\.0)(\d+)\.\d/.exec(agent?.version ?? '');
+  return version && Number(version[1]) < 2 ? agent!.version : undefined;
+}
 
 /** Reads an `opencode acp` command line's flavour. */
 export type OpencodeFlavourProbe = (command: string, args: string[], env: NodeJS.ProcessEnv) => Promise<OpencodeHttpFlavour>;
@@ -43,20 +84,18 @@ function readOutput(command: string, args: string[], env: NodeJS.ProcessEnv): Pr
 }
 
 /**
- * Whether this `opencode acp` takes `--port` (1.x: an option line in its
- * `--help`) or not (2). A help that cannot be read falls back on
- * `opencode --version`; when neither tells, 'none': the chat starts without
- * the flags, which both versions accept, and leaves undo off rather than
- * running an `opencode api` that 1.x does not have.
+ * Whether this is an opencode 1.x, whose `opencode acp` has a `--port` option
+ * (a line in its `--help`), or a later one. A help that cannot be read falls
+ * back on `opencode --version`; when neither tells, 'none'.
  */
 export const probeOpencodeFlavour: OpencodeFlavourProbe = async (command, args, env) => {
   const help = await readOutput(command, [...args, '--help'], env);
   if (help !== undefined && /\bacp\b|Agent Client Protocol/i.test(help)) {
-    return /^\s*--port\b/m.test(help) ? 'own-port' : 'service';
+    return /^\s*--port\b/m.test(help) ? 'too-old' : 'service';
   }
   const version = /(\d+)\.\d+\.\d+/.exec((await readOutput(command, ['--version'], env)) ?? '');
   if (!version) return 'none';
-  return Number(version[1]) >= 2 ? 'service' : 'own-port';
+  return Number(version[1]) >= 2 ? 'service' : 'too-old';
 };
 
 export interface ApiResult {

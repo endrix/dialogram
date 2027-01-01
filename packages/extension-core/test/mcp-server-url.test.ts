@@ -1,12 +1,12 @@
 // T4 (GLSP-MCP Phase B): the in-host GLSP server announces its loopback MCP URL on the
-// typed `initialize` result (McpInitializeResult.getServer) — NOT on stdout. `readMcpServerUrl`
+// typed `initialize` result (McpInitializeResult.getServer) — NOT on stdout. `readMcpServer`
 // reads it from the server's `initializeResult` promise so extension-core can surface the URL
 // to the agent clients. When MCP is off we never await the result (activation must not stall);
 // when the server announced no MCP endpoint the URL is `undefined`.
 import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import type { InitializeResult } from '@eclipse-glsp/protocol';
-import { readMcpServerUrl } from '../src/extension/diagram/mcp-server-url';
+import { readMcpServer } from '../src/extension/diagram/mcp-server-url';
 
 /** A plain (non-MCP) initialize result. */
 function plainResult(): InitializeResult {
@@ -14,23 +14,24 @@ function plainResult(): InitializeResult {
 }
 
 /** An initialize result carrying an announced MCP server. */
-function mcpResult(url: string): InitializeResult {
+function mcpResult(url: string, headers?: Record<string, string>): InitializeResult {
     return {
         ...plainResult(),
-        mcpServer: { name: 'glsp-x', url }
+        mcpServer: { name: 'glsp-x', url, headers }
     } as unknown as InitializeResult;
 }
 
-describe('readMcpServerUrl (T4)', () => {
-    it('returns the announced url from a McpInitializeResult when enabled', async () => {
+describe('readMcpServer (T4)', () => {
+    it('returns the announced url and the headers that open it when enabled', async () => {
         const url = 'http://127.0.0.1:5123/mcp';
-        const server = { initializeResult: Promise.resolve(mcpResult(url)) };
-        await expect(readMcpServerUrl(server, true)).resolves.toBe(url);
+        const headers = { Authorization: 'Bearer the-key' };
+        await expect(readMcpServer({ initializeResult: Promise.resolve(mcpResult(url, headers)) }, true)).resolves.toEqual({ url, headers });
+        await expect(readMcpServer({ initializeResult: Promise.resolve(mcpResult(url)) }, true)).resolves.toEqual({ url, headers: {} });
     });
 
     it('returns undefined for a plain initialize result (no MCP announced)', async () => {
         const server = { initializeResult: Promise.resolve(plainResult()) };
-        await expect(readMcpServerUrl(server, true)).resolves.toBeUndefined();
+        await expect(readMcpServer(server, true)).resolves.toBeUndefined();
     });
 
     it('returns undefined without awaiting the result when MCP is disabled', async () => {
@@ -41,7 +42,7 @@ describe('readMcpServerUrl (T4)', () => {
                 return Promise.resolve(mcpResult('http://127.0.0.1:9/mcp'));
             }
         };
-        await expect(readMcpServerUrl(server, false)).resolves.toBeUndefined();
+        await expect(readMcpServer(server, false)).resolves.toBeUndefined();
         expect(awaited).toBe(false);
     });
 });

@@ -24,6 +24,8 @@ export interface EditChatCapabilityDeps {
     log(message: string): void;
     /** The diagram's GLSP-MCP server, which the slash commands edit through; none, and they say so. */
     mcpServerUrl?: string;
+    /** What each request to it carries: its key. */
+    mcpServerHeaders?: Record<string, string>;
     /** A client of it (the tests stand one in); one is made from the URL otherwise. */
     mcpClient?: Pick<GlspMcpClient, 'callTool'>;
 }
@@ -107,7 +109,7 @@ export function createEditChatCapability(deps: EditChatCapabilityDeps): EditChat
      * what the producer takes (`/rename` sent `oldName`, `/connect` named whole nodes), past
      * undo; now each is the person's shorthand for one tool call.
      */
-    const tools = deps.mcpServerUrl ? (deps.mcpClient ?? new GlspMcpClient(deps.mcpServerUrl)) : undefined;
+    const tools = deps.mcpServerUrl ? (deps.mcpClient ?? new GlspMcpClient(deps.mcpServerUrl, undefined, deps.mcpServerHeaders)) : undefined;
 
     /** The GLSP-MCP session of the diagram showing this file: the one in this editor, or any; or why none. */
     const sessionFor = (ctx: ChatCommandContext): Promise<{ sessionId?: string; error?: string }> =>

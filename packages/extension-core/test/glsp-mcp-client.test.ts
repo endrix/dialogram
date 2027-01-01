@@ -21,6 +21,16 @@ const opened = (session: string): Reply[] => [
 ];
 
 describe('GlspMcpClient', () => {
+    it('sends the key of the server with every request', async () => {
+        const sent: Array<Record<string, string>> = [];
+        const client = new GlspMcpClient('http://x/mcp', async (_url, init) => {
+            sent.push(init.headers);
+            return { status: 200, headers: { get: name => (name === 'mcp-session-id' ? 's1' : null) }, text: async () => '{"jsonrpc":"2.0","id":1,"result":{}}' };
+        }, { Authorization: 'Bearer the-key' });
+        expect((await client.callTool('session-info', {})).ok).toBe(true);
+        expect(sent.map(headers => headers.Authorization)).toEqual(['Bearer the-key', 'Bearer the-key', 'Bearer the-key']);
+    });
+
     it('opens a session, then calls the tool with its id and reads an event-stream answer', async () => {
         const { sent, fetchImpl } = server([
             ...opened('s-1'),

@@ -8,6 +8,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import * as vscode from 'vscode';
 import { ChatRuntime } from '../src/extension/chat/chat-runtime';
+import { McpHttpServer } from '../src/extension/chat/mcp-http-server';
 
 function makeRuntime(config: Record<string, any> = {}): ChatRuntime {
     const memento = {
@@ -35,17 +36,39 @@ describe('ChatRuntime GLSP-MCP parallel-run', () => {
     it('advertises the GLSP-MCP http descriptor when enabled (never a stdio descriptor)', () => {
         const runtime = makeRuntime({
             glspMcpEnabled: true,
-            mcpServerUrl: 'http://127.0.0.1:9/mcp'
+            mcpServerUrl: 'http://127.0.0.1:9/mcp',
+            mcpServerHeaders: { Authorization: 'Bearer the-key' }
         });
         const servers = providerOf(runtime)('file:///a.py');
         const glsp = servers.find(s => s.type === 'http' && s.url === 'http://127.0.0.1:9/mcp');
         expect(glsp).toBeDefined();
         expect(glsp.name).toBe('test-glsp');
         // opencode http shape: headers is an ARRAY (not a record).
-        expect(Array.isArray(glsp.headers)).toBe(true);
-        expect(glsp.headers).toEqual([]);
+        // It carries the key the server announced.
+        expect(glsp.headers).toEqual([{ name: 'Authorization', value: 'Bearer the-key' }]);
         // Post-cutover: NO stdio (command/args) descriptor is ever advertised.
         expect(servers.some(s => 'command' in s)).toBe(false);
+        runtime.dispose();
+    });
+
+    it("hands the product's tools over with the key of the session's file, which opens them", async () => {
+        const runtime = makeRuntime({ tools: [{ name: 'which', description: '', inputSchema: { type: 'object' }, handler: (file: string) => file }] });
+        await (runtime as any).ensureMcpServer();
+        expect((runtime as any).mcpHttp).toBeInstanceOf(McpHttpServer);
+        const ask = async (descriptor: any, key = descriptor) => {
+            const answer = await fetch(descriptor.url, {
+                method: 'POST',
+                headers: { 'content-type': 'application/json', ...Object.fromEntries(key.headers.map((h: any) => [h.name, h.value])) },
+                body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'which', arguments: {} } })
+            });
+            return answer.ok ? ((await answer.json()) as any).result.content[0].text : answer.status;
+        };
+        const [a] = providerOf(runtime)('/tmp/a.py');
+        const [b] = providerOf(runtime)('/tmp/b.py');
+        expect(a).toMatchObject({ type: 'http', name: 'test' });
+        expect(await ask(a)).toBe('/tmp/a.py');
+        expect(await ask(b)).toBe('/tmp/b.py');
+        expect(await ask(a, b)).toBe(401);
         runtime.dispose();
     });
 

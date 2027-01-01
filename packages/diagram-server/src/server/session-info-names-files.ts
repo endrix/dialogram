@@ -10,13 +10,16 @@
  */
 import { injectable } from 'inversify';
 import {
+    type AbstractMcpServerLauncher,
     McpHandlerMultiBinding,
     SessionInfoMcpToolHandler,
     type McpToolHandler,
     type SessionInfoRow
 } from '@eclipse-glsp/server-mcp';
 import { NodeMcpServerModule } from '@eclipse-glsp/server-mcp/lib/node';
+import type { BindingTarget } from '@eclipse-glsp/server';
 import { URI } from 'vscode-uri';
+import { KeyedMcpServerLauncher } from './keyed-mcp-server-launcher';
 
 /**
  * The file a session's source URI names, as a path where it is one. The chat
@@ -53,8 +56,12 @@ export class FileNamingSessionInfoMcpToolHandler extends SessionInfoMcpToolHandl
     }
 }
 
-/** The server-scope MCP module, with `session-info` naming each session's file. */
+/** The server-scope MCP module: `session-info` names each session's file, and only the holder of its key is served (keyed-mcp-server-launcher.ts). */
 export class FileNamingMcpServerModule extends NodeMcpServerModule {
+    protected override bindMcpServerLauncher(): BindingTarget<AbstractMcpServerLauncher> {
+        return KeyedMcpServerLauncher;
+    }
+
     protected override configureToolHandlers(binding: McpHandlerMultiBinding<McpToolHandler>): void {
         super.configureToolHandlers(binding);
         binding.rebind(SessionInfoMcpToolHandler, FileNamingSessionInfoMcpToolHandler);

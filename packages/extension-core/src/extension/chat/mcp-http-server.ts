@@ -7,18 +7,36 @@
  * host-side state (e.g. an in-memory graph store) instead of a snapshot.
  *
  * One server serves every session; the target file is carried in the URL
- * (`?f=<base64url(path)>`) that mcpServersProvider hands to each session.
+ * (`?f=<base64url(path)>`) that mcpServersProvider hands to each session, with
+ * the headers that carry the key of that file: no other request is served, and
+ * the key of one file does not open another (local-server-key.ts).
  * Minimal Streamable-HTTP transport: POST JSON-RPC in, JSON-RPC out.
  */
 import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { newServerKey, requestRefusal, scopedServerKey, serverKeyHeaders } from '@dialogram/diagram-server/server/local-server-key';
 import type { InProcessChatTool } from '../../api';
 
 const PROTOCOL_VERSION = '2025-06-18';
 
+/** A file as the URL names it. */
+function fileParameter(file: string): string {
+    return Buffer.from(file).toString('base64url');
+}
+
+/** The file parameter of a request's URL, as it was sent; empty when it has none. */
+function fileOfUrl(url: string | undefined): string {
+    try {
+        return new URL(url ?? '', 'http://127.0.0.1').searchParams.get('f') ?? '';
+    } catch {
+        return '';
+    }
+}
+
 export class McpHttpServer {
     private server: http.Server | undefined;
     private port = 0;
+    private readonly key = newServerKey();
 
     constructor(
         private readonly serverName: string,
@@ -40,7 +58,12 @@ export class McpHttpServer {
 
     /** The MCP URL for a session scoped to a specific file. */
     urlFor(file: string): string {
-        return `http://127.0.0.1:${this.port}/mcp?f=${Buffer.from(file).toString('base64url')}`;
+        return `http://127.0.0.1:${this.port}/mcp?f=${fileParameter(file)}`;
+    }
+
+    /** The headers a session's requests carry: the key of its file. */
+    headersFor(file: string): Record<string, string> {
+        return serverKeyHeaders(scopedServerKey(this.key, fileParameter(file)));
     }
 
     stop(): void {
@@ -49,12 +72,22 @@ export class McpHttpServer {
     }
 
     private handle(req: http.IncomingMessage, res: http.ServerResponse): void {
+        const f = fileOfUrl(req.url);
+        // Before anything of the body is read.
+        const refusal = requestRefusal(scopedServerKey(this.key, f), {
+            host: req.headers.host,
+            origin: req.headers.origin,
+            authorization: req.headers.authorization
+        });
+        if (refusal) {
+            res.writeHead(refusal.status, { 'Content-Type': 'text/plain' }).end(refusal.reason);
+            return;
+        }
         if (req.method !== 'POST') {
             res.writeHead(405).end();
             return;
         }
-        const f = new URL(req.url ?? '', 'http://127.0.0.1').searchParams.get('f');
-        const file = f ? Buffer.from(f, 'base64url').toString('utf8') : '';
+        const file = Buffer.from(f, 'base64url').toString('utf8');
         let body = '';
         req.on('data', chunk => (body += chunk));
         req.on('end', () => {

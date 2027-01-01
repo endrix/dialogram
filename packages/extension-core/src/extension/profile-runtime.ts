@@ -61,7 +61,7 @@ export async function activateProfileRuntime(
     // The diagram's tools, which the slash commands call: one client for
     // them all, only where the profile turns the tools on, as for the agent.
     const diagramTools = profile.mcp?.enabled === true && glsp.mcpServerUrl
-      ? new GlspMcpClient(glsp.mcpServerUrl)
+      ? new GlspMcpClient(glsp.mcpServerUrl, undefined, glsp.mcpServerHeaders)
       : undefined;
     if (profile.editBackend) {
       capability = createEditChatCapability({
@@ -70,6 +70,7 @@ export async function activateProfileRuntime(
         getEditorProvider: () => glsp.editorProvider,
         log: (m) => log(m),
         mcpServerUrl: diagramTools ? glsp.mcpServerUrl : undefined,
+        mcpServerHeaders: glsp.mcpServerHeaders,
         mcpClient: diagramTools,
       });
     }
@@ -87,6 +88,7 @@ export async function activateProfileRuntime(
       capability,
       glsp.mcpServerUrl,
       platformCommands,
+      glsp.mcpServerHeaders,
     );
     chatRuntime = new ChatRuntime(context, config, transport.sink, transport.canReach, transport.sinkToEvery);
     transport.connect(chatRuntime);
@@ -166,6 +168,7 @@ export function assembleChatRuntimeConfig(
   capability: EditChatCapability | undefined,
   mcpServerUrl?: string,
   platformCommands: ChatCommandContribution[] = [],
+  mcpServerHeaders?: Record<string, string>,
 ): ChatRuntimeConfig {
   const chat = profile.chat!;
   return {
@@ -204,6 +207,7 @@ export function assembleChatRuntimeConfig(
     // before advertising it (T6).
     glspMcpEnabled: profile.mcp?.enabled === true,
     mcpServerUrl,
+    mcpServerHeaders,
     slashCommands: [
       ...(capability?.slashCommands ?? []),
       ...platformCommands,
