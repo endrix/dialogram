@@ -44,7 +44,7 @@ import { PORT_BUS_TOGGLE_ATTR } from './port-bus-toggle';
 import { clientBehavior } from './profile';
 import { captionIsShared, carriedTextOf } from './edge-caption-sharing';
 import { isEdgeHiddenForDrag, isIncidentEdgeInActiveDrag, routeReachesPorts } from './elk-live-drag-router';
-import { isBoundaryNodeType, BoundaryPortGeometry, SymbolGeometry, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, nodePortRowsOf, normalizePortSide, verticalPortSide } from '@dialogram/shared';
+import { isBoundaryNodeType, BoundaryPortGeometry, SymbolGeometry, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, groupBandOf, nodePortRowsOf, normalizePortSide, verticalPortSide } from '@dialogram/shared';
 import { renderSymbolBody, symbolPinsOf } from './symbol-views';
 import { NODE_OPEN_TOGGLE_RADIUS_PX, nodeOpenToggle, openTitleOf } from './node-open-toggle';
 import { nodeLinesHeight, nodeLinesOf, renderNodeLines } from './node-lines';
@@ -521,6 +521,14 @@ export class GroupNodeView extends ShapeView {
         // Where the flow starts: a mark before the title, or alone in the
         // room a frame with no title keeps for a header.
         const initial = isGroupInitial(node as any);
+        const labelX = titleX + (initial ? GROUP_INITIAL_MARK_ROOM_PX : 0);
+        // What its producer says of the title: a line of code, the keyword it
+        // starts with, a note at the band's right end (group-title.ts).
+        const givenNote = (node as any).args?.[WorkflowDiagramMetadata.GROUP_NOTE];
+        const code = Array.isArray((node as any).cssClasses) && (node as any).cssClasses.includes(WorkflowDiagramCss.GROUP_TITLE_CODE);
+        const band = groupBandOf(label, code, titled && typeof givenNote === 'string' ? givenNote : '', width, labelX);
+        const lead = (node as any).args?.[WorkflowDiagramMetadata.GROUP_TITLE_LEAD];
+        const whole = (): VNode[] => band.whole ? [svg('title', {}, band.whole)] : [];
         const children = ((node as any).children ?? []) as Array<{ type?: string }>;
         const isEdgeChild = (child: { type?: string }): boolean =>
             typeof child.type === 'string' && child.type.startsWith('edge:');
@@ -561,12 +569,25 @@ export class GroupNodeView extends ShapeView {
                 ? [svg('text', {
                     class: { 'group-label': true },
                     attrs: {
-                        x: titleX + (initial ? GROUP_INITIAL_MARK_ROOM_PX : 0),
+                        x: labelX,
                         y: header / 2,
                         'text-anchor': 'start',
                         'dominant-baseline': 'central'
                     }
-                }, label)]
+                }, ...whole(), ...(typeof lead === 'string' && lead !== '' && band.title.startsWith(lead)
+                    ? [svg('tspan', { class: { 'group-title-lead': true } }, lead), svg('tspan', {}, band.title.slice(lead.length))]
+                    : [band.title]))]
+                : []),
+            ...(band.note
+                ? [svg('text', {
+                    class: { 'group-note': true },
+                    attrs: {
+                        x: width - WorkflowDiagramConstants.GROUP_TITLE_INSET_PX,
+                        y: header / 2,
+                        'text-anchor': 'end',
+                        'dominant-baseline': 'central'
+                    }
+                }, ...whole(), band.note)]
                 : []),
             ...children.filter(child => !isEdgeChild(child)).map(child => context.renderElement(child as any))
         );

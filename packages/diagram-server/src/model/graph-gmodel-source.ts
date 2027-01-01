@@ -117,8 +117,26 @@ export type PyGraphScope = {
      * then carries what the node carries closed.
      */
     openNode?: PyGraphNode;
-    /** The platform's: the frame's title is its producer's (`meta.inner.title`), drawn as written. */
+    /** The frame's title is its producer's words (a line of a source, or the
+     *  `meta.inner.title` of the node it opens), drawn as written, where a
+     *  group's name is set in capitals. Only `true` counts. */
     titled?: boolean;
+    /** `'code'` for a title that is a line of code: as written, in the
+     *  editor's code font. */
+    titleStyle?: string;
+    /** The first characters of `label`, drawn in the colour the editor gives a
+     *  keyword. One the label does not begin with is not drawn. */
+    titleLead?: string;
+    /** A few words at the right end of the title's band: what the title alone
+     *  does not say (a count, a state). */
+    note?: string;
+    /** Where a `group` scope is written (lines from one, `endLine` the last
+     *  one): "Go to Source" on its frame opens it. */
+    source?: { file?: string; line?: number; endLine?: number } | null;
+    /** What the producer says of a `group` scope, as of a node: what it
+     *  offers on it (`actions`), what is wrong with it in its source
+     *  (`diagnostics`, `isErrored`, `errorMessage`), which marks its frame. */
+    meta?: Record<string, unknown>;
     /** The platform's: that node's own ports, drawn as pins of its frame (`meta.inner.pins`). */
     pins?: PyGraphPort[];
     /** A `group` scope whose members stand in one column, one under another in
@@ -1090,21 +1108,12 @@ export class GraphGModelSource {
                 // the source, not run state, so it must survive that. Severity drives the color:
                 // error → red (a wrong port you typed), warning → amber (e.g. a node shown from
                 // source that couldn't be elaborated).
-                const graphDiagnostics = Array.isArray(node.meta['diagnostics'])
-                    ? node.meta['diagnostics'] as Array<{ severity?: string }>
-                    : [];
-                const hasGraphError = node.meta['isErrored'] === true
-                    || graphDiagnostics.some(d => d?.severity === 'error');
-                const hasGraphWarning = !hasGraphError
-                    && graphDiagnostics.some(d => d?.severity === 'warning');
-                if (hasGraphError && !gnode.cssClasses?.includes('cal-node-graph-error')) {
+                const { severity: graphSeverity, message: graphDiagMessage } = sourceDiagnosisOf(node.meta);
+                if (graphSeverity === 'error' && !gnode.cssClasses?.includes('cal-node-graph-error')) {
                     gnode.cssClasses = [...(gnode.cssClasses ?? []), 'cal-node-graph-error'];
-                } else if (hasGraphWarning && !gnode.cssClasses?.includes('cal-node-graph-warning')) {
+                } else if (graphSeverity === 'warning' && !gnode.cssClasses?.includes('cal-node-graph-warning')) {
                     gnode.cssClasses = [...(gnode.cssClasses ?? []), 'cal-node-graph-warning'];
                 }
-                const graphDiagMessage = typeof node.meta['errorMessage'] === 'string' && node.meta['errorMessage'].trim() !== ''
-                    ? node.meta['errorMessage'].trim()
-                    : (graphDiagnostics.find(d => typeof (d as { message?: string }).message === 'string') as { message?: string } | undefined)?.message?.trim();
                 if (graphDiagMessage) {
                     gnode.args = {
                         ...(gnode.args ?? {}),
@@ -1859,6 +1868,7 @@ export class GraphGModelSource {
             children.push(...filtered);
         }
 
+
         // An edge that enters or leaves a group is cut at the group's frame, so
         // each group can lay out on its own (see `group-edges.ts`). After the
         // loop marking, which the pieces inherit with the whole edge's ends,
@@ -2096,8 +2106,44 @@ export class GraphGModelSource {
                 ...(scope.openNodeBundles ? { [WorkflowDiagramMetadata.OPEN_NODE_BUNDLES]: scope.openNodeBundles } : {})
             }
         };
-        if (scope.titled) {
+        // A title that is code is as its source writes it, never in capitals.
+        const code = scope.titleStyle === 'code';
+        if (scope.titled === true || code) {
             node.cssClasses!.push(WorkflowDiagramCss.GROUP_TITLED);
+        }
+        if (code) {
+            node.cssClasses!.push(WorkflowDiagramCss.GROUP_TITLE_CODE);
+        }
+        const args = node.args as Record<string, unknown>;
+        const lead = typeof scope.titleLead === 'string' ? scope.titleLead.trim() : '';
+        if (lead !== '' && label.startsWith(lead)) {
+            args[WorkflowDiagramMetadata.GROUP_TITLE_LEAD] = lead;
+        }
+        // (A frame with no title has no band for a note.)
+        const note = typeof scope.note === 'string' ? scope.note.trim() : '';
+        if (note !== '' && (label !== '' || scope.openNodeKey)) {
+            args[WorkflowDiagramMetadata.GROUP_NOTE] = note;
+        }
+        // Where the group is written, and what its producer says of it, as a
+        // node has them. Its producer names the place itself: it is opened as
+        // it is, and nothing is asked what is defined there.
+        const sourceFile = normalizeNavigationFileUri(typeof scope.source?.file === 'string' ? scope.source.file : undefined);
+        const sourceRange = lineRangeOf(scope.source);
+        if (sourceFile && sourceRange) {
+            args[WorkflowDiagramMetadata.REFERENCED_URI] = sourceFile;
+            args[WorkflowDiagramMetadata.REFERENCED_SOURCE_RANGE] = sourceRange;
+            args[WorkflowDiagramMetadata.REFERENCED_IS_DEFINITION] = true;
+        }
+        if (scope.meta && typeof scope.meta === 'object') {
+            args[WorkflowDiagramMetadata.NODE_META] = scope.meta;
+            args[WorkflowDiagramMetadata.GRAPH_NODE_ID] = scope.id;
+            const { severity, message } = sourceDiagnosisOf(scope.meta);
+            if (severity) {
+                node.cssClasses!.push(severity === 'error' ? WorkflowDiagramCss.GROUP_SOURCE_ERROR : WorkflowDiagramCss.GROUP_SOURCE_WARNING);
+            }
+            if (message) {
+                args['wf:errorMessage'] = message;
+            }
         }
         const opened = scope.openNode;
         if (opened) {
@@ -2704,13 +2750,49 @@ export class GraphGModelSource {
     }
 }
 
+/**
+ * The lines a source names, from one, as an editor selects them: the start of
+ * its line, as of a node's, or, where it says its last line too (`endLine`),
+ * every line from the first to that one, whole. Undefined with no line.
+ */
+function lineRangeOf(source: { line?: number; endLine?: number } | null | undefined): SourceRange | undefined {
+    const line = source?.line;
+    if (typeof line !== 'number' || !Number.isInteger(line) || line < 1) {
+        return undefined;
+    }
+    const last = source?.endLine;
+    const end = typeof last === 'number' && Number.isInteger(last) && last > line ? last : line - 1;
+    return { start: { line: line - 1, character: 0 }, end: { line: end, character: 0 } };
+}
+
+type SourceRange = { start: { line: number; character: number }; end: { line: number; character: number } };
+
+/**
+ * What a producer says is wrong, in its source, with what `meta` is of (a
+ * node, a group): the gravest of its `diagnostics` (`isErrored` is an error),
+ * and its message, `errorMessage` or the first of theirs.
+ */
+function sourceDiagnosisOf(meta: Record<string, unknown>): { severity?: 'error' | 'warning'; message?: string } {
+    const diagnostics = Array.isArray(meta['diagnostics'])
+        ? meta['diagnostics'] as Array<{ severity?: string; message?: unknown } | null>
+        : [];
+    const severity = meta['isErrored'] === true || diagnostics.some(d => d?.severity === 'error') ? 'error'
+        : diagnostics.some(d => d?.severity === 'warning') ? 'warning'
+            : undefined;
+    const own = meta['errorMessage'];
+    const message = typeof own === 'string' && own.trim() !== ''
+        ? own.trim()
+        : (diagnostics.find(d => typeof d?.message === 'string')?.message as string | undefined)?.trim();
+    return { ...(severity ? { severity } : {}), ...(message ? { message } : {}) };
+}
+
 type SourceLocation = { file?: string; line?: number } | null | undefined;
 
 /**
  * A location without a `file` is in the graph's own file.
  *
- * A hierarchy export repeats one absolute path on every node, port and edge of
- * every graph; a producer may leave it out where it is the graph's `meta.file`
+ * A hierarchy export repeats one absolute path on every node, port, edge and
+ * group of every graph; a producer may leave it out where it is the graph's `meta.file`
  * (a third of a large netlist's export), and this puts it back before anything
  * reads a location. A document whose locations all name their file, or whose
  * graph names no file, is returned as it is.
@@ -2748,7 +2830,8 @@ export function resolveSourceFiles(doc: PyGraphDocument): PyGraphDocument {
         return meta === node.meta && ports.every((port, i) => port === node.ports[i]) ? node : { ...node, meta, ports };
     });
     const edges = (doc.graph.edges ?? []).map(edge => fillKeys(edge, ['source']));
-    return changed ? { ...doc, graph: { ...doc.graph, nodes, edges } } : doc;
+    const subgraphs = doc.graph.subgraphs?.map(scope => fillKeys(scope, ['source']));
+    return changed ? { ...doc, graph: { ...doc.graph, nodes, edges, ...(subgraphs ? { subgraphs } : {}) } } : doc;
 }
 
 /** What a bus port, or a member of an open bundle, carries for the toggle and the views (port-bundles.ts). */

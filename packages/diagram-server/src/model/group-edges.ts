@@ -46,7 +46,7 @@
  * error) stays with the loop (`GROUP_LOOP_NOTES`, `GROUP_LOOP_ERROR`); the
  * edges themselves are no longer elements, so they cannot be selected.
  */
-import { WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { groupBandWidth, groupNoteRoom, groupTitleWidth, WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import type { GEdge, GModelElement, GNode, GPort } from './graph-gmodel-source';
 
 type Direction = 'in' | 'out';
@@ -437,7 +437,7 @@ export function framePin(
     };
 }
 
-/** The room an open node's frame keeps beyond a group's padding (`FRAME_ROOM`). */
+/** The room a frame keeps beyond a group's padding (`FRAME_ROOM`): an open node's, or the width of a group's band. */
 export interface FrameRoom {
     /** Beside its members, for the names of its pins. */
     left: number;
@@ -460,9 +460,33 @@ export function frameRoomOf(group: { args?: unknown }): FrameRoom {
     return { left: of(room?.left), right: of(room?.right), top: of(room?.top), bottom: of(room?.bottom), width: of(room?.width) };
 }
 
-/** The width a frame's title takes, after its toggle: as the client draws it (11px, semibold). */
-function frameTitleWidth(title: string): number {
-    return 40 + Math.ceil(title.length * 6.9) + 12;
+/** The width an open node's frame takes for its title, after its toggle, and its note: as the client draws them. */
+function frameTitleWidth(title: string, code: boolean, note: string): number {
+    return 40 + groupTitleWidth(title, code) + 12 + groupNoteRoom(note);
+}
+
+/**
+ * The room a group of its producer's keeps for the band it asks for (a title
+ * as written, a line of code, a note): a width, and nothing else of its
+ * layout. A group that asks for none of them is laid out as it always was.
+ */
+function settleBand(group: GNode): void {
+    const args = (group.args ?? {}) as Record<string, unknown>;
+    const note = String(args[WorkflowDiagramMetadata.GROUP_NOTE] ?? '');
+    if (!group.cssClasses?.includes(WorkflowDiagramCss.GROUP_TITLED) && note === '') {
+        return;
+    }
+    const code = group.cssClasses?.includes(WorkflowDiagramCss.GROUP_TITLE_CODE) === true;
+    const width = groupBandWidth(String(args[WorkflowDiagramMetadata.GROUP_LABEL] ?? ''), code, note);
+    if (width <= WorkflowDiagramConstants.GROUP_MIN_WIDTH_PX) {
+        return;
+    }
+    const room: FrameRoom = { left: 0, right: 0, top: 0, bottom: 0, width };
+    group.args = { ...args, [WorkflowDiagramMetadata.FRAME_ROOM]: room as any } as any;
+    group.layoutOptions = {
+        ...(group.layoutOptions ?? groupLayoutOptions()),
+        'elk.nodeSize.minimum': `(${width},${WorkflowDiagramConstants.GROUP_MIN_HEIGHT_PX})`
+    };
 }
 
 /**
@@ -473,7 +497,8 @@ function frameTitleWidth(title: string): number {
  * does, in the room under its members. A pin on the top or the bottom (a
  * flow that runs down) is placed by the layout, wired or not: its name, beside
  * its wire, takes a row under the band or over the bottom line, and the pins
- * of an edge are as far apart as the widest name.
+ * of an edge are as far apart as the widest name. A group that is no open
+ * node's is as wide as its band asks (`settleBand`).
  */
 export function settleFrames(children: GModelElement[]): void {
     const ends = new Set<string>();
@@ -482,9 +507,12 @@ export function settleFrames(children: GModelElement[]): void {
         if (isEdge(element)) {
             ends.add(element.sourceId);
             ends.add(element.targetId);
-        } else if (element.type === WorkflowDiagramTypes.NODE_GROUP
-            && typeof (element.args as Record<string, unknown> | undefined)?.[WorkflowDiagramMetadata.OPEN_NODE_KEY] === 'string') {
-            frames.push(element as GNode);
+        } else if (element.type === WorkflowDiagramTypes.NODE_GROUP) {
+            if (typeof (element.args as Record<string, unknown> | undefined)?.[WorkflowDiagramMetadata.OPEN_NODE_KEY] === 'string') {
+                frames.push(element as GNode);
+            } else {
+                settleBand(element as GNode);
+            }
         }
         for (const child of element.children ?? []) {
             visit(child);
@@ -529,7 +557,9 @@ export function settleFrames(children: GModelElement[]): void {
             + (named.bottom ? FRAME_PIN_ROW_PX : 0);
         room.top = named.top ? FRAME_PIN_ROW_PX : 0;
         if (frame.cssClasses?.includes(WorkflowDiagramCss.GROUP_TITLED)) {
-            room.width = frameTitleWidth(String((frame.args as Record<string, unknown>)[WorkflowDiagramMetadata.GROUP_LABEL] ?? ''));
+            const args = frame.args as Record<string, unknown>;
+            room.width = frameTitleWidth(String(args[WorkflowDiagramMetadata.GROUP_LABEL] ?? ''),
+                frame.cssClasses.includes(WorkflowDiagramCss.GROUP_TITLE_CODE), String(args[WorkflowDiagramMetadata.GROUP_NOTE] ?? ''));
         }
         if (room.left + room.right + room.top + room.bottom + room.width === 0) {
             if (frame.args) {

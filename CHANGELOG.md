@@ -268,6 +268,19 @@ platform API version.
 
 ### Added
 
+- **A group's frame says what its producer writes of its title.** On a
+  `group` scope of a graph document, each optional: `titled: true` shows
+  the label as written and not in capitals; `titleStyle: 'code'` shows it
+  as a line of code, in the editor's code font; `titleLead` is the first
+  characters of the label, drawn in the colour the editor gives a
+  keyword; `note` is a few words at the right end of the band. A frame is
+  made wide enough for both, up to a bound, past which they are cut and
+  said whole on hover. `source` (`file`, `line`, `endLine`) is where the
+  group is written, and "Go to Source" on the frame opens it; `meta` is
+  what the producer says of it, as on a node: its `diagnostics`
+  (`isErrored`, `errorMessage`) mark the frame, and its `actions` are
+  offered on it. A group with none of them is drawn as before.
+
 - A product is asked before a run starts (a sidecar profile's
   `beforeRun`): once for each run, at every door (the header's Run, the
   chat's run tool, a resume, the stepper's run again, a product's own

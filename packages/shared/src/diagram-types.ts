@@ -143,9 +143,11 @@ export namespace WorkflowDiagramCss {
     export const GROUP_END_PORT = 'workflow-group-end-port';
     /** On a boundary port that is an open node's own port, named on its frame. */
     export const GROUP_FRAME_PIN = 'workflow-group-frame-pin';
-    /** A frame its producer titled (`meta.inner.title`): the title is drawn as written, not in capitals. */
+    /** A frame its producer titled (`titled` on its scope, `meta.inner.title` on the node it opens): the title is drawn as written, not in capitals. */
     export const GROUP_TITLED = 'workflow-group-titled';
-    /** An open node's frame whose node has an error, or a warning, in its source. */
+    /** Such a frame whose title is a line of code (`titleStyle: 'code'`): in the editor's code font. */
+    export const GROUP_TITLE_CODE = 'workflow-group-title-code';
+    /** A frame with an error, or a warning, in its source: its scope's, or those of the node it opens. */
     export const GROUP_SOURCE_ERROR = 'workflow-group-source-error';
     export const GROUP_SOURCE_WARNING = 'workflow-group-source-warning';
     /** A group whose loop stands for an edge in error. */
@@ -496,7 +498,8 @@ export namespace WorkflowDiagramMetadata {
      * On an open node's frame: the room it keeps beyond a group's padding,
      * `{ left, right, bottom, width }`: beside its members for the names of
      * its pins, under them for the pins no edge ends on, and the least width
-     * its title needs. What sizes the frame reads it: the layout, and a saved
+     * its title needs. A group with a title of its producer's, or a note, has
+     * the width alone. What sizes the frame reads it: the layout, and a saved
      * layout opened again.
      */
     export const FRAME_ROOM = 'wf:frameRoom';
@@ -671,6 +674,12 @@ export namespace WorkflowDiagramMetadata {
     /** The label a group container shows: the scope's `label`, else the last
      *  segment of its id. */
     export const GROUP_LABEL = 'wf:groupLabel';
+    /** On a group: the first characters of its label, drawn in the colour the
+     *  editor gives a keyword (`titleLead` on its scope). */
+    export const GROUP_TITLE_LEAD = 'wf:groupTitleLead';
+    /** On a group: a few words at the right end of its title's band (`note`
+     *  on its scope). */
+    export const GROUP_NOTE = 'wf:groupNote';
     /** On a piece of an edge split at group frames: the id of the edge it is a
      *  piece of (the first, for a piece several edges share). The piece that
      *  keeps the edge's own id carries it too. */

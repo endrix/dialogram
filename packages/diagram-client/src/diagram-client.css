@@ -1370,8 +1370,30 @@ body.vscode-high-contrast-light .node-picture-border {
     text-transform: none;
 }
 
-/* An open node with an error or a warning in its source: on its frame, as on
-   the node closed, and not on what the frame holds. */
+/* A title that is a line of code: in the editor's code font. */
+.workflow-node-group.workflow-group-title-code > .group-label {
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-weight: 400;
+}
+
+/* The keyword such a title starts with. The colour is the one the stock
+   themes give a keyword in code: a webview is not told a theme's token
+   colours, and `symbolIcon.keywordForeground` is the plain text's there. */
+.workflow-node-group > .group-label > .group-title-lead {
+    fill: var(--vscode-debugTokenExpression-name, #c586c0);
+    font-weight: 700;
+}
+
+/* A few words at the right end of a title's band. */
+.workflow-node-group > .group-note {
+    text-anchor: end;
+    fill: var(--vscode-descriptionForeground, #8b8b8b);
+    font-family: var(--vscode-font-family);
+    font-size: 10px;
+}
+
+/* An open node, or a group, with an error or a warning in its source: on its
+   frame, as on the node closed, and not on what the frame holds. */
 .workflow-node-group.workflow-group-source-error > .group-frame {
     stroke: var(--workflow-node-error-stroke);
     stroke-opacity: 1;

@@ -1,0 +1,91 @@
+/**
+ * The band of a group's frame: its title on the left and, where its producer
+ * says one, its note at the right end (`GROUP_LABEL`, `GROUP_NOTE`).
+ *
+ * The server makes a frame with a title of its producer's wide enough for
+ * both (`groupBandWidth`), and the client draws what fits (`groupBandOf`): a
+ * frame may be narrower than its band asks, since a saved layout keeps the
+ * width its routes were drawn at, and a line of code may be longer than any
+ * frame should be for it.
+ */
+import { WorkflowDiagramConstants } from './diagram-constants';
+import { uiTextWidth } from './node-summary';
+import { estimateTextSize, textColumns } from './port-label-geometry';
+
+const ELLIPSIS = '…';
+
+/** The width of a column of a title that is code, in the editor's fixed-width font. */
+const codeColumn = (): number => estimateTextSize('x', WorkflowDiagramConstants.GROUP_TITLE_FONT_SIZE_PX).width;
+
+/** How wide a group's title is drawn: a line of code by its columns, a name by its letters (semibold). */
+export function groupTitleWidth(title: string, code: boolean): number {
+    return code ? textColumns(title) * codeColumn() : Math.ceil(title.length * 6.9);
+}
+
+/** How wide a group's note is drawn. */
+export function groupNoteWidth(note: string): number {
+    return Math.ceil(uiTextWidth(note, WorkflowDiagramConstants.GROUP_NOTE_FONT_SIZE_PX));
+}
+
+/** What a note takes beside its title, at most `GROUP_NOTE_MAX_WIDTH_PX` wide: its gap and its text; 0 for none. */
+export function groupNoteRoom(note: string): number {
+    return note === '' ? 0
+        : WorkflowDiagramConstants.GROUP_NOTE_GAP_PX + Math.min(groupNoteWidth(note), WorkflowDiagramConstants.GROUP_NOTE_MAX_WIDTH_PX);
+}
+
+/**
+ * The least width of a frame with this title and this note, its title
+ * starting at the band's start. A line of code asks for
+ * `GROUP_TITLE_MAX_WIDTH_PX` at most, and is cut past it.
+ */
+export function groupBandWidth(title: string, code: boolean, note: string): number {
+    const inset = WorkflowDiagramConstants.GROUP_TITLE_INSET_PX;
+    const width = groupTitleWidth(title, code);
+    return inset + (code ? Math.min(width, WorkflowDiagramConstants.GROUP_TITLE_MAX_WIDTH_PX) : width) + groupNoteRoom(note) + inset;
+}
+
+/** What of a band is drawn, and what is said on hover where not all of it is. */
+export interface GroupBand {
+    title: string;
+    /** Absent where there is none, or no room for one. */
+    note?: string;
+    /** The whole title, and the whole note under it, where one of them is not drawn whole. */
+    whole?: string;
+}
+
+/** `text` cut to the longest start that `fits` with an ellipsis; `undefined` where fewer than `least` characters do. */
+function cutTo(text: string, least: number, fits: (cut: string) => boolean): string | undefined {
+    const chars = [...text];
+    for (let length = chars.length - 1; length >= least; length--) {
+        const cut = `${chars.slice(0, length).join('').trimEnd()}${ELLIPSIS}`;
+        if (fits(cut)) {
+            return cut;
+        }
+    }
+    return undefined;
+}
+
+/**
+ * What a frame `width` wide draws in its band, its title starting at
+ * `titleX`. A title that is code is cut where it does not fit (a name is
+ * drawn whole, whatever the frame's width, as it always was), and the note
+ * takes what the title leaves: cut there, and not drawn where only a few
+ * letters of it would be.
+ */
+export function groupBandOf(title: string, code: boolean, note: string, width: number, titleX: number): GroupBand {
+    const room = width - titleX - WorkflowDiagramConstants.GROUP_TITLE_INSET_PX;
+    const drawnTitle = code && groupTitleWidth(title, true) > room
+        ? cutTo(title, 1, cut => groupTitleWidth(cut, true) <= room) ?? ELLIPSIS
+        : title;
+    let drawnNote: string | undefined;
+    if (note !== '') {
+        const left = room - groupTitleWidth(drawnTitle, code) - WorkflowDiagramConstants.GROUP_NOTE_GAP_PX;
+        drawnNote = groupNoteWidth(note) <= left ? note : cutTo(note, 4, cut => groupNoteWidth(cut) <= left);
+    }
+    const cut = drawnTitle !== title || (note !== '' && drawnNote !== note);
+    return {
+        title: drawnTitle,
+        ...(drawnNote !== undefined ? { note: drawnNote } : {}),
+        ...(cut ? { whole: [title, note].filter(text => text !== '').join('\n') } : {})
+    };
+}

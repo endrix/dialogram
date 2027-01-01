@@ -118,7 +118,8 @@ export function placeUnwiredPins(group: GModelElement): void {
  * padding is its own, closer, as its layout has it. An open node's frame
  * keeps its room besides (`FRAME_ROOM`): on the right what its own pins'
  * names take, under its members its pins no edge ends on, and never less
- * than its title.
+ * than its title. Nor is a group with a title of its producer's, or a note,
+ * narrower than those.
  */
 export function groupSizeAroundMembers(group: GNode): Size {
     const header: number = WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX;
@@ -209,7 +210,8 @@ export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Poin
         // such a port the clearance its ports keep from the bottom
         // (`portsSurrounding`) and the padding, each with the room for the
         // pins no edge ends on.
-        const framed = (group.args as Record<string, unknown> | undefined)?.[WorkflowDiagramMetadata.FRAME_ROOM] !== undefined;
+        const args = group.args as Record<string, unknown> | undefined;
+        const framed = args?.[WorkflowDiagramMetadata.FRAME_ROOM] !== undefined && args[WorkflowDiagramMetadata.OPEN_NODE_KEY] !== undefined;
         const below = framed ? pad / 2 + room.bottom + pad + room.bottom : pad;
         const origin = absolutePosition(group);
         const crossings: Array<{ port: GPort; size: Size; entering: boolean; at?: Point; inner?: GModelElement }> = [];
