@@ -288,7 +288,18 @@ platform API version.
   an end there. It is selected, and its source opened, as anything else
   drawn, and it is left out of what is about a run: the marks and states
   of a run, the tokens on its edges, the counts of a past run, the list
-  of nodes, "Rerun from Here".
+  of nodes, "Rerun from Here", the inputs a run is asked, the units a
+  past run answers for.
+
+- **The sidecar's payload gives a scope with every field it has.** A scope
+  was copied field by field on the way to the graph document, so a field
+  the copy did not name was lost there and kept in a document read as it
+  is (`rank` and `column` were). Each field of a scope now reaches the
+  document, a known one of the wrong type is dropped as before, and the
+  platform's own are never taken from a producer. `location` and
+  `metadata` are read as `source` and `meta`, as on a node. The
+  diagnostics of a group are in the Problems panel, at its line, and in
+  the verdict an agent reads.
 
 - A product is asked before a run starts (a sidecar profile's
   `beforeRun`): once for each run, at every door (the header's Run, the

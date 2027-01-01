@@ -31,7 +31,7 @@ export function findGraphContainer(result: any): any {
  * Distill an export response into a compact validation verdict the agent can act
  * on: an overall pass/fail plus file-level errors and per-element diagnostics
  * (with source locations). Reuses the partial-graph diagnostics the sidecars
- * already emit (`graph.partial`, `graph.errors[]`, per-node/edge
+ * already emit (`graph.partial`, `graph.errors[]`, per-node/edge/group
  * `meta.diagnostics` / `isErrored`). Intentionally does NOT set `status:'error'`
  * so the full structured verdict reaches the model (the MCP layer collapses an
  * errored result to just its message).
@@ -63,7 +63,7 @@ export function summarizeValidation(result: any): Record<string, unknown> {
     });
   }
 
-  const scan = (arr: any[], kind: 'node' | 'edge'): void => {
+  const scan = (arr: any[], kind: 'node' | 'edge' | 'group'): void => {
     for (const el of (Array.isArray(arr) ? arr : [])) {
       const meta = el?.meta ?? el?.metadata ?? {};
       const diagnostics = Array.isArray(meta.diagnostics) ? meta.diagnostics : [];
@@ -74,13 +74,15 @@ export function summarizeValidation(result: any): Record<string, unknown> {
           id: el?.id ?? el?.name,
           errored,
           diagnostics,
-          location: el?.location ?? null,
+          // A group says its place in `source`, in a payload as in a document.
+          location: el?.location ?? (kind === 'group' ? el?.source : undefined) ?? null,
         });
       }
     }
   };
   scan(graph.nodes, 'node');
   scan(graph.edges, 'edge');
+  scan(graph.subgraphs ?? graph.scopes, 'group');
 
   const partial = graph.partial === true || result?.diagnostic?.partial === true;
   const erroredElements = elements.filter((e) => e.errored).length;

@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { FileMemo } from '@dialogram/diagram-server/services/file-memo';
 import { promises as fs } from 'node:fs';
 import { URI } from 'vscode-uri';
-import type { GraphDocument, HierarchyGraph, HierarchyOutlineEntry } from '@dialogram/shared';
+import { inactiveNodesOf, type GraphDocument, type HierarchyGraph, type HierarchyOutlineEntry } from '@dialogram/shared';
 
 /** One instance in a runtime's hierarchy export. */
 export interface HierarchyEntry {
@@ -110,14 +110,19 @@ export interface RecordedUnitNode {
  * The nodes of a graph document that are units answered by a past run: a
  * workflow instance whose node names the run (`meta.workflowInstance.run`,
  * what the canvas carries as `RECORDED_RUN`) and the file of its workflow.
+ * One that takes no part in what runs is no unit of it.
  */
 export function recordedUnitNodes(document: unknown): RecordedUnitNode[] {
     const nodes = ((document as { graph?: { nodes?: unknown } } | undefined)?.graph?.nodes);
     if (!Array.isArray(nodes)) {
         return [];
     }
+    const inactive = inactiveNodesOf((document as { graph: unknown }).graph);
     const units: RecordedUnitNode[] = [];
     for (const node of nodes as Array<Record<string, any>>) {
+        if (inactive.has(String(node?.id))) {
+            continue;
+        }
         const meta = node?.meta;
         const run = meta?.workflowInstance?.run;
         const file = meta?.referencedSource?.file;

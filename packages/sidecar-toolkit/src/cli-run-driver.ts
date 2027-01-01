@@ -37,7 +37,7 @@ import * as os from 'node:os';
 import * as readline from 'node:readline';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { compactRunStops, parseRunStops, RUN_STOP_EVENT_TYPE, RUN_STOPS_FILE, RUN_STOPS_MAX_BYTES, runStopLine, type ExecutionOverlaySink, type RunStopEvent, type RunStopRecord } from '@dialogram/shared';
+import { compactRunStops, inactiveNodesOf, parseRunStops, RUN_STOP_EVENT_TYPE, RUN_STOPS_FILE, RUN_STOPS_MAX_BYTES, runStopLine, type ExecutionOverlaySink, type RunStopEvent, type RunStopRecord } from '@dialogram/shared';
 import { runOutputFolders } from '@dialogram/diagram-server/server/run-output-folder';
 import { sameFile, sameFileSync } from '@dialogram/diagram-server/server/same-file';
 import { oneLine, productResumeHow, resumeStepFor, type ResumeAnswer, type ResumeHow, type ResumeQuestion, type ResumeWay } from './resume-at-step.js';
@@ -266,15 +266,19 @@ export interface CliRunRequest {
     runId: string;
 }
 
-/** The plan's run of a file: its workflow (the graph's id, `wf:<name>`) and its root inputs. */
+/**
+ * The plan's run of a file: its workflow (the graph's id, `wf:<name>`) and its
+ * root inputs, but one that takes no part in what runs: no value is asked for it.
+ */
 export function plannedRunOf(graph: unknown): PlannedRun | undefined {
-    const g = graph as { id?: unknown; nodes?: Array<{ kind?: string; label?: string; scope?: string; ports?: Array<{ name?: string; type?: string }> }>; subgraphs?: Array<{ id?: string; kind?: string }> } | undefined;
+    const g = graph as { id?: unknown; nodes?: Array<{ id?: string; kind?: string; label?: string; scope?: string; ports?: Array<{ name?: string; type?: string }> }>; subgraphs?: Array<{ id?: string; kind?: string }> } | undefined;
     if (!g || typeof g !== 'object' || !Array.isArray(g.nodes)) {
         return undefined;
     }
     const root = g.subgraphs?.find(scope => scope.kind === 'root')?.id;
+    const inactive = inactiveNodesOf(g);
     const inputs = g.nodes
-        .filter(node => node.kind === 'wf-input' && (!root || !node.scope || node.scope === root))
+        .filter(node => node.kind === 'wf-input' && !inactive.has(String(node.id)) && (!root || !node.scope || node.scope === root))
         .map(node => ({ name: String(node.ports?.[0]?.name ?? node.label ?? ''), type: node.ports?.[0]?.type }))
         .filter(input => input.name !== '');
     const id = typeof g.id === 'string' ? g.id.replace(/^wf:/, '').trim() : '';
