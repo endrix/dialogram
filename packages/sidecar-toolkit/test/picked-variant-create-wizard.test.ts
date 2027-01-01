@@ -111,7 +111,8 @@ async function runCreate(options: {
             undoLabelSuffix: () => ' (wf)',
             createNodeStrings: () => STRINGS,
             createNodeBehavior: () => BEHAVIOR,
-            createNodeVariants: () => VARIANTS
+            createNodeVariants: () => VARIANTS,
+            createScopeVariants: () => []
         };
         (handler as any).sendSidecarListDetailed = async (_uri: unknown, request: any) => {
             listed.push(request.op);

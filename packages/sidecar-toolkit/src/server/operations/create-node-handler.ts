@@ -7,13 +7,16 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
 import { URI } from 'vscode-uri';
-import { PLACED_FROM_CATALOG_ARG, NODE_ARGS_FEATURE_ARG, nodeArgsOf, isBoundaryNodeType, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes, portTypesUsed, withArticle } from '@dialogram/shared';
+import { PLACED_FROM_CATALOG_ARG, NODE_ARGS_FEATURE_ARG, nodeArgsOf, isBoundaryNodeType, groupTakingNodesAt, WorkflowDiagramMetadata, WorkflowDiagramTypes, portTypesUsed, withArticle } from '@dialogram/shared';
 import { LayoutPersistenceService } from '@dialogram/diagram-server/services/layout-persistence-service';
-import { layoutTargetOf } from '@dialogram/diagram-server/server/layout-target';
+import { NEW_GROUP_PLACE_KEY, placeInGroup } from '@dialogram/diagram-server/server/frame-places';
+import { recordPlace } from '@dialogram/diagram-server/server/recorded-place';
 
 import { ReversibleWorkspaceEditCommand } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
 import { AgentCreateNodeOutcomeSink } from '@dialogram/diagram-server/server/agent-create-node-outcome';
 import { CREATE_NODE_EXPRESSIONS, requiredParametersOf, askArguments } from './node-arguments';
+import { producerWriteCommand } from './producer-write';
+import { sayEditOutcome } from './sidecar-edit';
 import { SidecarInvoker, SidecarInvocationResult } from './sidecar-invoker';
 import type { SidecarCapabilities } from '../../sidecar-capabilities';
 import type {
@@ -22,7 +25,8 @@ import type {
     CreateNodeVariantChoice,
     CreateNodeVariantFollowUp,
     CreateNodeVariantPick,
-    CreateNodeVariantTarget
+    CreateNodeVariantTarget,
+    CreateScopeVariant
 } from '../sidecar-runtime-config';
 
 /** Answers sorted into the class that is written and the node that is created. */
@@ -113,7 +117,12 @@ function discoverWorkflowTypeNamesInSource(
 
 
 /** The arguments of `createNode` the handler sets itself: a placement never sets them (`nodeArgsOf`). */
-export const CREATE_NODE_OWN_ARGUMENTS: readonly string[] = ['workflow', 'type', 'name', 'params', 'expressions'];
+export const CREATE_NODE_OWN_ARGUMENTS: readonly string[] = ['workflow', 'type', 'name', 'params', 'expressions', 'scope'];
+
+/** Whether `operation` comes from a palette entry marked with `arg`. */
+function isMarked(operation: CreateNodeOperation, arg: string): boolean {
+    return operation.args?.[arg] === true || operation.args?.[arg] === 'true';
+}
 
 @injectable()
 export class CreateNodeOperationHandler extends OperationHandler {
@@ -167,14 +176,82 @@ export class CreateNodeOperationHandler extends OperationHandler {
         if (!sourceUri) {
             return undefined;
         }
-        return this.createPythonCommand(operation, sourceUri);
+        const group = this.sidecar.createScopeVariants().find(candidate => isMarked(operation, candidate.paletteArg));
+        return group
+            ? this.createScopeCommand(operation, sourceUri, group)
+            : this.createPythonCommand(operation, sourceUri);
+    }
+
+    private get workflowName(): string | undefined {
+        const args = this.modelState.root.args;
+        return (args?.['wf:workflowName'] as string | undefined)
+            ?? (args?.[WorkflowDiagramMetadata.WORKFLOW_NAME] as string | undefined);
+    }
+
+    /**
+     * Where the palette was clicked: the group there, by its producer's id,
+     * when it takes nodes, and the place for what is made, which in a group
+     * is never on its title. An agent gives a place and clicks nowhere: what
+     * it makes is in no group.
+     */
+    private clickedAt(operation: CreateNodeOperation): { scope?: string; place?: { x: number; y: number } } {
+        const at = operation.location;
+        const group = at && operation.args?.['headless'] !== true ? groupTakingNodesAt(this.modelState.root, at) : undefined;
+        const scope = group?.args?.[WorkflowDiagramMetadata.GROUP_SCOPE_ID];
+        return group && typeof scope === 'string' ? { scope, place: placeInGroup(group, at!) } : { place: at };
+    }
+
+    /** Make the group a palette entry stands for (`CreateScopeVariant`): its title is asked for, and the producer writes it. */
+    private createScopeCommand(operation: CreateNodeOperation, sourceUri: string, variant: CreateScopeVariant): Command {
+        const headless = operation.args?.['headless'] === true;
+        const workflow = this.workflowName;
+        const { scope, place } = this.clickedAt(operation);
+        let title: string | undefined;
+        return producerWriteCommand({
+            label: 'Create Group' + this.sidecar.undoLabelSuffix(),
+            sidecar: this.sidecar,
+            failed: 'The group was not made.',
+            request: async () => {
+                if (!(await this.ensureCapabilities(sourceUri, [this.sidecar.sidecarOp('createScope')]))) {
+                    return undefined;
+                }
+                title = headless
+                    ? String(operation.args?.['title'] ?? '').trim()
+                    : await this.collectFollowUp({
+                        argName: 'title', required: true, input: 'text', prompt: variant.prompt, placeHolder: variant.placeHolder
+                    });
+                if (!title) {
+                    if (headless) {
+                        this.showAgentAmbiguity(`create a group of kind '${variant.kind}'`, 'pass args.title');
+                    }
+                    return undefined;
+                }
+                return {
+                    fileUri: sourceUri,
+                    payload: {
+                        op: this.sidecar.sidecarOp('createScope'),
+                        args: { workflow, kind: variant.kind, title, ...(scope !== undefined ? { scope } : {}) }
+                    }
+                };
+            },
+            place: () => recordPlace(this.modelState, this.layoutPersistence, NEW_GROUP_PLACE_KEY, place),
+            ...(headless ? {
+                outcome: outcome => {
+                    sayEditOutcome(outcome);
+                    if (outcome.ok) {
+                        this.createNodeOutcomeSink?.recordCreated(title!, variant.kind);
+                    } else {
+                        this.createNodeOutcomeSink?.recordRejected(outcome.message ?? 'The group was not made.');
+                    }
+                }
+            } : {})
+        });
     }
 
     private createPythonCommand(operation: CreateNodeOperation, sourceUri: string): Command | undefined {
         const vscodeUri = vscode.Uri.parse(sourceUri);
-        const root = this.modelState.root;
-        const workflowName = (root.args?.['wf:workflowName'] as string | undefined)
-            ?? (root.args?.[WorkflowDiagramMetadata.WORKFLOW_NAME] as string | undefined);
+        const workflowName = this.workflowName;
+        const clicked = this.clickedAt(operation);
 
         const command = new ReversibleWorkspaceEditCommand({
             label: this.label + this.sidecar.undoLabelSuffix(),
@@ -204,9 +281,7 @@ export class CreateNodeOperationHandler extends OperationHandler {
                 // A variant entry is marked by an arg the product chose, and
                 // several share one element type — so the arg is the only thing
                 // telling them apart.
-                const variant = this.sidecar.createNodeVariants().find(candidate =>
-                    operation.args?.[candidate.paletteArg] === true
-                    || operation.args?.[candidate.paletteArg] === 'true');
+                const variant = this.sidecar.createNodeVariants().find(candidate => isMarked(operation, candidate.paletteArg));
                 const isExternal = elementTypeId === WorkflowDiagramTypes.NODE_EXTERNAL_TASK
                     && !isAgent && !isViewer && !variant;
                 const isTask = elementTypeId === WorkflowDiagramTypes.NODE_TASK;
@@ -524,7 +599,7 @@ export class CreateNodeOperationHandler extends OperationHandler {
                 }
                 // Where the palette was clicked, saved before the producer
                 // writes, so the diagram the write brings draws it there.
-                const placed = await this.placeAt(operation.location, entityName);
+                const placed = await recordPlace(this.modelState, this.layoutPersistence, entityName, clicked.place);
                 // The file as it is now, after every question: what undo puts back.
                 (command as any)._fileBeforeWrite = await readAuthoritativeSourceText(vscodeUri);
                 // What the row a node is placed from knows of its definition,
@@ -549,7 +624,8 @@ export class CreateNodeOperationHandler extends OperationHandler {
                             type: finalTypeName,
                             name: entityName,
                             params,
-                            ...(expressions ? { expressions } : {})
+                            ...(expressions ? { expressions } : {}),
+                            ...(clicked.scope !== undefined ? { scope: clicked.scope } : {})
                         }
                     });
                 } catch (error) {
@@ -632,60 +708,6 @@ export class CreateNodeOperationHandler extends OperationHandler {
         return command;
     }
 
-    /**
-     * Save `location` (where the palette was clicked) as the position of the
-     * node `name` will be, in the layout the diagram is drawn from; what puts
-     * the layout back when the node is not made. Nothing when no place was
-     * clicked (an agent's create), or when that layout places nothing yet
-     * (a diagram never saved, a nested view drawn from its fallback): a
-     * layout of the new node alone would have every other node placed anew.
-     */
-    private async placeAt(
-        location: { x: number; y: number } | undefined,
-        name: string
-    ): Promise<{ undo(): Promise<void> } | undefined> {
-        if (!this.layoutPersistence || !location || !Number.isFinite(location.x) || !Number.isFinite(location.y)) {
-            return undefined;
-        }
-        const diagramModel = this.modelState.get(WORKFLOW_NETWORK_MODEL_KEY) as { documentUri: string; workflowName?: unknown } | undefined;
-        if (!diagramModel) {
-            return undefined;
-        }
-        const layout = this.layoutPersistence;
-        try {
-            const { filePath, networkId } = layoutTargetOf(diagramModel as any);
-            const positions = await layout.loadLayout(filePath, networkId);
-            if (!positions || positions.size === 0) {
-                return undefined;
-            }
-            // The click wins over a position left by a node of that name
-            // made, undone or deleted before.
-            const before = positions.get(name);
-            const change = async (edit: (now: Map<string, { x: number; y: number }>) => void): Promise<void> => {
-                const now = await layout.loadLayout(filePath, networkId);
-                if (!now) {
-                    return;
-                }
-                edit(now);
-                // With the routes of a save still waiting, which this one replaces.
-                await layout.saveLayoutImmediate(filePath, networkId, now, await layout.loadEdgeRoutes(filePath, networkId));
-            };
-            await change(now => { now.set(name, { x: location.x, y: location.y }); });
-            return {
-                undo: () => change(now => {
-                    if (before) {
-                        now.set(name, before);
-                    } else {
-                        now.delete(name);
-                    }
-                })
-            };
-        } catch {
-            // The node is still made; the diagram parks it as before.
-            return undefined;
-        }
-    }
-
     private async sendSidecarOpDetailed(sourceUri: string, payload: { op: string; args: Record<string, unknown> }): Promise<SidecarInvocationResult> {
         return this.sidecar.sendSidecarOpDetailed(sourceUri, payload);
     }
@@ -698,7 +720,11 @@ export class CreateNodeOperationHandler extends OperationHandler {
         return this.sidecar.sendSidecarListDetailed(sourceUri, payload);
     }
 
-    private async ensureCreateCapabilities(sourceUri: string, elementTypeId: string): Promise<boolean> {
+    private ensureCreateCapabilities(sourceUri: string, elementTypeId: string): Promise<boolean> {
+        return this.ensureCapabilities(sourceUri, this.requiredOpsForElementType(elementTypeId));
+    }
+
+    private async ensureCapabilities(sourceUri: string, requiredOps: string[]): Promise<boolean> {
         if (!this.sidecar.createNodeBehavior().capabilityProbeBeforeCreate) {
             return true;
         }
@@ -706,7 +732,6 @@ export class CreateNodeOperationHandler extends OperationHandler {
         // Either shape of the contract is read: the v2 flat list of bare names
         // (`diagnostic.supportedOps`, as ndf-sidecar answers) or the legacy
         // nested one of prefixed names (`diagnostic.capabilities.supportedOps`).
-        const requiredOps = this.requiredOpsForElementType(elementTypeId);
         const missingFrom = (capabilities: SidecarCapabilities): string[] =>
             requiredOps.filter(op => !capabilities.supportedOps.has(this.sidecar.canonicalOp(op)));
         // An answer given before lets a create through, and refuses none.

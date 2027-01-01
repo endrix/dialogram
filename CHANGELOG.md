@@ -290,6 +290,23 @@ platform API version.
   the edit is undone as any other. A frame that says no `editTitle`, and
   any frame of a read-only view, offers nothing.
 
+- **A palette entry can make a group.** A product's profile names it in
+  `createScopeVariants`: the arg that marks its row of
+  `entityPaletteItems`, the `kind`, which is the product's word and is
+  sent as it is, and the one question asked, its `prompt` and
+  `placeHolder`. The producer is sent `createScope` with `workflow`,
+  `kind`, `title` (the answer) and, where the click was in a group that
+  takes nodes, `scope` (that group's id). The group is drawn where the
+  click was. Test for `scopes` in `createNodeFeatures` before declaring
+  one: an older platform would make a node.
+
+- **A node is made in the group the click was in.** A `group` scope with
+  `accepts: true` takes nodes. A node made from the palette with the click
+  in one sends `createNode` with `scope`, the group's id, beside what it
+  sends today. Such a group without a saved place, as one just made, goes
+  round its members and no longer has the whole diagram laid out again. A
+  group that says no `accepts` is read, and a node made in it, as before.
+
 - **What takes no part in what runs is drawn dimmed.** `inactive: true`
   on a group scope, a node or an edge of a graph document: the element is
   dimmed, a frame's border and an edge's line are dashed. What an

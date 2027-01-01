@@ -140,7 +140,8 @@ async function runCreate(options: {
             undoLabelSuffix: () => ' (lang)',
             createNodeStrings: () => STRINGS,
             createNodeBehavior: () => BEHAVIOR,
-            createNodeVariants: () => [options.variant ?? agentVariant()]
+            createNodeVariants: () => [options.variant ?? agentVariant()],
+            createScopeVariants: () => []
         };
         (handler as any).createNodeOutcomeSink = {
             recordRejected: (message: string) => { rejected.push(message); },

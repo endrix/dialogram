@@ -110,6 +110,7 @@ async function create(options: {
         createNodeStrings: () => STRINGS,
         createNodeBehavior: () => BEHAVIOR,
         createNodeVariants: () => [],
+        createScopeVariants: () => [],
         sendSidecarListDetailed: async (_uri: string, request: any) => request.op === 'wfpy.typeParameters'
             ? { ok: true, response: { status: 'ok', diagnostic: { parameters: options.parameters ?? TEXT_PARAMETERS } } }
             : { ok: false, message: 'not asked here' }

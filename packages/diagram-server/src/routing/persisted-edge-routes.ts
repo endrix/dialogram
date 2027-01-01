@@ -239,6 +239,12 @@ export function routeKeyWithNodeRenamed(key: string, oldName: string, newName: s
     return parts.join('|');
 }
 
+/** Whether the route kept under `key` is that of an edge at the node `name`, as its source or its target. */
+export function routeKeyEndsAt(key: string, name: string): boolean {
+    const parts = key.split('|');
+    return parts.length >= 4 && name !== BOUNDARY_END && (parts[0] === name || parts[2] === name);
+}
+
 /** How many edges of `root` share each signature; a repeated one needs its AST path to be a key. */
 export function buildEdgeSignatureCounts(root: GModelRoot): Map<string, number> {
     const counts = new Map<string, number>();

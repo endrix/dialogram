@@ -132,8 +132,10 @@ export interface CreateNodeVariantChoicesQuery {
  *   agent's create with `createType` (`args.<name>` of a choice).
  * - `placedNodeArgs`: a placement's `nodeArg:<name>` arguments passed to
  *   the producer's create, under its `nodeArgsFeature` (`nodeArgsOf`).
+ * - `scopes`: `createScopeVariants`, and the group a node is made in
+ *   (`createNode`'s `scope`).
  */
-export const CREATE_NODE_FEATURES: readonly string[] = ['variantChoices', 'placedNodeArgs'];
+export const CREATE_NODE_FEATURES: readonly string[] = ['variantChoices', 'placedNodeArgs', 'scopes'];
 
 /**
  * One thing the sidecar found that a node can be made from.
@@ -231,6 +233,28 @@ export interface CreateNodeVariant {
 }
 
 /**
+ * A palette entry that makes a group in place of a node, in a diagram whose
+ * producer writes groups (`createScope`).
+ *
+ * The entry is a row of `entityPaletteItems` like any other, of an element
+ * type a node is made of, marked by an arg of the product's. What it makes is
+ * the producer's to know: `kind` is its word, sent as it is. One question is
+ * asked, the group's title, in the product's words; no answer makes nothing.
+ * Made with a click inside a group that takes nodes (`accepts` on a scope),
+ * the request names that group too. An agent's create passes the title as
+ * `args.title`.
+ */
+export interface CreateScopeVariant {
+    /** The palette entry's arg that selects this variant, e.g. `myGroupKind`. */
+    paletteArg: string;
+    /** What is made, in the producer's word: `createScope`'s `kind`. */
+    kind: string;
+    /** The question that asks for the title. */
+    prompt: string;
+    placeHolder?: string;
+}
+
+/**
  * Behavior axes the create-node flow branches on. Product-supplied booleans replace the old
  * product-profile checks — the toolkit no longer knows the product, only the behavior.
  */
@@ -321,6 +345,8 @@ export interface SidecarRuntimeConfig {
     /** Palette entries whose shape is chosen in the wizard; product-supplied, since every
      *  word in them is product vocabulary. Absent means the product contributes none. */
     createNodeVariants?: CreateNodeVariant[];
+    /** Palette entries that make a group; product-supplied. Absent: none does. */
+    createScopeVariants?: CreateScopeVariant[];
 }
 
 export const SIDECAR_RUNTIME_CONFIG = Symbol('SidecarRuntimeConfig');
@@ -770,6 +796,10 @@ export class SidecarRuntimeService {
 
     get createNodeVariants(): CreateNodeVariant[] {
         return this.cfg.createNodeVariants ?? [];
+    }
+
+    get createScopeVariants(): CreateScopeVariant[] {
+        return this.cfg.createScopeVariants ?? [];
     }
 
     sidecarOp(opName: string): string {

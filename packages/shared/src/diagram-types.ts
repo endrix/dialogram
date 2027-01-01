@@ -688,6 +688,9 @@ export namespace WorkflowDiagramMetadata {
     /** On a group whose title can be edited: the text an edit starts from
      *  (`editTitle` on its scope), which need not be the title drawn. */
     export const GROUP_EDIT_TITLE = 'wf:groupEditTitle';
+    /** On a group, `true` when it takes nodes: one may be made in it, or moved
+     *  into it and out of it (`accepts` on its scope). */
+    export const GROUP_ACCEPTS = 'wf:groupAccepts';
     /**
      * On a node, a group or an edge, `true` when it takes no part in what
      * runs: its producer says so (`inactive` in the document), or it is in a

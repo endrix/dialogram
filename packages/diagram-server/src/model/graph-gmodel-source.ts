@@ -142,6 +142,11 @@ export type PyGraphScope = {
      *  is edited (`titleLead`). The edit goes to the producer as
      *  `updateScope`. */
     editTitle?: string;
+    /** The group takes nodes: one made with the palette where it is drawn is
+     *  made in it (`createNode` carries its id as `scope`), and a node may be
+     *  dragged into it, out of it, and between it and another that says so
+     *  (`moveNode`). Only `true` counts. */
+    accepts?: boolean;
     /** What the group holds takes no part in what runs: the group, the groups
      *  and the nodes in it and their edges are drawn dimmed, its border
      *  dashed, and they are left out of what is about a run
@@ -2159,6 +2164,10 @@ export class GraphGModelSource {
         // (Nor one to edit it from.)
         if (typeof scope.editTitle === 'string' && label !== '') {
             args[WorkflowDiagramMetadata.GROUP_EDIT_TITLE] = scope.editTitle;
+        }
+        // (What a node opened in place holds is another graph's.)
+        if (scope.accepts === true && !scope.openNodeKey) {
+            args[WorkflowDiagramMetadata.GROUP_ACCEPTS] = true;
         }
         // Where the group is written, and what its producer says of it, as a
         // node has them. Its producer names the place itself: it is opened as

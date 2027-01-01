@@ -188,7 +188,8 @@ async function runCreate(
             undoLabelSuffix: () => ' (wf)',
             createNodeStrings: () => STRINGS,
             createNodeBehavior: () => BEHAVIOR,
-            createNodeVariants: () => VARIANTS
+            createNodeVariants: () => VARIANTS,
+            createScopeVariants: () => []
         };
         (handler as any).sendSidecarListDetailed = async () => ({
             ok: true,
@@ -306,7 +307,8 @@ describe('a variant entry, driven to the end', () => {
                 undoLabelSuffix: () => ' (wf)',
                 createNodeStrings: () => STRINGS,
                 createNodeBehavior: () => BEHAVIOR,
-                createNodeVariants: () => VARIANTS
+                createNodeVariants: () => VARIANTS,
+                createScopeVariants: () => []
             };
             (handler as any).sendSidecarListDetailed = async () => ({
                 ok: true,
@@ -404,7 +406,8 @@ describe('a source palette entry', () => {
                 undoLabelSuffix: () => ' (wf)',
                 createNodeStrings: () => STRINGS,
                 createNodeBehavior: () => BEHAVIOR,
-                createNodeVariants: () => VARIANTS
+                createNodeVariants: () => VARIANTS,
+                createScopeVariants: () => []
             };
             (handler as any).sendSidecarListDetailed = async () => ({
                 ok: true,
@@ -610,7 +613,8 @@ describe('a variant type already in the project', () => {
                 undoLabelSuffix: () => ' (wf)',
                 createNodeStrings: () => STRINGS,
                 createNodeBehavior: () => BEHAVIOR,
-                createNodeVariants: () => VARIANTS
+                createNodeVariants: () => VARIANTS,
+                createScopeVariants: () => []
             };
             (handler as any).sendSidecarListDetailed = async () => ({
                 ok: true,
@@ -734,7 +738,8 @@ describe('an answer that belongs to the node, not the type', () => {
                 undoLabelSuffix: () => ' (wf)',
                 createNodeStrings: () => STRINGS,
                 createNodeBehavior: () => BEHAVIOR,
-                createNodeVariants: () => VARIANTS
+                createNodeVariants: () => VARIANTS,
+                createScopeVariants: () => []
             };
             (handler as any).sendSidecarListDetailed = async () => ({
                 ok: true,
@@ -912,7 +917,8 @@ async function createWithMixed(existingTypes: string[]) {
             undoLabelSuffix: () => ' (wf)',
             createNodeStrings: () => STRINGS,
             createNodeBehavior: () => BEHAVIOR,
-            createNodeVariants: () => VARIANTS
+            createNodeVariants: () => VARIANTS,
+            createScopeVariants: () => []
         };
         (handler as any).sendSidecarListDetailed = async () => ({
             ok: true,

@@ -36,6 +36,7 @@ export {
     type CreateNodeVariantInput,
     type CreateNodeVariantTarget,
     type CreateNodeTypeKind,
+    type CreateScopeVariant,
     type CliFolderListVariable,
     CREATE_NODE_FEATURES
 } from './server/sidecar-runtime-config.js';

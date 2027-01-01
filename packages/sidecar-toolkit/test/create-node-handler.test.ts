@@ -71,7 +71,8 @@ function calpySidecar() {
         createNodeStrings: () => CALPY_CREATE_NODE_STRINGS,
         createNodeBehavior: () => CALPY_CREATE_NODE_BEHAVIOR,
         // This product contributes no variant entries.
-        createNodeVariants: () => []
+        createNodeVariants: () => [],
+        createScopeVariants: () => []
     };
 }
 
@@ -93,7 +94,8 @@ function wfpySidecar() {
         undoLabelSuffix: () => ' (wfpy)',
         createNodeStrings: () => WFPY_CREATE_NODE_STRINGS,
         createNodeBehavior: () => WFPY_CREATE_NODE_BEHAVIOR,
-        createNodeVariants: () => []
+        createNodeVariants: () => [],
+        createScopeVariants: () => []
     };
 }
 
@@ -976,7 +978,8 @@ describe('workflow create node handler', () => {
                     mergeProjectDiscoveredTypes: false,
                     surfaceSidecarListErrors: false
                 }),
-                createNodeVariants: () => []
+                createNodeVariants: () => [],
+                createScopeVariants: () => []
             };
             (handler as any).sendSidecarListDetailed = async () => ({
                 ok: true,

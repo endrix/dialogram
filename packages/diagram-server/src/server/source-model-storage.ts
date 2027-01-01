@@ -55,6 +55,7 @@ import { STORAGE_RUNTIME_OPTIONS, type StorageRuntimeOptions } from './storage-r
 import { LoadProgressReporter, counted, isBackgroundLoad } from './load-progress';
 import { convertToGModelRoot } from './gmodel-convert';
 import { applyPersistedEdgeRoutes } from '../routing/persisted-edge-routes';
+import { withGroupPlaces } from './frame-places';
 import { relativeToParent, restoreGroupGeometry } from './group-geometry';
 import { clearAround, coversASibling, savedForOtherFrames, settleStructureFrames, unrouteEdgesOf, unstairFrameRoutes } from './structure-frame-geometry';
 import { withBoundaryBusPositions } from './boundary-bus-positions';
@@ -891,10 +892,12 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         }
         // A bundle of the unit's ports drawn as one, and its members opened,
         // are placed from the layout around them rather than re-laying out
-        // the whole diagram for want of a saved place.
+        // the whole diagram for want of a saved place. So is a group that takes
+        // nodes, which an edit in the diagram makes.
         if (loadedLayoutPositions) {
             loadedLayoutPositions = withBoundaryBusPositions((diagramModel as any).graph, loadedLayoutPositions);
             loadedLayoutPositions = withOpenNodePositions((diagramModel as any).graph, loadedLayoutPositions, !fromCurrent);
+            loadedLayoutPositions = withGroupPlaces((diagramModel as any).graph, loadedLayoutPositions);
         }
         (diagramModel as any).workflowName = workflowName;
         (diagramModel as any).documentUri = sourceUri;

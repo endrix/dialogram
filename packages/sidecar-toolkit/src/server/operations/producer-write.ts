@@ -15,8 +15,12 @@
  * on the undo stack; so does an edit that wrote nothing.
  */
 import * as vscode from 'vscode';
-import { ReversibleMultiWorkspaceEditCommand } from '@dialogram/diagram-server/operations/reversible-multi-workspace-edit-command';
+import {
+    ReversibleMultiWorkspaceEditCommand,
+    type ReversibleMultiWorkspaceEditCommandOptions
+} from '@dialogram/diagram-server/operations/reversible-multi-workspace-edit-command';
 import type { ApplyPhase } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
+import type { RecordedPlace } from '@dialogram/diagram-server/server/recorded-place';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
 import type { SidecarInvoker } from './sidecar-invoker';
 import { sendSidecarEdit, type EditOutcomeReport } from './sidecar-edit';
@@ -38,6 +42,13 @@ export interface ProducerWriteOptions {
     /** Said when the producer refuses with no reason of its own. */
     failed: string;
     afterApply?: (phase: ApplyPhase) => void | Promise<void>;
+    /**
+     * Save the place of what the edit writes (`recordPlace`), just before the
+     * producer is asked: the diagram is drawn from it as soon as the file is
+     * written. It is put back when the producer refuses, and goes with the
+     * edit's undo and redo.
+     */
+    place?: () => Promise<RecordedPlace | undefined>;
     /**
      * Where the producer's answer goes, when the one who asked says it
      * itself: then neither its refusal nor its warnings are said in a
@@ -62,10 +73,39 @@ async function textOf(uri: vscode.Uri): Promise<string | undefined> {
     }
 }
 
+/**
+ * The command, with the place saved for what it writes put back, or saved
+ * again, before its undo or redo writes the file: the diagram is drawn again
+ * from both as soon as the file is written. One that did nothing leaves the
+ * place as it was.
+ */
+class ProducerWriteCommand extends ReversibleMultiWorkspaceEditCommand {
+    constructor(options: ReversibleMultiWorkspaceEditCommandOptions, private readonly placed: () => RecordedPlace | undefined) {
+        super(options);
+    }
+
+    override async undo(): Promise<void> {
+        await this.placed()?.undo();
+        await super.undo();
+        if (this.refused()) {
+            await this.placed()?.redo();
+        }
+    }
+
+    override async redo(): Promise<void> {
+        await this.placed()?.redo();
+        await super.redo();
+        if (this.refused()) {
+            await this.placed()?.undo();
+        }
+    }
+}
+
 /** A command that has the producer write the edit `options.request` names. */
 export function producerWriteCommand(options: ProducerWriteOptions): ReversibleMultiWorkspaceEditCommand {
     let snapshots: Snapshot[] = [];
-    return new ReversibleMultiWorkspaceEditCommand({
+    let placed: RecordedPlace | undefined;
+    return new ProducerWriteCommand({
         label: options.label,
         afterApply: options.afterApply,
         outOfBandSnapshots: () => snapshots,
@@ -93,7 +133,16 @@ export function producerWriteCommand(options: ProducerWriteOptions): ReversibleM
                 }
                 return undefined;
             }
-            if (!await sendSidecarEdit(options.sidecar, asked.fileUri, asked.payload, options.failed, options.outcome)) {
+            placed = await options.place?.();
+            let written = false;
+            try {
+                written = await sendSidecarEdit(options.sidecar, asked.fileUri, asked.payload, options.failed, options.outcome);
+            } finally {
+                if (!written) {
+                    await placed?.undo();
+                }
+            }
+            if (!written) {
                 return undefined;
             }
             const all: Snapshot[] = [];
@@ -110,5 +159,5 @@ export function producerWriteCommand(options: ProducerWriteOptions): ReversibleM
             snapshots = changed.length > 0 ? changed : all;
             return snapshots.map(each => ({ uri: each.uri, edits: [new vscode.TextEdit(new vscode.Range(0, 0, 0, 0), '')] }));
         }
-    });
+    }, () => placed);
 }

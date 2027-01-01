@@ -3,7 +3,7 @@ import { AgentEditOutcomeSink } from '@dialogram/diagram-server/server/agent-edi
 import * as vscode from 'vscode';
 import { editWarningsText } from '@dialogram/shared';
 import { URI } from 'vscode-uri';
-import { SidecarRuntimeService, type CreateNodeStrings, type CreateNodeBehavior, CreateNodeVariant } from '../sidecar-runtime-config';
+import { SidecarRuntimeService, type CreateNodeStrings, type CreateNodeBehavior, CreateNodeVariant, type CreateScopeVariant } from '../sidecar-runtime-config';
 import { canonicalSidecarOp, parseCapabilitiesDiagnostic, type SidecarCapabilities, type SidecarEdgeRole } from '../../sidecar-capabilities';
 import { invokeSidecar, type SidecarOpResult } from '../../sidecar-transport';
 
@@ -72,6 +72,10 @@ export class SidecarInvoker {
 
     createNodeVariants(): CreateNodeVariant[] {
         return this.runtimeProfile.createNodeVariants;
+    }
+
+    createScopeVariants(): CreateScopeVariant[] {
+        return this.runtimeProfile.createScopeVariants;
     }
 
     operationKindCreateEntityPort(): string {
