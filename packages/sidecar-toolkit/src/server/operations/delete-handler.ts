@@ -3,7 +3,7 @@ import { OperationHandler, MaybePromise, Action, ModelState, Command, GModelElem
 import { inject, injectable, optional } from 'inversify';
 import * as vscode from 'vscode';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
-import { isBoundaryNodeType, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
+import { isBoundaryNodeType, nodeAddressOf, type NodeAddress, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypeGuards, WorkflowDiagramTypes } from '@dialogram/shared';
 
 import { ReversibleWorkspaceEditCommand } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
@@ -35,7 +35,7 @@ export function mayRemove(root: GModelRoot | undefined, element: GModelElement |
 type PlannedDelete =
     | { kind: 'transition'; id: string }
     | ViewDelete
-    | { kind: 'node'; name: unknown }
+    | { kind: 'node'; name: unknown; address: NodeAddress }
     | { kind: 'edge'; fromExpr: string; toExpr: string; role: unknown }
     | { kind: 'port'; direction: string; portName: string };
 
@@ -138,7 +138,7 @@ export class DeleteElementOperationHandler extends OperationHandler {
                     }
                     let args: Record<string, unknown>;
                     if (planned.kind === 'node') {
-                        args = { workflow: workflowName, name: planned.name };
+                        args = { workflow: workflowName, name: planned.name, ...planned.address };
                     } else if (planned.kind === 'edge') {
                         // The kind of edge, when the producer said (`meta.role`)
                         // and the sidecar makes edges of several kinds: two nodes
@@ -245,7 +245,7 @@ export class DeleteElementOperationHandler extends OperationHandler {
             }
 
             if (elementType && (elementType.startsWith('node:') || elementType.startsWith('node ')) && elementArgs?.[WorkflowDiagramMetadata.ENTITY_NAME]) {
-                deletes.push({ kind: 'node', name: elementArgs[WorkflowDiagramMetadata.ENTITY_NAME] });
+                deletes.push({ kind: 'node', name: elementArgs[WorkflowDiagramMetadata.ENTITY_NAME], address: nodeAddressOf(root, element) });
                 continue;
             }
 

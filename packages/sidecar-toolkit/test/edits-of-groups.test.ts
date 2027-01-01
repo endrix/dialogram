@@ -1,7 +1,8 @@
 /**
  * The edits of a diagram whose groups take nodes (`accepts` on a scope): a
- * group made from the palette, a node made in one. Each test reads the exact
- * request the producer is sent, and the place saved for what it writes.
+ * group made from the palette, a node made in one or moved between them, and
+ * what every edit of a node says of it. Each test reads the exact request the
+ * producer is sent, and the place saved for what it writes.
  */
 import 'reflect-metadata';
 import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -9,11 +10,20 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ChangeContainerOperation, CutOperation, DeleteElementOperation } from '@eclipse-glsp/protocol';
 import { GModelIndex } from '@eclipse-glsp/server';
 import { WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { GraphGModelSource, type PyGraphDocument } from '@dialogram/diagram-server/model/graph-gmodel-source';
 import { convertToGModelRoot } from '@dialogram/diagram-server/server/gmodel-convert';
+import { collectEdgeRoutes } from '@dialogram/diagram-server/server/layout-snapshot';
+import { showsWhatItWrote } from '@dialogram/diagram-server/server/command-stack';
+import { WorkflowOperationActionHandler } from '@dialogram/diagram-server/server/operation-action-handler';
 import { CreateNodeOperationHandler } from '../src/server/operations/create-node-handler';
+import { CutOperationHandler } from '../src/server/operations/cut-handler';
+import { DeleteElementOperationHandler } from '../src/server/operations/delete-handler';
+import { MoveNodeOperationHandler } from '../src/server/operations/move-node-handler';
+import { RenameEntityOperation, RenameEntityOperationHandler } from '../src/server/operations/rename-entity-handler';
+import { UpdateEntityParameterOperation, UpdateEntityParameterOperationHandler } from '../src/server/operations/update-entity-parameter-handler';
 import type { CreateScopeVariant } from '../src/server/sidecar-runtime-config';
 import { onDisk, saying } from './edits-on-disk';
 
@@ -26,14 +36,18 @@ const WRITTEN = 'written by the producer\n';
 beforeEach(() => writeFileSync(FILE, 'as it was\n'));
 afterAll(() => { unlinkSync(FILE); rmdirSync(folder); });
 
-/** `out` on the diagram; `in` in the group `one`, which takes nodes where `accepts`; the group `two`, empty. */
+/** `out` on the diagram; `in` in the group `one`, which takes nodes where `accepts`; the group `two`, empty; `out` feeds `in`, and `far`. */
 function drawing(accepts: boolean) {
-    const node = (name: string, scope: string) => ({ id: `id:${name}`, kind: 'task', label: name, type: 'T', scope, ports: [] });
+    const node = (name: string, scope: string) => ({
+        id: `id:${name}`, kind: 'task', label: name, type: 'T', scope, meta: { source: { file: FILE, line: name.length } },
+        ports: [{ id: `in:${name}`, name: 'In', direction: 'in', type: 't' }, { id: `out:${name}`, name: 'Out', direction: 'out', type: 't' }]
+    });
     const group = (id: string, nodes: string[]) => ({ id, kind: 'group', label: id, parent: 'root', nodes, ...(accepts ? { accepts } : {}) });
     const root: any = convertToGModelRoot(new GraphGModelSource().transform({
         version: '1',
         graph: {
-            id: 'g', nodes: [node('out', 'root'), node('in', 'one')], edges: [],
+            id: 'g', nodes: [node('out', 'root'), node('in', 'one'), node('far', 'root')],
+            edges: [{ id: 'e1', from: 'out:out', to: 'in:in', scope: 'root' }, { id: 'e2', from: 'out:out', to: 'in:far', scope: 'root' }],
             subgraphs: [{ id: 'root', kind: 'workflow' }, group('one', ['id:in']), group('two', [])]
         }
     } as unknown as PyGraphDocument) as any);
@@ -47,6 +61,7 @@ function drawing(accepts: boolean) {
     place('out', { x: 0, y: 0 }, { width: 100, height: 50 });
     place('one', { x: 200, y: 0 }, { width: 300, height: 200 });
     place('in', { x: 20, y: 60 }, { width: 100, height: 50 });
+    place('far', { x: 0, y: 600 }, { width: 100, height: 50 });
     place('two', { x: 200, y: 400 }, { width: 140, height: 66 });
     return { root, index };
 }
@@ -56,16 +71,21 @@ function layoutOf(places: Record<string, Point>) {
     const layout = {
         positions: new Map(Object.entries(places)),
         loadLayout: async () => new Map(layout.positions),
-        loadEdgeRoutes: async () => undefined,
-        saveLayoutImmediate: async (_file: string, _network: string, positions: Map<string, Point>) => { layout.positions = new Map(positions); }
+        routes: new Map<string, Point[]>(),
+        loadEdgeRoutes: async () => new Map(layout.routes),
+        saveLayoutImmediate: async (_file: string, _network: string, positions: Map<string, Point>, routes: Map<string, Point[]>) => {
+            layout.positions = new Map(positions);
+            layout.routes = new Map(routes);
+        },
+        renameNode: async () => undefined
     };
     return layout;
 }
 
 const LOOP: CreateScopeVariant = { paletteArg: 'makesLoop', kind: 'repeat', prompt: 'Times to repeat', placeHolder: 'count' };
-const NODES = { out: { x: 0, y: 0 }, in: { x: 220, y: 60 } };
+const NODES = { out: { x: 0, y: 0 }, in: { x: 220, y: 60 }, far: { x: 0, y: 600 } };
 
-/** A product's create, in the drawing above, with the producer's `answer`. */
+/** A product's edits of the drawing above, with the producer's `answer`. */
 function product(options: { accepts?: boolean; answer?: unknown; variants?: CreateScopeVariant[] } = {}) {
     const { root, index } = drawing(options.accepts ?? true);
     const asked: unknown[] = [];
@@ -80,8 +100,7 @@ function product(options: { accepts?: boolean; answer?: unknown; variants?: Crea
         writeFileSync(FILE, WRITTEN);
         return { ok: true, response: { status: 'ok' } };
     };
-    const handler: any = new CreateNodeOperationHandler();
-    Object.assign(handler, {
+    const services = {
         modelState: {
             root, index, sourceUri: URI,
             get: (key: unknown) => key === WORKFLOW_NETWORK_MODEL_KEY ? { documentUri: URI, workflowName: 'two' } : undefined
@@ -95,18 +114,26 @@ function product(options: { accepts?: boolean; answer?: unknown; variants?: Crea
             createNodeBehavior: () => ({ capabilityProbeBeforeCreate: false, mergeProjectDiscoveredTypes: false, surfaceSidecarListErrors: false }),
             createNodeVariants: () => [],
             createScopeVariants: () => options.variants ?? [LOOP],
+            edgeRoles: async () => false,
             sendSidecarOpDetailed: send,
             sendSidecarListDetailed: async (_uri: string, payload: { op: string }) => ({
                 ok: true, response: { status: 'ok', diagnostic: payload.op === 'product.listInstanceNames' ? { names: ['out', 'in'] } : { types: ['T'] } }
             })
         }
+    };
+    /** The command `Handler` makes of `operation`. */
+    const command = (Handler: new () => any, operation: unknown) => Object.assign(new Handler(), services).createCommand(operation);
+    /** That command, once it was run with `FILE` on disk. */
+    const run = (Handler: new () => any, operation: unknown) => onDisk(FILE, async () => {
+        const made = command(Handler, operation);
+        await made.execute();
+        return made;
     });
-    const create = (args: Record<string, unknown>, location: Point) => onDisk(FILE, async () => {
-        const command = handler.createCommand({ kind: 'createNode', elementTypeId: WorkflowDiagramTypes.NODE_TASK, location, args });
-        await command.execute();
-        return command;
-    });
-    return { asked, layout, whenAsked: () => whenAsked, create };
+    const create = (args: Record<string, unknown>, location: Point) =>
+        run(CreateNodeOperationHandler, { kind: 'createNode', elementTypeId: WorkflowDiagramTypes.NODE_TASK, location, args });
+    const idOf = (name: string): string => root.id === name ? name : String([...(index as any).idToElement.values()].find((element: any) =>
+        element.args?.[WorkflowDiagramMetadata.GROUP_SCOPE_ID] === name || element.args?.[WorkflowDiagramMetadata.ENTITY_NAME] === name).id);
+    return { asked, layout, root, services, idOf, command, whenAsked: () => whenAsked, create, run };
 }
 
 const window = vscode.window as any;
@@ -118,6 +145,17 @@ function answering(text: string | undefined): unknown[] {
     window.showInputBox = async (question: unknown) => { questions.push(question); return text; };
     window.showQuickPick = async (items: unknown[]) => items.find(item => (item as { label?: string }).label === 'T');
     return questions;
+}
+/** A route for each edge and each piece of one, as a layout is saved. */
+function collectedRoutes(root: any): Map<string, Point[]> {
+    const give = (element: any): void => {
+        if (String(element.type).startsWith('edge:')) {
+            element.routingPoints = [{ x: 1, y: 1 }, { x: 2, y: 2 }];
+        }
+        (element.children ?? []).forEach(give);
+    };
+    give(root);
+    return collectEdgeRoutes(root);
 }
 const request = (op: string, args: Record<string, unknown>) => [{ uri: URI, payload: { op: `product.${op}`, args } }];
 
@@ -196,6 +234,122 @@ describe('a node made from the palette', () => {
             expect(on.asked).toEqual(request('createNode', { workflow: 'two', type: 'T', name: 'made', params: undefined }));
             expect(Object.keys((on.asked[0] as any).payload.args)).not.toContain('scope');
             expect(on.layout.positions.get('made')).toEqual(at);
+        }
+    });
+});
+
+describe('a node dropped in another group', () => {
+    const drop = (on: ReturnType<typeof product>, name: string, target: string, location: Point) =>
+        ChangeContainerOperation.create({ elementId: on.idOf(name), targetContainerId: target === 'diagram' ? on.root.id : on.idOf(target), location });
+    const SOURCE = (name: string) => ({ file: FILE, line: name.length });
+
+    it('is moved by the producer: into a group, out to the diagram, and from one to another', async () => {
+        const into = product();
+        await into.run(MoveNodeOperationHandler, drop(into, 'out', 'two', { x: 190, y: 390 }));
+        expect(into.asked).toEqual(request('moveNode', { workflow: 'two', name: 'out', nodeId: 'id:out', nodeSource: SOURCE('out'), scope: 'two' }));
+        expect('nodeScope' in (into.asked[0] as any).payload.args).toBe(false);
+        // Saved before the producer writes, under the group's title.
+        expect(into.whenAsked()).toEqual({ ...NODES, out: { x: 214, y: 438 }, 'scope:one': { x: 200, y: 0 }, 'scope:two': { x: 200, y: 400 } });
+
+        const outside = product();
+        await outside.run(MoveNodeOperationHandler, drop(outside, 'in', 'diagram', { x: 20, y: 300 }));
+        expect(outside.asked).toEqual(request('moveNode', { workflow: 'two', name: 'in', nodeId: 'id:in', nodeScope: 'one', nodeSource: SOURCE('in') }));
+        expect('scope' in (outside.asked[0] as any).payload.args).toBe(false);
+        expect(outside.layout.positions.get('in')).toEqual({ x: 20, y: 300 });
+
+        const across = product();
+        await across.run(MoveNodeOperationHandler, drop(across, 'in', 'two', { x: 230, y: 450 }));
+        expect(across.asked).toEqual(request('moveNode', { workflow: 'two', name: 'in', nodeId: 'id:in', nodeScope: 'one', nodeSource: SOURCE('in'), scope: 'two' }));
+    });
+
+    it('is not moved in the model, whose next drawing is the producer’s; a refused one goes back, its place and routes too', async () => {
+        for (const [answer, sentAgain] of [[undefined, false], [{ ok: false, failure: 'rejected', message: 'Not there.' }, true]] as const) {
+            const on = product({ answer });
+            on.layout.routes = collectedRoutes(on.root);
+            const routes = new Map(on.layout.routes);
+            const submitted: string[] = [];
+            const server: any = Object.assign(new WorkflowOperationActionHandler([]), {
+                executeCommand: async (command: any) => { await command.execute(); },
+                modelSubmissionHandler: { submitModel: (reason: string) => { submitted.push(reason); return []; } }
+            });
+            const parent = on.root.index?.find(on.idOf('in'))?.parent;
+            await saying(async said => {
+                await onDisk(FILE, () => server.executeHandler(drop(on, 'in', 'two', { x: 230, y: 450 }), {
+                    execute: (operation: unknown) => on.command(MoveNodeOperationHandler, operation)
+                }));
+                expect(said).toEqual(sentAgain ? ['Not there.'] : []);
+            });
+            expect(submitted).toEqual(sentAgain ? ['operation'] : []);
+            expect(on.root.index?.find(on.idOf('in'))?.parent).toBe(parent);
+            expect(on.layout.positions.get('in')).toEqual(sentAgain ? NODES.in : { x: 230, y: 450 });
+            // The edge at the node, in its pieces, has no route any more; the other keeps its own.
+            expect([...on.layout.routes.keys()].sort()).toEqual(sentAgain ? [...routes.keys()].sort() : ['out|Out|far|In']);
+        }
+    });
+
+    it('is put back with one undo, and there again with a redo', async () => {
+        const on = product();
+        on.layout.routes = collectedRoutes(on.root);
+        const routes = [...on.layout.routes.keys()].sort();
+        const command = await on.run(MoveNodeOperationHandler, drop(on, 'in', 'two', { x: 230, y: 450 }));
+        expect(showsWhatItWrote(command)).toBe(true);
+        await onDisk(FILE, () => command.undo());
+        expect([readFileSync(FILE, 'utf8'), on.layout.positions.get('in'), [...on.layout.routes.keys()].sort()]).toEqual(['as it was\n', NODES.in, routes]);
+        await onDisk(FILE, () => command.redo());
+        expect([readFileSync(FILE, 'utf8'), on.layout.positions.get('in')]).toEqual([WRITTEN, { x: 230, y: 450 }]);
+    });
+
+    it('asks for nothing where the group does not take it, where it is there already, and for a group', async () => {
+        const plain = product({ accepts: false });
+        await plain.run(MoveNodeOperationHandler, drop(plain, 'out', 'two', { x: 230, y: 450 }));
+        await plain.run(MoveNodeOperationHandler, drop(plain, 'in', 'diagram', { x: 0, y: 300 }));
+        const on = product();
+        await on.run(MoveNodeOperationHandler, drop(on, 'in', 'one', { x: 230, y: 90 }));
+        await on.run(MoveNodeOperationHandler, drop(on, 'one', 'two', { x: 230, y: 450 }));
+        expect([...plain.asked, ...on.asked]).toEqual([]);
+        expect(Object.fromEntries(on.layout.positions)).toEqual(NODES);
+    });
+
+    it('does not lie on another: two dropped on one title are put beside each other', async () => {
+        const on = product();
+        await on.run(MoveNodeOperationHandler, drop(on, 'out', 'two', { x: 190, y: 390 }));
+        await on.run(MoveNodeOperationHandler, drop(on, 'in', 'two', { x: 195, y: 395 }));
+        expect([on.layout.positions.get('out'), on.layout.positions.get('in')]).toEqual([{ x: 214, y: 438 }, { x: 228, y: 452 }]);
+    });
+});
+
+describe('every edit of a node', () => {
+    const edits = (on: ReturnType<typeof product>, name: string): Array<[new () => any, unknown, string, Record<string, unknown>]> => {
+        const elementId = on.idOf(name);
+        return [
+            [DeleteElementOperationHandler, DeleteElementOperation.create([elementId]), 'deleteNode', { workflow: 'two', name }],
+            [CutOperationHandler, CutOperation.create({ selectedElementIds: [elementId] }), 'deleteNode', { workflow: 'two', name }],
+            [RenameEntityOperationHandler, { kind: RenameEntityOperation.KIND, elementId, newName: 'x' }, 'renameNode', { workflow: 'two', old: name, new: 'x' }],
+            [UpdateEntityParameterOperationHandler, { kind: UpdateEntityParameterOperation.KIND, elementId, parameterName: 'p', newValue: '1' },
+                'updateNodeParameter', { workflow: 'two', entity: name, parameterName: 'p', newValue: '1' }]
+        ];
+    };
+
+    it('says which node, beside its name, where the groups are edited', async () => {
+        for (const [name, address] of [
+            ['in', { nodeId: 'id:in', nodeScope: 'one', nodeSource: { file: FILE, line: 2 } }],
+            ['out', { nodeId: 'id:out', nodeSource: { file: FILE, line: 3 } }]
+        ] as const) {
+            for (const at of [0, 1, 2, 3]) {
+                const on = product();
+                const [Handler, operation, op, args] = edits(on, name)[at];
+                await on.run(Handler, operation);
+                expect(on.asked).toEqual(request(op, { ...args, ...address }));
+            }
+        }
+    });
+
+    it('says the name alone in any other document', async () => {
+        for (const at of [0, 1, 2, 3]) {
+            const on = product({ accepts: false });
+            const [Handler, operation, op, args] = edits(on, 'in')[at];
+            await on.run(Handler, operation);
+            expect(on.asked).toStrictEqual(request(op, args));
         }
     });
 });

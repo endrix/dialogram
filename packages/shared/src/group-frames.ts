@@ -36,13 +36,14 @@ export function takesNodes(element: FrameElement | undefined): boolean {
     return element?.type === WorkflowDiagramTypes.NODE_GROUP && argsOf(element)[WorkflowDiagramMetadata.GROUP_ACCEPTS] === true;
 }
 
-/**
- * The group that takes nodes at `point` (absolute) of the drawing `root`: the
- * innermost whose frame holds the point, the one drawn last where two that
- * are not one in the other lie over each other; none at a place outside them.
- */
-export function groupTakingNodesAt<T extends FrameElement>(root: T | undefined, point: Point): T | undefined {
-    let found: FrameElement | undefined;
+/** A group that takes nodes, and where its frame is drawn (absolute). */
+export interface GroupFrame<T extends FrameElement> extends Point, Size {
+    group: T;
+}
+
+/** Every group of the drawing `root` that takes nodes, each after the one it is in and after those drawn before it. */
+export function groupsTakingNodes<T extends FrameElement>(root: T | undefined): Array<GroupFrame<T>> {
+    const found: Array<GroupFrame<T>> = [];
     const visit = (element: FrameElement, origin: Point): void => {
         for (const child of childrenOf(element)) {
             if (typeof child.type !== 'string' || !child.type.startsWith('node:')) {
@@ -50,10 +51,9 @@ export function groupTakingNodesAt<T extends FrameElement>(root: T | undefined, 
             }
             const place = placeOf(child);
             const at = { x: origin.x + place.x, y: origin.y + place.y };
-            const size = child.size as Partial<Size> | undefined;
-            if (takesNodes(child) && point.x >= at.x && point.y >= at.y
-                && point.x <= at.x + (size?.width ?? 0) && point.y <= at.y + (size?.height ?? 0)) {
-                found = child;
+            if (takesNodes(child)) {
+                const size = child.size as Partial<Size> | undefined;
+                found.push({ group: child as T, ...at, width: size?.width ?? 0, height: size?.height ?? 0 });
             }
             visit(child, at);
         }
@@ -61,7 +61,17 @@ export function groupTakingNodesAt<T extends FrameElement>(root: T | undefined, 
     if (root) {
         visit(root, { x: 0, y: 0 });
     }
-    return found as T | undefined;
+    return found;
+}
+
+/**
+ * The one of `frames` at `point` (absolute): the innermost whose frame holds
+ * it, the one drawn last where two that are not one in the other lie over
+ * each other; none at a place outside them.
+ */
+export function groupAt<T extends FrameElement>(frames: ReadonlyArray<GroupFrame<T>>, point: Point): T | undefined {
+    return frames.filter(({ x, y, width, height }) =>
+        point.x >= x && point.y >= y && point.x <= x + width && point.y <= y + height).pop()?.group;
 }
 
 /**
@@ -103,13 +113,45 @@ const MOVED_BETWEEN_GROUPS: ReadonlySet<string> = new Set([
 /**
  * Whether the producer of the drawing `root` writes of its groups what an edit
  * of them needs (a title to edit, or that they take nodes). Such a producer
- * may draw two nodes of one name, one in each of two groups, and takes the
- * node's own id with every edit of a node; one that says nothing of it is
- * sent the name alone, as before.
+ * may draw two nodes of one name, one in each of two groups, and takes what
+ * tells them apart with every edit of a node ({@link nodeAddressOf}); one
+ * that says nothing of it is sent the name alone, as before.
  */
-export function editsNodesById(root: FrameElement | undefined): boolean {
+function editsGroups(root: FrameElement | undefined): boolean {
     return root !== undefined && childrenOf(root).some(child =>
         child.type === WorkflowDiagramTypes.NODE_GROUP
         && (takesNodes(child) || typeof argsOf(child)[WorkflowDiagramMetadata.GROUP_EDIT_TITLE] === 'string')
-        || editsNodesById(child));
+        || editsGroups(child));
+}
+
+/** What tells a node from another of its name. */
+export interface NodeAddress {
+    /** The producer's own id of the node. */
+    nodeId?: string;
+    /** The id of the group it is in; none for a node in no group. (`scope`, in a request, is the group a node is made in or goes to.) */
+    nodeScope?: string;
+    /** Where it is written, as the producer's document says it. */
+    nodeSource?: unknown;
+}
+
+/**
+ * What an edit of `node` says beside its name, in a drawing whose groups are
+ * edited; nothing in any other, for a producer that has never heard of it may
+ * refuse a request with an argument it does not know.
+ */
+export function nodeAddressOf(root: FrameElement | undefined, node: FrameElement | undefined): NodeAddress {
+    if (!node || isBoundaryNodeType(typeof node.type === 'string' ? node.type : undefined) || !editsGroups(root)) {
+        return {};
+    }
+    const { [WorkflowDiagramMetadata.GRAPH_NODE_ID]: nodeId, [WorkflowDiagramMetadata.GRAPH_NODE_SOURCE]: nodeSource } = argsOf(node);
+    let nodeScope: unknown;
+    // (The frame of a node opened in place is the platform's, no group of the document.)
+    for (let up = parentOf(node); up && nodeScope === undefined && !argsOf(up)[WorkflowDiagramMetadata.OPEN_NODE_KEY]; up = parentOf(up)) {
+        nodeScope = argsOf(up)[WorkflowDiagramMetadata.GROUP_SCOPE_ID];
+    }
+    return {
+        ...(typeof nodeId === 'string' ? { nodeId } : {}),
+        ...(typeof nodeScope === 'string' ? { nodeScope } : {}),
+        ...(nodeSource !== undefined ? { nodeSource } : {})
+    };
 }

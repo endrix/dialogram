@@ -493,6 +493,10 @@ const moveFeedbackModule = requireGlsp('@eclipse-glsp/client/lib/features/tools/
 export const ChangeBoundsTool = changeBoundsToolModule.ChangeBoundsTool;
 export const ChangeBoundsListener = changeBoundsToolModule.ChangeBoundsListener;
 export const FeedbackMoveMouseListener = moveFeedbackModule.FeedbackMoveMouseListener;
+// What a drop sends, as the protocol writes it.
+const protocolModule = requireGlsp('@eclipse-glsp/protocol');
+export const ChangeContainerOperation = protocolModule.ChangeContainerOperation;
+export const CompoundOperation = protocolModule.CompoundOperation;
 
 // Sprotty's own Center and Fit, and the limits they apply: the viewport tests
 // run Fit and Center as Sprotty does (`initialize`, `getNewViewport`,

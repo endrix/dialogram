@@ -265,6 +265,10 @@ export namespace WorkflowDiagramMetadata {
      *  node (a `#<id>` link in its text, a published node state, an outline
      *  row) finds it. */
     export const GRAPH_NODE_ID = 'wf:graphNodeId';
+    /** Where the node is written, as the producer's document says it (its
+     *  `meta.source`: `{ file, line }`), for an edit of the node to say back.
+     *  Given only where the document has groups that are edited. */
+    export const GRAPH_NODE_SOURCE = 'wf:graphNodeSource';
     export const IS_EXTERNAL_ACTOR = 'cal:isExternalActor';
     /** Marks a node as actively executing during a live run overlay. */
     export const IS_EXECUTING = 'cal:isExecuting';

@@ -24,10 +24,14 @@
  * listeners; keyboard nudges run through `MoveElementKeyListener`, a separate
  * listener this does not touch, so arrow-key moves of any size still commit.
  */
-import { ChangeBoundsListener, ChangeBoundsTool, FeedbackMoveMouseListener } from '@eclipse-glsp/client';
+import {
+    ChangeBoundsListener, ChangeBoundsTool, ChangeContainerOperation, CompoundOperation, FeedbackMoveMouseListener,
+    type Action, type GModelElement
+} from '@eclipse-glsp/client';
 import type { ISelectionListener } from '@eclipse-glsp/client';
 import type { MouseListener } from '@eclipse-glsp/sprotty';
 import { injectable } from 'inversify';
+import { absoluteOf, BetweenGroupsMovementRestrictor, ContainedMovementRestrictor, groupChanges } from './contained-movement-restrictor';
 import { DRAG_THRESHOLD_PX } from './drag-threshold';
 
 export { DRAG_THRESHOLD_PX };
@@ -44,11 +48,50 @@ export class WorkflowFeedbackMoveMouseListener extends FeedbackMoveMouseListener
     }
 }
 
-/** Change-bounds listener that ignores sub-threshold pointer travel. */
+/** The rule `tool` asks of a move: GLSP's manager keeps it, and its interface does not say so. */
+function restrictorOf(tool: ChangeBoundsTool): unknown {
+    return (tool.changeBoundsManager as { movementRestrictor?: unknown } | undefined)?.movementRestrictor;
+}
+
+/**
+ * Change-bounds listener that ignores sub-threshold pointer travel, and has
+ * the producer move a node dropped in another group.
+ */
 export class WorkflowChangeBoundsListener extends ChangeBoundsListener {
     constructor(tool: ChangeBoundsTool) {
         super(tool);
         this._dragSensitivity = DRAG_THRESHOLD_PX;
+    }
+
+    /**
+     * As GLSP's for the nodes that stay in what they are in. One dropped in
+     * another group that takes nodes, or outside them, is no change of place:
+     * it is asked for as a change of its container, and drawn there when the
+     * producer has written it (the routes of its edges too). Those of one
+     * drop are one edit to undo.
+     */
+    protected override handleMoveOnServer(target: GModelElement): Action[] {
+        const moved = this.getElementsToMove(target);
+        const targetOf = this.movesBetweenGroups() ? groupChanges(moved) : undefined;
+        const changes = targetOf ? moved.flatMap(element => {
+            const container = targetOf(element, element.bounds);
+            return container ? [{ element, container }] : [];
+        }) : [];
+        if (changes.length === 0) {
+            return super.handleMoveOnServer(target);
+        }
+        const stays = moved.filter(element => !changes.some(change => change.element === element));
+        const places = [...this.handleMoveElementsOnServer(stays), ...this.handleMoveRoutingPointsOnServer(stays)];
+        return [
+            ...(places.length > 0 ? [CompoundOperation.create(places)] : []),
+            CompoundOperation.create(changes.map(({ element, container }) => ChangeContainerOperation.create({
+                elementId: element.id, targetContainerId: container.id, location: absoluteOf(element)
+            })))
+        ];
+    }
+
+    private movesBetweenGroups(): boolean {
+        return restrictorOf(this.tool) instanceof BetweenGroupsMovementRestrictor;
     }
 }
 
@@ -64,10 +107,25 @@ export class WorkflowChangeBoundsListener extends ChangeBoundsListener {
 @injectable()
 export class WorkflowChangeBoundsTool extends ChangeBoundsTool {
     protected override createMoveMouseListener(): MouseListener {
-        return new WorkflowFeedbackMoveMouseListener(this);
+        return new WorkflowFeedbackMoveMouseListener(this.forDrags());
     }
 
     protected override createChangeBoundsListener(): MouseListener & ISelectionListener {
-        return new WorkflowChangeBoundsListener(this);
+        return new WorkflowChangeBoundsListener(this.forDrags());
+    }
+
+    /**
+     * This tool as the two mouse listeners see it: with the rule of a drag,
+     * which takes a node from one group to another. The key listener has the
+     * bound rule, and so has any product that binds one of its own.
+     */
+    private forDrags(): this {
+        if (!(restrictorOf(this) instanceof ContainedMovementRestrictor)) {
+            return this;
+        }
+        const movementRestrictor = { value: new BetweenGroupsMovementRestrictor() };
+        return Object.create(this, {
+            changeBoundsManager: { value: Object.create(this.changeBoundsManager, { movementRestrictor }) }
+        }) as this;
     }
 }

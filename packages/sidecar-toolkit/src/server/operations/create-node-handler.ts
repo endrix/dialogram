@@ -1,13 +1,13 @@
 import { CreateNodeOperation, TriggerNodeCreationAction } from '@eclipse-glsp/protocol';
 import { collectPythonFilesUnderRoots, findPackageRootForFile } from '../source-files';
-import { OperationHandler, MaybePromise, ModelState, Command } from '@eclipse-glsp/server';
+import { OperationHandler, MaybePromise, ModelState, Command, type GModelElement } from '@eclipse-glsp/server';
 import { inject, injectable, optional } from 'inversify';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
 import { URI } from 'vscode-uri';
-import { PLACED_FROM_CATALOG_ARG, NODE_ARGS_FEATURE_ARG, nodeArgsOf, isBoundaryNodeType, groupTakingNodesAt, WorkflowDiagramMetadata, WorkflowDiagramTypes, portTypesUsed, withArticle } from '@dialogram/shared';
+import { PLACED_FROM_CATALOG_ARG, NODE_ARGS_FEATURE_ARG, nodeArgsOf, isBoundaryNodeType, groupAt, groupsTakingNodes, WorkflowDiagramMetadata, WorkflowDiagramTypes, portTypesUsed, withArticle } from '@dialogram/shared';
 import { LayoutPersistenceService } from '@dialogram/diagram-server/services/layout-persistence-service';
 import { NEW_GROUP_PLACE_KEY, placeInGroup } from '@dialogram/diagram-server/server/frame-places';
 import { recordPlace } from '@dialogram/diagram-server/server/recorded-place';
@@ -196,7 +196,9 @@ export class CreateNodeOperationHandler extends OperationHandler {
      */
     private clickedAt(operation: CreateNodeOperation): { scope?: string; place?: { x: number; y: number } } {
         const at = operation.location;
-        const group = at && operation.args?.['headless'] !== true ? groupTakingNodesAt(this.modelState.root, at) : undefined;
+        const group = at && operation.args?.['headless'] !== true
+            ? groupAt(groupsTakingNodes(this.modelState.root as GModelElement), at)
+            : undefined;
         const scope = group?.args?.[WorkflowDiagramMetadata.GROUP_SCOPE_ID];
         return group && typeof scope === 'string' ? { scope, place: placeInGroup(group, at!) } : { place: at };
     }

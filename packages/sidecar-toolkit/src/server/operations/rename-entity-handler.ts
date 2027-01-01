@@ -2,7 +2,7 @@ import { Action, Command, ModelState, OperationHandler } from '@eclipse-glsp/ser
 import { inject, injectable } from 'inversify';
 import { URI } from 'vscode-uri';
 import * as vscode from 'vscode';
-import { WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { nodeAddressOf, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { LayoutPersistenceService } from '@dialogram/diagram-server/services/layout-persistence-service';
 
 import { producerWriteCommand } from './producer-write';
@@ -79,7 +79,7 @@ export class RenameEntityOperationHandler extends OperationHandler {
                     fileUri: vscodeUri.toString(),
                     payload: {
                         op: this.sidecar.sidecarOp('renameNode'),
-                        args: { workflow: workflowName, old: entityName, new: operation.newName }
+                        args: { workflow: workflowName, old: entityName, new: operation.newName, ...nodeAddressOf(root, element) }
                     }
                 };
             },

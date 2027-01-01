@@ -239,12 +239,6 @@ export function routeKeyWithNodeRenamed(key: string, oldName: string, newName: s
     return parts.join('|');
 }
 
-/** Whether the route kept under `key` is that of an edge at the node `name`, as its source or its target. */
-export function routeKeyEndsAt(key: string, name: string): boolean {
-    const parts = key.split('|');
-    return parts.length >= 4 && name !== BOUNDARY_END && (parts[0] === name || parts[2] === name);
-}
-
 /** How many edges of `root` share each signature; a repeated one needs its AST path to be a key. */
 export function buildEdgeSignatureCounts(root: GModelRoot): Map<string, number> {
     const counts = new Map<string, number>();
@@ -293,6 +287,37 @@ export function edgeRouteKeyFor(
     }
 
     return undefined;
+}
+
+/**
+ * The keys the routes of the edges at `node` are kept under. An edge drawn in
+ * pieces, at the frames it crosses, has one for each; a piece that other
+ * edges share keeps its route for them.
+ */
+export function routeKeysOfEdgesAt(root: GModelRoot, node: GModelElement): Set<string> {
+    const edges: GEdge[] = [];
+    const ends = new Set<string>();
+    const visit = (element: GModelElement, inNode: boolean): void => {
+        const within = inNode || element === node;
+        if (within) {
+            ends.add(element.id);
+        }
+        if (element instanceof GEdge) {
+            edges.push(element);
+        }
+        (element.children ?? []).forEach(child => visit(child, within));
+    };
+    visit(root, false);
+    /** The edges as the producer wrote them that `edge` stands for. */
+    const writtenOf = (edge: GEdge): string[] => {
+        const of = edge.args?.[WorkflowDiagramMetadata.EDGES_OF];
+        return Array.isArray(of) ? of as unknown as string[] : [edge.id];
+    };
+    const atNode = new Set(edges.filter(edge => ends.has(edge.sourceId) || ends.has(edge.targetId)).flatMap(writtenOf));
+    const signatures = buildEdgeSignatureCounts(root);
+    return new Set(edges
+        .filter(edge => writtenOf(edge).every(id => atNode.has(id)))
+        .flatMap(edge => edgeRouteKeyFor(edge.args as Record<string, unknown> | undefined, signatures) ?? []));
 }
 
 /**

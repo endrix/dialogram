@@ -454,6 +454,9 @@ export class GraphGModelSource {
             && doc.graph.nodes.length === 1 && doc.graph.edges.length === 0;
         const flowDown = oneNode && options?.flowDown === true;
         doc = resolveSourceFiles(doc);
+        // Where each node is written, for the producer's own edits of it (`nodeAddressOf`).
+        const nodesEdited = (doc.graph?.subgraphs ?? []).some(scope =>
+            scope.kind === 'group' && (scope.accepts === true || typeof scope.editTitle === 'string'));
         // A large automaton's runs folded and the ways into its hubs made stubs
         // (automaton-compress.ts); a run the reader unfolded is kept, as its
         // choice is kept: under the run's id, opened. A caller may say which
@@ -1040,6 +1043,10 @@ export class GraphGModelSource {
                 }
             }
             gnode.args = { ...(gnode.args ?? {}), [WorkflowDiagramMetadata.GRAPH_NODE_ID]: node.id };
+            const writtenAt = nodesEdited ? node.meta?.['source'] : undefined;
+            if (writtenAt && typeof writtenAt === 'object') {
+                gnode.args[WorkflowDiagramMetadata.GRAPH_NODE_SOURCE] = writtenAt as never;
+            }
             if (openable) {
                 // It holds a graph of its own: it can be opened in place.
                 gnode.args = { ...(gnode.args ?? {}), [WorkflowDiagramMetadata.NODE_OPENABLE]: true };

@@ -20,6 +20,7 @@ import {
     type ReversibleMultiWorkspaceEditCommandOptions
 } from '@dialogram/diagram-server/operations/reversible-multi-workspace-edit-command';
 import type { ApplyPhase } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
+import type { CommandShownAlready } from '@dialogram/diagram-server/server/command-stack';
 import type { RecordedPlace } from '@dialogram/diagram-server/server/recorded-place';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
 import type { SidecarInvoker } from './sidecar-invoker';
@@ -50,6 +51,12 @@ export interface ProducerWriteOptions {
      */
     place?: () => Promise<RecordedPlace | undefined>;
     /**
+     * The view shows already what the edit does (a node stays where it was
+     * dropped): once the producer has written it, the model as it was is not
+     * sent before what was written is drawn (`showsWhatItWrote`).
+     */
+    shownAlready?: boolean;
+    /**
      * Where the producer's answer goes, when the one who asked says it
      * itself: then neither its refusal nor its warnings are said in a
      * notification (see sidecar-edit.ts).
@@ -79,9 +86,17 @@ async function textOf(uri: vscode.Uri): Promise<string | undefined> {
  * from both as soon as the file is written. One that did nothing leaves the
  * place as it was.
  */
-class ProducerWriteCommand extends ReversibleMultiWorkspaceEditCommand {
-    constructor(options: ReversibleMultiWorkspaceEditCommandOptions, private readonly placed: () => RecordedPlace | undefined) {
+class ProducerWriteCommand extends ReversibleMultiWorkspaceEditCommand implements CommandShownAlready {
+    constructor(
+        options: ReversibleMultiWorkspaceEditCommandOptions,
+        private readonly placed: () => RecordedPlace | undefined,
+        private readonly shownAlready: boolean
+    ) {
         super(options);
+    }
+
+    showsWhatItWrote(): boolean {
+        return this.shownAlready && !this.changedNothing();
     }
 
     override async undo(): Promise<void> {
@@ -159,5 +174,5 @@ export function producerWriteCommand(options: ProducerWriteOptions): ReversibleM
             snapshots = changed.length > 0 ? changed : all;
             return snapshots.map(each => ({ uri: each.uri, edits: [new vscode.TextEdit(new vscode.Range(0, 0, 0, 0), '')] }));
         }
-    }, () => placed);
+    }, () => placed, options.shownAlready === true);
 }

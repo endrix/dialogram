@@ -68,6 +68,21 @@ export function refused(command: Command | undefined): boolean {
     return false;
 }
 
+/** A command whose edit the view shows before it is made (a node stays where it was dropped). */
+export interface CommandShownAlready extends Command {
+    /**
+     * After `execute`: true when it was written, and what was written is
+     * about to be drawn. The model as it was, sent before that, would take
+     * the node back to where it was dragged from for the time between.
+     */
+    showsWhatItWrote(): boolean;
+}
+
+/** Whether `command`, executed, is such an edit, or a compound with one in it. */
+export function showsWhatItWrote(command: Command): boolean {
+    return leavesOf(command).some(part => (part as Partial<CommandShownAlready>).showsWhatItWrote?.() === true);
+}
+
 /** Why `command`, undone or redone, did nothing, where it says (a layout change made in another view); one that says it itself (a refused edit of the source tells VS Code) says none. */
 function refusalOf(command: Command): string | undefined {
     const parts = command instanceof CompoundCommand ? leavesOf(command) : [command];

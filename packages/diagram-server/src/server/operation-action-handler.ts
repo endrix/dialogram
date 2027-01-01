@@ -2,13 +2,14 @@ import type { Action, MaybePromise, Operation } from '@eclipse-glsp/protocol';
 import { ChangeBoundsOperation, ChangeRoutingPointsOperation, CreateEdgeOperation, LayoutOperation, MessageAction } from '@eclipse-glsp/protocol';
 import { inject, injectable } from 'inversify';
 import { OperationActionHandler } from '@eclipse-glsp/server';
-import { Operations } from '@eclipse-glsp/server';
+import { Operations, type OperationHandler } from '@eclipse-glsp/server';
 import { ToggleNodeOpenOperation, TogglePortBusOperation, WorkflowDiagramMetadata } from '@dialogram/shared';
 import { WORKFLOW_LAYOUT_BOUNDARY_FLOW_OPERATION_KIND } from '../operations/layout-boundary-flow-handler';
 import { WORKFLOW_LAYOUT_SERPENTINE_MESH_OPERATION_KIND } from '../operations/layout-serpentine-mesh-handler';
 import { WORKFLOW_LAYOUT_FREE_PORTS_OPERATION_KIND, WORKFLOW_LAYOUT_UNTANGLED_OPERATION_KIND } from '../operations/layout-tuned-handler';
 import { WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND } from '../operations/reroute-edges-avoid-overlaps-handler';
 import { WORKFLOW_RESET_EDGE_ROUTES_OPERATION_KIND } from '../operations/reset-edge-routes-handler';
+import { showsWhatItWrote } from './command-stack';
 import { changesFileWhileStale } from './stale-graph';
 
 /** What a stale graph still takes: the operations that change only the view, never the file. */
@@ -60,5 +61,18 @@ export class WorkflowOperationActionHandler extends OperationActionHandler {
         }
 
         return super.execute(action);
+    }
+
+    /**
+     * As GLSP's, but the model is not sent again after an edit the view
+     * shows already and that was written: what was written is drawn next.
+     */
+    protected override async executeHandler(operation: Operation, handler: OperationHandler): Promise<Action[]> {
+        const command = await handler.execute(operation);
+        if (!command) {
+            return [];
+        }
+        await this.executeCommand(command);
+        return showsWhatItWrote(command) ? [] : this.submitModel();
     }
 }

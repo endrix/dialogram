@@ -307,6 +307,27 @@ platform API version.
   round its members and no longer has the whole diagram laid out again. A
   group that says no `accepts` is read, and a node made in it, as before.
 
+- **A node is dragged into such a group, out of it, or to another one.**
+  The producer is sent `moveNode` with `workflow`, `name`, what tells the
+  node from another of its name (below) and `scope`, the group it goes to,
+  absent for the diagram itself. It goes to the group its middle is over.
+  The diagram does not move the node by itself: what the producer writes is
+  drawn next, and a refused move puts the node back. Its new place is saved
+  with the move and both are one undo. The arrow keys do not take a node
+  out of its group, and a group without `accepts` holds its members as
+  before. An open node, a port of the diagram and a group are not moved
+  this way.
+
+- **An edit says which node it is of.** In a document with a group that
+  says `accepts` or `editTitle`, each edit of a node the producer is sent
+  (`deleteNode`, `renameNode`, `updateNodeParameter`, `moveNode`) has,
+  beside the name: `nodeId`, the node's `id` in the document; `nodeScope`,
+  the id of the group it is in, absent for none; and `nodeSource`, its
+  `meta.source` as the document says it. Two nodes of one name in two
+  groups are told apart by them. A producer that writes `accepts` or
+  `editTitle` has to take the three; any other is sent what it is sent
+  today.
+
 - **What takes no part in what runs is drawn dimmed.** `inactive: true`
   on a group scope, a node or an edge of a graph document: the element is
   dimmed, a frame's border and an edge's line are dashed. What an
