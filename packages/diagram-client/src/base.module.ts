@@ -72,6 +72,7 @@ import { SvgExportStartup } from './svg-export-startup';
 import { GraphStatusView } from './graph-status';
 import { RunAgentStreamActionHandler } from './editing-action-handlers';
 import { ContainedMovementRestrictor } from './contained-movement-restrictor';
+import { GroupContainerManager } from './group-container-manager';
 import { NodeSizePreservingBoundsApplicator } from './node-size-preserving-bounds-applicator';
 import { ExecutionStatesFeedbackCommand, FiringOutcomePostprocessor } from './execution-states';
 import { NodePictureRedrawStartup, RedrawPicturesCommand } from './node-picture-redraw';
@@ -115,6 +116,14 @@ export const diagramBaseModule = new ContainerModule((bind, unbind, isBound, reb
         rebind(TYPES.IMovementRestrictor).to(ContainedMovementRestrictor).inSingletonScope();
     } else {
         bind(TYPES.IMovementRestrictor).to(ContainedMovementRestrictor).inSingletonScope();
+    }
+
+    // And the palette makes a node in a group that takes them: see
+    // `group-container-manager.ts`.
+    if (isBound(TYPES.IContainerManager)) {
+        rebind(TYPES.IContainerManager).to(GroupContainerManager).inSingletonScope();
+    } else {
+        bind(TYPES.IContainerManager).to(GroupContainerManager).inSingletonScope();
     }
 
     // A node's size comes from the server: measured bounds move it but never

@@ -180,7 +180,9 @@ export class WorkflowDiagramConfiguration implements DiagramConfiguration {
             // (the layout, a member dragged to its edge). Declared resizable,
             // GLSP took any click on a member for the start of a resize of the
             // group, re-measured the group in the hidden model and wrote the
-            // measured sizes back, so the clicked member grew.
+            // measured sizes back, so the clicked member grew. What it can
+            // hold is not said here, for its type: each group says whether it
+            // takes nodes (the client's `group-container-manager.ts`).
             {
                 elementTypeId: WorkflowDiagramTypes.NODE_GROUP,
                 repositionable: true,

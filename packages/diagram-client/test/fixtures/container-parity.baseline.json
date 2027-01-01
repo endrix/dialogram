@@ -130,6 +130,12 @@
         "to": "ContainedMovementRestrictor"
     },
     {
+        "id": "Symbol(stub.IContainerManager)",
+        "op": "bind",
+        "scope": "singleton",
+        "to": "GroupContainerManager"
+    },
+    {
         "id": "ComputedBoundsApplicator",
         "op": "bind",
         "scope": "singleton",

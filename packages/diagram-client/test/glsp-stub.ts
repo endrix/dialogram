@@ -108,6 +108,7 @@ export const TYPES = {
     MouseListener: Symbol.for('stub.MouseListener'),
     IEdgeRouter: Symbol.for('stub.IEdgeRouter'),
     IMovementRestrictor: Symbol.for('stub.IMovementRestrictor'),
+    IContainerManager: Symbol.for('stub.IContainerManager'),
     ISnapper: Symbol.for('stub.ISnapper'),
     Grid: Symbol.for('stub.Grid'),
     IFeedbackActionDispatcher: Symbol.for('stub.IFeedbackActionDispatcher'),
@@ -493,6 +494,8 @@ const moveFeedbackModule = requireGlsp('@eclipse-glsp/client/lib/features/tools/
 export const ChangeBoundsTool = changeBoundsToolModule.ChangeBoundsTool;
 export const ChangeBoundsListener = changeBoundsToolModule.ChangeBoundsListener;
 export const FeedbackMoveMouseListener = moveFeedbackModule.FeedbackMoveMouseListener;
+// What a tool of the palette asks of the element under the pointer.
+export const ContainerManager = requireGlsp('@eclipse-glsp/client/lib/features/tools/node-creation/container-manager').ContainerManager;
 // What a drop sends, as the protocol writes it.
 const protocolModule = requireGlsp('@eclipse-glsp/protocol');
 export const ChangeContainerOperation = protocolModule.ChangeContainerOperation;

@@ -40,6 +40,13 @@ describe('the title of a frame', () => {
         expect(click(on(), GROUP_TITLE_EDIT_ATTR)).toEqual([PROMPT]);
     });
 
+    it('is asked for in the words its producer gives', () => {
+        const frame = on({ [WorkflowDiagramMetadata.GROUP_EDIT_TITLE]: 'fast', [WorkflowDiagramMetadata.GROUP_EDIT_TITLE_PROMPT]: 'How many times' });
+        const asked = { ...PROMPT, value: 'fast', title: 'How many times' };
+        expect(click(frame, GROUP_TITLE_EDIT_ATTR)).toEqual([asked]);
+        expect(new GroupTitleEditMouseListener().doubleClick(frame, event(GROUP_TITLE_ATTR, { detail: 2 }))).toEqual([asked]);
+    });
+
     it('is asked for by a double-click on it, which opens nothing else', () => {
         const double = event(GROUP_TITLE_ATTR, { detail: 2 });
         expect(new GroupTitleEditMouseListener().doubleClick(on(), double)).toEqual([PROMPT]);

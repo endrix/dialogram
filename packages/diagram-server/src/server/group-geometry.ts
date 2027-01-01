@@ -32,7 +32,7 @@
 import { GEdge, GModelElement, GModelIndex, GModelRoot, GNode, GPort } from '@eclipse-glsp/server';
 import { WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, verticalPortSide } from '@dialogram/shared';
 import { frameRoomOf } from '../model/group-edges';
-import { buildEdgeSignatureCounts, edgeRouteKeyFor, normalizePersistedRouteToFullPolyline } from '../routing/persisted-edge-routes';
+import { buildEdgeSignatureCounts, edgeRouteKeyFor, normalizePersistedRouteToFullPolyline, routeInsideFrames } from '../routing/persisted-edge-routes';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -214,7 +214,7 @@ function followPorts(root: GModelRoot, moved: readonly GPort[]): void {
     index.indexRoot(root);
     for (const edge of index.getAllByClass(GEdge)) {
         if ((ids.has(edge.sourceId) || ids.has(edge.targetId)) && (edge.routingPoints?.length ?? 0) > 1) {
-            edge.routingPoints = normalizePersistedRouteToFullPolyline(index, edge, edge.routingPoints);
+            edge.routingPoints = routeInsideFrames(index, edge, normalizePersistedRouteToFullPolyline(index, edge, edge.routingPoints));
         }
     }
 }

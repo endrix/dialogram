@@ -129,8 +129,8 @@ function product(options: { accepts?: boolean; answer?: unknown; variants?: Crea
         await made.execute();
         return made;
     });
-    const create = (args: Record<string, unknown>, location: Point) =>
-        run(CreateNodeOperationHandler, { kind: 'createNode', elementTypeId: WorkflowDiagramTypes.NODE_TASK, location, args });
+    const create = (args: Record<string, unknown>, location: Point, containerId?: string) =>
+        run(CreateNodeOperationHandler, { kind: 'createNode', elementTypeId: WorkflowDiagramTypes.NODE_TASK, location, args, ...(containerId && { containerId }) });
     const idOf = (name: string): string => root.id === name ? name : String([...(index as any).idToElement.values()].find((element: any) =>
         element.args?.[WorkflowDiagramMetadata.GROUP_SCOPE_ID] === name || element.args?.[WorkflowDiagramMetadata.ENTITY_NAME] === name).id);
     return { asked, layout, root, services, idOf, command, whenAsked: () => whenAsked, create, run };
@@ -187,7 +187,7 @@ describe('a palette entry that makes a group', () => {
     it('names the group the click was in, when that one takes nodes', async () => {
         answering('n');
         const inside = product();
-        await inside.create({ makesLoop: true }, { x: 210, y: 5 });
+        await inside.create({ makesLoop: true }, { x: 210, y: 5 }, inside.idOf('one'));
         expect(inside.asked).toEqual(request('createScope', { workflow: 'two', kind: 'repeat', title: 'n', scope: 'one' }));
         expect(inside.layout.positions.get('scope:')).toEqual({ x: 214, y: 38 });
         const plain = product({ accepts: false });
@@ -217,7 +217,7 @@ describe('a node made from the palette', () => {
     it('is made in the group the click was in, when that one takes nodes', async () => {
         answering('made');
         const on = product();
-        await on.create({}, { x: 300, y: 10 });
+        await on.create({}, { x: 300, y: 10 }, on.idOf('one'));
         expect(on.asked).toEqual(request('createNode', { workflow: 'two', type: 'T', name: 'made', params: undefined, scope: 'one' }));
         // Under the group's title, not on it.
         expect(on.layout.positions.get('made')).toEqual({ x: 300, y: 38 });

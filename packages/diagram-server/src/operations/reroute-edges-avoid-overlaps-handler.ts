@@ -15,6 +15,7 @@ import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared
 import { portAnchor } from '@dialogram/shared';
 import { GModelSerializer } from '@eclipse-glsp/server';
 import { routeOrthogonal, type RouterConnector, type RouterObstacle } from '../routing/libavoid-router';
+import { routeInsideFrames } from '../routing/persisted-edge-routes';
 import { persistLayout } from '../server/layout-snapshot';
 import { LayoutRecordingCommand } from '../server/layout-recording-command';
 
@@ -1047,7 +1048,7 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
                 if (!(el instanceof GEdge) || isTransition(el)) { continue; }
                 const route = this.slideRoute(el, nodeBoxes);
                 if (route) {
-                    (el as any).routingPoints = route;
+                    (el as any).routingPoints = routeInsideFrames(this.modelState.index, el, route);
                     slidEdgeIds.add(String((el as any).id));
                 }
             }
@@ -1112,7 +1113,8 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
             if (srcA && tgtA) { routable.push({ edge, src: srcA, tgt: tgtA }); }
         }
 
-        const applyRoute = (edge: GEdge, route: { x: number; y: number }[]): void => {
+        const applyRoute = (edge: GEdge, made: { x: number; y: number }[]): void => {
+            const route = routeInsideFrames(this.modelState.index, edge, made);
             (edge as any).routingPoints = route;
             routed++;
             if (this.debugReroute >= 1) {

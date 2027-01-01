@@ -82,6 +82,15 @@ describe('the title of a group', () => {
         }
         expect(frameOf({ label: '', editTitle: 'x' })).toEqual(frameOf({ label: '' }));
     });
+
+    it('is asked for in its producer’s words, where it can be edited', () => {
+        const words = (given: Record<string, unknown>): unknown => frameOf(given).args![WorkflowDiagramMetadata.GROUP_EDIT_TITLE_PROMPT];
+        expect(words({ editTitle: 'n', editTitlePrompt: ' How many times ' })).toBe('How many times');
+        for (const editTitlePrompt of ['  ', 7, undefined]) {
+            expect(frameOf({ editTitle: 'n', editTitlePrompt: editTitlePrompt as string })).toEqual(frameOf({ editTitle: 'n' }));
+        }
+        expect(frameOf({ editTitlePrompt: 'How many times' })).toEqual(PLAIN);
+    });
 });
 
 describe('the width of a frame', () => {

@@ -145,6 +145,9 @@ export type PyGraphScope = {
      *  is edited (`titleLead`). The edit goes to the producer as
      *  `updateScope`. */
     editTitle?: string;
+    /** What the prompt for that text says, in the producer's words (what is
+     *  asked, an example); "Edit Title" without it. */
+    editTitlePrompt?: string;
     /** The group takes nodes: one made with the palette where it is drawn is
      *  made in it (`createNode` carries its id as `scope`), and a node may be
      *  dragged into it, out of it, and between it and another that says so
@@ -2182,6 +2185,10 @@ export class GraphGModelSource {
         // (Nor one to edit it from.)
         if (typeof scope.editTitle === 'string' && label !== '') {
             args[WorkflowDiagramMetadata.GROUP_EDIT_TITLE] = scope.editTitle;
+            const prompt = typeof scope.editTitlePrompt === 'string' ? scope.editTitlePrompt.trim() : '';
+            if (prompt !== '') {
+                args[WorkflowDiagramMetadata.GROUP_EDIT_TITLE_PROMPT] = prompt;
+            }
         }
         // (What a node opened in place holds is another graph's.)
         if (scope.accepts === true && !scope.openNodeKey) {

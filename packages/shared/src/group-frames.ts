@@ -84,7 +84,7 @@ export function groupAt<T extends FrameElement>(frames: ReadonlyArray<GroupFrame
 export function goesBetweenGroups(element: FrameElement | undefined): boolean {
     const type = element?.type;
     const args = argsOf(element);
-    if (!element || typeof type !== 'string' || !MOVED_BETWEEN_GROUPS.has(type) || isBoundaryNodeType(type)
+    if (!element || typeof type !== 'string' || !goesInGroups(type) || isBoundaryNodeType(type)
         || WorkflowDiagramTypeGuards.isReadOnlyElement(type, args)
         || typeof args[WorkflowDiagramMetadata.ENTITY_NAME] !== 'string'
         || typeof args[WorkflowDiagramMetadata.GRAPH_NODE_ID] !== 'string') {
@@ -102,8 +102,16 @@ export function goesBetweenGroups(element: FrameElement | undefined): boolean {
     return view[WorkflowDiagramMetadata.READ_ONLY_VIEW] !== true && view[WorkflowDiagramMetadata.STALE_SINCE] === undefined;
 }
 
-/** The nodes a producer makes and moves; not the groups, the frames of a structure, nor a state. */
-const MOVED_BETWEEN_GROUPS: ReadonlySet<string> = new Set([
+/**
+ * Whether an element of `type` is one a producer makes in a group and moves
+ * between groups: a node; not a port of the diagram, a group, the frame of a
+ * structure, nor a state.
+ */
+export function goesInGroups(type: string): boolean {
+    return IN_GROUPS.has(type);
+}
+
+const IN_GROUPS: ReadonlySet<string> = new Set([
     WorkflowDiagramTypes.NODE_TASK,
     WorkflowDiagramTypes.NODE_EXTERNAL_TASK,
     WorkflowDiagramTypes.NODE_VIEWER_TASK,

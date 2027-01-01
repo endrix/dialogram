@@ -321,6 +321,56 @@ export function routeKeysOfEdgesAt(root: GModelRoot, node: GModelElement): Set<s
 }
 
 /**
+ * `points`, the route of `edge`, kept inside a frame whose border it reaches
+ * from inside, where that border asks for no mark (`GROUP_EDGES_THROUGH`).
+ *
+ * A port on a border is anchored as a port of a node is, and the router leads
+ * every route out of it and into it on the outer side. The piece of an edge
+ * that is inside the frame comes from the other side: its route ran past the
+ * border and back to it. Under a dot that is a short overlap; where the edge
+ * is drawn through the border as one line, the line doubles back. What lies
+ * past the border is left out here, and where the route came to it on another
+ * row, it turns in the room a frame keeps beside its members. A frame that
+ * does not ask for it keeps the routes it has.
+ */
+export function routeInsideFrames(index: GModelIndex, edge: GEdge, points: Point[]): Point[] {
+    const unmarked = (id: string | undefined, side: Side): boolean => {
+        const port = typeof id === 'string' ? index.find(id) : undefined;
+        return port?.type === WorkflowDiagramTypes.PORT_GROUP_BOUNDARY && port.args?.[WorkflowDiagramMetadata.PORT_SIDE] === side
+            && (port as { parent?: GModelElement }).parent?.args?.[WorkflowDiagramMetadata.GROUP_EDGES_THROUGH] === true;
+    };
+    // Edges come in on the left of a frame and go out on its right: the piece
+    // inside starts at a port on the left, or ends at one on the right.
+    let route = points;
+    if (unmarked(edge.targetId, 'EAST')) {
+        route = endedFromInside(route, 1);
+    }
+    if (unmarked(edge.sourceId, 'WEST')) {
+        route = endedFromInside([...route].reverse(), -1).reverse();
+    }
+    return route;
+}
+
+/** `points`, which end on a border, without what is `outwards` of it (1 to the right, -1 to the left) at that end. */
+function endedFromInside(points: Point[], outwards: 1 | -1): Point[] {
+    const end = points[points.length - 1];
+    const inside = (point: Point): number => (end.x - point.x) * outwards;
+    let last = points.length - 2;
+    while (last >= 0 && inside(points[last]) <= SLANT_PX) {
+        last--;
+    }
+    if (last < 0 || !points.slice(last + 1).some(point => inside(point) < -SLANT_PX)) {
+        return points;
+    }
+    const from = points[last];
+    if (Math.abs(from.y - end.y) <= SLANT_PX) {
+        return [...points.slice(0, last + 1), end];
+    }
+    const x = end.x - outwards * Math.min(inside(from) / 2, WorkflowDiagramConstants.GROUP_PADDING_PX / 2);
+    return [...points.slice(0, last + 1), { x, y: from.y }, { x, y: end.y }, end];
+}
+
+/**
  * Apply the persisted routes to every edge of `root` that has one, re-snapped to the current
  * port anchors. Returns the edges between two ports that could hold a saved route and have none:
  * added since the layout was saved, cleared on purpose, or drawn differently since (a bundle
@@ -345,7 +395,7 @@ export function routeOntoPorts(index: GModelIndex, edge: GEdge, points: Point[],
     const cleaned = endsMoved[0] || endsMoved[1]
         ? squareRoute(cleanLegacyFanoutPoints(full), endSides(index, edge), endsMoved)
         : cleanLegacyFanoutPoints(full);
-    return cleaned.length >= 2 ? cleaned : undefined;
+    return cleaned.length >= 2 ? routeInsideFrames(index, edge, cleaned) : undefined;
 }
 
 /**

@@ -82,8 +82,12 @@ export class GroupTitleEditMouseListener extends MouseListener implements Ranked
     }
 }
 
-/** The prompt for the title of `frameId`, as the prompt of a rename. */
+/** The prompt for the title of `frameId`, as the prompt of a rename, in the producer's words where it has some. */
 function promptFor(target: GModelElement, frameId: string): Action[] {
-    const value = editTitleOf(target.root.index.getById(frameId));
-    return value === undefined ? [] : [{ kind: PROMPT_LABEL_EDIT_KIND, labelId: frameId, title: 'Edit Title', value } as Action];
+    const frame = target.root.index.getById(frameId) as { args?: Record<string, unknown> } | undefined;
+    const value = editTitleOf(frame);
+    const words = frame?.args?.[WorkflowDiagramMetadata.GROUP_EDIT_TITLE_PROMPT];
+    return value === undefined ? [] : [{
+        kind: PROMPT_LABEL_EDIT_KIND, labelId: frameId, title: typeof words === 'string' ? words : 'Edit Title', value
+    } as Action];
 }

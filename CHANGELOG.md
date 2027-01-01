@@ -286,7 +286,9 @@ platform API version.
 - **An edge can run through a group's border as one line.** With
   `edgesThrough: true` on a `group` scope, an edge that crosses its border
   has no dot there, and is highlighted whole under the pointer and when it
-  is selected. Any other group keeps the dot where an edge crosses it.
+  is selected. It stays one line when a node in the group is moved, and a
+  saved layout in which it ran past the border and back opens straight.
+  Any other group keeps the dot where an edge crosses it, and its routes.
 
 - **A group that is a block of a source reads as one.** A `group` scope
   that says any of `titleStyle: 'code'`, `titleLead`, `titleKeywords`,
@@ -301,7 +303,8 @@ platform API version.
   `editTitle`, the text an edit starts from, has the word "edit" at the
   right end of its band, after the note. A click on it, or a double-click
   on the title, asks for the new text in the prompt a node is renamed in,
-  and sends the producer `updateScope` with `workflow`, `scope` (the
+  which says `editTitlePrompt` where the scope has one and "Edit Title"
+  otherwise, and sends the producer `updateScope` with `workflow`, `scope` (the
   scope's id) and `title`. A refusal is shown as a refused rename is, and
   the edit is undone as any other. A frame that says no `editTitle`, and
   any frame of a read-only view, offers nothing.
@@ -319,9 +322,11 @@ platform API version.
 - **A node is made in the group the click was in.** A `group` scope with
   `accepts: true` takes nodes. A node made from the palette with the click
   in one sends `createNode` with `scope`, the group's id, beside what it
-  sends today. Such a group without a saved place, as one just made, goes
-  round its members and no longer has the whole diagram laid out again. A
-  group that says no `accepts` is read, and a node made in it, as before.
+  sends today; an inactive group takes the click too. Such a group without
+  a saved place, as one just made, goes round its members and no longer
+  has the whole diagram laid out again. A group that says no `accepts` is
+  read as before, and a click of the palette in it makes nothing, as
+  before.
 
 - **A node is dragged into such a group, out of it, or to another one.**
   The producer is sent `moveNode` with `workflow`, `name`, what tells the
