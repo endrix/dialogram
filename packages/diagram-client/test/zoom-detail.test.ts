@@ -71,7 +71,7 @@ describe('the text each level hides', () => {
     const mid = hiddenAt('mid');
 
     // The text the diagram draws, by the classes on each `text` element.
-    const drawn = ['views.ts', 'symbol-views.ts'].flatMap(file =>
+    const drawn = ['views.ts', 'symbol-views.ts', 'group-title-edit.ts'].flatMap(file =>
         [...source(file).matchAll(/svg\('text', \{\s*class: \{([^}]*)\}/g)].map(m =>
             [...m[1].matchAll(/'([a-z-]+)': /g)].map(c => c[1])));
 
@@ -81,7 +81,8 @@ describe('the text each level hides', () => {
     const INSIDE: Record<string, string> = {
         'header-badge-text': 'header-badge',
         'edge-open-label': 'edge-open-button',
-        'edge-queue-label': 'edge-queue-badge'
+        'edge-queue-label': 'edge-queue-badge',
+        'group-title-edit-word': 'group-title-edit'
     };
 
     it('far out: every text a node draws, and nothing a frame needs', () => {
@@ -119,7 +120,7 @@ describe('the text each level hides', () => {
             }
         }
         const groups = [...rules('far'), ...rules('mid')].filter(rule => rule.element === 'g').map(rule => rule.name);
-        expect(new Set(groups)).toEqual(new Set(['edge-open-button', 'edge-queue-badge', 'header-badge']));
+        expect(new Set(groups)).toEqual(new Set(['edge-open-button', 'edge-queue-badge', 'header-badge', 'group-title-edit']));
     });
 
     it('takes the classes a product tags its own text with', () => {

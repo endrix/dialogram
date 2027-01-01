@@ -11,7 +11,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import {
-    groupBandOf, groupBandWidth, groupNoteWidth, groupTitleWidth, WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes
+    groupBandOf, groupBandWidth, groupEditRoom, groupNoteWidth, groupTitleWidth, WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes
 } from '@dialogram/shared';
 import { GroupNodeView } from '../src/views';
 import { findNodeIdByEntityName } from '../src/hierarchy-outline';
@@ -79,13 +79,51 @@ describe('the band of a frame', () => {
     });
 });
 
+describe('the word that edits the title', () => {
+    const EDIT = { [WorkflowDiagramMetadata.GROUP_EDIT_TITLE]: 'fast and limit > 3' };
+
+    it('is at the right end, after the note, and the title can be double-clicked', () => {
+        const vnode = draw({ ...LEAD, ...NOTE, ...EDIT }, 520, CODE);
+        const edit = classed(vnode, 'group-title-edit');
+        expect(attrsOf(edit)).toEqual({ 'data-group-title-edit': 'g' });
+        expect(hoverOf(edit)).toBe('Edit the title');
+        const word = classed(edit, 'group-title-edit-word');
+        expect(textOf(word)).toBe('edit');
+        expect(attrsOf(word)).toMatchObject({ x: 510, 'text-anchor': 'end' });
+        expect(attrsOf(classed(vnode, 'group-note')).x).toBe(510 - groupEditRoom(true));
+        expect(attrsOf(classed(vnode, 'group-label'))['data-group-title']).toBe('g');
+    });
+
+    it('is not there where the title cannot be edited, nor in a view that is read-only', () => {
+        const frames = [draw({ ...LEAD, ...NOTE }, 520, CODE), new (GroupNodeView as any)().render({
+            id: 'g', type: WorkflowDiagramTypes.NODE_GROUP, position: { x: 0, y: 0 }, size: { width: 520, height: 120 }, cssClasses: CODE, children: [],
+            args: { [WorkflowDiagramMetadata.GROUP_LABEL]: TITLE, ...EDIT, ...NOTE }, root: { args: { [WorkflowDiagramMetadata.READ_ONLY_VIEW]: true } }
+        }, CONTEXT)];
+        for (const vnode of frames) {
+            expect(classed(vnode, 'group-title-edit')).toBeUndefined();
+            expect(attrsOf(classed(vnode, 'group-note')).x).toBe(510);
+            expect(attrsOf(classed(vnode, 'group-label'))).not.toHaveProperty('data-group-title');
+        }
+    });
+
+    it('keeps its room where a line of code is cut, and leaves it to a name that takes it', () => {
+        expect(groupBandOf(TITLE, true, 'n = 3', 110, 10, true)).toMatchObject({ title: expect.stringMatching(/…$/), edit: true });
+        const name = groupTitleWidth(TITLE, false) + 20;
+        expect(groupBandOf(TITLE, false, '', name, 10, true)).toEqual({ title: TITLE });
+        expect(groupBandOf(TITLE, false, '', name + groupEditRoom(true), 10, true)).toEqual({ title: TITLE, edit: true });
+    });
+});
+
 describe('the width a band asks for', () => {
     it('is the one it is drawn whole in, and one pixel less than it takes cuts something', () => {
-        for (const note of ['', 'n = 3', 'not built: the condition is true']) {
-            const width = groupBandWidth(TITLE, true, note);
-            const inset = WorkflowDiagramConstants.GROUP_TITLE_INSET_PX;
-            expect(groupBandOf(TITLE, true, note, width, inset)).toEqual({ title: TITLE, ...(note ? { note } : {}) });
-            expect(groupBandOf(TITLE, true, note, width - 1, inset).whole).toBeDefined();
+        for (const editable of [false, true]) {
+            for (const note of ['', 'n = 3', 'not built: the condition is true']) {
+                const width = groupBandWidth(TITLE, true, note, editable);
+                const inset = WorkflowDiagramConstants.GROUP_TITLE_INSET_PX;
+                expect(groupBandOf(TITLE, true, note, width, inset, editable))
+                    .toEqual({ title: TITLE, ...(note ? { note } : {}), ...(editable ? { edit: true } : {}) });
+                expect(groupBandOf(TITLE, true, note, width - 1, inset, editable).whole).toBeDefined();
+            }
         }
     });
 
@@ -116,10 +154,13 @@ describe('the styles', () => {
             expect(at(frame)).toBeGreaterThanOrEqual(at('.workflow-inactive'));
         }
         // Each part the view draws on a frame, but the border, which is dashed instead.
-        const view = draw({ ...LEAD, ...NOTE, [WorkflowDiagramMetadata.GROUP_LOOP]: true, [WorkflowDiagramMetadata.GROUP_INITIAL]: true }, 500, CODE);
+        const view = draw({
+            ...LEAD, ...NOTE, [WorkflowDiagramMetadata.GROUP_LOOP]: true, [WorkflowDiagramMetadata.GROUP_INITIAL]: true, [WorkflowDiagramMetadata.GROUP_EDIT_TITLE]: 'x'
+        }, 560, CODE);
         const parts = (view.children as any[]).filter(child => child && typeof child === 'object')
             .map(child => Object.keys(classOf(child)).find(name => name.startsWith('group-'))!);
-        expect(parts.length).toBeGreaterThan(5);
+        expect(parts).toContain('group-title-edit');
+        expect(parts.length).toBeGreaterThan(6);
         for (const part of parts) {
             expect(bodyOf(`.workflow-inactive > .${part}`), part).toMatch(part === 'group-frame' ? /stroke-dasharray/ : /opacity: 0\.45/);
         }

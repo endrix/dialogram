@@ -485,17 +485,19 @@ function frameTitleWidth(title: string, code: boolean, note: string): number {
 
 /**
  * The room a group of its producer's keeps for the band it asks for (a title
- * as written, a line of code, a note): a width, and nothing else of its
- * layout. A group that asks for none of them is laid out as it always was.
+ * as written, a line of code, a note, the word that edits the title): a width,
+ * and nothing else of its layout. A group that asks for none of them is laid
+ * out as it always was.
  */
 function settleBand(group: GNode): void {
     const args = (group.args ?? {}) as Record<string, unknown>;
     const note = String(args[WorkflowDiagramMetadata.GROUP_NOTE] ?? '');
-    if (!group.cssClasses?.includes(WorkflowDiagramCss.GROUP_TITLED) && note === '') {
+    const editable = typeof args[WorkflowDiagramMetadata.GROUP_EDIT_TITLE] === 'string';
+    if (!group.cssClasses?.includes(WorkflowDiagramCss.GROUP_TITLED) && note === '' && !editable) {
         return;
     }
     const code = group.cssClasses?.includes(WorkflowDiagramCss.GROUP_TITLE_CODE) === true;
-    const width = groupBandWidth(String(args[WorkflowDiagramMetadata.GROUP_LABEL] ?? ''), code, note);
+    const width = groupBandWidth(String(args[WorkflowDiagramMetadata.GROUP_LABEL] ?? ''), code, note, editable);
     if (width <= WorkflowDiagramConstants.GROUP_MIN_WIDTH_PX) {
         return;
     }

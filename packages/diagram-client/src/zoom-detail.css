@@ -25,12 +25,13 @@
 .detail-far .zoom-name,
 /* Far and mid: a node's name only. The ports' names, the type under a node
    (but a symbol's caption, which is its name) and a structure's condition
-   line, the note beside a frame's title, its badges, how many a port takes, what a wire carries and its
-   bits. */
+   line, the note beside a frame's title and the word that edits it, its
+   badges, how many a port takes, what a wire carries and its bits. */
 .detail-far text.port-label,
 .detail-far text.frame-pin-label,
 .detail-far text.type-footer-label,
 .detail-far text.group-note,
+.detail-far g.group-title-edit,
 .detail-far g.header-badge,
 .detail-far text.multiplicity-badge,
 .detail-far text.edge-carried-label,
@@ -41,6 +42,7 @@
 .detail-mid text.type-footer-label:not(.symbol-caption),
 .detail-mid text.header-label.label-type,
 .detail-mid text.group-note,
+.detail-mid g.group-title-edit,
 .detail-mid g.header-badge,
 .detail-mid text.multiplicity-badge,
 .detail-mid text.edge-carried-label,

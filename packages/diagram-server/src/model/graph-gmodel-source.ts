@@ -137,6 +137,11 @@ export type PyGraphScope = {
     /** A few words at the right end of the title's band: what the title alone
      *  does not say (a count, why the group is inactive). */
     note?: string;
+    /** The title can be edited, and this is the text an edit starts from: a
+     *  title may be drawn cut, and begin with a word that is not part of what
+     *  is edited (`titleLead`). The edit goes to the producer as
+     *  `updateScope`. */
+    editTitle?: string;
     /** What the group holds takes no part in what runs: the group, the groups
      *  and the nodes in it and their edges are drawn dimmed, its border
      *  dashed, and they are left out of what is about a run
@@ -2118,7 +2123,7 @@ export class GraphGModelSource {
             children: [],
             args: {
                 [WorkflowDiagramMetadata.AST_PATH]: nodeId,
-                'wf:scopeId': scope.id,
+                [WorkflowDiagramMetadata.GROUP_SCOPE_ID]: scope.id,
                 [WorkflowDiagramMetadata.STRUCTURE_KIND]: 'group',
                 [WorkflowDiagramMetadata.GROUP_LABEL]: label,
                 // The row this group sits in, inside a group laid out in rows.
@@ -2150,6 +2155,10 @@ export class GraphGModelSource {
         const note = typeof scope.note === 'string' ? scope.note.trim() : '';
         if (note !== '' && (label !== '' || scope.openNodeKey)) {
             args[WorkflowDiagramMetadata.GROUP_NOTE] = note;
+        }
+        // (Nor one to edit it from.)
+        if (typeof scope.editTitle === 'string' && label !== '') {
+            args[WorkflowDiagramMetadata.GROUP_EDIT_TITLE] = scope.editTitle;
         }
         // Where the group is written, and what its producer says of it, as a
         // node has them. Its producer names the place itself: it is opened as

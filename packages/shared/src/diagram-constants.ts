@@ -122,6 +122,8 @@ export const WorkflowDiagramConstants = {
     GROUP_TITLE_FONT_SIZE_PX: 11,
     GROUP_NOTE_GAP_PX: 16,
     GROUP_NOTE_FONT_SIZE_PX: 10,
+    /** Before the word that edits the title, at the band's right end, after the note. */
+    GROUP_EDIT_GAP_PX: 12,
     /** The widest a frame is made for a title that is a line of code, and for a note: what is longer is cut, and said whole on hover. */
     GROUP_TITLE_MAX_WIDTH_PX: 420,
     GROUP_NOTE_MAX_WIDTH_PX: 200,

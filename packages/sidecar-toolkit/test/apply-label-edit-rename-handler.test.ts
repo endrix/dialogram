@@ -11,12 +11,14 @@
 // reversible rename path (`RenameEntityOperationHandler`), resolving the edited label back to its
 // owning entity node.
 import 'reflect-metadata';
+import { devNull } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { ApplyLabelEditOperation, type Command } from '@eclipse-glsp/server';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 
 import { ApplyLabelEditRenameHandler } from '../src/server/operations/apply-label-edit-rename-handler';
 import { RenameEntityOperation } from '../src/server/operations/rename-entity-handler';
+import { onDisk, saying } from './edits-on-disk';
 
 /** A node element carrying the entity name in `args`, plus one typed label child. */
 function modelWith(nodeId: string, entityName: string, labelId: string, labelType?: string) {
@@ -167,5 +169,69 @@ describe('ApplyLabelEditRenameHandler — only a NAME may rename', () => {
             handler.createCommand(ApplyLabelEditOperation.create({ labelId: 'node:x_label_new', text: 'Y' }))
         ).toBeUndefined();
         expect(seen).toEqual([]);
+    });
+});
+
+/**
+ * The title of a group's frame: the producer's text, sent to it as an edit of
+ * the frame it names, and never a rename of what the frame is in.
+ */
+describe('ApplyLabelEditRenameHandler — the title of a frame', () => {
+    const handlerOn = (args: Record<string, unknown>, answer: unknown = { ok: true }) => {
+        const outer: any = { id: 'outer', type: WorkflowDiagramTypes.NODE_GROUP, args: { [WorkflowDiagramMetadata.ENTITY_NAME]: 'outer' } };
+        const frame: any = {
+            id: 'scope:block:1', type: WorkflowDiagramTypes.NODE_GROUP, parent: outer,
+            args: { [WorkflowDiagramMetadata.GROUP_SCOPE_ID]: 'block:1', [WorkflowDiagramMetadata.GROUP_LABEL]: 'if fast', ...args }
+        };
+        const handler = new ApplyLabelEditRenameHandler();
+        const asked: unknown[] = [];
+        const renamed: unknown[] = [];
+        Object.assign(handler as any, {
+            modelState: {
+                sourceUri: 'file:///work/two.py',
+                root: { args: { 'wf:workflowName': 'two' } },
+                index: { find: (id: string) => (id === frame.id ? frame : undefined) }
+            },
+            renameHandler: { createCommand: (op: unknown) => { renamed.push(op); return undefined; } },
+            sidecar: {
+                sidecarOp: (op: string) => `product.${op}`,
+                undoLabelSuffix: () => '',
+                sendSidecarOpDetailed: async (uri: string, payload: unknown) => { asked.push({ uri, payload }); return answer; }
+            }
+        });
+        return { asked, renamed, edit: (text: string) => handler.createCommand(ApplyLabelEditOperation.create({ labelId: frame.id, text })) };
+    };
+    const EDIT = { [WorkflowDiagramMetadata.GROUP_EDIT_TITLE]: 'fast' };
+
+    it('is sent to the producer as `updateScope`, by the frame’s own id', async () => {
+        const { asked, renamed, edit } = handlerOn(EDIT);
+        await onDisk(devNull, async () => edit(' fast and limit > 3 ')!.execute());
+        expect(asked).toEqual([{
+            uri: 'file:///work/two.py',
+            payload: { op: 'product.updateScope', args: { workflow: 'two', scope: 'block:1', title: 'fast and limit > 3' } }
+        }]);
+        expect(renamed).toEqual([]);
+    });
+
+    it('says the producer’s refusal, as a rename does', async () => {
+        const refused = handlerOn(EDIT, { ok: false, failure: 'rejected', message: 'The name "fas" is not known here.' });
+        await saying(async said => {
+            await refused.edit('fas')!.execute();
+            expect(said).toEqual(['The name "fas" is not known here.']);
+        });
+        const silent = handlerOn(EDIT, { ok: false });
+        await saying(async said => {
+            await silent.edit('fas')!.execute();
+            expect(said).toEqual(["The title 'if fast' was not changed."]);
+        });
+    });
+
+    it('asks nothing for the text it has, for none, or where the frame has no title to edit', () => {
+        for (const text of ['fast', ' fast ', '  ']) {
+            expect(handlerOn(EDIT).edit(text)).toBeUndefined();
+        }
+        const plain = handlerOn({});
+        expect(plain.edit('slow')).toBeUndefined();
+        expect(plain.asked).toEqual([]);
     });
 });

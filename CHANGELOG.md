@@ -281,6 +281,15 @@ platform API version.
   (`isErrored`, `errorMessage`) mark the frame, and its `actions` are
   offered on it. A group with none of them is drawn as before.
 
+- **The title of a group's frame can be edited.** A `group` scope with
+  `editTitle`, the text an edit starts from, has the word "edit" at the
+  right end of its band, after the note. A click on it, or a double-click
+  on the title, asks for the new text in the prompt a node is renamed in,
+  and sends the producer `updateScope` with `workflow`, `scope` (the
+  scope's id) and `title`. A refusal is shown as a refused rename is, and
+  the edit is undone as any other. A frame that says no `editTitle`, and
+  any frame of a read-only view, offers nothing.
+
 - **What takes no part in what runs is drawn dimmed.** `inactive: true`
   on a group scope, a node or an edge of a graph document: the element is
   dimmed, a frame's border and an edge's line are dashed. What an

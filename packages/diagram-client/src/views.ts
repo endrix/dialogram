@@ -44,9 +44,10 @@ import { PORT_BUS_TOGGLE_ATTR } from './port-bus-toggle';
 import { clientBehavior } from './profile';
 import { captionIsShared, carriedTextOf } from './edge-caption-sharing';
 import { isEdgeHiddenForDrag, isIncidentEdgeInActiveDrag, routeReachesPorts } from './elk-live-drag-router';
-import { isBoundaryNodeType, BoundaryPortGeometry, SymbolGeometry, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, groupBandOf, nodePortRowsOf, normalizePortSide, verticalPortSide } from '@dialogram/shared';
+import { isBoundaryNodeType, BoundaryPortGeometry, SymbolGeometry, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, groupBandOf, groupEditRoom, nodePortRowsOf, normalizePortSide, verticalPortSide } from '@dialogram/shared';
 import { renderSymbolBody, symbolPinsOf } from './symbol-views';
 import { NODE_OPEN_TOGGLE_RADIUS_PX, nodeOpenToggle, openTitleOf } from './node-open-toggle';
+import { editTitleOf, GROUP_TITLE_ATTR, groupTitleEdit } from './group-title-edit';
 import { nodeLinesHeight, nodeLinesOf, renderNodeLines } from './node-lines';
 import { nodeSummaryOf, renderNodeSummary } from './node-summary';
 import { nodeBodyOf, renderNodeBody } from './node-body';
@@ -523,10 +524,12 @@ export class GroupNodeView extends ShapeView {
         const initial = isGroupInitial(node as any);
         const labelX = titleX + (initial ? GROUP_INITIAL_MARK_ROOM_PX : 0);
         // What its producer says of the title: a line of code, the keyword it
-        // starts with, a note at the band's right end (group-title.ts).
+        // starts with, a note at the band's right end (group-title.ts); and
+        // whether it can be edited (group-title-edit.ts).
         const givenNote = (node as any).args?.[WorkflowDiagramMetadata.GROUP_NOTE];
         const code = Array.isArray((node as any).cssClasses) && (node as any).cssClasses.includes(WorkflowDiagramCss.GROUP_TITLE_CODE);
-        const band = groupBandOf(label, code, titled && typeof givenNote === 'string' ? givenNote : '', width, labelX);
+        const editable = label !== '' && editTitleOf(node) !== undefined;
+        const band = groupBandOf(label, code, titled && typeof givenNote === 'string' ? givenNote : '', width, labelX, editable);
         const lead = (node as any).args?.[WorkflowDiagramMetadata.GROUP_TITLE_LEAD];
         const whole = (): VNode[] => band.whole ? [svg('title', {}, band.whole)] : [];
         const children = ((node as any).children ?? []) as Array<{ type?: string }>;
@@ -572,7 +575,8 @@ export class GroupNodeView extends ShapeView {
                         x: labelX,
                         y: header / 2,
                         'text-anchor': 'start',
-                        'dominant-baseline': 'central'
+                        'dominant-baseline': 'central',
+                        ...(editable ? { [GROUP_TITLE_ATTR]: String(node.id) } : {})
                     }
                 }, ...whole(), ...(typeof lead === 'string' && lead !== '' && band.title.startsWith(lead)
                     ? [svg('tspan', { class: { 'group-title-lead': true } }, lead), svg('tspan', {}, band.title.slice(lead.length))]
@@ -582,13 +586,14 @@ export class GroupNodeView extends ShapeView {
                 ? [svg('text', {
                     class: { 'group-note': true },
                     attrs: {
-                        x: width - WorkflowDiagramConstants.GROUP_TITLE_INSET_PX,
+                        x: width - WorkflowDiagramConstants.GROUP_TITLE_INSET_PX - groupEditRoom(band.edit === true),
                         y: header / 2,
                         'text-anchor': 'end',
                         'dominant-baseline': 'central'
                     }
                 }, ...whole(), band.note)]
                 : []),
+            ...(band.edit ? [groupTitleEdit(String(node.id), width, header)] : []),
             ...children.filter(child => !isEdgeChild(child)).map(child => context.renderElement(child as any))
         );
     }

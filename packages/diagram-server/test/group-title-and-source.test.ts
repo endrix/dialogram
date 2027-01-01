@@ -70,6 +70,18 @@ describe('the title of a group', () => {
         // A group with no title has no band to put a note in.
         expect(frameOf({ label: '', note: 'n = 3' }).args).not.toHaveProperty(WorkflowDiagramMetadata.GROUP_NOTE);
     });
+
+    it('can be edited where its producer gives the text an edit starts from', () => {
+        for (const editTitle of ['ready and limit > 3', '']) {
+            const args = frameOf({ editTitle }).args!;
+            expect(args[WorkflowDiagramMetadata.GROUP_EDIT_TITLE]).toBe(editTitle);
+            expect(args[WorkflowDiagramMetadata.GROUP_SCOPE_ID]).toBe('block:1');
+        }
+        for (const editTitle of [undefined, null as unknown as string, true as unknown as string]) {
+            expect(frameOf({ editTitle })).toEqual(PLAIN);
+        }
+        expect(frameOf({ label: '', editTitle: 'x' })).toEqual(frameOf({ label: '' }));
+    });
 });
 
 describe('the width of a frame', () => {
@@ -81,7 +93,9 @@ describe('the width of a frame', () => {
             [{ titled: true }, groupBandWidth(title, false, '')],
             [{ titleStyle: 'code' }, groupBandWidth(title, true, '')],
             [{ note }, groupBandWidth(title, false, note)],
-            [{ titled: true, titleStyle: 'code', note }, groupBandWidth(title, true, note)]
+            [{ titled: true, titleStyle: 'code', note }, groupBandWidth(title, true, note)],
+            [{ editTitle: title }, groupBandWidth(title, false, '', true)],
+            [{ titleStyle: 'code', note, editTitle: title }, groupBandWidth(title, true, note, true)]
         ] as Array<[Partial<PyGraphScope>, number]>) {
             const frame = frameOf({ label: title, ...scope });
             expect(width).toBeGreaterThan(WorkflowDiagramConstants.GROUP_MIN_WIDTH_PX);

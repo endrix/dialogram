@@ -1392,6 +1392,30 @@ body.vscode-high-contrast-light .node-picture-border {
     font-size: 10px;
 }
 
+/* The word after it that edits the title, and the title itself: a
+   double-click on it edits it too (group-title-edit.ts). */
+.group-title-edit {
+    cursor: pointer;
+    pointer-events: all;
+}
+
+.group-title-edit > .group-title-edit-area {
+    fill: transparent;
+    stroke: none;
+}
+
+.group-title-edit > .group-title-edit-word {
+    text-anchor: end;
+    fill: var(--vscode-descriptionForeground, #8b8b8b);
+    font-family: var(--vscode-font-family);
+    font-size: 10px;
+}
+
+.group-title-edit:hover > .group-title-edit-word {
+    fill: var(--vscode-textLink-foreground, #3794ff);
+    text-decoration: underline;
+}
+
 /* An open node, or a group, with an error or a warning in its source: on its
    frame, as on the node closed, and not on what the frame holds. */
 .workflow-node-group.workflow-group-source-error > .group-frame {
@@ -1512,6 +1536,7 @@ body.vscode-high-contrast-light .node-picture-border {
 .workflow-inactive > .group-header,
 .workflow-inactive > .group-label,
 .workflow-inactive > .group-note,
+.workflow-inactive > .group-title-edit,
 .workflow-inactive > .group-loop,
 .workflow-inactive > .group-initial-mark {
     opacity: 0.45;

@@ -682,6 +682,12 @@ export namespace WorkflowDiagramMetadata {
     /** On a group: a few words at the right end of its title's band (`note`
      *  on its scope). */
     export const GROUP_NOTE = 'wf:groupNote';
+    /** On a group: its producer's id for it (the scope's), which an edit of
+     *  the frame names it by. */
+    export const GROUP_SCOPE_ID = 'wf:scopeId';
+    /** On a group whose title can be edited: the text an edit starts from
+     *  (`editTitle` on its scope), which need not be the title drawn. */
+    export const GROUP_EDIT_TITLE = 'wf:groupEditTitle';
     /**
      * On a node, a group or an edge, `true` when it takes no part in what
      * runs: its producer says so (`inactive` in the document), or it is in a
