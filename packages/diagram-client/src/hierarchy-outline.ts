@@ -49,6 +49,7 @@ import {
     OUTLINE_REQUEST_MESSAGE,
     OUTLINE_REVEAL_MESSAGE,
     WorkflowDiagramMetadata,
+    isInactive,
     outlineColor,
     type HierarchyOutlineEntry,
     type OutlinePageRow,
@@ -1212,20 +1213,27 @@ export function trailOfRoot(root: unknown): Array<{ workflowName: string; workfl
 }
 
 /** The id of the node the producer calls `graphId` (`wf:graphNodeId`, or the id itself), in a model root. */
-/** The id of the node whose entity (instance) name is `name`, in a model root. */
+/**
+ * The id of the node whose entity (instance) name is `name`, in a model root:
+ * of two, the one that takes part in what runs, since an instance is asked for.
+ */
 export function findNodeIdByEntityName(root: unknown, name: string): string | undefined {
     const stack: any[] = [root];
+    let inactive: string | undefined;
     while (stack.length > 0) {
         const element = stack.pop();
         if (!element) {
             continue;
         }
         if (element.args?.[WorkflowDiagramMetadata.ENTITY_NAME] === name) {
-            return element.id;
+            if (!isInactive(element)) {
+                return element.id;
+            }
+            inactive ??= element.id;
         }
         for (const child of element.children ?? []) {
             stack.push(child);
         }
     }
-    return undefined;
+    return inactive;
 }

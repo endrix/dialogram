@@ -1493,6 +1493,48 @@ body.vscode-high-contrast-light .node-picture-border {
 }
 
 /* ============================================
+   What takes no part in what runs (`inactive` in the document): dimmed. The
+   class comes from the model, so it sits on the element's own group, and one
+   class is all its weight: what fades for a selection, below, still does. A
+   frame is dimmed part by part, never whole, since its opacity would multiply
+   into its members, which are dimmed themselves.
+   ============================================ */
+.workflow-inactive {
+    opacity: 0.45;
+}
+
+.workflow-node-group.workflow-inactive,
+.workflow-node-structure-arm.workflow-inactive {
+    opacity: 1;
+}
+
+.workflow-inactive > .group-body,
+.workflow-inactive > .group-header,
+.workflow-inactive > .group-label,
+.workflow-inactive > .group-note,
+.workflow-inactive > .group-loop,
+.workflow-inactive > .group-initial-mark {
+    opacity: 0.45;
+}
+
+/* Its border dashed. Selected, hovered or in error, it is drawn as strongly
+   as any other frame's: those rules weigh more. */
+.workflow-inactive > .group-frame {
+    stroke-dasharray: 5 4;
+    stroke-opacity: 0.45;
+}
+
+/* Its edges dashed, and thinner. Square ends: round ones close the gaps. */
+.sprotty-edge.workflow-inactive .workflow-edge .edge-line {
+    stroke-dasharray: 6 5;
+    stroke-linecap: butt;
+}
+
+.sprotty-edge.workflow-inactive .workflow-edge:not(.transition-edge) .edge-line {
+    stroke-width: calc(var(--workflow-edge-width, 3.5px) * 0.6);
+}
+
+/* ============================================
    Selection trace (`clientBehavior.selectionTrace`, selection-trace.ts):
    what leads to the selection in one colour, what it leads to in another,
    the rest faded. The classes come from the model, so they sit on the

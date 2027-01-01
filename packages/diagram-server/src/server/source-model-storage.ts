@@ -20,7 +20,7 @@ import { RequestModelAction, SaveModelAction } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { URI } from 'vscode-uri';
 import { instanceLayoutFor, type LayoutTarget, viewKey } from './layout-target';
-import { instanceNodeInView, instanceNodesOf, normalizeLoadProgress, recordedFiringOutcomesOf, type RecordedFiringOutcome, parseNodeActions, indexRunStops, parseRunStops, isAnotherMachinesPath, picturesShown, reloadOfRequestId, RUN_STOPS_FILE, trailInstancePath, type GraphSourceAnalysis, type InstanceViewElement, type LoadProgress, type RunStopsIndex } from '@dialogram/shared';
+import { instanceNodeInView, instanceNodesOf, isInactive, normalizeLoadProgress, recordedFiringOutcomesOf, type RecordedFiringOutcome, parseNodeActions, indexRunStops, parseRunStops, isAnotherMachinesPath, picturesShown, reloadOfRequestId, RUN_STOPS_FILE, trailInstancePath, type GraphSourceAnalysis, type InstanceViewElement, type LoadProgress, type RunStopsIndex } from '@dialogram/shared';
 import { fileIdentity, sameIdentity, type FileIdentity } from './same-file';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
@@ -2163,7 +2163,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 if (!element) {
                     return;
                 }
-                if (element instanceof GEdge && edgeOverlayHidden) {
+                // An edge that takes no part in what runs carried nothing, whatever
+                // a run of other values left on one of its names.
+                if (element instanceof GEdge && (edgeOverlayHidden || isInactive(element))) {
                     clearEdgeOverlay(element);
                 } else if (element instanceof GEdge) {
                     // The rule the node list reads too (edge-tokens.ts).
@@ -2403,7 +2405,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         const visit = (element: any): void => {
             if (element instanceof GNode) {
                 const args = element.args as Record<string, unknown> | undefined;
-                if (args?.[WorkflowDiagramMetadata.IS_NETWORK_INSTANCE] === true) {
+                if (args?.[WorkflowDiagramMetadata.IS_NETWORK_INSTANCE] === true && !isInactive(element)) {
                     networkNodes.push(element);
                 }
             }
@@ -2586,7 +2588,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
 
             // Walk the GModel tree and attach agent metadata to matching nodes.
             const visit = (element: any): void => {
-                if (element instanceof GNode) {
+                if (element instanceof GNode && !isInactive(element)) {
                     const args = element.args as Record<string, unknown> | undefined;
                     const entityName = typeof args?.[WorkflowDiagramMetadata.ENTITY_NAME] === 'string'
                         ? String(args[WorkflowDiagramMetadata.ENTITY_NAME]).trim()

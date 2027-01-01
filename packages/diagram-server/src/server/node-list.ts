@@ -22,6 +22,7 @@
  * annotations, with the families the canvas has.
  */
 import {
+    isInactive,
     nodeFamilyName,
     resolveNodeFamily,
     WorkflowDiagramMetadata,
@@ -74,9 +75,9 @@ function pathKey(path: string[]): string {
     return path.join('/');
 }
 
-/** Whether the canvas draws `element` as a node of `family`. */
+/** Whether the canvas draws `element` as a node of `family`, and it takes part in what runs. */
 function inFamily(element: GModelElement, family: string, families: readonly NodeFamilySpec[]): boolean {
-    if (!element.type.startsWith(NODE_PREFIX)) {
+    if (!element.type.startsWith(NODE_PREFIX) || isInactive(element)) {
         return false;
     }
     const annotations = element.args?.[WorkflowDiagramMetadata.ENTITY_DEFINITION_ANNOTATIONS] as NodeAnnotationList | undefined;
@@ -208,7 +209,7 @@ function familyNodesOf(instance: HierarchyGraph, input: NodeListInput, annotatio
         family: input.spec.family,
         nodes,
         // Only the edges into a listed node are read.
-        edges: elements.filter(element => element.type.startsWith(EDGE_PREFIX)
+        edges: elements.filter(element => element.type.startsWith(EDGE_PREFIX) && !isInactive(element)
             && within.has(String((element as { targetId?: unknown }).targetId)))
     };
     familyNodesByDocument.set(instance.document, found);

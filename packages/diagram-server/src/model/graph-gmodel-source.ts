@@ -12,6 +12,7 @@ import { URI } from 'vscode-uri';
 import { boundaryMargin, bundlePorts, portSideOf, type PortBus, type PortBusState } from './port-bundles';
 import { stableNodeId as stableNodeIdOf, stableNodeIds, stablePortNames } from './stable-ids';
 import { canOpen, openNodes, openScopeId, startsOpen } from './open-nodes';
+import { markInactive, spreadInactive } from './inactive';
 import { compressAutomaton, type OpenRuns } from './automaton-compress';
 import { listColumns, listRowOf, type ListColumns, type ListMember } from './list-rows';
 import { picturePlanOf, pictureRoomOf, typedForPicture, type PictureOptions, type PortTyping } from './node-pictures';
@@ -63,6 +64,9 @@ export type PyGraphNode = {
     scope: string;
     ports: PyGraphPort[];
     meta?: Record<string, unknown>;
+    /** It takes no part in what runs: drawn dimmed, and left out of what is
+     *  about a run (`WorkflowDiagramMetadata.INACTIVE`). Only `true` counts. */
+    inactive?: boolean;
 };
 
 export type PyGraphEdge = {
@@ -72,6 +76,9 @@ export type PyGraphEdge = {
     scope: string;
     source?: { file?: string; line?: number } | null;
     meta?: Record<string, unknown>;
+    /** As a node's: it takes no part in what runs. An edge with an end that
+     *  takes none is so whatever it says. */
+    inactive?: boolean;
     /** The platform's: the connections this edge between two buses stands for. */
     bus?: { members: string[] };
 };
@@ -128,8 +135,13 @@ export type PyGraphScope = {
      *  keyword. One the label does not begin with is not drawn. */
     titleLead?: string;
     /** A few words at the right end of the title's band: what the title alone
-     *  does not say (a count, a state). */
+     *  does not say (a count, why the group is inactive). */
     note?: string;
+    /** What the group holds takes no part in what runs: the group, the groups
+     *  and the nodes in it and their edges are drawn dimmed, its border
+     *  dashed, and they are left out of what is about a run
+     *  (`WorkflowDiagramMetadata.INACTIVE`). Only `true` counts. */
+    inactive?: boolean;
     /** Where a `group` scope is written (lines from one, `endLine` the last
      *  one): "Go to Source" on its frame opens it. */
     source?: { file?: string; line?: number; endLine?: number } | null;
@@ -541,6 +553,9 @@ export class GraphGModelSource {
             const stableNodeId = stableNodeIdOf(stableIds, node);
             if (node.kind === 'wf-input' || node.kind === 'wf-output') {
                 const boundaryNode = this.createBoundaryNode(node, stableNodeId);
+                if (node.inactive === true) {
+                    markInactive(boundaryNode);
+                }
                 children.push(boundaryNode);
                 irNodeToStableId.set(node.id, boundaryNode.id);
                 for (const port of node.ports) {
@@ -947,6 +962,9 @@ export class GraphGModelSource {
             const rank = node.meta?.['rank'];
             if (isGroupRow(rank)) {
                 gnode.args![WorkflowDiagramMetadata.RANK] = rank;
+            }
+            if (node.inactive === true) {
+                markInactive(gnode);
             }
             if (node.meta) {
                 gnode.args = {
@@ -1756,6 +1774,9 @@ export class GraphGModelSource {
                 gedge.cssClasses = [...(gedge.cssClasses ?? []), WorkflowDiagramCss.EDGE_BUS];
                 (gedge.args as Record<string, unknown>)[WorkflowDiagramMetadata.EDGE_BUS_MEMBERS] = edge.bus.members.length;
             }
+            if (edge.inactive === true) {
+                markInactive(gedge);
+            }
             const edgeMeta = edge.meta;
             if (edgeMeta && edgeMeta['isErrored'] === true) {
                 gedge.cssClasses = [...(gedge.cssClasses ?? []), WorkflowDiagramCss.EDGE_ERROR];
@@ -1868,6 +1889,9 @@ export class GraphGModelSource {
             children.push(...filtered);
         }
 
+        // What is in an inactive group takes no part in what runs, nor does an
+        // edge that ends there (inactive.ts).
+        spreadInactive(children, doc.graph);
 
         // An edge that enters or leaves a group is cut at the group's frame, so
         // each group can lay out on its own (see `group-edges.ts`). After the
@@ -2045,6 +2069,9 @@ export class GraphGModelSource {
                 [WorkflowDiagramMetadata.STRUCTURE_BRANCH]: name
             }
         };
+        if (scope?.inactive === true) {
+            markInactive(node);
+        }
 
         const memberIds = scope?.nodes ?? [];
         for (const memberIrId of memberIds) {
@@ -2144,6 +2171,9 @@ export class GraphGModelSource {
             if (message) {
                 args['wf:errorMessage'] = message;
             }
+        }
+        if (scope.inactive === true) {
+            markInactive(node);
         }
         const opened = scope.openNode;
         if (opened) {

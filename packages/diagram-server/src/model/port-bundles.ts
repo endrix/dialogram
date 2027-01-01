@@ -396,6 +396,7 @@ function busEdge(members: readonly PyGraphEdge[], runs: ReadonlyMap<string, 'out
         scope: first.scope,
         source: first.source ?? null,
         meta: agreedMeta(members),
+        ...(members.every(e => e.inactive === true) ? { inactive: true } : {}),
         bus: { members: members.map(e => e.id) }
     };
 }

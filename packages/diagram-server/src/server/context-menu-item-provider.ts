@@ -11,6 +11,7 @@ import {
 import {
     isBoundaryNodeType,
     hierarchyTrailTo,
+    isInactive,
     NodeActionAction,
     parseNodeActions,
     WorkflowDiagramMetadata,
@@ -450,10 +451,11 @@ export class WorkflowContextMenuItemProvider extends ContextMenuItemProvider {
             }
             // The run the overlay shows can be resumed at a step: offer to
             // resume it just before this node's last firing, so it fires again.
+            // (Not where the node takes no part in what runs: it fired nothing.)
             const rootArgs = (this.modelState.root as any)?.args as Args | undefined;
             if (
                 typeof entityName === 'string' && entityName.trim() !== '' &&
-                rootArgs?.['wf:queueTraceResumable'] === true
+                rootArgs?.['wf:queueTraceResumable'] === true && !isInactive(element)
             ) {
                 items.push({
                     id: 'dialogram.rerunFromHere',

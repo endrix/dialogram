@@ -388,6 +388,7 @@ function openOnce(doc: PyGraphDocument, state: PortBusState | undefined, ids: St
             // node says of itself, and its ports where the producer asks for them.
             ...(isContainer(node) ? { openNode: node } : {}),
             ...(title !== undefined ? { titled: true } : {}),
+            ...(node.inactive === true ? { inactive: true } : {}),
             ...(inside.pinned ? { pins: node.ports } : {}),
             ...((node.meta?.['inner'] as { column?: unknown } | undefined)?.column === true ? { column: true } : {}),
             // Opened in a group laid out in rows, its frame keeps its row.

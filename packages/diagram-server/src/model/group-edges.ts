@@ -27,7 +27,8 @@
  * boundary port per group, direction and inner endpoint, and one piece inside
  * the group from it to the member. Five sources implementing one clause then
  * enter its group at one point instead of five. A shared piece lists every edge
- * it stands for (`EDGES_OF`) and keeps a role only when they all have it; it
+ * it stands for (`EDGES_OF`) and keeps a role only when they all have it, as
+ * it is inactive only when they all are, and so is the port they pass; it
  * cannot be deleted on its own, since it is more than one edge.
  *
  * Every piece stays at the root of the model, as every edge does. ELK puts each
@@ -46,8 +47,9 @@
  * error) stays with the loop (`GROUP_LOOP_NOTES`, `GROUP_LOOP_ERROR`); the
  * edges themselves are no longer elements, so they cannot be selected.
  */
-import { groupBandWidth, groupNoteRoom, groupTitleWidth, WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { groupBandWidth, groupNoteRoom, groupTitleWidth, isInactive, WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import type { GEdge, GModelElement, GNode, GPort } from './graph-gmodel-source';
+import { markInactive, unmarkInactive } from './inactive';
 
 type Direction = 'in' | 'out';
 
@@ -152,11 +154,16 @@ export function splitEdgesAtGroups(children: GModelElement[]): void {
 
     const ports = new Map<string, GPort>();
     const pieces = new Map<string, GEdge>();
+    /** The places on the frames that an edge with a part in what runs passes, or ends at. */
+    const passed = new Set<string>();
     /** The boundary port for `innerId` on `group`'s frame, and the piece inside, made once and then shared. */
     const crossing = (group: GNode, direction: Direction, innerId: string, edge: GEdge): string => {
         const portId = groupBoundaryPortId(group.id, direction, innerId);
         if (!ports.has(portId)) {
             ports.set(portId, addBoundaryPort(group, direction, portId));
+        }
+        if (!isInactive(edge)) {
+            passed.add(portId);
         }
         const pieceId = groupEdgePieceId(portId);
         const existing = pieces.get(pieceId);
@@ -171,10 +178,13 @@ export function splitEdgesAtGroups(children: GModelElement[]): void {
     };
 
     /** The place on `group`'s frame where the edges that end at the group itself arrive (`in`) or leave (`out`). */
-    const frameEnd = (group: GNode, direction: Direction): string => {
+    const frameEnd = (group: GNode, direction: Direction, edge: GEdge): string => {
         const portId = groupBoundaryPortId(group.id, direction, group.id);
         if (!ports.has(portId)) {
             ports.set(portId, addBoundaryPort(group, direction, portId, true));
+        }
+        if (!isInactive(edge)) {
+            passed.add(portId);
         }
         return portId;
     };
@@ -234,11 +244,11 @@ export function splitEdgesAtGroups(children: GModelElement[]): void {
             continue;
         }
 
-        let from = sourceGroup ? frameEnd(sourceGroup, 'out') : edge.sourceId;
+        let from = sourceGroup ? frameEnd(sourceGroup, 'out', edge) : edge.sourceId;
         for (const group of sourceSide) {
             from = crossing(group, 'out', from, edge);
         }
-        let to = targetGroup ? frameEnd(targetGroup, 'in') : edge.targetId;
+        let to = targetGroup ? frameEnd(targetGroup, 'in', edge) : edge.targetId;
         for (const group of targetSide) {
             to = crossing(group, 'in', to, edge);
         }
@@ -259,6 +269,11 @@ export function splitEdgesAtGroups(children: GModelElement[]): void {
         children.push(...kept);
     }
     children.push(...pieces.values());
+    for (const [portId, port] of ports) {
+        if (!passed.has(portId)) {
+            markInactive(port);
+        }
+    }
 }
 
 /** A piece of `edge` inside a group: its arguments and classes, without its caption. */
@@ -334,6 +349,9 @@ function share(existing: GEdge, edge: GEdge): void {
     }
     if (existing.type !== edge.type && edge.type === WorkflowDiagramTypes.EDGE_CONNECTION) {
         existing.type = edge.type;
+    }
+    if (!isInactive(edge)) {
+        unmarkInactive(existing);
     }
     // Feedback when any of its edges is: the loops of every edge it carries,
     // whose ends the client tells the way the piece runs by.

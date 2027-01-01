@@ -31,6 +31,7 @@ export * from './port-bus';
 export * from './header-lines';
 export * from './node-summary';
 export * from './group-title';
+export * from './inactive';
 export * from './node-picture';
 export * from './port-label-geometry';
 export * from './symbol-geometry';

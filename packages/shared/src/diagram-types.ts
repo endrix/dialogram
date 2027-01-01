@@ -147,6 +147,8 @@ export namespace WorkflowDiagramCss {
     export const GROUP_TITLED = 'workflow-group-titled';
     /** Such a frame whose title is a line of code (`titleStyle: 'code'`): in the editor's code font. */
     export const GROUP_TITLE_CODE = 'workflow-group-title-code';
+    /** A node, a frame or an edge that takes no part in what runs (`INACTIVE`): dimmed, a frame's border and an edge's line dashed. */
+    export const INACTIVE = 'workflow-inactive';
     /** A frame with an error, or a warning, in its source: its scope's, or those of the node it opens. */
     export const GROUP_SOURCE_ERROR = 'workflow-group-source-error';
     export const GROUP_SOURCE_WARNING = 'workflow-group-source-warning';
@@ -680,6 +682,14 @@ export namespace WorkflowDiagramMetadata {
     /** On a group: a few words at the right end of its title's band (`note`
      *  on its scope). */
     export const GROUP_NOTE = 'wf:groupNote';
+    /**
+     * On a node, a group or an edge, `true` when it takes no part in what
+     * runs: its producer says so (`inactive` in the document), or it is in a
+     * group that says so, or it is an edge with such an end. It is drawn
+     * dimmed, selected and gone to as any other, and left out of what is
+     * about a run: a run's marks, a list of nodes, what a run is resumed at.
+     */
+    export const INACTIVE = 'wf:inactive';
     /** On a piece of an edge split at group frames: the id of the edge it is a
      *  piece of (the first, for a piece several edges share). The piece that
      *  keeps the edge's own id carries it too. */

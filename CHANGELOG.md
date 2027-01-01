@@ -281,6 +281,15 @@ platform API version.
   (`isErrored`, `errorMessage`) mark the frame, and its `actions` are
   offered on it. A group with none of them is drawn as before.
 
+- **What takes no part in what runs is drawn dimmed.** `inactive: true`
+  on a group scope, a node or an edge of a graph document: the element is
+  dimmed, a frame's border and an edge's line are dashed. What an
+  inactive group holds is inactive at any depth, and so is an edge with
+  an end there. It is selected, and its source opened, as anything else
+  drawn, and it is left out of what is about a run: the marks and states
+  of a run, the tokens on its edges, the counts of a past run, the list
+  of nodes, "Rerun from Here".
+
 - A product is asked before a run starts (a sidecar profile's
   `beforeRun`): once for each run, at every door (the header's Run, the
   chat's run tool, a resume, the stepper's run again, a product's own

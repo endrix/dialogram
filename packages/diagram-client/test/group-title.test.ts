@@ -2,7 +2,8 @@
  * A group's frame with what its producer says of its title (group-title.ts in
  * shared): code in the code font, the keyword it starts with, the note at the
  * right end, and what is cut where the frame has no room. A frame with none of
- * it is drawn as it always was.
+ * it is drawn as it always was. And how what is inactive is dimmed: part by
+ * part, for a frame, so that what it holds is dimmed once.
  */
 import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
@@ -13,6 +14,8 @@ import {
     groupBandOf, groupBandWidth, groupNoteWidth, groupTitleWidth, WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes
 } from '@dialogram/shared';
 import { GroupNodeView } from '../src/views';
+import { findNodeIdByEntityName } from '../src/hierarchy-outline';
+import { applyExecutionStates } from '../src/execution-states';
 
 const CONTEXT = { renderElement: () => undefined, renderChildren: () => [] } as any;
 const all = (vnode: any): any[] => [vnode, ...((vnode?.children ?? []) as any[]).filter(child => child && typeof child === 'object').flatMap(all)];
@@ -98,10 +101,52 @@ describe('the styles', () => {
     const rules = CSS.split('}').map(block => block.split('{')).filter(parts => parts.length >= 2)
         .map(parts => ({ selectors: parts[parts.length - 2].split(',').map(each => each.trim()), body: parts[parts.length - 1] }));
     const bodyOf = (selector: string): string => rules.filter(rule => rule.selectors.includes(selector)).map(rule => rule.body).join('\n');
+    const at = (selector: string): number => rules.findIndex(rule => rule.selectors.includes(selector));
 
     it('take the code font and the keyword’s colour from the editor, each with one to fall back on', () => {
         expect(bodyOf('.workflow-node-group.workflow-group-title-code > .group-label')).toMatch(/var\(--vscode-editor-font-family, monospace\)/);
         expect(bodyOf('.workflow-node-group > .group-label > .group-title-lead')).toMatch(/fill: var\(--vscode-[\w-]+, #[0-9a-f]{6}\)/);
         expect(bodyOf('.workflow-node-group > .group-note')).not.toMatch(/uppercase/);
+    });
+
+    it('dim a frame by its own parts, so that what it holds is dimmed once', () => {
+        expect(bodyOf('.workflow-inactive')).toMatch(/opacity: 0\.45/);
+        for (const frame of ['.workflow-node-group.workflow-inactive', '.workflow-node-structure-arm.workflow-inactive']) {
+            expect(bodyOf(frame), frame).toMatch(/opacity: 1;/);
+            expect(at(frame)).toBeGreaterThanOrEqual(at('.workflow-inactive'));
+        }
+        // Each part the view draws on a frame, but the border, which is dashed instead.
+        const view = draw({ ...LEAD, ...NOTE, [WorkflowDiagramMetadata.GROUP_LOOP]: true, [WorkflowDiagramMetadata.GROUP_INITIAL]: true }, 500, CODE);
+        const parts = (view.children as any[]).filter(child => child && typeof child === 'object')
+            .map(child => Object.keys(classOf(child)).find(name => name.startsWith('group-'))!);
+        expect(parts.length).toBeGreaterThan(5);
+        for (const part of parts) {
+            expect(bodyOf(`.workflow-inactive > .${part}`), part).toMatch(part === 'group-frame' ? /stroke-dasharray/ : /opacity: 0\.45/);
+        }
+    });
+
+    it('let a selection fade what is dimmed already', () => {
+        expect(at('.wf-trace-faded')).toBeGreaterThan(at('.workflow-inactive'));
+        expect(at('.wf-focus-faded')).toBeGreaterThan(at('.workflow-inactive'));
+    });
+});
+
+describe('what takes no part in a run, in the window', () => {
+    const named = (id: string, name: string, inactive = false, children: any[] = []): any => ({
+        id, type: 'node:actor', cssClasses: [], children,
+        args: { [WorkflowDiagramMetadata.ENTITY_NAME]: name, [WorkflowDiagramMetadata.GRAPH_NODE_ID]: `p:${id}`, ...(inactive ? { [WorkflowDiagramMetadata.INACTIVE]: true } : {}) }
+    });
+
+    it('takes no state a product publishes, nor does what it holds', () => {
+        const root = { id: 'root', children: [named('a', 'a'), named('b', 'b', true, [named('c', 'c')])] } as any;
+        const states = ['p:a', 'p:b', 'p:c'].map(nodeId => ({ nodeId, status: 'running' as const }));
+        expect(applyExecutionStates(root, states as any)).toEqual(['a']);
+        expect(root.children[1].cssClasses).toEqual([]);
+    });
+
+    it('is gone to by its name only where nothing that runs has it', () => {
+        expect(findNodeIdByEntityName({ id: 'root', children: [named('on', 'x'), named('off', 'x', true)] }, 'x')).toBe('on');
+        expect(findNodeIdByEntityName({ id: 'root', children: [named('off', 'x', true), named('on', 'x')] }, 'x')).toBe('on');
+        expect(findNodeIdByEntityName({ id: 'root', children: [named('off', 'x', true)] }, 'x')).toBe('off');
     });
 });
