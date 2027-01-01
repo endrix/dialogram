@@ -17,7 +17,7 @@ import { GlspElkLayoutEngine, ElkFactory, ElementFilter, LayoutConfigurator } fr
 import { ElkExtendedEdge, ElkNode, ElkPort, ElkShape } from 'elkjs';
 import { injectable } from 'inversify';
 import { isBoundaryNodeType, WorkflowDiagramTypes, WORKFLOW_LAYOUT_PERSISTENCE_KEY } from '@dialogram/shared';
-import { isUnwiredPin, placeUnwiredPins } from './group-geometry';
+import { alignParts, isUnwiredPin, placeUnwiredPins } from './group-geometry';
 import { WorkflowDiagramConstants, WorkflowDiagramMetadata } from '@dialogram/shared';
 import {
     AUTOMATON_MARGIN_PX, PORT_COLUMN_GAP_PX, automatonDrawingBox, isStateType, placeAutomatonStates, type StateToPlace
@@ -265,6 +265,7 @@ export class WorkflowElkLayoutEngine extends GlspElkLayoutEngine {
             if (pinned.length > 0) {
                 await this.layoutPinnedGroups(root, pinned);
             }
+            alignParts(root);
 
             // The fast tier skips crossing minimisation: say so in the diagram's
             // status line, since the result looks nothing like a usual layout.

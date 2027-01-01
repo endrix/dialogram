@@ -44,7 +44,7 @@ import { PORT_BUS_TOGGLE_ATTR } from './port-bus-toggle';
 import { clientBehavior } from './profile';
 import { captionIsShared, carriedTextOf } from './edge-caption-sharing';
 import { isEdgeHiddenForDrag, isIncidentEdgeInActiveDrag, routeReachesPorts } from './elk-live-drag-router';
-import { isBoundaryNodeType, BoundaryPortGeometry, SymbolGeometry, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, groupBandOf, groupEditRoom, nodePortRowsOf, normalizePortSide, verticalPortSide } from '@dialogram/shared';
+import { isBoundaryNodeType, BoundaryPortGeometry, SymbolGeometry, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, groupBandOf, groupEditRoom, groupTitleParts, nodePortRowsOf, normalizePortSide, verticalPortSide } from '@dialogram/shared';
 import { renderSymbolBody, symbolPinsOf } from './symbol-views';
 import { NODE_OPEN_TOGGLE_RADIUS_PX, nodeOpenToggle, openTitleOf } from './node-open-toggle';
 import { editTitleOf, GROUP_TITLE_ATTR, groupTitleEdit } from './group-title-edit';
@@ -57,6 +57,7 @@ import { GROUP_INITIAL_MARK_ROOM_PX, groupInitialMark, isGroupInitial } from './
 import { isDrawnBackwards } from './feedback-direction';
 import { nameLinesOf, nodeHeaderHeight } from './header-name-lines';
 import { edgeRoleClasses } from './edge-role-classes';
+import { lineIsHovered, lineIsSelected, runsThroughAt } from './edges-through-frames';
 import { boxOnCanvas, canvasInSight, shapeInView } from './canvas-in-sight';
 import { WorkflowDiagramConstants, estimatePinLabelBox, estimatePortLabelSize, headerHeight, portLabelParts } from '@dialogram/shared';
 
@@ -531,6 +532,8 @@ export class GroupNodeView extends ShapeView {
         const editable = label !== '' && editTitleOf(node) !== undefined;
         const band = groupBandOf(label, code, titled && typeof givenNote === 'string' ? givenNote : '', width, labelX, editable);
         const lead = (node as any).args?.[WorkflowDiagramMetadata.GROUP_TITLE_LEAD];
+        const keywords = (node as any).args?.[WorkflowDiagramMetadata.GROUP_TITLE_KEYWORDS];
+        const parts = groupTitleParts(band.title, typeof lead === 'string' ? lead : '', Array.isArray(keywords) ? keywords : []);
         const whole = (): VNode[] => band.whole ? [svg('title', {}, band.whole)] : [];
         const children = ((node as any).children ?? []) as Array<{ type?: string }>;
         const isEdgeChild = (child: { type?: string }): boolean =>
@@ -578,8 +581,8 @@ export class GroupNodeView extends ShapeView {
                         'dominant-baseline': 'central',
                         ...(editable ? { [GROUP_TITLE_ATTR]: String(node.id) } : {})
                     }
-                }, ...whole(), ...(typeof lead === 'string' && lead !== '' && band.title.startsWith(lead)
-                    ? [svg('tspan', { class: { 'group-title-lead': true } }, lead), svg('tspan', {}, band.title.slice(lead.length))]
+                }, ...whole(), ...(parts.some(part => part.keyword)
+                    ? parts.map(part => svg('tspan', { class: { 'group-title-keyword': part.keyword } }, part.text))
                     : [band.title]))]
                 : []),
             ...(band.note
@@ -938,10 +941,10 @@ export class GroupBoundaryPortView extends ShapeView {
                 'data-cal-port-id': port.id
             }
         },
-            svg('circle', {
+            ...(runsThroughAt(port) ? [] : [svg('circle', {
                 class: { 'group-boundary-dot': true },
                 attrs: { cx: width / 2, cy: height / 2, r: Math.min(width, height) / 2 - 1 }
-            }),
+            })]),
             ...extras
         );
     }
@@ -2096,7 +2099,7 @@ export class WorkflowEdgeView extends PolylineEdgeView {
         return svg('g', {
             class: {
                 'sprotty-edge': true,
-                'mouseover': (edge as any).hoverFeedback,
+                'mouseover': lineIsHovered(edge),
                 // On a loop and drawn against the flow (feedback-direction.ts); the
                 // server's class, on a declared edge or a self-loop, is the model's.
                 ...(isDrawnBackwards(rootOfEdge(edge), edge as any) ? { [WorkflowDiagramCss.EDGE_FEEDBACK]: true } : {})
@@ -2275,8 +2278,8 @@ export class WorkflowEdgeView extends PolylineEdgeView {
                 'structure-branch-then': structureBranch === 'then',
                 'structure-branch-else': structureBranch === 'else',
                 'structure-branch-elsif': structureBranch === 'elsif',
-                selected: workflowEdge.selected,
-                'hover': workflowEdge.hoverFeedback,
+                selected: lineIsSelected(edge),
+                'hover': lineIsHovered(edge),
                 'read-only': workflowEdge.readOnly
             }
         },

@@ -134,6 +134,9 @@ export type PyGraphScope = {
     /** The first characters of `label`, drawn in the colour the editor gives a
      *  keyword. One the label does not begin with is not drawn. */
     titleLead?: string;
+    /** More words of `label` drawn in that colour, wherever they stand in it
+     *  after `titleLead`: each one word, matched whole. */
+    titleKeywords?: string[];
     /** A few words at the right end of the title's band: what the title alone
      *  does not say (a count, why the group is inactive). */
     note?: string;
@@ -147,6 +150,10 @@ export type PyGraphScope = {
      *  dragged into it, out of it, and between it and another that says so
      *  (`moveNode`). Only `true` counts. */
     accepts?: boolean;
+    /** An edge that crosses the group's border is drawn through it as one
+     *  line, its arrowhead at its end alone; otherwise a dot marks where it
+     *  crosses. Only `true` counts. */
+    edgesThrough?: boolean;
     /** What the group holds takes no part in what runs: the group, the groups
      *  and the nodes in it and their edges are drawn dimmed, its border
      *  dashed, and they are left out of what is about a run
@@ -2163,6 +2170,10 @@ export class GraphGModelSource {
         if (lead !== '' && label.startsWith(lead)) {
             args[WorkflowDiagramMetadata.GROUP_TITLE_LEAD] = lead;
         }
+        const keywords = Array.isArray(scope.titleKeywords) ? scope.titleKeywords.filter(word => typeof word === 'string' && word !== '') : [];
+        if (keywords.length > 0) {
+            args[WorkflowDiagramMetadata.GROUP_TITLE_KEYWORDS] = keywords;
+        }
         // (A frame with no title has no band for a note.)
         const note = typeof scope.note === 'string' ? scope.note.trim() : '';
         if (note !== '' && (label !== '' || scope.openNodeKey)) {
@@ -2175,6 +2186,12 @@ export class GraphGModelSource {
         // (What a node opened in place holds is another graph's.)
         if (scope.accepts === true && !scope.openNodeKey) {
             args[WorkflowDiagramMetadata.GROUP_ACCEPTS] = true;
+        }
+        if (scope.edgesThrough === true && !scope.openNodeKey) {
+            args[WorkflowDiagramMetadata.GROUP_EDGES_THROUGH] = true;
+        }
+        if (!scope.openNodeKey && (code || scope.inactive === true || BLOCK_ARGS.some(key => args[key] !== undefined))) {
+            node.cssClasses!.push(WorkflowDiagramCss.GROUP_BLOCK);
         }
         // Where the group is written, and what its producer says of it, as a
         // node has them. Its producer names the place itself: it is opened as
@@ -2840,6 +2857,12 @@ function sourceDiagnosisOf(meta: Record<string, unknown>): { severity?: 'error' 
         : (diagnostics.find(d => typeof d?.message === 'string')?.message as string | undefined)?.trim();
     return { ...(severity ? { severity } : {}), ...(message ? { message } : {}) };
 }
+
+/** What makes a group a block of its producer's source, beside a title of code and being inactive (`GROUP_BLOCK`). */
+const BLOCK_ARGS = [
+    WorkflowDiagramMetadata.GROUP_TITLE_LEAD, WorkflowDiagramMetadata.GROUP_TITLE_KEYWORDS, WorkflowDiagramMetadata.GROUP_NOTE,
+    WorkflowDiagramMetadata.GROUP_EDIT_TITLE, WorkflowDiagramMetadata.GROUP_ACCEPTS, WorkflowDiagramMetadata.GROUP_EDGES_THROUGH
+];
 
 type SourceLocation = { file?: string; line?: number } | null | undefined;
 

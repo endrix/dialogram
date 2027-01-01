@@ -104,3 +104,32 @@ export function groupBandOf(title: string, code: boolean, note: string, width: n
         ...(cut ? { whole: [title, note].filter(text => text !== '').join('\n') } : {})
     };
 }
+
+/**
+ * A title in the pieces it is drawn in: what it starts with and the words of
+ * it its producer names (`GROUP_TITLE_LEAD`, `GROUP_TITLE_KEYWORDS`) in a
+ * keyword's colour, the rest plain. A word is such a one only whole: `in` is
+ * none in `index`, nor in what is left of it where the title is cut.
+ */
+export function groupTitleParts(title: string, lead: string, words: readonly string[]): Array<{ text: string; keyword: boolean }> {
+    const parts: Array<{ text: string; keyword: boolean }> = [];
+    const start = lead !== '' && title.startsWith(lead) ? lead.length : 0;
+    if (start > 0) {
+        parts.push({ text: title.slice(0, start), keyword: true });
+    }
+    const known = new Set(words);
+    let plain = start;
+    for (const word of known.size > 0 ? title.matchAll(/[\p{L}\p{N}_…]+/gu) : []) {
+        if (word.index >= start && known.has(word[0])) {
+            if (word.index > plain) {
+                parts.push({ text: title.slice(plain, word.index), keyword: false });
+            }
+            parts.push({ text: word[0], keyword: true });
+            plain = word.index + word[0].length;
+        }
+    }
+    if (plain < title.length) {
+        parts.push({ text: title.slice(plain), keyword: false });
+    }
+    return parts;
+}

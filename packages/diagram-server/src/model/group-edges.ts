@@ -523,7 +523,8 @@ function settleBand(group: GNode): void {
 export function settleFrames(children: GModelElement[]): void {
     const ends = new Set<string>();
     const frames: GNode[] = [];
-    const visit = (element: GModelElement): void => {
+    const visit = (element: GModelElement, inBlock: boolean): void => {
+        let block = inBlock;
         if (isEdge(element)) {
             ends.add(element.sourceId);
             ends.add(element.targetId);
@@ -532,13 +533,18 @@ export function settleFrames(children: GModelElement[]): void {
                 frames.push(element as GNode);
             } else {
                 settleBand(element as GNode);
+                // A group in a block of a source is one too, whatever it says of itself.
+                block ||= element.cssClasses?.includes(WorkflowDiagramCss.GROUP_BLOCK) === true;
+                if (block && !element.cssClasses?.includes(WorkflowDiagramCss.GROUP_BLOCK)) {
+                    element.cssClasses = [...(element.cssClasses ?? []), WorkflowDiagramCss.GROUP_BLOCK];
+                }
             }
         }
         for (const child of element.children ?? []) {
-            visit(child);
+            visit(child, block);
         }
     };
-    children.forEach(visit);
+    children.forEach(child => visit(child, false));
     const header = WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX;
     const pad = WorkflowDiagramConstants.GROUP_PADDING_PX;
     for (const frame of frames) {

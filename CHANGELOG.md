@@ -270,16 +270,32 @@ platform API version.
 
 - **A group's frame says what its producer writes of its title.** On a
   `group` scope of a graph document, each optional: `titled: true` shows
-  the label as written and not in capitals; `titleStyle: 'code'` shows it
-  as a line of code, in the editor's code font; `titleLead` is the first
-  characters of the label, drawn in the colour the editor gives a
-  keyword; `note` is a few words at the right end of the band. A frame is
-  made wide enough for both, up to a bound, past which they are cut and
-  said whole on hover. `source` (`file`, `line`, `endLine`) is where the
-  group is written, and "Go to Source" on the frame opens it; `meta` is
-  what the producer says of it, as on a node: its `diagnostics`
-  (`isErrored`, `errorMessage`) mark the frame, and its `actions` are
-  offered on it. A group with none of them is drawn as before.
+  the label as written and not in capitals; `titleStyle: 'code'` shows
+  it as a line of code, in the editor's code font; `titleLead` is the
+  first characters of the label, drawn in the colour the editor gives a
+  keyword, and `titleKeywords` a list of more words of it drawn so, each
+  where it stands whole; `note` is a few words at the right end of the
+  band. A frame is made wide enough for both, up to a bound, past which
+  they are cut and said whole on hover. `source` (`file`, `line`,
+  `endLine`) is where the group is written, and "Go to Source" on the
+  frame opens it; `meta` is what the producer says of it, as on a node:
+  its `diagnostics` (`isErrored`, `errorMessage`) mark the frame, and
+  its `actions` are offered on it. A group with none of them is drawn as
+  before.
+
+- **An edge can run through a group's border as one line.** With
+  `edgesThrough: true` on a `group` scope, an edge that crosses its border
+  has no dot there, and is highlighted whole under the pointer and when it
+  is selected. Any other group keeps the dot where an edge crosses it.
+
+- **A group that is a block of a source reads as one.** A `group` scope
+  that says any of `titleStyle: 'code'`, `titleLead`, `titleKeywords`,
+  `note`, `editTitle`, `accepts`, `inactive` or `edgesThrough`, and every
+  group in it: under the pointer, or selected, its own border is
+  highlighted and not those of the groups in it; and where it holds two
+  groups or more and nothing else, one under another, these have one left
+  line and one width. Any other group is highlighted and laid out as
+  before.
 
 - **The title of a group's frame can be edited.** A `group` scope with
   `editTitle`, the text an edit starts from, has the word "edit" at the

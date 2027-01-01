@@ -1356,8 +1356,12 @@ body.vscode-high-contrast-light .node-picture-border {
     stroke-width: 1px;
 }
 
-.workflow-node-group.selected .group-frame,
-.workflow-node-group.hover .group-frame {
+/* With every frame in it; but a block of its producer's source by itself: its
+   parts are frames, and lit with it they read as several selected. */
+.workflow-node-group.selected:where(:not(.workflow-group-block)) .group-frame,
+.workflow-node-group.hover:where(:not(.workflow-group-block)) .group-frame,
+.workflow-node-group.selected > .group-frame,
+.workflow-node-group.hover > .group-frame {
     stroke: var(--vscode-focusBorder, #007fd4);
     stroke-opacity: 1;
 }
@@ -1376,10 +1380,10 @@ body.vscode-high-contrast-light .node-picture-border {
     font-weight: 400;
 }
 
-/* The keyword such a title starts with. The colour is the one the stock
-   themes give a keyword in code: a webview is not told a theme's token
-   colours, and `symbolIcon.keywordForeground` is the plain text's there. */
-.workflow-node-group > .group-label > .group-title-lead {
+/* The keywords in such a title. The colour is the one the stock themes give
+   a keyword in code: a webview is not told a theme's token colours, and
+   `symbolIcon.keywordForeground` is the plain text's there. */
+.workflow-node-group > .group-label > .group-title-keyword {
     fill: var(--vscode-debugTokenExpression-name, #c586c0);
     font-weight: 700;
 }

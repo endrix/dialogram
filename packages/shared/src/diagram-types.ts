@@ -147,6 +147,12 @@ export namespace WorkflowDiagramCss {
     export const GROUP_TITLED = 'workflow-group-titled';
     /** Such a frame whose title is a line of code (`titleStyle: 'code'`): in the editor's code font. */
     export const GROUP_TITLE_CODE = 'workflow-group-title-code';
+    /** A frame whose producer says any of what a block of its source says: a
+     *  title of code, a keyword in it, a note, what an edit starts from, that
+     *  it takes nodes, that it is inactive, that edges run through it; and
+     *  every group in such a one. It is highlighted without the frames in it,
+     *  and the parts stacked in it have one width (`alignParts`). */
+    export const GROUP_BLOCK = 'workflow-group-block';
     /** A node, a frame or an edge that takes no part in what runs (`INACTIVE`): dimmed, a frame's border and an edge's line dashed. */
     export const INACTIVE = 'workflow-inactive';
     /** A frame with an error, or a warning, in its source: its scope's, or those of the node it opens. */
@@ -683,6 +689,9 @@ export namespace WorkflowDiagramMetadata {
     /** On a group: the first characters of its label, drawn in the colour the
      *  editor gives a keyword (`titleLead` on its scope). */
     export const GROUP_TITLE_LEAD = 'wf:groupTitleLead';
+    /** On a group: the other words of its label drawn in that colour
+     *  (`titleKeywords` on its scope). */
+    export const GROUP_TITLE_KEYWORDS = 'wf:groupTitleKeywords';
     /** On a group: a few words at the right end of its title's band (`note`
      *  on its scope). */
     export const GROUP_NOTE = 'wf:groupNote';
@@ -695,6 +704,9 @@ export namespace WorkflowDiagramMetadata {
     /** On a group, `true` when it takes nodes: one may be made in it, or moved
      *  into it and out of it (`accepts` on its scope). */
     export const GROUP_ACCEPTS = 'wf:groupAccepts';
+    /** On a group, `true` when an edge runs through its border as one line:
+     *  no dot where it crosses (`edgesThrough` on its scope). */
+    export const GROUP_EDGES_THROUGH = 'wf:groupEdgesThrough';
     /**
      * On a node, a group or an edge, `true` when it takes no part in what
      * runs: its producer says so (`inactive` in the document), or it is in a

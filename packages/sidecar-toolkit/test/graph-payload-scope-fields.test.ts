@@ -26,7 +26,7 @@ describe('a scope of a payload', () => {
         for (const given of [
             { titled: true }, { titleStyle: 'code' }, { titleLead: 'if' }, { note: 'n = 3' }, { inactive: true },
             { source: { file: '/src/flow.src', line: 26, endLine: 33 } }, { meta: { diagnostics: [{ severity: 'error', message: 'e' }] } },
-            { rank: 2 }, { column: true }
+            { rank: 2 }, { column: true }, { titleKeywords: ['in'] }, { edgesThrough: true }
         ]) {
             expect(said(scopesOf({ id: 'block:1', kind: 'group', ...given })[0])).toEqual({ id: 'block:1', kind: 'group', ...given });
         }

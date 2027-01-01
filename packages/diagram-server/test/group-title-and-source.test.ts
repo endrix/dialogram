@@ -50,7 +50,7 @@ describe('the title of a group', () => {
     it('is a line of code with `titleStyle: "code"`, as written whether `titled` says so or not', () => {
         for (const titled of [true, undefined]) {
             expect(frameOf({ titled, titleStyle: 'code' }).cssClasses)
-                .toEqual([...PLAIN.cssClasses!, WorkflowDiagramCss.GROUP_TITLED, WorkflowDiagramCss.GROUP_TITLE_CODE]);
+                .toEqual([...PLAIN.cssClasses!, WorkflowDiagramCss.GROUP_TITLED, WorkflowDiagramCss.GROUP_TITLE_CODE, WorkflowDiagramCss.GROUP_BLOCK]);
         }
         expect(frameOf({ titleStyle: 'poem' })).toEqual(PLAIN);
     });

@@ -29,10 +29,10 @@
  * re-attaches each route to its ports (`applyPersistedEdgeRoutes`) finds the
  * ports where the routes expect them.
  */
-import { GEdge, GModelElement, GModelRoot, GNode, GPort } from '@eclipse-glsp/server';
-import { WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, verticalPortSide } from '@dialogram/shared';
+import { GEdge, GModelElement, GModelIndex, GModelRoot, GNode, GPort } from '@eclipse-glsp/server';
+import { WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, verticalPortSide } from '@dialogram/shared';
 import { frameRoomOf } from '../model/group-edges';
-import { buildEdgeSignatureCounts, edgeRouteKeyFor } from '../routing/persisted-edge-routes';
+import { buildEdgeSignatureCounts, edgeRouteKeyFor, normalizePersistedRouteToFullPolyline } from '../routing/persisted-edge-routes';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -142,13 +142,86 @@ export function groupSizeAroundMembers(group: GNode): Size {
     }
     // The layout insets the members from the left by the padding, and further
     // when edges enter on that side; the right inset mirrors it.
-    const inset = Number.isFinite(left) ? Math.max(pad, left) : pad;
+    // (A part's left line is its column's, which says nothing of its right.)
+    const inset = Number.isFinite(left) && !isPart(group) ? Math.max(pad, left) : pad;
     // Its own pins' names on the right take what they take, not what those on the left do.
     const onRight = room.left > 0 || room.right > 0 ? pad + room.right : inset;
     return {
         width: Math.max(right + onRight, 2 * pad, WorkflowDiagramConstants.GROUP_MIN_WIDTH_PX, room.width),
         height: Math.max(bottom + pad, header + 2 * pad, WorkflowDiagramConstants.GROUP_MIN_HEIGHT_PX) + room.bottom
     };
+}
+
+/** The members of `group` where it is a block of its producer's source (`GROUP_BLOCK`) that holds other groups and nothing else: its parts. */
+function partsOf(group: GModelElement | undefined): GNode[] {
+    if (!group || !isGroup(group) || !group.cssClasses?.includes(WorkflowDiagramCss.GROUP_BLOCK)) {
+        return [];
+    }
+    const members = group.children.filter((child): child is GNode => child instanceof GNode);
+    return members.length > 1 && members.every(isGroup) ? members : [];
+}
+
+function isPart(group: GNode): boolean {
+    return partsOf((group as any).parent).includes(group);
+}
+
+/**
+ * Give the parts of a block that stand one under another (the branches of a
+ * choice) one left line and one width, from the furthest left to the furthest
+ * right of them: the layout makes each as wide as what it holds, and starts it
+ * where the edges into it leave it room, a few pixels off the next one. What a
+ * part holds stays where it is, and its ports go with its border. Parts side
+ * by side, and the members of any other group, are left as they are. Returns
+ * the ports that moved.
+ */
+function alignPartsOf(block: GNode): GPort[] {
+    const parts = partsOf(block).map(part => ({ part, size: sizeOf(part), x: part.position?.x ?? 0, y: part.position?.y ?? 0 }))
+        .sort((a, b) => a.y - b.y);
+    const left = Math.min(...parts.map(({ x }) => x));
+    const right = Math.max(...parts.map(({ x, size }) => x + (size?.width ?? 0)));
+    const stacked = parts.length > 1 && parts.every(({ size, y }, k) => size && (k === 0 || y >= parts[k - 1].y + parts[k - 1].size!.height))
+        && Math.max(...parts.map(({ x }) => x)) < Math.min(...parts.map(({ x, size }) => x + size!.width));
+    const moved: GPort[] = [];
+    for (const { part, size, x, y } of stacked ? parts : []) {
+        const width = right - left;
+        if (x === left && size!.width === width) {
+            continue;
+        }
+        part.position = { x: left, y };
+        part.size = { width, height: size!.height };
+        for (const child of part.children as any[]) {
+            if (!child.position || child instanceof GEdge) {
+                continue;
+            }
+            const side = child instanceof GPort ? (child as any).args?.[WorkflowDiagramMetadata.PORT_SIDE] : undefined;
+            const shift = side === 'WEST' ? 0 : side === 'EAST' ? width - size!.width : x - left;
+            child.position = { x: child.position.x + shift, y: child.position.y };
+            if (child instanceof GPort) {
+                moved.push(child);
+            }
+        }
+    }
+    return moved;
+}
+
+/** Put the ends of the routes drawn now back on the ports that moved. */
+function followPorts(root: GModelRoot, moved: readonly GPort[]): void {
+    if (moved.length === 0) {
+        return;
+    }
+    const ids = new Set(moved.map(port => port.id));
+    const index = new GModelIndex();
+    index.indexRoot(root);
+    for (const edge of index.getAllByClass(GEdge)) {
+        if ((ids.has(edge.sourceId) || ids.has(edge.targetId)) && (edge.routingPoints?.length ?? 0) > 1) {
+            edge.routingPoints = normalizePersistedRouteToFullPolyline(index, edge, edge.routingPoints);
+        }
+    }
+}
+
+/** {@link alignPartsOf} for every block of `root`, its routes following: after a layout, and after frames grew. */
+export function alignParts(root: GModelRoot): void {
+    followPorts(root, groupsInnermostFirst(root).flatMap(alignPartsOf));
 }
 
 /** The right edge of the furthest member of `group`, from its corner. */
@@ -201,7 +274,10 @@ export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Poin
     };
     const portSize = WorkflowDiagramConstants.GROUP_BOUNDARY_PORT_SIZE_PX;
     const header = WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX;
+    const aligned: GPort[] = [];
     for (const group of groups) {
+        // Its parts first, which have their sizes by now.
+        aligned.push(...alignPartsOf(group));
         const pad = groupPadding(group);
         const room = frameRoomOf(group);
         // Under a port that is the lowest thing on the frame: the padding a
@@ -319,6 +395,7 @@ export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Poin
         }
         placeUnwiredPins(group);
     }
+    followPorts(root, aligned);
 }
 
 /**

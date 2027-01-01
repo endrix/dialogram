@@ -51,7 +51,7 @@ describe('the band of a frame', () => {
 
     it('has the keyword its title starts with on its own', () => {
         const label = classed(draw(LEAD), 'group-label');
-        const lead = classed(label, 'group-title-lead');
+        const lead = classed(label, 'group-title-keyword');
         expect(textOf(lead)).toBe('if');
         expect(textOf(label)).toBe(TITLE);
     });
@@ -143,7 +143,7 @@ describe('the styles', () => {
 
     it('take the code font and the keyword’s colour from the editor, each with one to fall back on', () => {
         expect(bodyOf('.workflow-node-group.workflow-group-title-code > .group-label')).toMatch(/var\(--vscode-editor-font-family, monospace\)/);
-        expect(bodyOf('.workflow-node-group > .group-label > .group-title-lead')).toMatch(/fill: var\(--vscode-[\w-]+, #[0-9a-f]{6}\)/);
+        expect(bodyOf('.workflow-node-group > .group-label > .group-title-keyword')).toMatch(/fill: var\(--vscode-[\w-]+, #[0-9a-f]{6}\)/);
         expect(bodyOf('.workflow-node-group > .group-note')).not.toMatch(/uppercase/);
     });
 

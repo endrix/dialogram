@@ -65,7 +65,7 @@ import { layoutFromClearedRoutes } from '../routing/clear-edge-routes';
 import { releaseBoundaryNodeConstraints, restoreNodeLayoutOptions, runBoundaryFlowLayout } from '../operations/boundary-flow-layout';
 import { perfNow } from './graph-load-perf';
 import { type FreshNode, type NodeLink, type PlacedNode, placeBesideNeighbours, routeCrosses } from './incremental-placement';
-import { absolutePosition, placeMembersUnder } from './group-geometry';
+import { absolutePosition, alignParts, placeMembersUnder } from './group-geometry';
 import { boxOfRootNode, madeNodesToPark, nodesMadeAlone, othersAllPlaced } from './agent-made-nodes';
 import { keptPortOrderChanges } from '../model/definition-port-order';
 import {
@@ -687,6 +687,9 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
                 }
             }
             members.forEach(member => placedNow.add(member));
+        }
+        if (grown.length > 0) {
+            alignParts(root);
         }
         return grown;
     }
