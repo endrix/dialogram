@@ -97,6 +97,8 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
             }
             return line;
         },
+        /** The model the view is sent after a command, as it shows it. */
+        sent: async (): Promise<any> => serializer.createRoot((await submission.submitModelDirectly()).find((action: any) => action.newRoot).newRoot),
         /** What lies over what in the drawing, and which edges run through a frame they have no end in. */
         faults: (): string[] => [
             ...nodes(root).flatMap((node, k) => nodes(root).slice(k + 1)
@@ -115,13 +117,13 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
         },
         /** The source written by hand, outside the diagram. */
         write: (written: PyGraphDocument): void => { source = written; },
-        /** An edit whose producer writes `written` and answers `diagnostic`, with a place saved before it: of a group it makes, or under `key`. */
-        edit: async (written: PyGraphDocument, diagnostic: object = {}, at?: Point, key = NEW_GROUP_PLACE_KEY): Promise<void> => {
+        /** An edit whose producer writes `written` and answers `diagnostic`, with a place saved before it: of a group it makes, or under `key`, for the node the layout has under `node`. */
+        edit: async (written: PyGraphDocument, diagnostic: object = {}, at?: Point, key = NEW_GROUP_PLACE_KEY, node = key): Promise<void> => {
             const was = source;
             let placed: RecordedPlace | undefined;
             await stack.execute({
                 execute: async () => {
-                    placed = at && await recordPlace(modelState, layoutPersistence, key, at);
+                    placed = at && await recordPlace(modelState, layoutPersistence, key, at, undefined, node);
                     const answered = groupsBeforeAnEdit(modelState);
                     source = written;
                     answered({ status: 'ok', diagnostic });

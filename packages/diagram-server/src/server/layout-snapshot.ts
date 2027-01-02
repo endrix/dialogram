@@ -248,9 +248,10 @@ export function collectEdgeRoutes(root: GModelRoot): Map<string, Point[]> {
 /** Where the places are noted that are saved for a drawing still to come, with the layout they are in. */
 const AWAITED_PLACES_KEY = 'dialogram.awaitedPlaces';
 
-/** The place a node has once the view is drawn from what an edit writes, and the key of the group the view shows it in until then: none where it shows no such node. */
+/** The place a node has once the view is drawn from what an edit writes. Until then the view has the node under the key `node`, in the group of the key `group`: none where it has no such node. */
 export interface AwaitedPlace {
     at: Point;
+    node: string;
     group?: string;
 }
 
@@ -304,7 +305,7 @@ export function placeTaken(modelState: ModelState, node: GModelElement): void {
     if (!noted || noted.places.size + noted.putBack.size === 0) {
         return;
     }
-    awaitPlace(modelState, nodeLayoutKeyOf(node) ?? '', undefined);
+    noted.places.forEach((place, key) => place.node === nodeLayoutKeyOf(node) && awaitPlace(modelState, key, undefined));
     const putBack = new Map(noted.putBack);
     walk(node, each => { putBack.delete(nodeLayoutKeyOf(each) ?? ''); });
     placesPutBack(modelState, putBack);

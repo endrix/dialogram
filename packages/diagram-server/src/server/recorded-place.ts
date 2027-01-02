@@ -7,14 +7,15 @@
  * would come too late, and the node be drawn where it was, or the whole
  * diagram laid out again for a node without one.
  */
-import type { GModelElement, ModelState } from '@eclipse-glsp/server';
+import { GEdge, GModelIndex, GNode, type GModelElement, type GModelRoot, type GModelSerializer, type ModelState } from '@eclipse-glsp/server';
 import { editsGroups, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramConstants } from '@dialogram/shared';
+import { absolutePosition, routeOntoPorts } from '../routing/persisted-edge-routes';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
 import { drawingShown, layoutDrawn, layoutPutBack, type DrawnLayout } from './drawn-layout';
 import { drawnGroupsOf, groupPlaceKeyOf, isOfGroup, NEW_GROUP_PLACE_KEY, withGroupsRenamed, type DrawnGroup, type GroupPlaces, type MadeGroup } from './frame-places';
 import { groupIdsDrawn, notedGroupIds, type NotedGroupIds } from './group-ids';
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
-import { awaitedPlaces, awaitPlace, placesPutBack, type AwaitedPlace, type Point } from './layout-snapshot';
+import { awaitedPlaces, awaitPlace, nodeLayoutKeyOf, placesPutBack, type AwaitedPlace, type Point } from './layout-snapshot';
 import { drawnNodesOf, nodeUnder, type DrawnNode } from './nodes-of-one-name';
 
 /** A place saved, which goes with the edit it was saved for. */
@@ -46,14 +47,16 @@ interface NotedGroup extends MadeGroup {
  * that no longer end where they were drawn to. Nothing when no place is
  * given, or when that layout places nothing yet (a diagram never saved, a
  * nested view drawn from its fallback): a layout of the one node alone would
- * have every other node placed anew.
+ * have every other node placed anew. `node` is the key the view has the node
+ * under, where that is another.
  */
 export async function recordPlace(
     modelState: ModelState,
     layout: LayoutPersistenceService | undefined,
     key: string,
     place: Point | undefined,
-    outdated?: ReadonlySet<string>
+    outdated?: ReadonlySet<string>,
+    node = key
 ): Promise<RecordedPlace | undefined> {
     if (!layout || !place || !Number.isFinite(place.x) || !Number.isFinite(place.y)) {
         return undefined;
@@ -112,14 +115,14 @@ export async function recordPlace(
         };
         // A save of the view as it still is (a node dragged meanwhile) leaves this place.
         const earlier = awaitedPlaces(modelState).get(key);
-        const group = groupShown(modelState, key);
+        const shown = nodeShown(modelState, key, node);
         const awaits = (place: AwaitedPlace | undefined): void => {
             if (editsGroups(modelState.root)) {
                 awaitPlace(modelState, key, place);
             }
         };
         note(made);
-        awaits({ at: to, group });
+        awaits({ at: to, ...shown });
         const taken = await change(to);
         // (The layout put back with the source has every place in it.)
         const putBack = (): boolean => layoutPutBack(modelState, { filePath, networkId }) !== undefined;
@@ -127,15 +130,16 @@ export async function recordPlace(
             undo: async () => {
                 note(undefined);
                 // (Not drawn there yet, as when it is refused: the view shows it where it goes back to.)
-                const shown = groupShown(modelState, key);
-                awaits(shown === group ? earlier : before && !putBack() ? { at: before, group: shown } : undefined);
+                const now = nodeShown(modelState, key, node);
+                awaits(now.group === shown.group ? earlier : before && !putBack() ? { at: before, ...now } : undefined);
                 if (!putBack()) {
                     await change(before, taken);
                 }
             },
             redo: async () => {
                 note(putBack() ? undefined : made);
-                awaits(groupShown(modelState, key) === group && !putBack() ? { at: to, group } : undefined);
+                const now = nodeShown(modelState, key, node);
+                awaits(now.group === shown.group && !putBack() ? { at: to, ...now } : undefined);
                 if (!putBack()) {
                     await change(to);
                 }
@@ -153,9 +157,44 @@ export async function recordPlace(
     }
 }
 
-/** The key of the group the view shows the node in whose place is saved under `key`; none where it shows no such node. */
-function groupShown(modelState: ModelState, key: string): string | undefined {
-    return nodeUnder(key, drawnNodesOf(modelState.root, true))?.group;
+/** The key the view has the node under whose place is saved under `key`, or which was under `node` before, and that of the group it is in; no group where it has no such node. */
+function nodeShown(modelState: ModelState, key: string, node: string): Omit<AwaitedPlace, 'at'> {
+    const nodes = drawnNodesOf(modelState.root, true);
+    const shown = nodeUnder(key, nodes) ?? nodeUnder(node, nodes);
+    return { node: shown?.key ?? node, group: shown?.group };
+}
+
+/**
+ * The model to show: the view's own, but for the nodes whose place waits for
+ * a drawing to come. Each is where it was dropped, and the edges at it go
+ * there straight, without the turns they took to where it was; the group it
+ * goes from stays as it is, and nothing of this is saved. Sent as it still
+ * is, the model would take the node back until then.
+ */
+export function modelToShow(modelState: ModelState, serializer: GModelSerializer): GModelRoot {
+    const awaited = new Map([...awaitedPlaces(modelState).values()].map(({ node, at }) => [node, at]));
+    if (awaited.size === 0) {
+        return modelState.root;
+    }
+    const root = serializer.createRoot(serializer.createSchema(modelState.root));
+    const index = new GModelIndex();
+    index.indexRoot(root);
+    const moved = new Set<GModelElement>();
+    for (const node of index.getAllByClass(GNode)) {
+        const at = awaited.get(nodeLayoutKeyOf(node) ?? '');
+        const now = absolutePosition(node);
+        if (at && (at.x !== now.x || at.y !== now.y)) {
+            node.position = { x: node.position.x + at.x - now.x, y: node.position.y + at.y - now.y };
+            moved.add(node);
+        }
+    }
+    for (const edge of index.getAllByClass(GEdge)) {
+        const route = edge.routingPoints ?? [];
+        if (route.length > 1 && [edge.sourceId, edge.targetId].some(id => moved.has(index.find(id)?.parent as GModelElement))) {
+            edge.routingPoints = routeOntoPorts(index, edge, [route[0], route[route.length - 1]], [true, true]);
+        }
+    }
+    return root;
 }
 
 /**
@@ -165,17 +204,17 @@ function groupShown(modelState: ModelState, key: string): string | undefined {
  * that group to it, over and past what is between.
  */
 export function placesUntilWritten(modelState: ModelState, graph: GModelElement, positions: Map<string, Point>): Map<string, Point> {
-    const awaited = [...awaitedPlaces(modelState)];
+    const awaited = [...awaitedPlaces(modelState).values()];
     if (awaited.length === 0) {
         return positions;
     }
     const [nodes, shown] = [drawnNodesOf(graph, true), drawnNodesOf(modelState.root, true)];
     const places = new Map(positions);
-    for (const [key, { group }] of awaited) {
-        const node = nodeUnder(key, nodes);
-        const at = node?.group === group ? nodeUnder(key, shown)?.at : undefined;
-        if (node && at) {
-            places.set(node.key, at);
+    for (const { node, group } of awaited) {
+        const still = nodeUnder(node, nodes);
+        const at = still?.group === group ? nodeUnder(node, shown)?.at : undefined;
+        if (still && at) {
+            places.set(still.key, at);
         }
     }
     return places;
@@ -189,8 +228,8 @@ export function placesUntilWritten(modelState: ModelState, graph: GModelElement,
  */
 export function endAwaitedPlaces(modelState: ModelState): void {
     placesPutBack(modelState, undefined);
-    for (const [key, { group }] of awaitedPlaces(modelState)) {
-        const shown = groupShown(modelState, key);
+    for (const [key, { node, group }] of awaitedPlaces(modelState)) {
+        const shown = nodeShown(modelState, key, node).group;
         if (key === NEW_GROUP_PLACE_KEY ? modelState.get(MADE_GROUP_KEY) === undefined : shown !== undefined && shown !== group) {
             awaitPlace(modelState, key, undefined);
         }

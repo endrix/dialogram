@@ -8,7 +8,9 @@ import 'reflect-metadata';
 import { describe, expect, it } from 'vitest';
 import type { PyGraphDocument } from '../src/model/graph-gmodel-source';
 import { recordPlace } from '../src/server/recorded-place';
-import { boxOf } from './structure-frames-helpers';
+import { nodeLayoutKeyOf } from '../src/server/layout-snapshot';
+import { placeKeyIn } from '../src/server/nodes-of-one-name';
+import { boxOf, index, nodes } from './structure-frames-helpers';
 import { windowOn } from './drawn-window';
 
 const NAMES = ['start', 'mark', 'then', 'last', 'end'];
@@ -97,6 +99,74 @@ describe('a node dropped outside its group, fed by one that stays in it', () => 
             view.write(documentOf('last', 'then'));
         }
         await expectDrawn(view, { start: { ...start, y: start.y + 40 }, last: AT, then: THERE });
+    });
+
+    /** What the view is sent shows each of `places`, the edges at it ending there, and everything else as the model has it. */
+    const expectSent = async (view: Window, places: Record<string, Point>): Promise<void> => {
+        const was = JSON.stringify(view.drawn());
+        const sent = await view.sent();
+        const shown = (root: any): Record<string, unknown> => Object.fromEntries(nodes(root).map(node => [node.id, boxOf(node)]));
+        const size = { width: 140, height: 74 };
+        expect(shown(sent)).toEqual({ ...shown(view.root()), ...Object.fromEntries(Object.entries(places).map(([name, at]) => [name, { ...at, ...size }])) });
+        for (const edge of [...index(sent).values()].filter(element => element.sourceId)) {
+            const [from, to] = [edge.sourceId, edge.targetId].map(port => places[/^(.+)_port_/.exec(port)?.[1] ?? '']);
+            const [first, last] = [edge.routingPoints[0], edge.routingPoints.at(-1)];
+            if (from) {
+                expect(first.y, edge.id).toBe(from.y + 33.5);
+                expect(Math.abs(first.x - from.x - size.width), edge.id).toBeLessThan(6);
+            }
+            if (to) {
+                expect(last.y, edge.id).toBe(to.y + 33.5);
+                expect(Math.abs(last.x - to.x), edge.id).toBeLessThan(6);
+            }
+            if (from || to) {
+                edge.routingPoints.slice(1).forEach((point: Point, k: number) => {
+                    const before = edge.routingPoints[k];
+                    expect(Math.min(Math.abs(point.x - before.x), Math.abs(point.y - before.y)), `${edge.id} is square`).toBeLessThanOrEqual(0.5);
+                });
+            }
+        }
+        expect(JSON.stringify(view.drawn()), 'the model itself').toBe(was);
+    };
+
+    it.each([['last', 'then'], ['then', 'last']])('is shown where it was dropped in every model sent before it is drawn there: %s, then %s', async (first, second) => {
+        const view = await windowOn(documentOf());
+        await view.edit(documentOf(first), {}, AT, first);
+        await view.drag('mark', 0, 20);
+        await expectSent(view, { [first]: AT });
+        await view.routesAfterADrop('mark');
+        await expectSent(view, { [first]: AT });
+        await view.edit(documentOf('last', 'then'), {}, THERE, second);
+        await view.drag('start', 0, 20);
+        await expectSent(view, { [first]: AT, [second]: THERE });
+        await view.routesAfterADrop('start');
+        await expectSent(view, { [first]: AT, [second]: THERE });
+        // Drawn as it was after the first of them, and the second waits still.
+        view.write(documentOf(first));
+        await view.shown();
+        await expectSent(view, { [second]: THERE });
+        view.write(documentOf('last', 'then'));
+        await expectDrawn(view, { [first]: AT, [second]: THERE });
+        await expectSent(view, {});
+    });
+
+    it('is shown there when it has the name of another, which stays', async () => {
+        /** With a node named as `last` is in the other part, or outside. */
+        const withTwin = (outside: boolean): PyGraphDocument => {
+            const document: any = documentOf();
+            document.graph.nodes.push({ id: 'twin', kind: 'task', label: 'last', type: 'T', scope: outside ? 'root' : 'b.else', ports: [] });
+            document.graph.subgraphs.push({ id: 'b.else', kind: 'group', label: 'else', parent: 'b', nodes: outside ? [] : ['twin'], accepts: true });
+            return document;
+        };
+        const view = await windowOn(withTwin(false));
+        const key = nodeLayoutKeyOf(view.nodes().find(({ id }) => id === 'twin')!)!;
+        const last = corner(view, 'last');
+        await view.edit(withTwin(true), {}, AT, placeKeyIn(view.root(), '', 'last', key), key);
+        await view.drag('start', 0, 20);
+        await expectSent(view, { twin: AT });
+        await expectDrawn(view, { last });
+        expect(corner(view, 'twin')).toEqual(AT);
+        await expectSent(view, {});
     });
 
     it('is dragged on once it is drawn there, and before', async () => {

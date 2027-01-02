@@ -55,12 +55,6 @@ export function nodeUnder(key: string, nodes: readonly DrawnNode[]): DrawnNode |
     return nodes.find(node => node.key === key || keyOfBoth(node.group, node.name) === key);
 }
 
-/** Whether a place saved under `key` (`placeKeyIn`) is for `node`, which is still in the group it goes from. */
-export function isPlaceOf(key: string, node: GModelElement | undefined): boolean {
-    const name = (node as { args?: Record<string, unknown> } | undefined)?.args?.[WorkflowDiagramMetadata.ENTITY_NAME];
-    return key === nodeLayoutKeyOf(node) || (name !== undefined && SAID_BY_BOTH.exec(key)?.[2] === name);
-}
-
 /**
  * The key to save the place of the node `name` under, which an edit makes in
  * `group` (its key, none for the diagram itself) or moves there: its name,

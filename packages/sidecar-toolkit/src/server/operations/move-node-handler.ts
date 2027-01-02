@@ -78,7 +78,7 @@ export class MoveNodeOperationHandler extends OperationHandler {
                     }
                 }
                 : undefined,
-            place: async () => key === undefined ? undefined : recordPlace(this.modelState, this.layoutPersistence, key, place, outdated)
+            place: async () => key === undefined ? undefined : recordPlace(this.modelState, this.layoutPersistence, key, place, outdated, own)
         });
     }
 }
