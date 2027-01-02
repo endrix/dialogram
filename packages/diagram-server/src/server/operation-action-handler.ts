@@ -10,6 +10,7 @@ import { WORKFLOW_LAYOUT_FREE_PORTS_OPERATION_KIND, WORKFLOW_LAYOUT_UNTANGLED_OP
 import { WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND } from '../operations/reroute-edges-avoid-overlaps-handler';
 import { WORKFLOW_RESET_EDGE_ROUTES_OPERATION_KIND } from '../operations/reset-edge-routes-handler';
 import { showsWhatItWrote } from './command-stack';
+import { beginEdit, begunElsewhere } from './source-revisions';
 import { changesFileWhileStale } from './stale-graph';
 
 /** What a stale graph still takes: the operations that change only the view, never the file. */
@@ -33,6 +34,9 @@ export function staleGraphViewOperations(): ReadonlySet<string> {
 
 /** Said when an edit is refused because the graph on screen is the last one the file built. */
 export const STALE_GRAPH_EDIT_REFUSED = 'The diagram is the last one the file built. Fix the error in the file to edit it again.';
+
+/** Said when an edit does nothing because what it was made on is not in the drawing that came meanwhile. */
+export const DRAWN_BEFORE_EDIT_REFUSED = 'The file has changed since this diagram was drawn. Wait for the new drawing, then try again.';
 
 @injectable()
 export class WorkflowOperationActionHandler extends OperationActionHandler {
@@ -60,7 +64,17 @@ export class WorkflowOperationActionHandler extends OperationActionHandler {
             return [MessageAction.create(STALE_GRAPH_EDIT_REFUSED, { severity: 'WARNING' })];
         }
 
-        return super.execute(action);
+        return this.make(action);
+    }
+
+    /** The edit, on the version of the source it was begun on (source-revisions.ts). */
+    private async make(action: Operation): Promise<Action[]> {
+        const edit = beginEdit(this.modelState, action);
+        try {
+            return await super.execute(edit.operation);
+        } finally {
+            edit.end();
+        }
     }
 
     /**
@@ -70,7 +84,9 @@ export class WorkflowOperationActionHandler extends OperationActionHandler {
     protected override async executeHandler(operation: Operation, handler: OperationHandler): Promise<Action[]> {
         const command = await handler.execute(operation);
         if (!command) {
-            return [];
+            return begunElsewhere(this.modelState) && changesFileWhileStale(operation, staleGraphViewOperations())
+                ? [MessageAction.create(DRAWN_BEFORE_EDIT_REFUSED, { severity: 'WARNING' })]
+                : [];
         }
         await this.executeCommand(command);
         return showsWhatItWrote(command) ? [] : this.submitModel();

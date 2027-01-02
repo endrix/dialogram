@@ -113,6 +113,8 @@ export const TYPES = {
     Grid: Symbol.for('stub.Grid'),
     IFeedbackActionDispatcher: Symbol.for('stub.IFeedbackActionDispatcher'),
     IContextMenuItemProvider: Symbol.for('stub.IContextMenuItemProvider'),
+    IContextMenuProviderRegistry: Symbol.for('stub.IContextMenuProviderRegistry'),
+    IModelChangeService: Symbol.for('stub.IModelChangeService'),
     Action: Symbol.for('stub.Action')
 };
 
@@ -505,6 +507,10 @@ export const NodeCreationToolMouseListener = nodeCreationModule.NodeCreationTool
 const protocolModule = requireGlsp('@eclipse-glsp/protocol');
 export const ChangeContainerOperation = protocolModule.ChangeContainerOperation;
 export const CompoundOperation = protocolModule.CompoundOperation;
+export const Operation = protocolModule.Operation;
+// What sends the operations of the client to the server, and what makes a context menu.
+export const GLSPModelSource = requireGlsp('@eclipse-glsp/client/lib/base/model/glsp-model-source').GLSPModelSource;
+export const ContextMenuProviderRegistry = requireGlsp('sprotty/lib/features/context-menu/menu-providers').ContextMenuProviderRegistry;
 export const DisposableCollection = protocolModule.DisposableCollection;
 
 // Sprotty's own Center and Fit, and the limits they apply: the viewport tests

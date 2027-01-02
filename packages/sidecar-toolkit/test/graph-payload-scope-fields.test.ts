@@ -150,3 +150,23 @@ describe('what is wrong with a group in its source', () => {
         expect(summarizeValidation({ graph: { nodes: [], edges: [], subgraphs: [{ id: 'b', kind: 'group', meta: { isErrored: true } }] } }).ok).toBe(false);
     });
 });
+
+describe('the versions of the sources a graph is drawn from', () => {
+    const sourceRevisions = { '/src/flow.src': 'a word of the producer' };
+    const rootArgs = (doc: unknown): Record<string, unknown> => new GraphGModelSource().transform(doc as never).graph.args ?? {};
+
+    it('reach the drawing from a plan and from a payload, and a graph that says none has none', () => {
+        const graph = { id: 'top', nodes: [], edges: [], scopes: [] };
+        for (const doc of [
+            { version: '1', graph: { ...graph, meta: { sourceRevisions } } },
+            graphPayloadToDoc({ ...graph, metadata: { sourceRevisions } }),
+            graphPayloadToDoc({ ...graph, meta: { sourceRevisions } }),
+            graphPayloadToDoc({ ...graph, metadata: { workflowName: 'top' }, meta: { sourceRevisions } })
+        ]) {
+            expect(rootArgs(doc)[WorkflowDiagramMetadata.SOURCE_REVISIONS]).toEqual(sourceRevisions);
+        }
+        for (const said of [undefined, {}, 'v1', { '/src/flow.src': 7 }]) {
+            expect(rootArgs(graphPayloadToDoc({ ...graph, meta: { sourceRevisions: said } }))).not.toHaveProperty([WorkflowDiagramMetadata.SOURCE_REVISIONS]);
+        }
+    });
+});

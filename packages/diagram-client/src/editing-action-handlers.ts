@@ -1,14 +1,14 @@
 import { inject, injectable, multiInject, optional } from 'inversify';
 import { AnnotationTemplate, CUSTOM_ANNOTATION_ENTRY } from './annotation-template';
 import { lastPerKey } from './contributions';
-import { EditorContextService, IActionDispatcher, TYPES } from '@eclipse-glsp/client';
+import { EditorContextService, IActionDispatcher, TYPES, type IModelChangeService } from '@eclipse-glsp/client';
 import { Action as GlspAction, ApplyLabelEditOperation, ICommand, IActionHandler, NavigateToExternalTargetAction, RequestModelAction } from '@eclipse-glsp/sprotty';
 import { VscodeUi, type VscodeQuickPickItem } from './vscode-ui';
 import { clientBehavior, commandId } from './profile';
 import { rerunActorFor, WorkflowNavigationUi } from './navigation-ui';
 import { NETWORK_NAME_ARG, OPEN_DIAGRAM_ARG } from './network-navigation-target';
 import { FocusAfterLoadService } from './focus-after-load';
-import { EXECUTION_OVERLAY_ACTION_KIND, type ExecutionOverlayActionPayload, unqualifiedName } from '@dialogram/shared';
+import { begunOn, EXECUTION_OVERLAY_ACTION_KIND, type ExecutionOverlayActionPayload, unqualifiedName } from '@dialogram/shared';
 import { showExecutionStates, showFiringOutcomes, showLiveRun, type FiringOutcomeState } from './execution-states';
 import { liveFiringError } from './firing-error-line';
 import { releaseChosenRun } from './chosen-run';
@@ -321,6 +321,10 @@ export class WorkflowPromptLabelEditActionHandler implements IActionHandler {
     @inject(TYPES.IActionDispatcher)
     protected readonly actionDispatcher!: IActionDispatcher;
 
+    @inject(TYPES.IModelChangeService)
+    @optional()
+    protected readonly modelChanges?: IModelChangeService;
+
     handle(action: GlspAction): ICommand | GlspAction | void {
         if (!WorkflowPromptLabelEditAction.is(action)) {
             return;
@@ -329,6 +333,8 @@ export class WorkflowPromptLabelEditActionHandler implements IActionHandler {
     }
 
     protected async promptAndApply(action: WorkflowPromptLabelEditAction.PromptLabelEditAction): Promise<void> {
+        // (The diagram may be drawn again before the answer.)
+        const asked = begunOn(action, this.modelChanges?.currentRoot);
         const title = action.title || 'Edit';
         const currentValue = action.value ?? '';
 
@@ -345,10 +351,10 @@ export class WorkflowPromptLabelEditActionHandler implements IActionHandler {
 
         // Dispatch directly; this is an Operation and will be routed to the server.
         await this.actionDispatcher.dispatch(
-            ApplyLabelEditOperation.create({
+            begunOn(ApplyLabelEditOperation.create({
                 labelId: action.labelId,
                 text: trimmed
-            })
+            }), asked)
         );
     }
 }
@@ -358,6 +364,10 @@ export class WorkflowPromptRenameEntityActionHandler implements IActionHandler {
     @inject(TYPES.IActionDispatcher)
     protected readonly actionDispatcher!: IActionDispatcher;
 
+    @inject(TYPES.IModelChangeService)
+    @optional()
+    protected readonly modelChanges?: IModelChangeService;
+
     handle(action: GlspAction): ICommand | GlspAction | void {
         if (!WorkflowPromptRenameEntityAction.is(action)) {
             return;
@@ -366,6 +376,7 @@ export class WorkflowPromptRenameEntityActionHandler implements IActionHandler {
     }
 
     protected async promptAndApply(action: WorkflowPromptRenameEntityAction.Action): Promise<void> {
+        const asked = begunOn(action, this.modelChanges?.currentRoot);
         const title = action.title || 'Rename';
         const currentValue = action.value ?? '';
 
@@ -384,11 +395,11 @@ export class WorkflowPromptRenameEntityActionHandler implements IActionHandler {
         }
 
         await this.actionDispatcher.dispatch(
-            WorkflowRenameEntityOperation.create({
+            begunOn(WorkflowRenameEntityOperation.create({
                 isOperation: true,
                 elementId: action.elementId,
                 newName: trimmed
-            })
+            }), asked)
         );
     }
 }
@@ -410,6 +421,7 @@ export class WorkflowEditParametersActionHandler implements IActionHandler {
 
     protected async promptAndUpdate(action: WorkflowEditParametersAction.EditParametersAction): Promise<void> {
         const root: any = this.editorContext.modelRoot as any;
+        const asked = begunOn(action, root);
         const element: any = root?.index?.getById?.(action.elementId) ?? root?.index?.find?.(action.elementId);
         const args: any = element?.args ?? {};
 
@@ -448,11 +460,11 @@ export class WorkflowEditParametersActionHandler implements IActionHandler {
         }
 
         await this.actionDispatcher.dispatch(
-            WorkflowUpdateEntityParameterOperation.create({
+            begunOn(WorkflowUpdateEntityParameterOperation.create({
                 elementId: action.elementId,
                 parameterName: paramName,
                 newValue: newValue.trim()
-            })
+            }), asked)
         );
     }
 }

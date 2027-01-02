@@ -4,6 +4,7 @@ import { inject, injectable, optional } from 'inversify';
 import { LayoutPersistenceService } from '../services/layout-persistence-service';
 import { drawnLayoutOf, putBackLayout, sameLayout, type DrawnLayout } from './drawn-layout';
 import { idsAfter, idsUndone, noteGroupIds, takeEditOfGroups, type EditOfGroups, type GroupIds } from './group-ids';
+import { noteSteps, stepsUndone, takeStepsOfTheEdit, type SourceStep } from './source-revisions';
 import { OUT_OF_BAND_WRITE_SINK, type CommandThatWritesOutOfBand, type OutOfBandWrite, type OutOfBandWriteSink } from './out-of-band-writes';
 
 /**
@@ -256,7 +257,9 @@ export class WorkflowCompoundOperationHandler extends CompoundOperationHandler {
  * with the command, and said the other way round when it is undone. So is the
  * layout of a drawing whose groups are edited, as it was drawn before the
  * edit: it goes back with the source, and comes again with it
- * (drawn-layout.ts).
+ * (drawn-layout.ts). And so are the versions of the source it made, so that
+ * an edit begun before the view is drawn again is made on the one there is
+ * (source-revisions.ts).
  */
 @injectable()
 export class WorkflowCommandStack extends DefaultCommandStack {
@@ -274,6 +277,8 @@ export class WorkflowCommandStack extends DefaultCommandStack {
 
     /** What each command changed of the groups, and, once it was undone, the layout as it was drawn `after` it. */
     private readonly groups = new WeakMap<Command, EditOfGroups & { after?: DrawnLayout }>();
+    /** The versions of the source each command made, one after the other (source-revisions.ts). */
+    private readonly steps = new WeakMap<Command, SourceStep[]>();
 
     /** The command being executed, and whether VS Code took it back meanwhile. */
     private executing: Command | undefined;
@@ -297,6 +302,7 @@ export class WorkflowCommandStack extends DefaultCommandStack {
         this.executing = command;
         this.takenBack = false;
         takeEditOfGroups(this.modelState);
+        takeStepsOfTheEdit(this.modelState);
         try {
             await command.execute();
         } catch (error) {
@@ -305,12 +311,15 @@ export class WorkflowCommandStack extends DefaultCommandStack {
             this.executing = undefined;
         }
         const edit = takeEditOfGroups(this.modelState);
+        const steps = takeStepsOfTheEdit(this.modelState);
         if (changedNothing(command)) {
             // (A step refused puts back what the steps before it wrote.)
             noteGroupIds(this.modelState, idsUndone(edit.ids));
+            noteSteps(this.modelState, stepsUndone(steps));
             return;
         }
         this.groups.set(command, edit);
+        this.steps.set(command, steps);
         this.tellOutOfBandWrites(command);
         // The rest is DefaultCommandStack.execute's (GLSP 2.7): the edits to
         // redo go, the command goes on top, and a save made at a state no
@@ -332,6 +341,7 @@ export class WorkflowCommandStack extends DefaultCommandStack {
             const both = new CompoundCommandThatMayChangeNothing(previous, command);
             const first = this.groupsOf(previous);
             this.groups.set(both, { ids: idsAfter(first.ids, edit.ids), before: first.before ?? edit.before });
+            this.steps.set(both, [...this.stepsOf(previous), ...steps]);
             this.commands.splice(this.top - 1, 2, both);
             --this.top;
             if (this.saveIndex >= this.top) {
@@ -363,6 +373,10 @@ export class WorkflowCommandStack extends DefaultCommandStack {
 
     private groupsOf(command: Command | undefined): EditOfGroups & { after?: DrawnLayout } {
         return (command && this.groups.get(command)) ?? { ids: new Map() };
+    }
+
+    private stepsOf(command: Command): SourceStep[] {
+        return this.steps.get(command) ?? [];
     }
 
     /**
@@ -439,6 +453,7 @@ export class WorkflowCommandStack extends DefaultCommandStack {
             this.top = at;
             this.saidNo = refusalOf(this.commands[at]);
         } else {
+            noteSteps(this.modelState, stepsUndone(this.stepsOf(this.commands[at])));
             this.tellOutOfBandWrites(this.commands[at], true);
         }
     }
@@ -458,6 +473,7 @@ export class WorkflowCommandStack extends DefaultCommandStack {
             this.top = at;
             this.saidNo = refusalOf(this.commands[at + 1]);
         } else {
+            noteSteps(this.modelState, this.stepsOf(this.commands[at + 1]));
             this.tellOutOfBandWrites(this.commands[at + 1]);
         }
     }

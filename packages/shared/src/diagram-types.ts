@@ -603,6 +603,12 @@ export namespace WorkflowDiagramMetadata {
      */
     export const READ_ONLY_VIEW = 'wf:readOnlyView';
     /**
+     * On the root: which version of each file is drawn, in the producer's own
+     * word (`graph.meta.sourceRevisions`, by absolute path). What an edit that
+     * names a group is checked by (source-revisions.ts); absent for none.
+     */
+    export const SOURCE_REVISIONS = 'wf:sourceRevisions';
+    /**
      * On the root: the graph shown is the last one the file built, kept
      * because the latest build failed. Its value is when that graph was
      * drawn, in epoch ms. The client dims the graph under a red bar that

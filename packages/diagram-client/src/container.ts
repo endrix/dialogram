@@ -25,6 +25,7 @@
  */
 import { Container, ContainerModule } from 'inversify';
 import {
+    GLSPModelSource,
     TYPES,
     gridModule,
     helperLineModule,
@@ -35,6 +36,7 @@ import {
 } from '@eclipse-glsp/client';
 import { WorkflowContextMenuService } from './context-menu-service';
 import { diagramBaseModule } from './base.module';
+import { WorkflowContextMenuProviderRegistry, WorkflowModelSource } from './edits-begun';
 import { ContainedGridSnapper } from './contained-movement-restrictor';
 import { workflowViewsModule } from './stock-views.module';
 import { workflowFeaturesModule } from './stock-features.module';
@@ -154,6 +156,13 @@ export function createDiagramContainer(
     // rounds a member into its parent's padding (contained-movement-restrictor.ts).
     if (TYPES.ISnapper && created.isBound(TYPES.ISnapper)) {
         created.rebind(TYPES.ISnapper).to(ContainedGridSnapper);
+    }
+    // An edit says which drawing it was begun on (edits-begun.ts).
+    if (created.isBound(GLSPModelSource)) {
+        created.rebind(GLSPModelSource).to(WorkflowModelSource as never).inSingletonScope();
+    }
+    if (TYPES.IContextMenuProviderRegistry && created.isBound(TYPES.IContextMenuProviderRegistry)) {
+        created.rebind(TYPES.IContextMenuProviderRegistry).to(WorkflowContextMenuProviderRegistry as never);
     }
     // After every module: GLSP's diagram options, loaded last, fix the zoom
     // range a product module could not rebind (viewport-limits.ts).

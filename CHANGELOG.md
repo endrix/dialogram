@@ -450,6 +450,27 @@ platform API version.
   `editTitle` or `edits` has to take the three; any other is sent what it
   is sent today.
 
+- **An edit is made on the version of the source its drawing shows, or
+  refused.** A producer may number its groups from the top of the file, and
+  where the text had just changed, an edit of the drawing of a moment before
+  was made on another group. A graph document, or a sidecar's payload, can
+  now say in its `meta` which version of each file it is drawn from:
+  `sourceRevisions`, an object of each file's absolute path to a word of the
+  producer's, which is only ever compared. Each request with a `scope` or a
+  `nodeScope` then has `expectedRevision`, the word of the file it is for, in
+  the drawing the person began the edit on: before its prompt was shown, or
+  the context menu it was chosen from. The producer refuses, in its own
+  words, one whose file has changed since, with the code
+  `concurrent_source_modification`. An edit begun before the diagram's own
+  last edit is drawn is not refused for it: it goes on from the `revision`
+  of that edit's answer, with the ids of its `renamedScopes` followed, and
+  so from an undo and a redo. Where its group is gone it is sent as it was
+  begun, for the producer to refuse; where nothing in the new drawing has
+  its id, the diagram says so itself. In a diagram whose groups are edited a
+  request that names no group has the word too, and is sent again without it
+  where that is refused. A producer that says no `sourceRevisions` is sent
+  what it is sent today.
+
 - **What takes no part in what runs is drawn dimmed.** `inactive: true`
   on a group scope, a node or an edge of a graph document: the element is
   dimmed, a frame's border and an edge's line are dashed. What an

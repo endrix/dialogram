@@ -33,6 +33,7 @@ export * from './node-summary';
 export * from './group-title';
 export * from './group-edits';
 export * from './group-frames';
+export * from './source-revisions';
 export * from './inactive';
 export * from './node-picture';
 export * from './port-label-geometry';

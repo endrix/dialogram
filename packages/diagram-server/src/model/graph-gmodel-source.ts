@@ -3,7 +3,7 @@ import { parseBadgesMeta, parseBodyMeta, parseFactsMeta, parseLinesMeta, parseVi
 import { BoundaryPortGeometry, estimatePinLabelSize, estimateTextSize, headerHeight, headerLines, headerTextWidth, isBoundaryNodeType, summaryHeight, summaryLines, summaryWidth, portLabelSlot, SymbolGeometry, textColumns, WorkflowDiagramCss, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, normalizePortSide, portSide, portColumnCentres, portColumnsWidth, portLabelX, portLabelY, portRowOffset, stateSize, ToggleNodeOpenOperation, transitionLabelWidth, transitionLabelsOf, viewCreatesOf, viewEditsOf, type NodeBody, type PortSide, type StateStep, type SelectionLink, type SymbolKind } from '@dialogram/shared';
 import { normalizeViewOptionGroups, VIEW_OPTIONS_ARG } from '@dialogram/shared';
 import { nodeFamilyName, resolveNodeFamily } from '@dialogram/shared';
-import { isBoundaryNodeKind, parseGroupEdits } from '@dialogram/shared';
+import { isBoundaryNodeKind, parseGroupEdits, parseSourceRevisions } from '@dialogram/shared';
 import { ProductReadOnlyParameters } from './product-read-only-parameters';
 import * as path from 'node:path';
 import { findLoopEdges } from './feedback-edges';
@@ -194,6 +194,10 @@ export type PyGraph = {
     nodes: PyGraphNode[];
     edges: PyGraphEdge[];
     subgraphs?: PyGraphScope[];
+    /** What the producer says of the graph. `sourceRevisions`, by the absolute
+     *  path of each file a workflow of the document is written in: the
+     *  producer's own word for the version that is drawn, read before the file
+     *  is, which an edit that names a group sends back (`expectedRevision`). */
     meta?: Record<string, unknown>;
 };
 
@@ -1986,6 +1990,10 @@ export class GraphGModelSource {
         const surfaceData = doc.graph.meta?.['surface'];
         if (surfaceData !== undefined) {
             graphArgs[WorkflowDiagramMetadata.SURFACE] = surfaceData;
+        }
+        const sourceRevisions = parseSourceRevisions(doc.graph.meta?.['sourceRevisions']);
+        if (sourceRevisions) {
+            graphArgs[WorkflowDiagramMetadata.SOURCE_REVISIONS] = sourceRevisions;
         }
         if (doc.graph.meta?.['readOnly'] === true) {
             graphArgs[WorkflowDiagramMetadata.READ_ONLY_VIEW] = true;

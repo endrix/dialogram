@@ -54,6 +54,10 @@ export function graphPayloadToDoc(graphPayload: Record<string, unknown>): GraphD
     const graphMeta: Record<string, unknown> = graphMetadataSource
         ? { ...graphMetadataSource }
         : {};
+    // (Said in `meta`, as on the graph of a plan, by a payload whose own facts are in `metadata`, too.)
+    if (graphMeta.sourceRevisions === undefined && isObject(graphPayload.meta) && graphPayload.meta.sourceRevisions !== undefined) {
+        graphMeta.sourceRevisions = graphPayload.meta.sourceRevisions;
+    }
     const graphParameters = graphPayload.parameters
         ?? graphPayload.networkParameters
         ?? graphPayload.workflowParameters;
