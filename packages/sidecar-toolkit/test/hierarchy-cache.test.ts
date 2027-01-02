@@ -176,6 +176,99 @@ describe('an export asked for twice at once', () => {
     });
 });
 
+describe('a file written while the export runs', () => {
+    /** A cache over made-up files; each export says the texts it read, and `during` is what happens before it is given. */
+    function cacheOver(files: Record<string, string>, during: (run: number) => unknown, said: (run: number) => object = () => ({})) {
+        let runs = 0;
+        const cache = new HierarchyCache(async () => {
+            const run = ++runs;
+            const read = JSON.stringify(files);
+            await during(run);
+            const exported = { ...graph(read), hierarchy: tree('/w/top.py', '/w/block.py') };
+            return JSON.stringify({ ...exported, ...said(run) });
+        }, async file => files[file]);
+        const drawn = async () => ((await cache.get('/w/top.py', 'top', '/w'))!.graph as any).id as string;
+        return { drawn, runs: () => runs };
+    }
+
+    it('is exported again, and the export of the text before is never the one kept', async () => {
+        const files: Record<string, string> = { '/w/top.py': 'a', '/w/block.py': 'b' };
+        const { drawn, runs } = cacheOver(files, run => { if (run === 1) { files['/w/top.py'] = 'a2'; } });
+
+        expect(await drawn()).toContain('"a2"');
+        expect(await drawn()).toContain('"a2"');
+        expect(runs()).toBe(2);
+    });
+
+    it('does not answer a load asked after the write, though the file is written all the time', async () => {
+        const files: Record<string, string> = { '/w/top.py': '0', '/w/block.py': 'b' };
+        let late: Promise<string> | undefined;
+        let written = 0;
+        const cache = cacheOver(files, run => {
+            if (run > 3) {
+                return;
+            }
+            files['/w/top.py'] = String(++written);
+            // Asked once the write of the last export the first load waits for is done.
+            if (run === 3) {
+                late = cache.drawn();
+            }
+        });
+
+        // Three exports, each of a text older than the file's: the last is shown, and not kept.
+        expect(await cache.drawn()).toContain('"2"');
+        expect(await late).toContain('"3"');
+        expect(cache.runs()).toBe(4);
+        expect(await cache.drawn()).toContain('"3"');
+        expect(cache.runs()).toBe(4);
+    });
+
+    it('is one whose two versions the export says, though it reads the same before and after', async () => {
+        const files: Record<string, string> = { '/w/top.py': 'a', '/w/block.py': 'b' };
+        const said = (version: string) => ({ ...graph('x').graph, meta: { sourceRevisions: { '/w/block.py': version } } });
+        const { drawn, runs } = cacheOver(files, () => undefined, run => {
+            const hierarchy = tree('/w/top.py', '/w/block.py');
+            hierarchy.children[0].graph = { version: '1', graph: said(run === 1 ? 'older' : 'newer') };
+            return { graph: said('newer'), hierarchy };
+        });
+
+        await drawn();
+        expect(runs()).toBe(2);
+        await drawn();
+        expect(runs()).toBe(2);
+    });
+
+    it('is asked for again where the export failed on it, and where it learns of the file from the export alone', async () => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'written-meanwhile-'));
+        try {
+            const top = path.join(dir, 'top.py');
+            const block = path.join(dir, 'block.py');
+            await fs.writeFile(top, 'top');
+            await fs.writeFile(block, 'older');
+            let runs = 0;
+            const cache = new HierarchyCache(async () => {
+                runs += 1;
+                if (runs === 1) {
+                    await fs.writeFile(top, 'top, whole');
+                    return undefined;
+                }
+                const read = await fs.readFile(block, 'utf8');
+                if (runs === 2) {
+                    await fs.writeFile(block, 'newer');
+                    const later = new Date(Date.now() + 5000);
+                    await fs.utimes(block, later, later);
+                }
+                return JSON.stringify({ ...graph(read), hierarchy: tree(top, block) });
+            });
+
+            expect(((await cache.get(top, 'top', dir))!.graph as any).id).toBe('wf:newer');
+            expect(runs).toBe(3);
+        } finally {
+            await fs.rm(dir, { recursive: true, force: true });
+        }
+    });
+});
+
 describe('the hash of a large file', () => {
     // A process that may read any file cannot make one unreadable.
     it.skipIf(process.getuid?.() === 0)('is not remembered as missing after one read that failed', async () => {
@@ -271,6 +364,37 @@ describe('a view read from the hierarchy', () => {
         await fs.writeFile(text, 'class Text:\n    Extra = Port[str](direction="in")\n');
         await src.getGraph(topUri, { requestOptions: { networkName: 'top' } });
         expect(await planned()).toBe(2);
+        await fs.rm(dir, { recursive: true, force: true });
+    });
+
+    it('plans again where a file of the plan is written meanwhile, and keeps the plan under the text it is of', async () => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'plan-meanwhile-'));
+        const top = path.join(dir, 'top.py');
+        const runs = path.join(dir, 'runs');
+        const next = path.join(dir, 'next');
+        await fs.writeFile(top, 'older');
+        await fs.writeFile(next, 'newer');
+        // It reads its file, and then finds `next` to be written over it.
+        const plan = path.join(dir, 'plan.cjs');
+        await fs.writeFile(plan, `
+            const fs = require('fs');
+            const [top, runs, next] = ${JSON.stringify([top, runs, next])};
+            fs.appendFileSync(runs, 'x');
+            const read = fs.readFileSync(top, 'utf8');
+            if (fs.existsSync(next)) { fs.renameSync(next, top); }
+            process.stdout.write(JSON.stringify({ version: '1', graph: { id: read, nodes: [], edges: [] } }));
+        `);
+        const fallback: any = { analysis: { pickDefaultWorkflowName: () => 'top' }, attachDiagnostics: (d: unknown) => d };
+        const src: any = new CliGraphModelSource({ cliCommandDefault: 'runtime', cliGraphArgs: () => [] } as any, fallback);
+        src.getCliInvocation = () => ({ cmd: process.execPath, argsPrefix: [plan] });
+        const drawn = async () => (await src.getGraph(URI.file(top).toString(), { requestOptions: { networkName: 'top' } })).graph.id;
+
+        expect(await drawn()).toBe('newer');
+        expect(await drawn()).toBe('newer');
+        expect((await fs.readFile(runs, 'utf8')).length).toBe(2);
+        // The file as it was before the write: nothing is kept for it that is of the other text.
+        await fs.writeFile(top, 'older');
+        expect(await drawn()).toBe('older');
         await fs.rm(dir, { recursive: true, force: true });
     });
 

@@ -371,7 +371,13 @@ export const myFeaturesModule = new ContainerModule(bind => {
 });
 ```
 
-- `infoRows` are rows of Basic Info, after the node's type.
+- `infoRows` are rows of Basic Info, after the node's type. A frame that is
+  not a node opened in place has no type, no annotations and no parameters,
+  and its title for a name; where a contribution gives rows, they are all it
+  has. Where a person can edit the title of a frame (`editTitle` on its
+  scope), the panel has a field for it, named "Title", before the rows. A row
+  with `editsTitle: true` names the field, and has it in its place; its
+  `value` is shown where the title cannot be edited, as in a read-only view.
 - `afterAnnotations` and `last` return a section, or nothing.
 - `prepare(node, root)` runs before a selected node is drawn.
 - `modelChanged(node, content)` runs on every model change while the panel
@@ -382,6 +388,26 @@ export const myFeaturesModule = new ContainerModule(bind => {
 
 Contributions are asked in the order their ids were first bound. A later
 binding for an id replaces the earlier one.
+
+**Why a click made nothing.** A click of the palette's tool on a place that
+does not take what the tool makes sends nothing. To say why, in one line,
+bind a `CreationRefusalContribution`:
+
+```ts
+import { ContainerModule } from 'inversify';
+import { CreationRefusalContribution } from '@dialogram/diagram-client';
+
+export const myFeaturesModule = new ContainerModule(bind => {
+    bind<CreationRefusalContribution>(CreationRefusalContribution).toConstantValue({
+        id: 'where-nodes-go',
+        refusalOf: (element, elementTypeId) => (element.args?.['my:parts'] ? 'Click in one of its parts.' : undefined)
+    });
+});
+```
+
+`element` is the one that does not take it: the innermost under the pointer
+that holds others. The first line given is shown as the client's other
+notices are; with none, nothing is shown.
 
 **Annotation templates.** The Annotations header's "Wizard…" adds an
 annotation from a template, or from a name and arguments typed in. To offer a

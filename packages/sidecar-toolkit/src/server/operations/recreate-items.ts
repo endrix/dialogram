@@ -22,7 +22,7 @@
  */
 import * as vscode from 'vscode';
 import { URI } from 'vscode-uri';
-import { nextFreeName, type DiagramClipboardPayload } from '@dialogram/shared';
+import { nextFreeName, type DiagramClipboardItem, type DiagramClipboardPayload } from '@dialogram/shared';
 import { CREATE_NODE_EXPRESSIONS, askArguments, requiredParametersOf } from './node-arguments';
 import { SidecarSteps } from './sidecar-edit';
 import type { SidecarInvoker } from './sidecar-invoker';
@@ -45,14 +45,16 @@ function sameFile(a: string, b: string): boolean {
  * names not in `taken`: the file as it was on disk when the writing began,
  * after every question, which is what an undo puts back. Nothing when a
  * step was refused (the file is back as it was, and the refusal has been
- * said) or a question was escaped (nothing was written).
+ * said) or a question was escaped (nothing was written). An entity is made
+ * in the group `groupOf` gives for it, if any.
  */
 export async function recreateItems(
     sidecar: Sidecar,
     sourceUri: string,
     workflowName: string | undefined,
     payload: DiagramClipboardPayload,
-    taken: Set<string>
+    taken: Set<string>,
+    groupOf: (item: DiagramClipboardItem) => string | undefined = () => undefined
 ): Promise<string | undefined> {
     const here = sameFile(payload.sourceUri, sourceUri);
     const withExpressions = await sidecar.hasFeature(sourceUri, CREATE_NODE_EXPRESSIONS);
@@ -98,9 +100,10 @@ export async function recreateItems(
     for (const item of payload.items) {
         if (item.kind === 'entity') {
             const { name, expressions } = made.get(item)!;
+            const scope = groupOf(item);
             if (!await steps.send({
                 op: sidecar.sidecarOp('createNode'),
-                args: { workflow: workflowName, type: item.typeName, name, ...(expressions ? { expressions } : {}) }
+                args: { workflow: workflowName, type: item.typeName, name, ...(expressions ? { expressions } : {}), ...(scope !== undefined ? { scope } : {}) }
             }, `'${name}' was not made.`)) {
                 return undefined;
             }

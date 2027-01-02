@@ -117,6 +117,16 @@ export const WorkflowDiagramConstants = {
     // three agree on where the inside of a group is.
     GROUP_HEADER_HEIGHT_PX: 24,
     GROUP_PADDING_PX: 14,
+    /** In the header band (group-title.ts): before the title and after the note, between the two, and each text's font size. */
+    GROUP_TITLE_INSET_PX: 10,
+    GROUP_TITLE_FONT_SIZE_PX: 11,
+    GROUP_NOTE_GAP_PX: 16,
+    GROUP_NOTE_FONT_SIZE_PX: 10,
+    /** Before the word that edits the title, at the band's right end, after the note. */
+    GROUP_EDIT_GAP_PX: 12,
+    /** The widest a frame is made for a title that is a line of code, and for a note: what is longer is cut, and said whole on hover. */
+    GROUP_TITLE_MAX_WIDTH_PX: 420,
+    GROUP_NOTE_MAX_WIDTH_PX: 200,
     /** The point on a group's frame an edge passes through on its way in or out. */
     GROUP_BOUNDARY_PORT_SIZE_PX: 8,
     /** One under another on an open node's frame, the pins no edge ends on: a pin and its name above it. */
@@ -125,6 +135,8 @@ export const WorkflowDiagramConstants = {
     GROUP_LOOP_RADIUS_PX: 14,
     /** Between the band of pinned groups and the diagram under it, and between two pinned groups. */
     GROUP_PIN_GAP_PX: 40,
+    /** Between two parts of a group that stand one under another (`GROUP_COLUMN`). */
+    GROUP_PARTS_GAP_PX: 16,
     /** The least a group is drawn at: one that holds nothing still has a title to show and edges to end at. */
     GROUP_MIN_WIDTH_PX: 140,
     GROUP_MIN_HEIGHT_PX: 66,

@@ -520,7 +520,13 @@ describe('the wait before a run, which the person can end', () => {
             const first = vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
             await vi.waitFor(() => expect(p.asked).toHaveLength(1));
             p.answer({ go: true });
-            await new Promise(resolve => setTimeout(resolve, 0));
+            // Only what needs no turn of the event loop runs here: the answer is
+            // taken and the start claimed, and the start's own waits (its socket,
+            // the disk) cannot end. A timer let them end on a busy machine, and
+            // the press then met a run that had started.
+            for (let hop = 0; hop < 200; hop += 1) {
+                await Promise.resolve();
+            }
             const second = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${other}`, workflowName: 'other' });
             await first;
             expect(started).toHaveLength(1);

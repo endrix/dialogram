@@ -14,6 +14,7 @@ import { navigatesInPlace, WorkflowNavigationUi } from './navigation-ui';
 import { clientBehavior } from './profile';
 import { openTargetAction } from './open-target';
 import { portBusToggleOf } from './port-bus-toggle';
+import { groupTitleEditOf } from './group-title-edit';
 import { doubleClickNodeAction } from './node-actions';
 import { keptStepOptions } from './kept-step';
 import {
@@ -151,6 +152,10 @@ export class WorkflowNetworkNavigationMouseListener extends MouseListener implem
     override doubleClick(target: GModelElement, event: MouseEvent): (Action | Promise<Action>)[] {
         // A double-click on a bus toggle is two toggles, not a request to open the node.
         if (portBusToggleOf(event)) {
+            return [];
+        }
+        // One on a title that can be edited edits it.
+        if (groupTitleEditOf(event)) {
             return [];
         }
         // What the producer marked for a double-click on this node, or on the

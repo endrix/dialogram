@@ -65,7 +65,8 @@ import { layoutFromClearedRoutes } from '../routing/clear-edge-routes';
 import { releaseBoundaryNodeConstraints, restoreNodeLayoutOptions, runBoundaryFlowLayout } from '../operations/boundary-flow-layout';
 import { perfNow } from './graph-load-perf';
 import { type FreshNode, type NodeLink, type PlacedNode, placeBesideNeighbours, routeCrosses } from './incremental-placement';
-import { absolutePosition, placeMembersUnder } from './group-geometry';
+import { absolutePosition, alignParts, edgesAcross, lowerParts, placeMembersUnder } from './group-geometry';
+import { edgesThroughFrames, frameSizes, makeRoomForFrames } from './frames-beside';
 import { boxOfRootNode, madeNodesToPark, nodesMadeAlone, othersAllPlaced } from './agent-made-nodes';
 import { keptPortOrderChanges } from '../model/definition-port-order';
 import {
@@ -80,6 +81,8 @@ import {
     snapshotNodePositionsById
 } from './layout-snapshot';
 import { LayoutRecordingCommand } from './layout-recording-command';
+import { modelToShow } from './recorded-place';
+import { noteDrawing } from './source-revisions';
 
 /**
  * Custom ModelSubmissionHandler - minimal logging version.
@@ -226,6 +229,7 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         const layoutMeta = modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as LayoutPersistenceMeta | undefined;
         // The model this submit is for: a load can replace it while it is laid out.
         const submitted = modelState.root;
+        noteDrawing(modelState);
 
         if (
             layoutEngine &&
@@ -474,7 +478,7 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         // won't be updated by the layout engine. Ensure stable, deterministic placement.
         placePortLabels(modelState.root);
 
-        const root = serializer.createSchema(modelState.root);
+        const root = serializer.createSchema(modelToShow(modelState, serializer));
 
         const result: Action[] = [];
         result.push(
@@ -588,8 +592,8 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
      *    group's own coordinates, and the frame grows to hold it
      *    (`placeMembersUnder`). First, so a frame has its size before it is
      *    given a place itself;
-     * 2. in a graph that grows, a new node of the root goes beside the node
-     *    it is wired to (`placeGrowth`);
+     * 2. in a graph that grows, or whose groups are edited, a new node of
+     *    the root goes beside the node it is wired to (`placeGrowth`);
      * 3. what is left is parked under the diagram (`placeNewNodes`).
      *
      * What is saved is where each node is drawn, from the root's corner, as
@@ -626,8 +630,13 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         };
         const placedNow = new Set<any>();
 
-        const grown = this.placeNewMembers(root, hasPlace, placedNow);
-        const toRoute = layoutMeta.incremental ? this.placeGrowth(root, hasPlace, placedNow, grown) : [];
+        const { grown, lowered } = this.placeNewMembers(root, hasPlace, placedNow);
+        const across = [...new Set([...edgesAcross(root, lowered), ...(placedNow.size > 0 ? edgesThroughFrames(root) : [])])];
+        across.forEach(edge => { edge.routingPoints = []; });
+        const toRoute = [...new Set([
+            ...(layoutMeta.incremental ? this.placeGrowth(root, hasPlace, placedNow, grown) : []),
+            ...across.map(edge => edge.id)
+        ])];
         this.placeNewNodes(root, hasPlace, placedNow);
         if (placedNow.size === 0) {
             return toRoute;
@@ -662,9 +671,10 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
      * Step 1: the nodes without a place that sit inside another node, each
      * under the members of the node it is in. Innermost first, so a frame
      * inside a frame has its size when the outer one is fitted round it.
-     * Returns the groups that grew.
+     * Returns the groups that grew, and the parts that went down under one
+     * of them, or what went aside for it, whose places are new too.
      */
-    private placeNewMembers(root: GModelRoot, hasPlace: (element: any) => boolean, placedNow: Set<any>): any[] {
+    private placeNewMembers(root: GModelRoot, hasPlace: (element: any) => boolean, placedNow: Set<any>): { grown: any[]; lowered: GNode[] } {
         const containers: Array<{ container: any; members: any[] }> = [];
         const visit = (element: any): void => {
             const members: any[] = [];
@@ -680,6 +690,8 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         };
         visit(root);
         const grown: any[] = [];
+        // (A frame without a place is not yet where it will be: nothing goes aside for it.)
+        const sizes = frameSizes(root, hasPlace);
         for (const { container, members } of containers) {
             for (const group of placeMembersUnder(container, members)) {
                 if (!grown.includes(group)) {
@@ -688,13 +700,25 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
             }
             members.forEach(member => placedNow.add(member));
         }
-        return grown;
+        const lowered = grown.length > 0 ? lowerParts(root, grown) : [];
+        if (grown.length > 0) {
+            alignParts(root);
+            lowered.push(...makeRoomForFrames(root, sizes).filter(aside => !lowered.includes(aside)));
+        }
+        const placed = (element: any): void => {
+            if (isMovableNode(element)) {
+                placedNow.add(element);
+            }
+            (element.children ?? []).forEach(placed);
+        };
+        lowered.forEach(placed);
+        return { grown: [...new Set(grown)], lowered };
     }
 
     /**
-     * Step 2, in a graph that grows: puts each node of the root that has no
-     * place beside the node it is wired to (incremental-placement.ts) and
-     * leaves every other node where it is.
+     * Step 2, in a graph that grows or whose groups are edited: puts each
+     * node of the root that has no place beside the node it is wired to
+     * (incremental-placement.ts) and leaves every other node where it is.
      *
      * Returns the edges to route: those of the new nodes, those whose saved
      * route a new node now sits on, and those of a group that grew, their

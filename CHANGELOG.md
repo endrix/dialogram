@@ -68,6 +68,38 @@ platform API version.
 
 ### Fixed
 
+- **A drawing of an older text does not stay when a file is written again
+  while it is being read.** The producer's answer (the hierarchy export and
+  the plan) was kept under the files as they read after it was given. One
+  written meanwhile, by the next edit or by a second save, was then drawn
+  from the text before for as long as it stayed as it was, and each edit of
+  a group was refused with "Wait for the new drawing", which did not come.
+  An answer is now kept under the files it was made from: each reads the
+  same before the producer is asked and after it has answered, and the
+  answer says one version of each (`sourceRevisions`). Where one does not,
+  the producer is asked again, three times in all at most; for a file that
+  is written all the time the last answer is then shown, and not kept. A
+  load asked while another waits for the same export gets that answer only
+  where no file was written between them, and else one of its own.
+- **A new node, port or type that is refused is refused in the producer's
+  own words.** The message began with the name of the producer, what was
+  tried and the code of the refusal, so that the reason was cut off on the
+  one line a notification shows. It is the producer's sentence now, as a
+  warning, as for every other edit; an agent is told which node or port it
+  is of as well. Where the producer does not answer a question that a new
+  node needs (its types, the names taken), its reason comes first too.
+
+- **A route that moves by less than a pixel is drawn straight there.** A
+  saved route can step by half a pixel where a port was rounded. The line
+  was given a rounded corner at each side of the step, which was seen as a
+  small kink. This is in every diagram; no other route is drawn otherwise.
+
+- **A node stays in its frame where a picture comes in over it.** In a
+  group, where a node that opens makes room (`make-room`), the picture a
+  node receives moves the nodes under it down. The frame was drawn without
+  room for them until the next drawing: they stood out of it. It is now
+  drawn round them at once, in every group.
+
 - **"Jump to a caller" shows after a cold open.** The callers of the
   workflow on screen are found after its first drawing where the server
   has not found them recently, and come back in a quiet redelivery, an
@@ -267,6 +299,253 @@ platform API version.
   the other controls are, in every answer of `cliResumeHow`.
 
 ### Added
+
+- **A palette row can be in a category of the product's own.** A row of
+  `entityPaletteItems` may say `group` (a `label`, and an `icon` for its
+  header). Rows with one label are one category, after Entities and before
+  Ports. A row that says none is an entity, as before.
+
+- **A group's frame says what its producer writes of its title.** On a
+  `group` scope of a graph document, each optional: `titled: true` shows
+  the label as written and not in capitals; `titleStyle: 'code'` shows
+  it as a line of code, in the editor's code font; `titleLead` is the
+  first characters of the label, drawn in the colour the editor gives a
+  keyword, and `titleKeywords` a list of more words of it drawn so, each
+  where it stands whole; `note` is a few words at the right end of the
+  band. A frame is made wide enough for both, up to a bound, past which
+  they are cut and said whole on hover; that of a block of a source (below)
+  grows for a title or a note that an edit gave it, whatever the edit was. `source` (`file`, `line`,
+  `endLine`) is where the group is written, and "Go to Source" on the
+  frame opens it; `meta` is what the producer says of it, as on a node:
+  its `diagnostics` (`isErrored`, `errorMessage`) mark the frame, and
+  its `actions` are offered on it. A group with none of them is drawn as
+  before.
+
+- **An edge can run through a group's border as one line.** With
+  `edgesThrough: true` on a `group` scope, an edge that crosses its border
+  has no dot there, and is highlighted whole under the pointer and when it
+  is selected. It stays one line when a node in the group is moved, and a
+  saved layout in which it ran past the border and back opens straight.
+  Any other group keeps the dot where an edge crosses it, and its routes.
+
+- **A group that is a block of a source reads as one.** A `group` scope
+  that says any of `titleStyle: 'code'`, `titleLead`, `titleKeywords`,
+  `note`, `editTitle`, `edits`, `accepts`, `inactive` or `edgesThrough`,
+  and every group in it: under the pointer, or selected, its own border is
+  highlighted and not those of the groups in it; and where it holds two
+  groups or more and nothing else, one under another, these have one
+  left line and one width. With `column: true` its parts never lie over
+  each other: one that grows, or is opened from a layout where it had
+  less room, moves those under it down, and none is dragged, or moved
+  by the arrow keys, over the next. A group of this kind that grows, by
+  an edit or by a drag, also moves aside what it would lie over: a
+  node, another group, a port of the diagram. An edge between two nodes
+  of such a group stays in its frame and off its title, and is drawn
+  over the frame's body, so that a click reaches it in a diagram just
+  opened too; and no edge runs through such a group it has no end in,
+  where there is a way round. Any other group, a column too, is
+  highlighted, laid out, opened, dragged in and routed as before.
+
+- **The undo of an edit gives the drawing back, not only the source.** In
+  a diagram with groups that take nodes, whose title can be edited or that
+  offer `edits`, an edit that makes a group grow changes places, sizes and
+  routes that are not in the source. The undo now puts them back as they
+  were drawn before the edit, and the redo as they were drawn after it,
+  however often, and neither moves anything aside once more. Any other
+  diagram is undone as before.
+
+- **A node can have the name of another in another group.** A new node is
+  refused for a name the diagram has already, before the producer is
+  asked. In a group that takes nodes the producer now decides, and its
+  refusal is shown. Each of two nodes of one name keeps its own place,
+  whichever of them the document lists first.
+
+- **A node can say a few words about itself.** `note` on a node of a graph
+  document, a port of the diagram too: a text, such as what the producer
+  could not draw of it. It is said on the node's hover, after its state in
+  a run if it has one, and as the row Note of its panel's Basic Info. A
+  node with no `note` is drawn as before.
+
+- **The title of a group's frame can be edited.** A `group` scope with
+  `editTitle`, the text an edit starts from, has the word "edit" at the
+  right end of its band, after the note. A click on it, or a double-click
+  on the title, asks for the new text in the prompt a node is renamed in,
+  which says `editTitlePrompt` where the scope has one and "Edit Title"
+  otherwise, and sends the producer `updateScope` with `workflow`, `scope` (the
+  scope's id) and `title`. A refusal is shown as a refused rename is, and
+  the edit is undone as any other. A frame that says no `editTitle`, and
+  any frame of a read-only view, offers nothing.
+
+- **The title of a frame is edited in the property panel too.** Where a
+  frame says `editTitle`, its panel has a field with that text, which
+  grows with it. It sends the edit that the word "edit" on the frame does.
+  A row of `infoRows` with `editsTitle: true` names the field and has it
+  in its place, and is its `value` in a read-only view; with no such row
+  the field is named "Title". Enter, or leaving the field, writes it, and
+  Escape puts the old text back. Text that is refused stays in the field,
+  and text that is typed while the diagram is drawn again is written for
+  the frame it was typed for, at once where the new drawing has that frame
+  with its title, also under another id. Where it cannot be told which
+  frame it is now, nothing is written, and the panel keeps the text until
+  something else is selected. Any other frame, and any node, has the panel
+  it had.
+
+- **A group's frame can offer its producer's own edits.** A `group` scope
+  lists in `edits` what can be done to it now, such as a part to add to a
+  block: each an `id`, the producer's own word, which is never read, a
+  `label`, and `ask` where a text is needed first. The frame's context
+  menu has an entry for each, in that order, after the rest and apart from
+  it. An entry with an `ask` first asks for the text, with that as the
+  prompt; with no answer nothing is done. The producer is sent `editScope`
+  with `workflow`, `scope` (the scope's id), `edit` (the `id`) and, where a
+  text was asked, `title`. It answers as to `createScope`: a group it made
+  (`diagnostic.scope`) is drawn in its turn among the parts of a `column`,
+  and the others keep what they hold, under the ids of
+  `diagnostic.renamedScopes`. A refusal and a warning are shown as those
+  of any edit, and the edit is one undo. An entry with no `id` or no
+  `label` is left out. A scope with no `edits`, and any frame of a
+  read-only view, has the menu it had.
+
+- **A palette entry can make a group.** A product's profile names it in
+  `createScopeVariants`: the arg that marks its row of
+  `entityPaletteItems`, the `kind`, which is the product's word and is
+  sent as it is, and the one question asked, its `prompt` and
+  `placeHolder`. The producer is sent `createScope` with `workflow`,
+  `kind`, `title` (the answer) and, where the click was in a group that
+  takes nodes, `scope` (that group's id). The group is drawn where the
+  click was: the producer's answer names it (`diagnostic.scope`), and no
+  other group is given its place, nor it the place of another whose id it
+  has taken. Test for `scopes` in `createNodeFeatures` before declaring
+  one: an older platform would make a node.
+
+- **A producer can say which groups its edit gave other ids.** One that
+  numbers its groups by their order in the source gives others new ids
+  when it writes one before them. It says so in its answer to any edit,
+  in `diagnostic.renamedScopes`: an object of each id that changed, a
+  part's too, to its new one (`{"block:2": "block:3"}`). Each group then
+  keeps its place, and the edges at its frame their routes, in the view
+  shown and in the saved layout, and so at the edit's undo and redo.
+  Where the source does not build right after the edit, this waits for
+  the next document that does. Without it, and where the source is
+  edited as a text, a group is known by its title and by what it holds:
+  put in another order, taken out or put in, none of the others moves.
+  One put back is where it was if its id is its own; where the groups
+  are numbered it may be put beside the others, as a new one is.
+
+- **What has a place keeps it in a diagram whose groups are edited.** A
+  saved layout without a place for some node has the whole diagram laid
+  out again. Where the producer says of a group that it takes nodes or
+  that its title is edited, it no longer does: a group taken out of the
+  text and put back, a line that does not parse until the next key, a
+  node made in a group that is drawn twice leave everything where it is,
+  and what has no place is put beside its neighbours, in its own group.
+
+- **A node is made in the group the click was in.** A `group` scope with
+  `accepts: true` takes nodes. A node made from the palette with the click
+  in one sends `createNode` with `scope`, the group's id, beside what it
+  sends today; an inactive group takes the click too. Such a group without
+  a saved place, as one just made, goes round its members and no longer
+  has the whole diagram laid out again. A group that says no `accepts` is
+  read as before, and a click of the palette in it makes nothing, as
+  before. The group the pointer is in decides, up to its edge, and the
+  copy of a node made by Duplicate is sent with the `scope` of that node.
+
+- **A product can say why a click of the palette made nothing.** It binds
+  a `CreationRefusalContribution` (`@dialogram/diagram-client`), which is
+  given the element that does not take what the tool makes and returns
+  one line, or nothing. The line is shown as the client's other notices
+  are. With none, nothing is shown, as before.
+
+- **The property panel of a group's frame has the rows of a frame.** A
+  frame that is not a node opened in place has no Type, no Annotations and
+  no Definition Parameters. Its Name is its title and not its id, and is
+  left out where a product gives rows of its own. The frame of a node
+  opened in place has what it had.
+
+- **A node is dragged into such a group, out of it, or to another one.**
+  The producer is sent `moveNode` with `workflow`, `name`, what tells
+  the node from another of its name (below) and `scope`, the group it
+  goes to, absent for the diagram itself. It goes to the group the
+  pointer is in, as a click of the palette does, and that group's frame
+  is highlighted while the node is dragged over it. Dropped on a frame
+  that takes nothing, it goes back. The diagram does not move the node
+  by itself: what the producer writes is drawn next, and a refused move
+  puts the node back. Its new place is saved with the move and both are
+  one undo. The arrow keys do not take a node out of its group, and a
+  group without `accepts` holds its members as before. An open node, a
+  port of the diagram and a group are not moved this way.
+
+- **An edit says which node it is of.** In a document with a group that
+  says `accepts`, `editTitle` or `edits`, each edit of a node the producer
+  is sent (`deleteNode`, `renameNode`, `updateNodeParameter`, `moveNode`)
+  has, beside the name: `nodeId`, the node's `id` in the document; `nodeScope`,
+  the id of the group it is in, absent for none; and `nodeSource`, its
+  `meta.source` as the document says it. Two nodes of one name in two
+  groups are told apart by them. The three are of one version of the
+  source: where an edit of the diagram's own has written the file since it
+  was drawn, `nodeScope` is followed and `nodeSource` is left out, and the
+  producer finds the node by its group and its name. So several nodes
+  deleted, cut or moved at once all go; they are asked for from the top of
+  the file, since of two nodes of one name a producer may draw the upper by
+  a name that its line alone finds. A producer that writes `accepts`,
+  `editTitle` or `edits` has to take the three; any other is sent what it
+  is sent today.
+
+- **An edit is made on the version of the source its drawing shows, or
+  refused.** A producer may number its groups from the top of the file, and
+  where the text had just changed, an edit of the drawing of a moment before
+  was made on another group. A graph document, or a sidecar's payload, can
+  now say in its `meta` which version of each file it is drawn from:
+  `sourceRevisions`, an object of each file's absolute path to a word of the
+  producer's, which is only ever compared. Each request with a `scope` or a
+  `nodeScope` then has `expectedRevision`, the word of the file it is for, in
+  the drawing the person began the edit on: before its prompt was shown, or
+  the context menu it was chosen from. The producer refuses, in its own
+  words, one whose file has changed since, with the code
+  `concurrent_source_modification`. An edit begun before the diagram's own
+  last edit is drawn is not refused for it: it goes on from the `revision`
+  of that edit's answer, with the ids of its `renamedScopes` followed, and
+  so from an undo and a redo; where that is refused it is sent once more as
+  it was begun, since the text may have been put back by hand. Where its
+  group is gone it is sent as it was begun alone, for the producer to
+  refuse; where the diagram was drawn again and what the edit names is not
+  found in the new drawing, or does not offer the edit there, the diagram
+  says so itself. The ids are followed
+  in the workflow they are of, and in no other of the same file. What the
+  property panel sends is of the drawing the panel was filled from. In a
+  diagram whose groups are edited a request that names no group has the word
+  too, and is sent again without it where that is refused. A producer that
+  says no `sourceRevisions` is sent what it is sent today.
+
+- **An edit begun in one workflow is not made in another.** An operation now
+  says the view it was begun in (`begunIn`), for every producer. Where the
+  editor shows another workflow by the time it is made, nothing is written,
+  and the diagram says: "This edit was not made: the editor shows another
+  diagram now." A product that binds a model source of its own, or a registry
+  of the context menu's entries, keeps it; a model source that is to say what
+  its edits were begun on extends `WorkflowModelSource`, and a registry
+  `WorkflowContextMenuProviderRegistry`, both of
+  `@dialogram/diagram-client/edits-begun`.
+
+- **What takes no part in what runs is drawn dimmed.** `inactive: true`
+  on a group scope, a node or an edge of a graph document: the element is
+  dimmed, a frame's border and an edge's line are dashed. What an
+  inactive group holds is inactive at any depth, and so is an edge with
+  an end there. It is selected, and its source opened, as anything else
+  drawn, and it is left out of what is about a run: the marks and states
+  of a run, the tokens on its edges, the counts of a past run, the list
+  of nodes, "Rerun from Here", the inputs a run is asked, the units a
+  past run answers for.
+
+- **The sidecar's payload gives a scope with every field it has.** A scope
+  was copied field by field on the way to the graph document, so a field
+  the copy did not name was lost there and kept in a document read as it
+  is (`rank` and `column` were). Each field of a scope now reaches the
+  document, a known one of the wrong type is dropped as before, and the
+  platform's own are never taken from a producer. `location` and
+  `metadata` are read as `source` and `meta`, as on a node. The
+  diagnostics of a group are in the Problems panel, at its line, and in
+  the verdict an agent reads.
 
 - A product is asked before a run starts (a sidecar profile's
   `beforeRun`): once for each run, at every door (the header's Run, the

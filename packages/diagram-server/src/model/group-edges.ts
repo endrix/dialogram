@@ -27,7 +27,8 @@
  * boundary port per group, direction and inner endpoint, and one piece inside
  * the group from it to the member. Five sources implementing one clause then
  * enter its group at one point instead of five. A shared piece lists every edge
- * it stands for (`EDGES_OF`) and keeps a role only when they all have it; it
+ * it stands for (`EDGES_OF`) and keeps a role only when they all have it, as
+ * it is inactive only when they all are, and so is the port they pass; it
  * cannot be deleted on its own, since it is more than one edge.
  *
  * Every piece stays at the root of the model, as every edge does. ELK puts each
@@ -46,8 +47,9 @@
  * error) stays with the loop (`GROUP_LOOP_NOTES`, `GROUP_LOOP_ERROR`); the
  * edges themselves are no longer elements, so they cannot be selected.
  */
-import { WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { groupBandWidth, groupNoteRoom, groupTitleWidth, isInactive, WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import type { GEdge, GModelElement, GNode, GPort } from './graph-gmodel-source';
+import { markInactive, unmarkInactive } from './inactive';
 
 type Direction = 'in' | 'out';
 
@@ -152,11 +154,16 @@ export function splitEdgesAtGroups(children: GModelElement[]): void {
 
     const ports = new Map<string, GPort>();
     const pieces = new Map<string, GEdge>();
+    /** The places on the frames that an edge with a part in what runs passes, or ends at. */
+    const passed = new Set<string>();
     /** The boundary port for `innerId` on `group`'s frame, and the piece inside, made once and then shared. */
     const crossing = (group: GNode, direction: Direction, innerId: string, edge: GEdge): string => {
         const portId = groupBoundaryPortId(group.id, direction, innerId);
         if (!ports.has(portId)) {
             ports.set(portId, addBoundaryPort(group, direction, portId));
+        }
+        if (!isInactive(edge)) {
+            passed.add(portId);
         }
         const pieceId = groupEdgePieceId(portId);
         const existing = pieces.get(pieceId);
@@ -171,10 +178,13 @@ export function splitEdgesAtGroups(children: GModelElement[]): void {
     };
 
     /** The place on `group`'s frame where the edges that end at the group itself arrive (`in`) or leave (`out`). */
-    const frameEnd = (group: GNode, direction: Direction): string => {
+    const frameEnd = (group: GNode, direction: Direction, edge: GEdge): string => {
         const portId = groupBoundaryPortId(group.id, direction, group.id);
         if (!ports.has(portId)) {
             ports.set(portId, addBoundaryPort(group, direction, portId, true));
+        }
+        if (!isInactive(edge)) {
+            passed.add(portId);
         }
         return portId;
     };
@@ -234,11 +244,11 @@ export function splitEdgesAtGroups(children: GModelElement[]): void {
             continue;
         }
 
-        let from = sourceGroup ? frameEnd(sourceGroup, 'out') : edge.sourceId;
+        let from = sourceGroup ? frameEnd(sourceGroup, 'out', edge) : edge.sourceId;
         for (const group of sourceSide) {
             from = crossing(group, 'out', from, edge);
         }
-        let to = targetGroup ? frameEnd(targetGroup, 'in') : edge.targetId;
+        let to = targetGroup ? frameEnd(targetGroup, 'in', edge) : edge.targetId;
         for (const group of targetSide) {
             to = crossing(group, 'in', to, edge);
         }
@@ -259,6 +269,11 @@ export function splitEdgesAtGroups(children: GModelElement[]): void {
         children.push(...kept);
     }
     children.push(...pieces.values());
+    for (const [portId, port] of ports) {
+        if (!passed.has(portId)) {
+            markInactive(port);
+        }
+    }
 }
 
 /** A piece of `edge` inside a group: its arguments and classes, without its caption. */
@@ -334,6 +349,9 @@ function share(existing: GEdge, edge: GEdge): void {
     }
     if (existing.type !== edge.type && edge.type === WorkflowDiagramTypes.EDGE_CONNECTION) {
         existing.type = edge.type;
+    }
+    if (!isInactive(edge)) {
+        unmarkInactive(existing);
     }
     // Feedback when any of its edges is: the loops of every edge it carries,
     // whose ends the client tells the way the piece runs by.
@@ -437,7 +455,7 @@ export function framePin(
     };
 }
 
-/** The room an open node's frame keeps beyond a group's padding (`FRAME_ROOM`). */
+/** The room a frame keeps beyond a group's padding (`FRAME_ROOM`): an open node's, or the width of a group's band. */
 export interface FrameRoom {
     /** Beside its members, for the names of its pins. */
     left: number;
@@ -460,9 +478,35 @@ export function frameRoomOf(group: { args?: unknown }): FrameRoom {
     return { left: of(room?.left), right: of(room?.right), top: of(room?.top), bottom: of(room?.bottom), width: of(room?.width) };
 }
 
-/** The width a frame's title takes, after its toggle: as the client draws it (11px, semibold). */
-function frameTitleWidth(title: string): number {
-    return 40 + Math.ceil(title.length * 6.9) + 12;
+/** The width an open node's frame takes for its title, after its toggle, and its note: as the client draws them. */
+function frameTitleWidth(title: string, code: boolean, note: string): number {
+    return 40 + groupTitleWidth(title, code) + 12 + groupNoteRoom(note);
+}
+
+/**
+ * The room a group of its producer's keeps for the band it asks for (a title
+ * as written, a line of code, a note, the word that edits the title): a width,
+ * and nothing else of its layout. A group that asks for none of them is laid
+ * out as it always was.
+ */
+function settleBand(group: GNode): void {
+    const args = (group.args ?? {}) as Record<string, unknown>;
+    const note = String(args[WorkflowDiagramMetadata.GROUP_NOTE] ?? '');
+    const editable = typeof args[WorkflowDiagramMetadata.GROUP_EDIT_TITLE] === 'string';
+    if (!group.cssClasses?.includes(WorkflowDiagramCss.GROUP_TITLED) && note === '' && !editable) {
+        return;
+    }
+    const code = group.cssClasses?.includes(WorkflowDiagramCss.GROUP_TITLE_CODE) === true;
+    const width = groupBandWidth(String(args[WorkflowDiagramMetadata.GROUP_LABEL] ?? ''), code, note, editable);
+    if (width <= WorkflowDiagramConstants.GROUP_MIN_WIDTH_PX) {
+        return;
+    }
+    const room: FrameRoom = { left: 0, right: 0, top: 0, bottom: 0, width };
+    group.args = { ...args, [WorkflowDiagramMetadata.FRAME_ROOM]: room as any } as any;
+    group.layoutOptions = {
+        ...(group.layoutOptions ?? groupLayoutOptions()),
+        'elk.nodeSize.minimum': `(${width},${WorkflowDiagramConstants.GROUP_MIN_HEIGHT_PX})`
+    };
 }
 
 /**
@@ -473,24 +517,34 @@ function frameTitleWidth(title: string): number {
  * does, in the room under its members. A pin on the top or the bottom (a
  * flow that runs down) is placed by the layout, wired or not: its name, beside
  * its wire, takes a row under the band or over the bottom line, and the pins
- * of an edge are as far apart as the widest name.
+ * of an edge are as far apart as the widest name. A group that is no open
+ * node's is as wide as its band asks (`settleBand`).
  */
 export function settleFrames(children: GModelElement[]): void {
     const ends = new Set<string>();
     const frames: GNode[] = [];
-    const visit = (element: GModelElement): void => {
+    const visit = (element: GModelElement, inBlock: boolean): void => {
+        let block = inBlock;
         if (isEdge(element)) {
             ends.add(element.sourceId);
             ends.add(element.targetId);
-        } else if (element.type === WorkflowDiagramTypes.NODE_GROUP
-            && typeof (element.args as Record<string, unknown> | undefined)?.[WorkflowDiagramMetadata.OPEN_NODE_KEY] === 'string') {
-            frames.push(element as GNode);
+        } else if (element.type === WorkflowDiagramTypes.NODE_GROUP) {
+            if (typeof (element.args as Record<string, unknown> | undefined)?.[WorkflowDiagramMetadata.OPEN_NODE_KEY] === 'string') {
+                frames.push(element as GNode);
+            } else {
+                settleBand(element as GNode);
+                // A group in a block of a source is one too, whatever it says of itself.
+                block ||= element.cssClasses?.includes(WorkflowDiagramCss.GROUP_BLOCK) === true;
+                if (block && !element.cssClasses?.includes(WorkflowDiagramCss.GROUP_BLOCK)) {
+                    element.cssClasses = [...(element.cssClasses ?? []), WorkflowDiagramCss.GROUP_BLOCK];
+                }
+            }
         }
         for (const child of element.children ?? []) {
-            visit(child);
+            visit(child, block);
         }
     };
-    children.forEach(visit);
+    children.forEach(child => visit(child, false));
     const header = WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX;
     const pad = WorkflowDiagramConstants.GROUP_PADDING_PX;
     for (const frame of frames) {
@@ -529,7 +583,9 @@ export function settleFrames(children: GModelElement[]): void {
             + (named.bottom ? FRAME_PIN_ROW_PX : 0);
         room.top = named.top ? FRAME_PIN_ROW_PX : 0;
         if (frame.cssClasses?.includes(WorkflowDiagramCss.GROUP_TITLED)) {
-            room.width = frameTitleWidth(String((frame.args as Record<string, unknown>)[WorkflowDiagramMetadata.GROUP_LABEL] ?? ''));
+            const args = frame.args as Record<string, unknown>;
+            room.width = frameTitleWidth(String(args[WorkflowDiagramMetadata.GROUP_LABEL] ?? ''),
+                frame.cssClasses.includes(WorkflowDiagramCss.GROUP_TITLE_CODE), String(args[WorkflowDiagramMetadata.GROUP_NOTE] ?? ''));
         }
         if (room.left + room.right + room.top + room.bottom + room.width === 0) {
             if (frame.args) {
@@ -615,7 +671,7 @@ const GROUP_COLUMN_LAYOUT: Record<string, string> = {
     'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
     'elk.layered.crossingMinimization.forceNodeModelOrder': 'true',
     'elk.layered.crossingMinimization.greedySwitch.type': 'OFF',
-    'elk.spacing.nodeNode': '16'
+    'elk.spacing.nodeNode': String(WorkflowDiagramConstants.GROUP_PARTS_GAP_PX)
 };
 
 /**

@@ -1,0 +1,2142 @@
+{
+ "id": "plain",
+ "type": "graph",
+ "children": [
+  {
+   "id": "e1",
+   "type": "edge:connection",
+   "sourceId": "Text_port_Text",
+   "targetId": "a_port_in",
+   "args": {
+    "cal:astPath": "e1",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "boundary",
+    "wf:to": "a",
+    "wf:outPort": "p",
+    "wf:inPort": "in",
+    "cal:sourcePortName": "p",
+    "cal:targetPortName": "in"
+   }
+  },
+  {
+   "id": "e2",
+   "type": "edge:connection",
+   "sourceId": "a_port_out",
+   "targetId": "scope:scope:outer::in::b_port_in",
+   "args": {
+    "cal:astPath": "e2",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "a",
+    "wf:to": "b",
+    "wf:outPort": "out",
+    "wf:inPort": "in",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "in",
+    "wf:edgeOf": "e2",
+    "wf:edgesOf": [
+     "e2"
+    ],
+    "wf:edgeSegment": "middle"
+   }
+  },
+  {
+   "id": "e3",
+   "type": "edge:connection",
+   "sourceId": "b_port_out",
+   "targetId": "scope:scope:inner::in::c_port_in",
+   "args": {
+    "cal:astPath": "e3",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "b",
+    "wf:to": "c",
+    "wf:outPort": "out",
+    "wf:inPort": "in",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "in",
+    "wf:edgeOf": "e3",
+    "wf:edgesOf": [
+     "e3"
+    ],
+    "wf:edgeSegment": "middle"
+   }
+  },
+  {
+   "id": "e4",
+   "type": "edge:connection",
+   "sourceId": "a_port_out",
+   "targetId": "scope:scope:outer::in::scope:scope:inner::in::d_port_in",
+   "args": {
+    "cal:astPath": "e4",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "a",
+    "wf:to": "d",
+    "wf:outPort": "out",
+    "wf:inPort": "in",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "in",
+    "wf:edgeOf": "e4",
+    "wf:edgesOf": [
+     "e4"
+    ],
+    "wf:edgeSegment": "middle"
+   }
+  },
+  {
+   "id": "e5",
+   "type": "edge:connection",
+   "sourceId": "c_port_out",
+   "targetId": "d_port_in",
+   "args": {
+    "cal:astPath": "e5",
+    "wf:scope": "scope:inner",
+    "cal:structureBranch": "group",
+    "wf:from": "c",
+    "wf:to": "d",
+    "wf:outPort": "out",
+    "wf:inPort": "in",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "in"
+   }
+  },
+  {
+   "id": "e6",
+   "type": "edge:connection",
+   "sourceId": "scope:scope:outer::out::scope:scope:inner::out::d_port_out",
+   "targetId": "Result_port_Result",
+   "args": {
+    "cal:astPath": "e6",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "d",
+    "wf:to": "boundary",
+    "wf:outPort": "out",
+    "wf:inPort": "p",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "p",
+    "wf:edgeOf": "e6",
+    "wf:edgesOf": [
+     "e6"
+    ],
+    "wf:edgeSegment": "middle"
+   }
+  },
+  {
+   "id": "e7",
+   "type": "edge:connection",
+   "sourceId": "a_port_out",
+   "targetId": "scope:scope:outer::in::scope:scope:inner::in::d_port_in",
+   "args": {
+    "cal:astPath": "e7",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "a",
+    "wf:to": "d",
+    "wf:outPort": "out",
+    "wf:inPort": "in",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "in",
+    "cal:isErrored": true,
+    "wf:errorMessage": "two producers",
+    "wf:edgeOf": "e7",
+    "wf:edgesOf": [
+     "e7"
+    ],
+    "wf:edgeSegment": "middle"
+   },
+   "cssClasses": [
+    "cal-edge-error"
+   ]
+  },
+  {
+   "id": "e8",
+   "type": "edge:connection",
+   "sourceId": "scope:scope:steps::out::scope:scope:steps",
+   "targetId": "scope:scope:outer::in::scope:scope:outer",
+   "args": {
+    "cal:astPath": "e8",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:edgeOf": "e8",
+    "wf:edgesOf": [
+     "e8"
+    ],
+    "wf:edgeSegment": "middle"
+   }
+  },
+  {
+   "id": "e9",
+   "type": "edge:connection",
+   "sourceId": "s1_port_out",
+   "targetId": "s2_port_in",
+   "args": {
+    "cal:astPath": "e9",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "s1",
+    "wf:to": "s2",
+    "wf:outPort": "out",
+    "wf:inPort": "in",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "in"
+   }
+  },
+  {
+   "id": "e11",
+   "type": "edge:connection",
+   "sourceId": "a_port_out",
+   "targetId": "yes_port_in",
+   "args": {
+    "cal:astPath": "e11",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "a",
+    "wf:to": "yes",
+    "wf:outPort": "out",
+    "wf:inPort": "in",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "in"
+   }
+  },
+  {
+   "id": "e12",
+   "type": "edge:connection",
+   "sourceId": "no_port_out",
+   "targetId": "scope:scope:steps::in::s1_port_in",
+   "args": {
+    "cal:astPath": "e12",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "no",
+    "wf:to": "s1",
+    "wf:outPort": "out",
+    "wf:inPort": "in",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "in",
+    "wf:edgeOf": "e12",
+    "wf:edgesOf": [
+     "e12"
+    ],
+    "wf:edgeSegment": "middle"
+   }
+  },
+  {
+   "id": "scope:scope:outer::in::b_port_in::piece",
+   "type": "edge:connection",
+   "sourceId": "scope:scope:outer::in::b_port_in",
+   "targetId": "b_port_in",
+   "args": {
+    "cal:astPath": "scope:scope:outer::in::b_port_in::piece",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "a",
+    "wf:to": "b",
+    "wf:outPort": "out",
+    "wf:inPort": "in",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "in",
+    "wf:edgeOf": "e2",
+    "wf:edgesOf": [
+     "e2"
+    ],
+    "wf:edgeSegment": "target"
+   }
+  },
+  {
+   "id": "scope:scope:inner::in::c_port_in::piece",
+   "type": "edge:connection",
+   "sourceId": "scope:scope:inner::in::c_port_in",
+   "targetId": "c_port_in",
+   "args": {
+    "cal:astPath": "scope:scope:inner::in::c_port_in::piece",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "b",
+    "wf:to": "c",
+    "wf:outPort": "out",
+    "wf:inPort": "in",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "in",
+    "wf:edgeOf": "e3",
+    "wf:edgesOf": [
+     "e3"
+    ],
+    "wf:edgeSegment": "target"
+   }
+  },
+  {
+   "id": "scope:scope:inner::in::d_port_in::piece",
+   "type": "edge:connection",
+   "sourceId": "scope:scope:inner::in::d_port_in",
+   "targetId": "d_port_in",
+   "args": {
+    "cal:astPath": "scope:scope:inner::in::d_port_in::piece",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:edgeOf": "e4",
+    "wf:edgesOf": [
+     "e4",
+     "e7"
+    ],
+    "wf:edgeSegment": "target"
+   }
+  },
+  {
+   "id": "scope:scope:outer::in::scope:scope:inner::in::d_port_in::piece",
+   "type": "edge:connection",
+   "sourceId": "scope:scope:outer::in::scope:scope:inner::in::d_port_in",
+   "targetId": "scope:scope:inner::in::d_port_in",
+   "args": {
+    "cal:astPath": "scope:scope:outer::in::scope:scope:inner::in::d_port_in::piece",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:edgeOf": "e4",
+    "wf:edgesOf": [
+     "e4",
+     "e7"
+    ],
+    "wf:edgeSegment": "target"
+   }
+  },
+  {
+   "id": "scope:scope:inner::out::d_port_out::piece",
+   "type": "edge:connection",
+   "sourceId": "d_port_out",
+   "targetId": "scope:scope:inner::out::d_port_out",
+   "args": {
+    "cal:astPath": "scope:scope:inner::out::d_port_out::piece",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "d",
+    "wf:to": "boundary",
+    "wf:outPort": "out",
+    "wf:inPort": "p",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "p",
+    "wf:edgeOf": "e6",
+    "wf:edgesOf": [
+     "e6"
+    ],
+    "wf:edgeSegment": "source"
+   }
+  },
+  {
+   "id": "scope:scope:outer::out::scope:scope:inner::out::d_port_out::piece",
+   "type": "edge:connection",
+   "sourceId": "scope:scope:inner::out::d_port_out",
+   "targetId": "scope:scope:outer::out::scope:scope:inner::out::d_port_out",
+   "args": {
+    "cal:astPath": "scope:scope:outer::out::scope:scope:inner::out::d_port_out::piece",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "d",
+    "wf:to": "boundary",
+    "wf:outPort": "out",
+    "wf:inPort": "p",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "p",
+    "wf:edgeOf": "e6",
+    "wf:edgesOf": [
+     "e6"
+    ],
+    "wf:edgeSegment": "source"
+   }
+  },
+  {
+   "id": "scope:scope:steps::in::s1_port_in::piece",
+   "type": "edge:connection",
+   "sourceId": "scope:scope:steps::in::s1_port_in",
+   "targetId": "s1_port_in",
+   "args": {
+    "cal:astPath": "scope:scope:steps::in::s1_port_in::piece",
+    "wf:scope": "scope:root",
+    "cal:structureBranch": "root",
+    "wf:from": "no",
+    "wf:to": "s1",
+    "wf:outPort": "out",
+    "wf:inPort": "in",
+    "cal:sourcePortName": "out",
+    "cal:targetPortName": "in",
+    "wf:edgeOf": "e12",
+    "wf:edgesOf": [
+     "e12"
+    ],
+    "wf:edgeSegment": "target"
+   }
+  },
+  {
+   "id": "Text",
+   "type": "node:boundary:input",
+   "cssClasses": [
+    "workflow-node-boundary",
+    "workflow-node-boundary-input"
+   ],
+   "position": {
+    "x": 0,
+    "y": 0
+   },
+   "size": {
+    "width": 120,
+    "height": 28
+   },
+   "layoutOptions": {
+    "elk.portConstraints": "FIXED_POS",
+    "elk.layered.layering.layerConstraint": "FIRST_SEPARATE"
+   },
+   "children": [
+    {
+     "id": "Text_label_name",
+     "type": "label:boundary:name",
+     "text": "Text",
+     "cssClasses": [
+      "workflow-label",
+      "boundary-label",
+      "boundary-label-name"
+     ],
+     "args": {
+      "cal:portName": "Text"
+     }
+    },
+    {
+     "id": "Text_label_type",
+     "type": "label:boundary:type",
+     "text": "",
+     "cssClasses": [
+      "workflow-label",
+      "boundary-label",
+      "boundary-label-type"
+     ],
+     "args": {
+      "cal:portName": "Text"
+     }
+    },
+    {
+     "id": "Text_port_Text",
+     "type": "port:output",
+     "cssClasses": [
+      "workflow-port"
+     ],
+     "position": {
+      "x": 110,
+      "y": 1.5
+     },
+     "size": {
+      "width": 10,
+      "height": 12
+     },
+     "args": {
+      "cal:portName": "Text",
+      "cal:portDirection": "output"
+     },
+     "layoutOptions": {
+      "elk.port.side": "EAST"
+     }
+    }
+   ],
+   "args": {
+    "cal:astPath": "Text",
+    "cal:entityName": "Text",
+    "cal:entityType": "Port",
+    "cal:portName": "Text",
+    "cal:portType": "",
+    "wf:boundaryKind": "input",
+    "wf:portName": "Text"
+   }
+  },
+  {
+   "id": "Result",
+   "type": "node:boundary:output",
+   "cssClasses": [
+    "workflow-node-boundary",
+    "workflow-node-boundary-output"
+   ],
+   "position": {
+    "x": 0,
+    "y": 0
+   },
+   "size": {
+    "width": 120,
+    "height": 28
+   },
+   "layoutOptions": {
+    "elk.portConstraints": "FIXED_POS",
+    "elk.layered.layering.layerConstraint": "LAST_SEPARATE"
+   },
+   "children": [
+    {
+     "id": "Result_label_name",
+     "type": "label:boundary:name",
+     "text": "Result",
+     "cssClasses": [
+      "workflow-label",
+      "boundary-label",
+      "boundary-label-name"
+     ],
+     "args": {
+      "cal:portName": "Result"
+     }
+    },
+    {
+     "id": "Result_label_type",
+     "type": "label:boundary:type",
+     "text": "",
+     "cssClasses": [
+      "workflow-label",
+      "boundary-label",
+      "boundary-label-type"
+     ],
+     "args": {
+      "cal:portName": "Result"
+     }
+    },
+    {
+     "id": "Result_port_Result",
+     "type": "port:input",
+     "cssClasses": [
+      "workflow-port"
+     ],
+     "position": {
+      "x": 0,
+      "y": 1.5
+     },
+     "size": {
+      "width": 11.5,
+      "height": 12
+     },
+     "args": {
+      "cal:portName": "Result",
+      "cal:portDirection": "input"
+     },
+     "layoutOptions": {
+      "elk.port.side": "WEST"
+     }
+    }
+   ],
+   "args": {
+    "cal:astPath": "Result",
+    "cal:entityName": "Result",
+    "cal:entityType": "Port",
+    "cal:portName": "Result",
+    "cal:portType": "",
+    "wf:boundaryKind": "output",
+    "wf:portName": "Result"
+   }
+  },
+  {
+   "id": "a",
+   "type": "node:actor",
+   "children": [
+    {
+     "id": "a_label_name_header",
+     "type": "comp:header",
+     "cssClasses": [
+      "header-compartment",
+      "header-task"
+     ],
+     "children": [
+      {
+       "id": "a_label_name",
+       "type": "label:name",
+       "text": "a"
+      }
+     ]
+    },
+    {
+     "id": "a_port_in",
+     "type": "port:input",
+     "position": {
+      "x": -4.5,
+      "y": 30
+     },
+     "size": {
+      "width": 9,
+      "height": 7
+     },
+     "args": {
+      "cal:portName": "in",
+      "cal:portDirection": "input",
+      "cal:portType": "text",
+      "cal:isInputPort": true
+     },
+     "layoutOptions": {
+      "elk.port.side": "WEST"
+     },
+     "cssClasses": [
+      "workflow-port",
+      "workflow-port-input"
+     ],
+     "children": [
+      {
+       "id": "a_port_in_label",
+       "type": "label:port",
+       "text": "in",
+       "cssClasses": [
+        "workflow-label",
+        "port-label",
+        "input-port-label"
+       ],
+       "position": {
+        "x": 12,
+        "y": -3
+       },
+       "size": {
+        "width": 14,
+        "height": 14
+       },
+       "args": {
+        "cal:portId": "a_port_in",
+        "cal:portName": "in",
+        "cal:portDirection": "input",
+        "cal:portType": "text"
+       }
+      }
+     ]
+    },
+    {
+     "id": "a_port_out",
+     "type": "port:output",
+     "position": {
+      "x": 135.5,
+      "y": 30
+     },
+     "size": {
+      "width": 9,
+      "height": 7
+     },
+     "args": {
+      "cal:portName": "out",
+      "cal:portDirection": "output",
+      "cal:portType": "text",
+      "cal:isInputPort": false
+     },
+     "layoutOptions": {
+      "elk.port.side": "EAST"
+     },
+     "cssClasses": [
+      "workflow-port",
+      "workflow-port-output"
+     ],
+     "children": [
+      {
+       "id": "a_port_out_label",
+       "type": "label:port",
+       "text": "out",
+       "cssClasses": [
+        "workflow-label",
+        "port-label",
+        "output-port-label"
+       ],
+       "position": {
+        "x": -24,
+        "y": -3
+       },
+       "size": {
+        "width": 21,
+        "height": 14
+       },
+       "args": {
+        "cal:portId": "a_port_out",
+        "cal:portName": "out",
+        "cal:portDirection": "output",
+        "cal:portType": "text"
+       }
+      }
+     ]
+    }
+   ],
+   "cssClasses": [
+    "workflow-node",
+    "actor-node",
+    "workflow-node-actor",
+    "actor-node"
+   ],
+   "layoutOptions": {
+    "elk.portConstraints": "FIXED_POS"
+   },
+   "size": {
+    "width": 140,
+    "height": 74
+   },
+   "args": {
+    "cal:astPath": "a",
+    "cal:entityName": "a",
+    "cal:entityType": "T_a",
+    "wf:entityInstanceName": "a",
+    "wf:entityRef": "T_a",
+    "wf:nodeKind": "actor",
+    "wf:scope": "scope:root",
+    "wf:nodeMeta": {
+     "source": {
+      "line": 4,
+      "file": "/src/plain.src"
+     }
+    },
+    "wf:graphNodeId": "node:a",
+    "cal:sourceRange": {
+     "start": {
+      "line": 3,
+      "character": 0
+     },
+     "end": {
+      "line": 3,
+      "character": 0
+     }
+    },
+    "cal:referencedSourceRange": {
+     "start": {
+      "line": 3,
+      "character": 0
+     },
+     "end": {
+      "line": 3,
+      "character": 0
+     }
+    },
+    "cal:referencedUri": "file:///src/plain.src",
+    "wf:footerTypeLabel": "T_a"
+   }
+  },
+  {
+   "id": "check",
+   "type": "node:structure:if",
+   "children": [
+    {
+     "id": "check_label_name_header",
+     "type": "comp:header",
+     "cssClasses": [
+      "header-compartment",
+      "header-structure"
+     ],
+     "children": [
+      {
+       "id": "check_label_name",
+       "type": "label:name",
+       "text": "check"
+      }
+     ]
+    }
+   ],
+   "cssClasses": [
+    "workflow-node",
+    "workflow-node-structure",
+    "workflow-node-structure-if"
+   ],
+   "layoutOptions": {
+    "elk.portConstraints": "FIXED_POS"
+   },
+   "size": {
+    "width": 140,
+    "height": 74
+   },
+   "args": {
+    "cal:astPath": "check",
+    "cal:entityName": "check",
+    "cal:entityType": "x > 0",
+    "wf:entityInstanceName": "check",
+    "wf:entityRef": "x > 0",
+    "wf:nodeKind": "if",
+    "wf:scope": "scope:root",
+    "cal:structureKind": "if",
+    "wf:graphNodeId": "node:check",
+    "wf:footerTypeLabel": "x > 0"
+   }
+  },
+  {
+   "id": "yes",
+   "type": "node:actor",
+   "children": [
+    {
+     "id": "yes_label_name_header",
+     "type": "comp:header",
+     "cssClasses": [
+      "header-compartment",
+      "header-task"
+     ],
+     "children": [
+      {
+       "id": "yes_label_name",
+       "type": "label:name",
+       "text": "yes"
+      }
+     ]
+    },
+    {
+     "id": "yes_port_in",
+     "type": "port:input",
+     "position": {
+      "x": -4.5,
+      "y": 30
+     },
+     "size": {
+      "width": 9,
+      "height": 7
+     },
+     "args": {
+      "cal:portName": "in",
+      "cal:portDirection": "input",
+      "cal:portType": "text",
+      "cal:isInputPort": true
+     },
+     "layoutOptions": {
+      "elk.port.side": "WEST"
+     },
+     "cssClasses": [
+      "workflow-port",
+      "workflow-port-input"
+     ],
+     "children": [
+      {
+       "id": "yes_port_in_label",
+       "type": "label:port",
+       "text": "in",
+       "cssClasses": [
+        "workflow-label",
+        "port-label",
+        "input-port-label"
+       ],
+       "position": {
+        "x": 12,
+        "y": -3
+       },
+       "size": {
+        "width": 14,
+        "height": 14
+       },
+       "args": {
+        "cal:portId": "yes_port_in",
+        "cal:portName": "in",
+        "cal:portDirection": "input",
+        "cal:portType": "text"
+       }
+      }
+     ]
+    },
+    {
+     "id": "yes_port_out",
+     "type": "port:output",
+     "position": {
+      "x": 135.5,
+      "y": 30
+     },
+     "size": {
+      "width": 9,
+      "height": 7
+     },
+     "args": {
+      "cal:portName": "out",
+      "cal:portDirection": "output",
+      "cal:portType": "text",
+      "cal:isInputPort": false
+     },
+     "layoutOptions": {
+      "elk.port.side": "EAST"
+     },
+     "cssClasses": [
+      "workflow-port",
+      "workflow-port-output"
+     ],
+     "children": [
+      {
+       "id": "yes_port_out_label",
+       "type": "label:port",
+       "text": "out",
+       "cssClasses": [
+        "workflow-label",
+        "port-label",
+        "output-port-label"
+       ],
+       "position": {
+        "x": -24,
+        "y": -3
+       },
+       "size": {
+        "width": 21,
+        "height": 14
+       },
+       "args": {
+        "cal:portId": "yes_port_out",
+        "cal:portName": "out",
+        "cal:portDirection": "output",
+        "cal:portType": "text"
+       }
+      }
+     ]
+    }
+   ],
+   "cssClasses": [
+    "workflow-node",
+    "actor-node",
+    "workflow-node-actor",
+    "actor-node"
+   ],
+   "layoutOptions": {
+    "elk.portConstraints": "FIXED_POS"
+   },
+   "size": {
+    "width": 140,
+    "height": 74
+   },
+   "args": {
+    "cal:astPath": "yes",
+    "cal:entityName": "yes",
+    "cal:entityType": "T_yes",
+    "wf:entityInstanceName": "yes",
+    "wf:entityRef": "T_yes",
+    "wf:nodeKind": "actor",
+    "wf:scope": "scope:then",
+    "wf:graphNodeId": "node:yes",
+    "wf:footerTypeLabel": "T_yes"
+   }
+  },
+  {
+   "id": "no",
+   "type": "node:actor",
+   "children": [
+    {
+     "id": "no_label_name_header",
+     "type": "comp:header",
+     "cssClasses": [
+      "header-compartment",
+      "header-task"
+     ],
+     "children": [
+      {
+       "id": "no_label_name",
+       "type": "label:name",
+       "text": "no"
+      }
+     ]
+    },
+    {
+     "id": "no_port_in",
+     "type": "port:input",
+     "position": {
+      "x": -4.5,
+      "y": 30
+     },
+     "size": {
+      "width": 9,
+      "height": 7
+     },
+     "args": {
+      "cal:portName": "in",
+      "cal:portDirection": "input",
+      "cal:portType": "text",
+      "cal:isInputPort": true
+     },
+     "layoutOptions": {
+      "elk.port.side": "WEST"
+     },
+     "cssClasses": [
+      "workflow-port",
+      "workflow-port-input"
+     ],
+     "children": [
+      {
+       "id": "no_port_in_label",
+       "type": "label:port",
+       "text": "in",
+       "cssClasses": [
+        "workflow-label",
+        "port-label",
+        "input-port-label"
+       ],
+       "position": {
+        "x": 12,
+        "y": -3
+       },
+       "size": {
+        "width": 14,
+        "height": 14
+       },
+       "args": {
+        "cal:portId": "no_port_in",
+        "cal:portName": "in",
+        "cal:portDirection": "input",
+        "cal:portType": "text"
+       }
+      }
+     ]
+    },
+    {
+     "id": "no_port_out",
+     "type": "port:output",
+     "position": {
+      "x": 135.5,
+      "y": 30
+     },
+     "size": {
+      "width": 9,
+      "height": 7
+     },
+     "args": {
+      "cal:portName": "out",
+      "cal:portDirection": "output",
+      "cal:portType": "text",
+      "cal:isInputPort": false
+     },
+     "layoutOptions": {
+      "elk.port.side": "EAST"
+     },
+     "cssClasses": [
+      "workflow-port",
+      "workflow-port-output"
+     ],
+     "children": [
+      {
+       "id": "no_port_out_label",
+       "type": "label:port",
+       "text": "out",
+       "cssClasses": [
+        "workflow-label",
+        "port-label",
+        "output-port-label"
+       ],
+       "position": {
+        "x": -24,
+        "y": -3
+       },
+       "size": {
+        "width": 21,
+        "height": 14
+       },
+       "args": {
+        "cal:portId": "no_port_out",
+        "cal:portName": "out",
+        "cal:portDirection": "output",
+        "cal:portType": "text"
+       }
+      }
+     ]
+    }
+   ],
+   "cssClasses": [
+    "workflow-node",
+    "actor-node",
+    "workflow-node-actor",
+    "actor-node"
+   ],
+   "layoutOptions": {
+    "elk.portConstraints": "FIXED_POS"
+   },
+   "size": {
+    "width": 140,
+    "height": 74
+   },
+   "args": {
+    "cal:astPath": "no",
+    "cal:entityName": "no",
+    "cal:entityType": "T_no",
+    "wf:entityInstanceName": "no",
+    "wf:entityRef": "T_no",
+    "wf:nodeKind": "actor",
+    "wf:scope": "scope:else",
+    "wf:graphNodeId": "node:no",
+    "wf:footerTypeLabel": "T_no"
+   }
+  },
+  {
+   "id": "scope:scope:outer",
+   "type": "node:group",
+   "cssClasses": [
+    "workflow-node",
+    "workflow-node-structure",
+    "workflow-node-group"
+   ],
+   "layoutOptions": {
+    "elk.algorithm": "layered",
+    "elk.direction": "RIGHT",
+    "elk.hierarchyHandling": "SEPARATE_CHILDREN",
+    "elk.nodeSize.constraints": "MINIMUM_SIZE",
+    "elk.nodeSize.minimum": "(140,66)",
+    "elk.padding": "[top=38,left=14,bottom=14,right=14]",
+    "elk.portConstraints": "FIXED_SIDE",
+    "elk.spacing.portsSurrounding": "[top=31,left=0,bottom=7,right=0]",
+    "elk.spacing.nodeNode": "30",
+    "elk.spacing.edgeNode": "20",
+    "elk.spacing.portPort": "8",
+    "elk.layered.spacing.nodeNodeBetweenLayers": "40"
+   },
+   "children": [
+    {
+     "id": "b",
+     "type": "node:actor",
+     "children": [
+      {
+       "id": "b_label_name_header",
+       "type": "comp:header",
+       "cssClasses": [
+        "header-compartment",
+        "header-task"
+       ],
+       "children": [
+        {
+         "id": "b_label_name",
+         "type": "label:name",
+         "text": "b"
+        }
+       ]
+      },
+      {
+       "id": "b_port_in",
+       "type": "port:input",
+       "position": {
+        "x": -4.5,
+        "y": 30
+       },
+       "size": {
+        "width": 9,
+        "height": 7
+       },
+       "args": {
+        "cal:portName": "in",
+        "cal:portDirection": "input",
+        "cal:portType": "text",
+        "cal:isInputPort": true
+       },
+       "layoutOptions": {
+        "elk.port.side": "WEST"
+       },
+       "cssClasses": [
+        "workflow-port",
+        "workflow-port-input"
+       ],
+       "children": [
+        {
+         "id": "b_port_in_label",
+         "type": "label:port",
+         "text": "in",
+         "cssClasses": [
+          "workflow-label",
+          "port-label",
+          "input-port-label"
+         ],
+         "position": {
+          "x": 12,
+          "y": -3
+         },
+         "size": {
+          "width": 14,
+          "height": 14
+         },
+         "args": {
+          "cal:portId": "b_port_in",
+          "cal:portName": "in",
+          "cal:portDirection": "input",
+          "cal:portType": "text"
+         }
+        }
+       ]
+      },
+      {
+       "id": "b_port_out",
+       "type": "port:output",
+       "position": {
+        "x": 135.5,
+        "y": 30
+       },
+       "size": {
+        "width": 9,
+        "height": 7
+       },
+       "args": {
+        "cal:portName": "out",
+        "cal:portDirection": "output",
+        "cal:portType": "text",
+        "cal:isInputPort": false
+       },
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       },
+       "cssClasses": [
+        "workflow-port",
+        "workflow-port-output"
+       ],
+       "children": [
+        {
+         "id": "b_port_out_label",
+         "type": "label:port",
+         "text": "out",
+         "cssClasses": [
+          "workflow-label",
+          "port-label",
+          "output-port-label"
+         ],
+         "position": {
+          "x": -24,
+          "y": -3
+         },
+         "size": {
+          "width": 21,
+          "height": 14
+         },
+         "args": {
+          "cal:portId": "b_port_out",
+          "cal:portName": "out",
+          "cal:portDirection": "output",
+          "cal:portType": "text"
+         }
+        }
+       ]
+      }
+     ],
+     "cssClasses": [
+      "workflow-node",
+      "actor-node",
+      "workflow-node-actor",
+      "actor-node",
+      "cal-node-graph-error"
+     ],
+     "layoutOptions": {
+      "elk.portConstraints": "FIXED_POS"
+     },
+     "size": {
+      "width": 140,
+      "height": 74
+     },
+     "args": {
+      "cal:astPath": "b",
+      "cal:entityName": "b",
+      "cal:entityType": "T_b",
+      "wf:entityInstanceName": "b",
+      "wf:entityRef": "T_b",
+      "wf:nodeKind": "actor",
+      "wf:scope": "scope:outer",
+      "wf:nodeMeta": {
+       "diagnostics": [
+        {
+         "severity": "error",
+         "message": "no such port"
+        }
+       ],
+       "errorMessage": " cannot be read "
+      },
+      "wf:graphNodeId": "node:b",
+      "wf:errorMessage": "cannot be read",
+      "wf:footerTypeLabel": "T_b"
+     }
+    },
+    {
+     "id": "scope:scope:inner",
+     "type": "node:group",
+     "cssClasses": [
+      "workflow-node",
+      "workflow-node-structure",
+      "workflow-node-group"
+     ],
+     "layoutOptions": {
+      "elk.algorithm": "layered",
+      "elk.direction": "RIGHT",
+      "elk.hierarchyHandling": "SEPARATE_CHILDREN",
+      "elk.nodeSize.constraints": "MINIMUM_SIZE",
+      "elk.nodeSize.minimum": "(140,66)",
+      "elk.padding": "[top=38,left=14,bottom=14,right=14]",
+      "elk.portConstraints": "FIXED_SIDE",
+      "elk.spacing.portsSurrounding": "[top=31,left=0,bottom=7,right=0]",
+      "elk.spacing.nodeNode": "30",
+      "elk.spacing.edgeNode": "20",
+      "elk.spacing.portPort": "8",
+      "elk.layered.spacing.nodeNodeBetweenLayers": "40"
+     },
+     "children": [
+      {
+       "id": "c",
+       "type": "node:actor",
+       "children": [
+        {
+         "id": "c_label_name_header",
+         "type": "comp:header",
+         "cssClasses": [
+          "header-compartment",
+          "header-task"
+         ],
+         "children": [
+          {
+           "id": "c_label_name",
+           "type": "label:name",
+           "text": "c"
+          }
+         ]
+        },
+        {
+         "id": "c_port_in",
+         "type": "port:input",
+         "position": {
+          "x": -4.5,
+          "y": 30
+         },
+         "size": {
+          "width": 9,
+          "height": 7
+         },
+         "args": {
+          "cal:portName": "in",
+          "cal:portDirection": "input",
+          "cal:portType": "text",
+          "cal:isInputPort": true
+         },
+         "layoutOptions": {
+          "elk.port.side": "WEST"
+         },
+         "cssClasses": [
+          "workflow-port",
+          "workflow-port-input"
+         ],
+         "children": [
+          {
+           "id": "c_port_in_label",
+           "type": "label:port",
+           "text": "in",
+           "cssClasses": [
+            "workflow-label",
+            "port-label",
+            "input-port-label"
+           ],
+           "position": {
+            "x": 12,
+            "y": -3
+           },
+           "size": {
+            "width": 14,
+            "height": 14
+           },
+           "args": {
+            "cal:portId": "c_port_in",
+            "cal:portName": "in",
+            "cal:portDirection": "input",
+            "cal:portType": "text"
+           }
+          }
+         ]
+        },
+        {
+         "id": "c_port_out",
+         "type": "port:output",
+         "position": {
+          "x": 135.5,
+          "y": 30
+         },
+         "size": {
+          "width": 9,
+          "height": 7
+         },
+         "args": {
+          "cal:portName": "out",
+          "cal:portDirection": "output",
+          "cal:portType": "text",
+          "cal:isInputPort": false
+         },
+         "layoutOptions": {
+          "elk.port.side": "EAST"
+         },
+         "cssClasses": [
+          "workflow-port",
+          "workflow-port-output"
+         ],
+         "children": [
+          {
+           "id": "c_port_out_label",
+           "type": "label:port",
+           "text": "out",
+           "cssClasses": [
+            "workflow-label",
+            "port-label",
+            "output-port-label"
+           ],
+           "position": {
+            "x": -24,
+            "y": -3
+           },
+           "size": {
+            "width": 21,
+            "height": 14
+           },
+           "args": {
+            "cal:portId": "c_port_out",
+            "cal:portName": "out",
+            "cal:portDirection": "output",
+            "cal:portType": "text"
+           }
+          }
+         ]
+        }
+       ],
+       "cssClasses": [
+        "workflow-node",
+        "actor-node",
+        "workflow-node-actor",
+        "actor-node",
+        "cal-node-graph-warning"
+       ],
+       "layoutOptions": {
+        "elk.portConstraints": "FIXED_POS"
+       },
+       "size": {
+        "width": 140,
+        "height": 74
+       },
+       "args": {
+        "cal:astPath": "c",
+        "cal:entityName": "c",
+        "cal:entityType": "T_c",
+        "wf:entityInstanceName": "c",
+        "wf:entityRef": "T_c",
+        "wf:nodeKind": "actor",
+        "wf:scope": "scope:inner",
+        "wf:nodeMeta": {
+         "diagnostics": [
+          {
+           "severity": "warning",
+           "message": "not drawn whole"
+          }
+         ]
+        },
+        "wf:graphNodeId": "node:c",
+        "wf:errorMessage": "not drawn whole",
+        "wf:footerTypeLabel": "T_c"
+       }
+      },
+      {
+       "id": "d",
+       "type": "node:actor",
+       "children": [
+        {
+         "id": "d_label_name_header",
+         "type": "comp:header",
+         "cssClasses": [
+          "header-compartment",
+          "header-task"
+         ],
+         "children": [
+          {
+           "id": "d_label_name",
+           "type": "label:name",
+           "text": "d"
+          }
+         ]
+        },
+        {
+         "id": "d_port_in",
+         "type": "port:input",
+         "position": {
+          "x": -4.5,
+          "y": 30
+         },
+         "size": {
+          "width": 9,
+          "height": 7
+         },
+         "args": {
+          "cal:portName": "in",
+          "cal:portDirection": "input",
+          "cal:portType": "text",
+          "cal:isInputPort": true
+         },
+         "layoutOptions": {
+          "elk.port.side": "WEST"
+         },
+         "cssClasses": [
+          "workflow-port",
+          "workflow-port-input"
+         ],
+         "children": [
+          {
+           "id": "d_port_in_label",
+           "type": "label:port",
+           "text": "in",
+           "cssClasses": [
+            "workflow-label",
+            "port-label",
+            "input-port-label"
+           ],
+           "position": {
+            "x": 12,
+            "y": -3
+           },
+           "size": {
+            "width": 14,
+            "height": 14
+           },
+           "args": {
+            "cal:portId": "d_port_in",
+            "cal:portName": "in",
+            "cal:portDirection": "input",
+            "cal:portType": "text"
+           }
+          }
+         ]
+        },
+        {
+         "id": "d_port_out",
+         "type": "port:output",
+         "position": {
+          "x": 135.5,
+          "y": 30
+         },
+         "size": {
+          "width": 9,
+          "height": 7
+         },
+         "args": {
+          "cal:portName": "out",
+          "cal:portDirection": "output",
+          "cal:portType": "text",
+          "cal:isInputPort": false
+         },
+         "layoutOptions": {
+          "elk.port.side": "EAST"
+         },
+         "cssClasses": [
+          "workflow-port",
+          "workflow-port-output"
+         ],
+         "children": [
+          {
+           "id": "d_port_out_label",
+           "type": "label:port",
+           "text": "out",
+           "cssClasses": [
+            "workflow-label",
+            "port-label",
+            "output-port-label"
+           ],
+           "position": {
+            "x": -24,
+            "y": -3
+           },
+           "size": {
+            "width": 21,
+            "height": 14
+           },
+           "args": {
+            "cal:portId": "d_port_out",
+            "cal:portName": "out",
+            "cal:portDirection": "output",
+            "cal:portType": "text"
+           }
+          }
+         ]
+        }
+       ],
+       "cssClasses": [
+        "workflow-node",
+        "actor-node",
+        "workflow-node-actor",
+        "actor-node"
+       ],
+       "layoutOptions": {
+        "elk.portConstraints": "FIXED_POS"
+       },
+       "size": {
+        "width": 140,
+        "height": 74
+       },
+       "args": {
+        "cal:astPath": "d",
+        "cal:entityName": "d",
+        "cal:entityType": "T_d",
+        "wf:entityInstanceName": "d",
+        "wf:entityRef": "T_d",
+        "wf:nodeKind": "actor",
+        "wf:scope": "scope:inner",
+        "wf:graphNodeId": "node:d",
+        "wf:footerTypeLabel": "T_d"
+       }
+      },
+      {
+       "id": "scope:scope:inner::in::c_port_in",
+       "type": "port:group-boundary",
+       "cssClasses": [
+        "workflow-group-boundary-port"
+       ],
+       "position": {
+        "x": 0,
+        "y": 0
+       },
+       "size": {
+        "width": 8,
+        "height": 8
+       },
+       "layoutOptions": {
+        "elk.port.side": "WEST",
+        "elk.port.borderOffset": "-4"
+       },
+       "args": {
+        "cal:portDirection": "input",
+        "cal:portSide": "WEST"
+       }
+      },
+      {
+       "id": "scope:scope:inner::in::d_port_in",
+       "type": "port:group-boundary",
+       "cssClasses": [
+        "workflow-group-boundary-port"
+       ],
+       "position": {
+        "x": 0,
+        "y": 0
+       },
+       "size": {
+        "width": 8,
+        "height": 8
+       },
+       "layoutOptions": {
+        "elk.port.side": "WEST",
+        "elk.port.borderOffset": "-4"
+       },
+       "args": {
+        "cal:portDirection": "input",
+        "cal:portSide": "WEST"
+       }
+      },
+      {
+       "id": "scope:scope:inner::out::d_port_out",
+       "type": "port:group-boundary",
+       "cssClasses": [
+        "workflow-group-boundary-port"
+       ],
+       "position": {
+        "x": 0,
+        "y": 0
+       },
+       "size": {
+        "width": 8,
+        "height": 8
+       },
+       "layoutOptions": {
+        "elk.port.side": "EAST",
+        "elk.port.borderOffset": "-4"
+       },
+       "args": {
+        "cal:portDirection": "output",
+        "cal:portSide": "EAST"
+       }
+      }
+     ],
+     "args": {
+      "cal:astPath": "scope:scope:inner",
+      "wf:scopeId": "scope:inner",
+      "cal:structureKind": "group",
+      "wf:groupLabel": "inner",
+      "wf:groupRow": 1,
+      "wf:groupLoop": true,
+      "wf:groupLoopNotes": []
+     }
+    },
+    {
+     "id": "scope:scope:outer::in::b_port_in",
+     "type": "port:group-boundary",
+     "cssClasses": [
+      "workflow-group-boundary-port"
+     ],
+     "position": {
+      "x": 0,
+      "y": 0
+     },
+     "size": {
+      "width": 8,
+      "height": 8
+     },
+     "layoutOptions": {
+      "elk.port.side": "WEST",
+      "elk.port.borderOffset": "-4"
+     },
+     "args": {
+      "cal:portDirection": "input",
+      "cal:portSide": "WEST"
+     }
+    },
+    {
+     "id": "scope:scope:outer::in::scope:scope:inner::in::d_port_in",
+     "type": "port:group-boundary",
+     "cssClasses": [
+      "workflow-group-boundary-port"
+     ],
+     "position": {
+      "x": 0,
+      "y": 0
+     },
+     "size": {
+      "width": 8,
+      "height": 8
+     },
+     "layoutOptions": {
+      "elk.port.side": "WEST",
+      "elk.port.borderOffset": "-4"
+     },
+     "args": {
+      "cal:portDirection": "input",
+      "cal:portSide": "WEST"
+     }
+    },
+    {
+     "id": "scope:scope:outer::out::scope:scope:inner::out::d_port_out",
+     "type": "port:group-boundary",
+     "cssClasses": [
+      "workflow-group-boundary-port"
+     ],
+     "position": {
+      "x": 0,
+      "y": 0
+     },
+     "size": {
+      "width": 8,
+      "height": 8
+     },
+     "layoutOptions": {
+      "elk.port.side": "EAST",
+      "elk.port.borderOffset": "-4"
+     },
+     "args": {
+      "cal:portDirection": "output",
+      "cal:portSide": "EAST"
+     }
+    },
+    {
+     "id": "scope:scope:outer::in::scope:scope:outer",
+     "type": "port:group-boundary",
+     "cssClasses": [
+      "workflow-group-boundary-port",
+      "workflow-group-end-port"
+     ],
+     "position": {
+      "x": 0,
+      "y": 0
+     },
+     "size": {
+      "width": 8,
+      "height": 8
+     },
+     "layoutOptions": {
+      "elk.port.side": "WEST",
+      "elk.port.borderOffset": "-4"
+     },
+     "args": {
+      "cal:portDirection": "input",
+      "cal:portSide": "WEST",
+      "wf:groupEnd": true
+     }
+    }
+   ],
+   "args": {
+    "cal:astPath": "scope:scope:outer",
+    "wf:scopeId": "scope:outer",
+    "cal:structureKind": "group",
+    "wf:groupLabel": "Outer",
+    "wf:groupInitial": true
+   }
+  },
+  {
+   "id": "scope:scope:steps",
+   "type": "node:group",
+   "cssClasses": [
+    "workflow-node",
+    "workflow-node-structure",
+    "workflow-node-group"
+   ],
+   "layoutOptions": {
+    "elk.algorithm": "layered",
+    "elk.direction": "RIGHT",
+    "elk.hierarchyHandling": "SEPARATE_CHILDREN",
+    "elk.nodeSize.constraints": "MINIMUM_SIZE",
+    "elk.nodeSize.minimum": "(140,66)",
+    "elk.padding": "[top=38,left=14,bottom=14,right=14]",
+    "elk.portConstraints": "FIXED_SIDE",
+    "elk.spacing.portsSurrounding": "[top=31,left=0,bottom=7,right=0]",
+    "elk.spacing.nodeNode": "30",
+    "elk.spacing.edgeNode": "20",
+    "elk.spacing.portPort": "8",
+    "elk.layered.spacing.nodeNodeBetweenLayers": "40"
+   },
+   "children": [
+    {
+     "id": "s1",
+     "type": "node:actor",
+     "children": [
+      {
+       "id": "s1_label_name_header",
+       "type": "comp:header",
+       "cssClasses": [
+        "header-compartment",
+        "header-task"
+       ],
+       "children": [
+        {
+         "id": "s1_label_name",
+         "type": "label:name",
+         "text": "s1"
+        }
+       ]
+      },
+      {
+       "id": "s1_port_in",
+       "type": "port:input",
+       "position": {
+        "x": -4.5,
+        "y": 30
+       },
+       "size": {
+        "width": 9,
+        "height": 7
+       },
+       "args": {
+        "cal:portName": "in",
+        "cal:portDirection": "input",
+        "cal:portType": "text",
+        "cal:isInputPort": true
+       },
+       "layoutOptions": {
+        "elk.port.side": "WEST"
+       },
+       "cssClasses": [
+        "workflow-port",
+        "workflow-port-input"
+       ],
+       "children": [
+        {
+         "id": "s1_port_in_label",
+         "type": "label:port",
+         "text": "in",
+         "cssClasses": [
+          "workflow-label",
+          "port-label",
+          "input-port-label"
+         ],
+         "position": {
+          "x": 12,
+          "y": -3
+         },
+         "size": {
+          "width": 14,
+          "height": 14
+         },
+         "args": {
+          "cal:portId": "s1_port_in",
+          "cal:portName": "in",
+          "cal:portDirection": "input",
+          "cal:portType": "text"
+         }
+        }
+       ]
+      },
+      {
+       "id": "s1_port_out",
+       "type": "port:output",
+       "position": {
+        "x": 135.5,
+        "y": 30
+       },
+       "size": {
+        "width": 9,
+        "height": 7
+       },
+       "args": {
+        "cal:portName": "out",
+        "cal:portDirection": "output",
+        "cal:portType": "text",
+        "cal:isInputPort": false
+       },
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       },
+       "cssClasses": [
+        "workflow-port",
+        "workflow-port-output"
+       ],
+       "children": [
+        {
+         "id": "s1_port_out_label",
+         "type": "label:port",
+         "text": "out",
+         "cssClasses": [
+          "workflow-label",
+          "port-label",
+          "output-port-label"
+         ],
+         "position": {
+          "x": -24,
+          "y": -3
+         },
+         "size": {
+          "width": 21,
+          "height": 14
+         },
+         "args": {
+          "cal:portId": "s1_port_out",
+          "cal:portName": "out",
+          "cal:portDirection": "output",
+          "cal:portType": "text"
+         }
+        }
+       ]
+      }
+     ],
+     "cssClasses": [
+      "workflow-node",
+      "actor-node",
+      "workflow-node-actor",
+      "actor-node"
+     ],
+     "layoutOptions": {
+      "elk.portConstraints": "FIXED_POS"
+     },
+     "size": {
+      "width": 140,
+      "height": 74
+     },
+     "args": {
+      "cal:astPath": "s1",
+      "cal:entityName": "s1",
+      "cal:entityType": "T_s1",
+      "wf:entityInstanceName": "s1",
+      "wf:entityRef": "T_s1",
+      "wf:nodeKind": "actor",
+      "wf:scope": "scope:steps",
+      "wf:graphNodeId": "node:s1",
+      "wf:footerTypeLabel": "T_s1"
+     }
+    },
+    {
+     "id": "s2",
+     "type": "node:actor",
+     "children": [
+      {
+       "id": "s2_label_name_header",
+       "type": "comp:header",
+       "cssClasses": [
+        "header-compartment",
+        "header-task"
+       ],
+       "children": [
+        {
+         "id": "s2_label_name",
+         "type": "label:name",
+         "text": "s2"
+        }
+       ]
+      },
+      {
+       "id": "s2_port_in",
+       "type": "port:input",
+       "position": {
+        "x": -4.5,
+        "y": 30
+       },
+       "size": {
+        "width": 9,
+        "height": 7
+       },
+       "args": {
+        "cal:portName": "in",
+        "cal:portDirection": "input",
+        "cal:portType": "text",
+        "cal:isInputPort": true
+       },
+       "layoutOptions": {
+        "elk.port.side": "WEST"
+       },
+       "cssClasses": [
+        "workflow-port",
+        "workflow-port-input"
+       ],
+       "children": [
+        {
+         "id": "s2_port_in_label",
+         "type": "label:port",
+         "text": "in",
+         "cssClasses": [
+          "workflow-label",
+          "port-label",
+          "input-port-label"
+         ],
+         "position": {
+          "x": 12,
+          "y": -3
+         },
+         "size": {
+          "width": 14,
+          "height": 14
+         },
+         "args": {
+          "cal:portId": "s2_port_in",
+          "cal:portName": "in",
+          "cal:portDirection": "input",
+          "cal:portType": "text"
+         }
+        }
+       ]
+      },
+      {
+       "id": "s2_port_out",
+       "type": "port:output",
+       "position": {
+        "x": 135.5,
+        "y": 30
+       },
+       "size": {
+        "width": 9,
+        "height": 7
+       },
+       "args": {
+        "cal:portName": "out",
+        "cal:portDirection": "output",
+        "cal:portType": "text",
+        "cal:isInputPort": false
+       },
+       "layoutOptions": {
+        "elk.port.side": "EAST"
+       },
+       "cssClasses": [
+        "workflow-port",
+        "workflow-port-output"
+       ],
+       "children": [
+        {
+         "id": "s2_port_out_label",
+         "type": "label:port",
+         "text": "out",
+         "cssClasses": [
+          "workflow-label",
+          "port-label",
+          "output-port-label"
+         ],
+         "position": {
+          "x": -24,
+          "y": -3
+         },
+         "size": {
+          "width": 21,
+          "height": 14
+         },
+         "args": {
+          "cal:portId": "s2_port_out",
+          "cal:portName": "out",
+          "cal:portDirection": "output",
+          "cal:portType": "text"
+         }
+        }
+       ]
+      }
+     ],
+     "cssClasses": [
+      "workflow-node",
+      "actor-node",
+      "workflow-node-actor",
+      "actor-node"
+     ],
+     "layoutOptions": {
+      "elk.portConstraints": "FIXED_POS"
+     },
+     "size": {
+      "width": 140,
+      "height": 74
+     },
+     "args": {
+      "cal:astPath": "s2",
+      "cal:entityName": "s2",
+      "cal:entityType": "T_s2",
+      "wf:entityInstanceName": "s2",
+      "wf:entityRef": "T_s2",
+      "wf:nodeKind": "actor",
+      "wf:scope": "scope:steps",
+      "wf:graphNodeId": "node:s2",
+      "wf:footerTypeLabel": "T_s2"
+     }
+    },
+    {
+     "id": "scope:scope:steps::out::scope:scope:steps",
+     "type": "port:group-boundary",
+     "cssClasses": [
+      "workflow-group-boundary-port"
+     ],
+     "position": {
+      "x": 0,
+      "y": 0
+     },
+     "size": {
+      "width": 8,
+      "height": 8
+     },
+     "layoutOptions": {
+      "elk.port.side": "EAST",
+      "elk.port.borderOffset": "-4"
+     },
+     "args": {
+      "cal:portDirection": "output",
+      "cal:portSide": "EAST",
+      "wf:groupEnd": true
+     }
+    },
+    {
+     "id": "scope:scope:steps::in::s1_port_in",
+     "type": "port:group-boundary",
+     "cssClasses": [
+      "workflow-group-boundary-port"
+     ],
+     "position": {
+      "x": 0,
+      "y": 0
+     },
+     "size": {
+      "width": 8,
+      "height": 8
+     },
+     "layoutOptions": {
+      "elk.port.side": "WEST",
+      "elk.port.borderOffset": "-4"
+     },
+     "args": {
+      "cal:portDirection": "input",
+      "cal:portSide": "WEST"
+     }
+    }
+   ],
+   "args": {
+    "cal:astPath": "scope:scope:steps",
+    "wf:scopeId": "scope:steps",
+    "cal:structureKind": "group",
+    "wf:groupLabel": "if this were code",
+    "wf:groupColumn": true
+   }
+  },
+  {
+   "id": "scope:scope:legend",
+   "type": "node:group",
+   "cssClasses": [
+    "workflow-node",
+    "workflow-node-structure",
+    "workflow-node-group"
+   ],
+   "layoutOptions": {
+    "elk.algorithm": "layered",
+    "elk.direction": "RIGHT",
+    "elk.hierarchyHandling": "SEPARATE_CHILDREN",
+    "elk.nodeSize.constraints": "MINIMUM_SIZE",
+    "elk.nodeSize.minimum": "(140,66)",
+    "elk.padding": "[top=38,left=14,bottom=14,right=14]",
+    "elk.portConstraints": "FIXED_SIDE",
+    "elk.spacing.portsSurrounding": "[top=31,left=0,bottom=7,right=0]",
+    "elk.spacing.nodeNode": "30",
+    "elk.spacing.edgeNode": "20",
+    "elk.spacing.portPort": "8",
+    "elk.layered.spacing.nodeNodeBetweenLayers": "40"
+   },
+   "children": [],
+   "args": {
+    "cal:astPath": "scope:scope:legend",
+    "wf:scopeId": "scope:legend",
+    "cal:structureKind": "group",
+    "wf:groupLabel": "A long name of a group that holds nothing at all",
+    "wf:groupPin": "top",
+    "wf:groupList": true
+   }
+  }
+ ],
+ "args": {
+  "wf:workflowName": "Text",
+  "cal:networkName": "Text"
+ }
+}

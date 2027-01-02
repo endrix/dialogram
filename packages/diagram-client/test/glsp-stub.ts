@@ -108,10 +108,13 @@ export const TYPES = {
     MouseListener: Symbol.for('stub.MouseListener'),
     IEdgeRouter: Symbol.for('stub.IEdgeRouter'),
     IMovementRestrictor: Symbol.for('stub.IMovementRestrictor'),
+    IContainerManager: Symbol.for('stub.IContainerManager'),
     ISnapper: Symbol.for('stub.ISnapper'),
     Grid: Symbol.for('stub.Grid'),
     IFeedbackActionDispatcher: Symbol.for('stub.IFeedbackActionDispatcher'),
     IContextMenuItemProvider: Symbol.for('stub.IContextMenuItemProvider'),
+    IContextMenuProviderRegistry: Symbol.for('stub.IContextMenuProviderRegistry'),
+    IModelChangeService: Symbol.for('stub.IModelChangeService'),
     Action: Symbol.for('stub.Action')
 };
 
@@ -493,6 +496,22 @@ const moveFeedbackModule = requireGlsp('@eclipse-glsp/client/lib/features/tools/
 export const ChangeBoundsTool = changeBoundsToolModule.ChangeBoundsTool;
 export const ChangeBoundsListener = changeBoundsToolModule.ChangeBoundsListener;
 export const FeedbackMoveMouseListener = moveFeedbackModule.FeedbackMoveMouseListener;
+// What a tool of the palette asks of the element under the pointer.
+export const ContainerManager = requireGlsp('@eclipse-glsp/client/lib/features/tools/node-creation/container-manager').ContainerManager;
+// The tool itself, whose module loads style sheets, which Node does not read.
+requireGlsp.extensions['.css'] = () => undefined;
+const nodeCreationModule = requireGlsp('@eclipse-glsp/client/lib/features/tools/node-creation/node-creation-tool');
+export const NodeCreationTool = nodeCreationModule.NodeCreationTool;
+export const NodeCreationToolMouseListener = nodeCreationModule.NodeCreationToolMouseListener;
+// What a drop sends, as the protocol writes it.
+const protocolModule = requireGlsp('@eclipse-glsp/protocol');
+export const ChangeContainerOperation = protocolModule.ChangeContainerOperation;
+export const CompoundOperation = protocolModule.CompoundOperation;
+export const Operation = protocolModule.Operation;
+// What sends the operations of the client to the server, and what makes a context menu.
+export const GLSPModelSource = requireGlsp('@eclipse-glsp/client/lib/base/model/glsp-model-source').GLSPModelSource;
+export const ContextMenuProviderRegistry = requireGlsp('sprotty/lib/features/context-menu/menu-providers').ContextMenuProviderRegistry;
+export const DisposableCollection = protocolModule.DisposableCollection;
 
 // Sprotty's own Center and Fit, and the limits they apply: the viewport tests
 // run Fit and Center as Sprotty does (`initialize`, `getNewViewport`,
@@ -525,6 +544,9 @@ export const ModifyCSSFeedbackAction = {
     KIND: 'modifyCSSFeedback',
     create: (options: { elements?: unknown[]; add?: string[]; remove?: string[] } = {}) => ({ kind: 'modifyCSSFeedback', ...options })
 };
+
+export const applyCssClasses = (element: unknown, ...add: string[]) => ModifyCSSFeedbackAction.create({ elements: [element], add });
+export const deleteCssClasses = (element: unknown, ...remove: string[]) => ModifyCSSFeedbackAction.create({ elements: [element], remove });
 
 /** The viewport actions the export redraws the diagram with (svg-export-command.ts). */
 export const InitializeCanvasBoundsAction = {

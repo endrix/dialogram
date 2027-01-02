@@ -15,8 +15,14 @@
  * on the undo stack; so does an edit that wrote nothing.
  */
 import * as vscode from 'vscode';
-import { ReversibleMultiWorkspaceEditCommand } from '@dialogram/diagram-server/operations/reversible-multi-workspace-edit-command';
+import {
+    ReversibleMultiWorkspaceEditCommand,
+    type ReversibleMultiWorkspaceEditCommandOptions
+} from '@dialogram/diagram-server/operations/reversible-multi-workspace-edit-command';
 import type { ApplyPhase } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
+import type { CommandShownAlready } from '@dialogram/diagram-server/server/command-stack';
+import type { RecordedPlace } from '@dialogram/diagram-server/server/recorded-place';
+import { groupIdsOf } from '@dialogram/shared';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
 import type { SidecarInvoker } from './sidecar-invoker';
 import { sendSidecarEdit, type EditOutcomeReport } from './sidecar-edit';
@@ -38,6 +44,19 @@ export interface ProducerWriteOptions {
     /** Said when the producer refuses with no reason of its own. */
     failed: string;
     afterApply?: (phase: ApplyPhase) => void | Promise<void>;
+    /**
+     * Save the place of what the edit writes (`recordPlace`), just before the
+     * producer is asked: the diagram is drawn from it as soon as the file is
+     * written. It is put back when the producer refuses, and goes with the
+     * edit's undo and redo.
+     */
+    place?: () => Promise<RecordedPlace | undefined>;
+    /**
+     * The view shows already what the edit does (a node stays where it was
+     * dropped): once the producer has written it, the model as it was is not
+     * sent before what was written is drawn (`showsWhatItWrote`).
+     */
+    shownAlready?: boolean;
     /**
      * Where the producer's answer goes, when the one who asked says it
      * itself: then neither its refusal nor its warnings are said in a
@@ -62,10 +81,47 @@ async function textOf(uri: vscode.Uri): Promise<string | undefined> {
     }
 }
 
+/**
+ * The command, with the place saved for what it writes put back, or saved
+ * again, before its undo or redo writes the file: the diagram is drawn again
+ * from both as soon as the file is written. One that did nothing leaves the
+ * place as it was.
+ */
+class ProducerWriteCommand extends ReversibleMultiWorkspaceEditCommand implements CommandShownAlready {
+    constructor(
+        options: ReversibleMultiWorkspaceEditCommandOptions,
+        private readonly placed: () => RecordedPlace | undefined,
+        private readonly shownAlready: boolean
+    ) {
+        super(options);
+    }
+
+    showsWhatItWrote(): boolean {
+        return this.shownAlready && !this.changedNothing();
+    }
+
+    override async undo(): Promise<void> {
+        await this.placed()?.undo();
+        await super.undo();
+        if (this.refused()) {
+            await this.placed()?.redo();
+        }
+    }
+
+    override async redo(): Promise<void> {
+        await this.placed()?.redo();
+        await super.redo();
+        if (this.refused()) {
+            await this.placed()?.undo();
+        }
+    }
+}
+
 /** A command that has the producer write the edit `options.request` names. */
 export function producerWriteCommand(options: ProducerWriteOptions): ReversibleMultiWorkspaceEditCommand {
     let snapshots: Snapshot[] = [];
-    return new ReversibleMultiWorkspaceEditCommand({
+    let placed: RecordedPlace | undefined;
+    return new ProducerWriteCommand({
         label: options.label,
         afterApply: options.afterApply,
         outOfBandSnapshots: () => snapshots,
@@ -93,7 +149,17 @@ export function producerWriteCommand(options: ProducerWriteOptions): ReversibleM
                 }
                 return undefined;
             }
-            if (!await sendSidecarEdit(options.sidecar, asked.fileUri, asked.payload, options.failed, options.outcome)) {
+            placed = await options.place?.();
+            let written = false;
+            try {
+                written = await sendSidecarEdit(options.sidecar, asked.fileUri, asked.payload, options.failed, options.outcome,
+                    answer => placed?.written?.(groupIdsOf(answer).made));
+            } finally {
+                if (!written) {
+                    await placed?.undo();
+                }
+            }
+            if (!written) {
                 return undefined;
             }
             const all: Snapshot[] = [];
@@ -107,8 +173,12 @@ export function producerWriteCommand(options: ProducerWriteOptions): ReversibleM
             // The files the producer changed; each as it was when it changed
             // none, which the command then counts as changing nothing.
             const changed = all.filter(each => each.beforeText !== each.afterText);
+            if (changed.length === 0 && options.shownAlready) {
+                // Nothing will be drawn: what was moved goes back, and so does its place.
+                await placed?.undo();
+            }
             snapshots = changed.length > 0 ? changed : all;
             return snapshots.map(each => ({ uri: each.uri, edits: [new vscode.TextEdit(new vscode.Range(0, 0, 0, 0), '')] }));
         }
-    });
+    }, () => placed, options.shownAlready === true);
 }

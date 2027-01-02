@@ -11,12 +11,15 @@ import * as path from 'node:path';
  *
  * The export is kept while every file it came from is unchanged on disk -- the
  * root's and each nested workflow's -- and taken again once any of them is not.
+ * One of them written while the export ran is such a change (answer-of-files.ts):
+ * that export is of neither text for sure, and is not kept.
  */
 import { createHash } from 'node:crypto';
 import { FileMemo } from '@dialogram/diagram-server/services/file-memo';
 import { promises as fs } from 'node:fs';
 import { URI } from 'vscode-uri';
-import type { GraphDocument, HierarchyGraph, HierarchyOutlineEntry } from '@dialogram/shared';
+import { inactiveNodesOf, type GraphDocument, type HierarchyGraph, type HierarchyOutlineEntry } from '@dialogram/shared';
+import { answerOfFiles, readsAs, saysOneText } from './answer-of-files';
 
 /** One instance in a runtime's hierarchy export. */
 export interface HierarchyEntry {
@@ -110,14 +113,19 @@ export interface RecordedUnitNode {
  * The nodes of a graph document that are units answered by a past run: a
  * workflow instance whose node names the run (`meta.workflowInstance.run`,
  * what the canvas carries as `RECORDED_RUN`) and the file of its workflow.
+ * One that takes no part in what runs is no unit of it.
  */
 export function recordedUnitNodes(document: unknown): RecordedUnitNode[] {
     const nodes = ((document as { graph?: { nodes?: unknown } } | undefined)?.graph?.nodes);
     if (!Array.isArray(nodes)) {
         return [];
     }
+    const inactive = inactiveNodesOf((document as { graph: unknown }).graph);
     const units: RecordedUnitNode[] = [];
     for (const node of nodes as Array<Record<string, any>>) {
+        if (inactive.has(String(node?.id))) {
+            continue;
+        }
         const meta = node?.meta;
         const run = meta?.workflowInstance?.run;
         const file = meta?.referencedSource?.file;
@@ -255,14 +263,36 @@ export async function fileHash(filePath: string): Promise<string | undefined> {
     }
 }
 
+/** What an export printed, read; nothing for one that failed or is no hierarchy. */
+function exportIn(stdout: string | undefined): HierarchyExport | undefined {
+    if (stdout === undefined) {
+        return undefined;
+    }
+    try {
+        const exported = JSON.parse(stdout) as HierarchyExport | null;
+        return exported && typeof exported === 'object' && exported.graph && exported.hierarchy ? exported : undefined;
+    } catch {
+        return undefined;
+    }
+}
+
 interface CachedHierarchy {
     exported: HierarchyExport;
+    /** How each file it was made from reads. */
     hashes: Map<string, string | undefined>;
+}
+
+interface AnsweredHierarchy {
+    exported: HierarchyExport | undefined;
+    /** The last ask it answers (`HierarchyCache.asked`): one made later may follow a write it does not have. */
+    upTo: number;
 }
 
 export class HierarchyCache {
     private readonly entries = new Map<string, CachedHierarchy>();
-    private readonly pending = new Map<string, Promise<HierarchyExport | undefined>>();
+    private readonly pending = new Map<string, Promise<AnsweredHierarchy>>();
+    /** How many asks there were: the order of them, and of the exports run between them. */
+    private asked = 0;
     private static readonly MAX = 8;
 
     constructor(
@@ -278,52 +308,58 @@ export class HierarchyCache {
      */
     async get(rootFile: string, rootWorkflow: string, cwd: string, variables: Record<string, string> = {}): Promise<HierarchyExport | undefined> {
         const key = `${rootFile}::${rootWorkflow}::${cwd}::${JSON.stringify(variables)}`;
+        const asked = ++this.asked;
         // Asked again while it is being answered (two views loading, a unit grafted into both):
-        // the same answer, one export.
-        const pending = this.pending.get(key);
-        if (pending) {
-            return pending;
+        // the same answer, one export. Not an export that began before this ask and during which
+        // a file was written: the ask may follow that write, and is answered by the next one.
+        for (let running = this.pending.get(key); running; running = this.pending.get(key)) {
+            const { exported, upTo } = await running;
+            if (asked <= upTo) {
+                return exported;
+            }
         }
-        const answer = this.answer(key, rootFile, rootWorkflow, cwd, variables);
+        const answer = this.answer(key, rootFile, rootWorkflow, cwd, variables).finally(() => this.pending.delete(key));
         this.pending.set(key, answer);
-        try {
-            return await answer;
-        } finally {
-            this.pending.delete(key);
-        }
+        return (await answer).exported;
     }
 
     private async answer(
         key: string, rootFile: string, rootWorkflow: string, cwd: string, variables: Record<string, string>
-    ): Promise<HierarchyExport | undefined> {
+    ): Promise<AnsweredHierarchy> {
+        let began = this.asked;
         const cached = this.entries.get(key);
-        if (cached && (await this.unchanged(cached))) {
-            this.entries.delete(key);
-            this.entries.set(key, cached);
-            return cached.exported;
+        if (cached && (await readsAs(cached.hashes, this.hash))) {
+            this.keep(key, cached);
+            return { exported: cached.exported, upTo: began };
         }
 
-        const stdout = await this.run(rootFile, rootWorkflow, cwd, variables);
-        if (stdout === undefined) {
+        let ended = began;
+        const { answer: exported, whole, hashes } = await answerOfFiles(
+            async () => {
+                began = this.asked;
+                const stdout = await this.run(rootFile, rootWorkflow, cwd, variables);
+                ended = this.asked;
+                return exportIn(stdout);
+            },
+            made => made && {
+                files: [rootFile, ...hierarchyFiles(made.hierarchy), ...definitionFiles(made)],
+                oneText: saysOneText(graphsOf(made).map(graph => graph.document))
+            },
+            [rootFile, ...(cached?.hashes.keys() ?? [])],
+            this.hash
+        );
+        if (exported && whole) {
+            this.keep(key, { exported, hashes });
+        } else {
             this.entries.delete(key);
-            return undefined;
         }
-        let exported: HierarchyExport;
-        try {
-            exported = JSON.parse(stdout);
-        } catch {
-            return undefined;
-        }
-        if (!exported || typeof exported !== 'object' || !exported.graph || !exported.hierarchy) {
-            return undefined;
-        }
+        return { exported, upTo: whole ? ended : began };
+    }
 
-        const files = new Set([rootFile, ...hierarchyFiles(exported.hierarchy), ...definitionFiles(exported)]);
-        const hashes = new Map<string, string | undefined>();
-        for (const file of files) {
-            hashes.set(file, await this.hash(file));
-        }
-        this.entries.set(key, { exported, hashes });
+    /** Keep `entry`, the one used last, and let go the one that was not for longest. */
+    private keep(key: string, entry: CachedHierarchy): void {
+        this.entries.delete(key);
+        this.entries.set(key, entry);
         while (this.entries.size > HierarchyCache.MAX) {
             const oldest = this.entries.keys().next().value;
             if (oldest === undefined) {
@@ -331,15 +367,5 @@ export class HierarchyCache {
             }
             this.entries.delete(oldest);
         }
-        return exported;
-    }
-
-    private async unchanged(cached: CachedHierarchy): Promise<boolean> {
-        for (const [file, hash] of cached.hashes) {
-            if ((await this.hash(file)) !== hash) {
-                return false;
-            }
-        }
-        return true;
     }
 }

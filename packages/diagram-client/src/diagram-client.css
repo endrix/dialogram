@@ -1356,10 +1356,21 @@ body.vscode-high-contrast-light .node-picture-border {
     stroke-width: 1px;
 }
 
-.workflow-node-group.selected .group-frame,
-.workflow-node-group.hover .group-frame {
+/* With every frame in it; but a block of its producer's source by itself: its
+   parts are frames, and lit with it they read as several selected. */
+.workflow-node-group.selected:where(:not(.workflow-group-block)) .group-frame,
+.workflow-node-group.hover:where(:not(.workflow-group-block)) .group-frame,
+.workflow-node-group.selected > .group-frame,
+.workflow-node-group.hover > .group-frame {
     stroke: var(--vscode-focusBorder, #007fd4);
     stroke-opacity: 1;
+}
+
+/* While a node is dragged over it: where the node would be put. */
+.workflow-node-group.workflow-group-takes > .group-frame {
+    stroke: var(--vscode-focusBorder, #007fd4);
+    stroke-opacity: 1;
+    stroke-width: 2px;
 }
 
 /* A title its producer gave the frame says what a source says (a block's
@@ -1370,8 +1381,54 @@ body.vscode-high-contrast-light .node-picture-border {
     text-transform: none;
 }
 
-/* An open node with an error or a warning in its source: on its frame, as on
-   the node closed, and not on what the frame holds. */
+/* A title that is a line of code: in the editor's code font. */
+.workflow-node-group.workflow-group-title-code > .group-label {
+    font-family: var(--vscode-editor-font-family, monospace);
+    font-weight: 400;
+}
+
+/* The keywords in such a title. The colour is the one the stock themes give
+   a keyword in code: a webview is not told a theme's token colours, and
+   `symbolIcon.keywordForeground` is the plain text's there. */
+.workflow-node-group > .group-label > .group-title-keyword {
+    fill: var(--vscode-debugTokenExpression-name, #c586c0);
+    font-weight: 700;
+}
+
+/* A few words at the right end of a title's band. */
+.workflow-node-group > .group-note {
+    text-anchor: end;
+    fill: var(--vscode-descriptionForeground, #8b8b8b);
+    font-family: var(--vscode-font-family);
+    font-size: 10px;
+}
+
+/* The word after it that edits the title, and the title itself: a
+   double-click on it edits it too (group-title-edit.ts). */
+.group-title-edit {
+    cursor: pointer;
+    pointer-events: all;
+}
+
+.group-title-edit > .group-title-edit-area {
+    fill: transparent;
+    stroke: none;
+}
+
+.group-title-edit > .group-title-edit-word {
+    text-anchor: end;
+    fill: var(--vscode-descriptionForeground, #8b8b8b);
+    font-family: var(--vscode-font-family);
+    font-size: 10px;
+}
+
+.group-title-edit:hover > .group-title-edit-word {
+    fill: var(--vscode-textLink-foreground, #3794ff);
+    text-decoration: underline;
+}
+
+/* An open node, or a group, with an error or a warning in its source: on its
+   frame, as on the node closed, and not on what the frame holds. */
 .workflow-node-group.workflow-group-source-error > .group-frame {
     stroke: var(--workflow-node-error-stroke);
     stroke-opacity: 1;
@@ -1468,6 +1525,49 @@ body.vscode-high-contrast-light .node-picture-border {
 .workflow-node-group .group-loop-arrow {
     fill: currentColor;
     stroke: none;
+}
+
+/* ============================================
+   What takes no part in what runs (`inactive` in the document): dimmed. The
+   class comes from the model, so it sits on the element's own group, and one
+   class is all its weight: what fades for a selection, below, still does. A
+   frame is dimmed part by part, never whole, since its opacity would multiply
+   into its members, which are dimmed themselves.
+   ============================================ */
+.workflow-inactive {
+    opacity: 0.45;
+}
+
+.workflow-node-group.workflow-inactive,
+.workflow-node-structure-arm.workflow-inactive {
+    opacity: 1;
+}
+
+.workflow-inactive > .group-body,
+.workflow-inactive > .group-header,
+.workflow-inactive > .group-label,
+.workflow-inactive > .group-note,
+.workflow-inactive > .group-title-edit,
+.workflow-inactive > .group-loop,
+.workflow-inactive > .group-initial-mark {
+    opacity: 0.45;
+}
+
+/* Its border dashed. Selected, hovered or in error, it is drawn as strongly
+   as any other frame's: those rules weigh more. */
+.workflow-inactive > .group-frame {
+    stroke-dasharray: 5 4;
+    stroke-opacity: 0.45;
+}
+
+/* Its edges dashed, and thinner. Square ends: round ones close the gaps. */
+.sprotty-edge.workflow-inactive .workflow-edge .edge-line {
+    stroke-dasharray: 6 5;
+    stroke-linecap: butt;
+}
+
+.sprotty-edge.workflow-inactive .workflow-edge:not(.transition-edge) .edge-line {
+    stroke-width: calc(var(--workflow-edge-width, 3.5px) * 0.6);
 }
 
 /* ============================================
@@ -3389,6 +3489,9 @@ details[open] > summary .agent-chat-expand-arrow {
         gap: 2px;
         padding: 5px 0;
         align-items: start;
+    }
+    .property-panel .pp-title-row .pp-akey {
+        padding-top: 0;
     }
 }
 

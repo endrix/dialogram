@@ -18,7 +18,8 @@ function handlerOf(settingsNamespace: string, variants: Array<{ kind: string; de
     const handler = new CreateNodeOperationHandler() as any;
     handler.sidecar = {
         settingsNamespace: () => settingsNamespace,
-        createNodeVariants: () => variants
+        createNodeVariants: () => variants,
+        createScopeVariants: () => []
     };
     return handler;
 }

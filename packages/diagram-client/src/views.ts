@@ -44,19 +44,23 @@ import { PORT_BUS_TOGGLE_ATTR } from './port-bus-toggle';
 import { clientBehavior } from './profile';
 import { captionIsShared, carriedTextOf } from './edge-caption-sharing';
 import { isEdgeHiddenForDrag, isIncidentEdgeInActiveDrag, routeReachesPorts } from './elk-live-drag-router';
-import { isBoundaryNodeType, BoundaryPortGeometry, SymbolGeometry, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, nodePortRowsOf, normalizePortSide, verticalPortSide } from '@dialogram/shared';
+import { isBoundaryNodeType, BoundaryPortGeometry, SymbolGeometry, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, groupBandOf, groupEditRoom, groupTitleParts, nodePortRowsOf, normalizePortSide, verticalPortSide } from '@dialogram/shared';
 import { renderSymbolBody, symbolPinsOf } from './symbol-views';
 import { NODE_OPEN_TOGGLE_RADIUS_PX, nodeOpenToggle, openTitleOf } from './node-open-toggle';
+import { editTitleOf, GROUP_TITLE_ATTR, groupTitleEdit } from './group-title-edit';
 import { nodeLinesHeight, nodeLinesOf, renderNodeLines } from './node-lines';
 import { nodeSummaryOf, renderNodeSummary } from './node-summary';
 import { nodeBodyOf, renderNodeBody } from './node-body';
+import { nodeNoteOf } from './node-note';
 import { pictureRoomOf, renderNodePicture } from './node-picture-view';
 import { listRowOf, renderListRow } from './list-row-view';
 import { GROUP_INITIAL_MARK_ROOM_PX, groupInitialMark, isGroupInitial } from './group-initial-mark';
 import { isDrawnBackwards } from './feedback-direction';
 import { nameLinesOf, nodeHeaderHeight } from './header-name-lines';
 import { edgeRoleClasses } from './edge-role-classes';
+import { lineIsHovered, lineIsSelected, runsThroughAt } from './edges-through-frames';
 import { boxOnCanvas, canvasInSight, shapeInView } from './canvas-in-sight';
+import { edgesOfFrame } from './edges-in-frames';
 import { WorkflowDiagramConstants, estimatePinLabelBox, estimatePortLabelSize, headerHeight, portLabelParts } from '@dialogram/shared';
 
 /** Walk to the model root; the drag-active window is tracked per root. */
@@ -254,16 +258,20 @@ function renderRunRing(width: number, height: number): VNode {
  * The node and its run state, said (`writer: failed`): an SVG title, the
  * group's name for a screen reader and its hover. A failed firing's reason
  * follows on a line of its own, after a full stop (`writer: failed.` and the
- * error's line, `nodeRunState`'s `error`, which only a failed firing has).
+ * error's line, `nodeRunState`'s `error`, which only a failed firing has),
+ * and so does what the node's producer adds about it (`NODE_NOTE`). Nothing
+ * for a node with neither a state nor a note.
  */
-function renderRunStateTitle(node: { id: string; args?: Record<string, unknown> }, word: string | undefined, error?: string): VNode[] {
-    if (!word) {
+function renderNodeTitle(node: { id: string; args?: Record<string, unknown> }, word?: string, error?: string): VNode[] {
+    const note = nodeNoteOf(node);
+    if (!word && !note) {
         return [];
     }
     const named = node.args?.[WorkflowDiagramMetadata.ENTITY_NAME];
     const name = typeof named === 'string' && named.trim() !== '' ? named.trim() : node.id;
-    const said = error ? `${name}: ${word}.\n${error}` : `${name}: ${word}`;
-    return [svg('title', { class: { 'node-run-state': true } }, said)];
+    const more = [...(word && error ? [error] : []), ...(note ? [note] : [])];
+    const said = [`${word ? `${name}: ${word}` : name}${more.length > 0 ? '.' : ''}`, ...more].join('\n');
+    return [svg('title', { class: { 'node-run-state': word !== undefined } }, said)];
 }
 
 /** Internals reached by the family, mark and ring tests; not part of the module's surface. */
@@ -498,7 +506,8 @@ export class StructureArmNodeView extends ShapeView {
  * the group's label, a border over both, and the members below the header. The
  * body is only tinted, so the edges the root draws underneath it (every edge
  * stays at the root; see `group-edges.ts`) still show inside the frame. Edges
- * a group holds itself are drawn above the body and below the header.
+ * a group holds itself are drawn above the body and below the header, as are
+ * those of a block of the source (edges-in-frames.ts).
  */
 @injectable()
 export class GroupNodeView extends ShapeView {
@@ -521,6 +530,18 @@ export class GroupNodeView extends ShapeView {
         // Where the flow starts: a mark before the title, or alone in the
         // room a frame with no title keeps for a header.
         const initial = isGroupInitial(node as any);
+        const labelX = titleX + (initial ? GROUP_INITIAL_MARK_ROOM_PX : 0);
+        // What its producer says of the title: a line of code, the keyword it
+        // starts with, a note at the band's right end (group-title.ts); and
+        // whether it can be edited (group-title-edit.ts).
+        const givenNote = (node as any).args?.[WorkflowDiagramMetadata.GROUP_NOTE];
+        const code = Array.isArray((node as any).cssClasses) && (node as any).cssClasses.includes(WorkflowDiagramCss.GROUP_TITLE_CODE);
+        const editable = label !== '' && editTitleOf(node) !== undefined;
+        const band = groupBandOf(label, code, titled && typeof givenNote === 'string' ? givenNote : '', width, labelX, editable);
+        const lead = (node as any).args?.[WorkflowDiagramMetadata.GROUP_TITLE_LEAD];
+        const keywords = (node as any).args?.[WorkflowDiagramMetadata.GROUP_TITLE_KEYWORDS];
+        const parts = groupTitleParts(band.title, typeof lead === 'string' ? lead : '', Array.isArray(keywords) ? keywords : []);
+        const whole = (): VNode[] => band.whole ? [svg('title', {}, band.whole)] : [];
         const children = ((node as any).children ?? []) as Array<{ type?: string }>;
         const isEdgeChild = (child: { type?: string }): boolean =>
             typeof child.type === 'string' && child.type.startsWith('edge:');
@@ -543,6 +564,7 @@ export class GroupNodeView extends ShapeView {
                 attrs: { x: 0, y: 0, width, height, rx: radius, ry: radius }
             }),
             ...children.filter(isEdgeChild).map(child => context.renderElement(child as any)),
+            ...edgesOfFrame(node as any, context),
             ...(titled
                 ? [svg('path', {
                     class: { 'group-header': true },
@@ -561,13 +583,28 @@ export class GroupNodeView extends ShapeView {
                 ? [svg('text', {
                     class: { 'group-label': true },
                     attrs: {
-                        x: titleX + (initial ? GROUP_INITIAL_MARK_ROOM_PX : 0),
+                        x: labelX,
                         y: header / 2,
                         'text-anchor': 'start',
+                        'dominant-baseline': 'central',
+                        ...(editable ? { [GROUP_TITLE_ATTR]: String(node.id) } : {})
+                    }
+                }, ...whole(), ...(parts.some(part => part.keyword)
+                    ? parts.map(part => svg('tspan', { class: { 'group-title-keyword': part.keyword } }, part.text))
+                    : [band.title]))]
+                : []),
+            ...(band.note
+                ? [svg('text', {
+                    class: { 'group-note': true },
+                    attrs: {
+                        x: width - WorkflowDiagramConstants.GROUP_TITLE_INSET_PX - groupEditRoom(band.edit === true),
+                        y: header / 2,
+                        'text-anchor': 'end',
                         'dominant-baseline': 'central'
                     }
-                }, label)]
+                }, ...whole(), band.note)]
                 : []),
+            ...(band.edit ? [groupTitleEdit(String(node.id), width, header)] : []),
             ...children.filter(child => !isEdgeChild(child)).map(child => context.renderElement(child as any))
         );
     }
@@ -632,6 +669,19 @@ function routeLength(points: ReadonlyArray<{ x: number; y: number }>): number {
     return length;
 }
 
+type PathPoint = { x: number; y: number };
+
+/**
+ * Which way a leg of a route goes, along each axis; not at all along one it
+ * moves by less than a pixel on. Two ports half a pixel off a level make such
+ * a leg, and the corner where it starts, rounded as a turn, was drawn as a
+ * kink of the whole corner radius.
+ */
+function legDirection(from: PathPoint, to: PathPoint): PathPoint {
+    const way = (by: number): number => (Math.abs(by) < 1 ? 0 : Math.sign(by));
+    return { x: way(to.x - from.x), y: way(to.y - from.y) };
+}
+
 /**
  * How long an edge's line is as drawn: the path `buildPath` draws for these
  * points, step by step (a straight stretch to each corner, or to the point
@@ -650,8 +700,8 @@ export function drawnRouteLength(points: ReadonlyArray<{ x: number; y: number }>
     };
     for (let k = 1; k < points.length - 1; k++) {
         const prev = points[k - 1], corner = points[k], next = points[k + 1];
-        const inDir = { x: Math.sign(corner.x - prev.x), y: Math.sign(corner.y - prev.y) };
-        const outDir = { x: Math.sign(next.x - corner.x), y: Math.sign(next.y - corner.y) };
+        const inDir = legDirection(prev, corner);
+        const outDir = legDirection(corner, next);
         const turns = inDir.x !== outDir.x || inDir.y !== outDir.y;
         if (!turns || (inDir.x === 0 && inDir.y === 0) || (outDir.x === 0 && outDir.y === 0)) {
             lineTo(corner);
@@ -912,10 +962,10 @@ export class GroupBoundaryPortView extends ShapeView {
                 'data-cal-port-id': port.id
             }
         },
-            svg('circle', {
+            ...(runsThroughAt(port) ? [] : [svg('circle', {
                 class: { 'group-boundary-dot': true },
                 attrs: { cx: width / 2, cy: height / 2, r: Math.min(width, height) / 2 - 1 }
-            }),
+            })]),
             ...extras
         );
     }
@@ -1178,7 +1228,7 @@ function renderEntityNode(
                 transform: `translate(${node.position.x}, ${node.position.y})`
             }
         },
-            ...renderRunStateTitle(node as any, runState.word, runState.error),
+            ...renderNodeTitle(node as any, runState.word, runState.error),
             ...renderSymbolBody(symbol, { width, height }, symbolPinsOf(node.children ?? [], width), operator, caption),
             ...(isExecuting ? [renderRunRing(width, SymbolGeometry.bodyHeight(symbol, height, SymbolGeometry.isCaptioned(symbol, caption)))] : []),
             ...context.renderChildren(node)
@@ -1231,7 +1281,7 @@ function renderEntityNode(
             transform: `translate(${node.position.x}, ${node.position.y})`
         }
     },
-        ...renderRunStateTitle(node as any, runState.word, runState.error),
+        ...renderNodeTitle(node as any, runState.word, runState.error),
         svg('rect', {
             class: { 'node-body': true },
             attrs: {
@@ -1525,6 +1575,7 @@ export class BoundaryInputNodeView extends ShapeView {
                 transform: `translate(${node.position.x}, ${node.position.y})`
             }
         },
+            ...renderNodeTitle(node as any),
             // No body: the symbol on the axis IS the port — glyph, name and
             // type together, drawn as one thing.
             ...boundaryPort(true, width, boundaryText(node, WorkflowDiagramMetadata.PORT_NAME),
@@ -1561,6 +1612,7 @@ export class BoundaryOutputNodeView extends ShapeView {
                 transform: `translate(${node.position.x}, ${node.position.y})`
             }
         },
+            ...renderNodeTitle(node as any),
             // No body — see the input view above.
             ...boundaryPort(false, width, boundaryText(node, WorkflowDiagramMetadata.PORT_NAME),
                 boundaryText(node, WorkflowDiagramMetadata.PORT_TYPE), boundaryMirrored(node, false), boundaryBus(node)),
@@ -2070,7 +2122,7 @@ export class WorkflowEdgeView extends PolylineEdgeView {
         return svg('g', {
             class: {
                 'sprotty-edge': true,
-                'mouseover': (edge as any).hoverFeedback,
+                'mouseover': lineIsHovered(edge),
                 // On a loop and drawn against the flow (feedback-direction.ts); the
                 // server's class, on a declared edge or a self-loop, is the model's.
                 ...(isDrawnBackwards(rootOfEdge(edge), edge as any) ? { [WorkflowDiagramCss.EDGE_FEEDBACK]: true } : {})
@@ -2249,8 +2301,8 @@ export class WorkflowEdgeView extends PolylineEdgeView {
                 'structure-branch-then': structureBranch === 'then',
                 'structure-branch-else': structureBranch === 'else',
                 'structure-branch-elsif': structureBranch === 'elsif',
-                selected: workflowEdge.selected,
-                'hover': workflowEdge.hoverFeedback,
+                selected: lineIsSelected(edge),
+                'hover': lineIsHovered(edge),
                 'read-only': workflowEdge.readOnly
             }
         },
@@ -2668,7 +2720,6 @@ export class WorkflowEdgeView extends PolylineEdgeView {
         // the handle dots lie exactly on the rendered path.
         const effectiveCornerRadiusPx = Math.max(0, cornerRadiusPx);
 
-        const sign = (n: number): number => (n === 0 ? 0 : n > 0 ? 1 : -1);
         const dist = (a: { x: number; y: number }, b: { x: number; y: number }): number => {
             const dx = a.x - b.x;
             const dy = a.y - b.y;
@@ -2683,8 +2734,8 @@ export class WorkflowEdgeView extends PolylineEdgeView {
             const corner = segments[i];
             const next = segments[i + 1];
 
-            const inDir = { x: sign(corner.x - prev.x), y: sign(corner.y - prev.y) };
-            const outDir = { x: sign(next.x - corner.x), y: sign(next.y - corner.y) };
+            const inDir = legDirection(prev, corner);
+            const outDir = legDirection(corner, next);
 
             // If we don't actually turn here, just draw a straight segment.
             const isTurn = (inDir.x !== outDir.x) || (inDir.y !== outDir.y);

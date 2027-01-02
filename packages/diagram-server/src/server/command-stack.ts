@@ -1,6 +1,11 @@
-import { Command, CompoundCommand, CompoundOperationHandler, DefaultCommandStack } from '@eclipse-glsp/server';
+import { Command, CompoundCommand, CompoundOperationHandler, DefaultCommandStack, ModelState } from '@eclipse-glsp/server';
 import type { CompoundOperation } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
+import { LayoutPersistenceService } from '../services/layout-persistence-service';
+import { drawnLayoutOf, layoutWritten, putBackLayout, sameLayout, type DrawnLayout } from './drawn-layout';
+import { idsAfter, idsUndone, layoutToCome, notedGroupIds, noteGroupIds, noteLayoutToCome, takeEditOfGroups, type EditOfGroups, type GroupIds } from './group-ids';
+import { placesWritten } from './layout-snapshot';
+import { noteSteps, stepsUndone, takeStepsOfTheEdit, type SourceStep } from './source-revisions';
 import { OUT_OF_BAND_WRITE_SINK, type CommandThatWritesOutOfBand, type OutOfBandWrite, type OutOfBandWriteSink } from './out-of-band-writes';
 
 /**
@@ -66,6 +71,21 @@ export function refused(command: Command | undefined): boolean {
         return wrote.length > 0 && wrote.every(refused);
     }
     return false;
+}
+
+/** A command whose edit the view shows before it is made (a node stays where it was dropped). */
+export interface CommandShownAlready extends Command {
+    /**
+     * After `execute`: true when it was written, and what was written is
+     * about to be drawn. The model as it was, sent before that, would take
+     * the node back to where it was dragged from for the time between.
+     */
+    showsWhatItWrote(): boolean;
+}
+
+/** Whether `command`, executed, is such an edit, or a compound with one in it. */
+export function showsWhatItWrote(command: Command): boolean {
+    return leavesOf(command).some(part => (part as Partial<CommandShownAlready>).showsWhatItWrote?.() === true);
 }
 
 /** Why `command`, undone or redone, did nothing, where it says (a layout change made in another view); one that says it itself (a refused edit of the source tells VS Code) says none. */
@@ -233,12 +253,33 @@ export class WorkflowCompoundOperationHandler extends CompoundOperationHandler {
  * else in VS Code saw the write. So is an undo or redo that wrote them on
  * disk, the editor's copy lagging them; one made in the editor is saved, and
  * the save reloads it.
+ *
+ * What a producer said of the new ids of its groups (group-ids.ts) is kept
+ * with the command, and said the other way round when it is undone. So is the
+ * layout of a drawing whose groups are edited, as it was drawn before the
+ * edit: it goes back with the source, and comes again with it
+ * (drawn-layout.ts). And so are the versions of the source it made, so that
+ * an edit begun before the view is drawn again is made on the one there is
+ * (source-revisions.ts).
  */
 @injectable()
 export class WorkflowCommandStack extends DefaultCommandStack {
     @inject(OUT_OF_BAND_WRITE_SINK)
     @optional()
     protected readonly outOfBandWriteSink?: OutOfBandWriteSink;
+
+    @inject(ModelState)
+    @optional()
+    protected readonly modelState?: ModelState;
+
+    @inject(LayoutPersistenceService)
+    @optional()
+    protected readonly layoutPersistence?: LayoutPersistenceService;
+
+    /** What each command changed of the groups, and, once it was undone, the layout as it was drawn `after` it. */
+    private readonly groups = new WeakMap<Command, EditOfGroups & { after?: DrawnLayout }>();
+    /** The versions of the source each command made, one after the other (source-revisions.ts). */
+    private readonly steps = new WeakMap<Command, SourceStep[]>();
 
     /** The command being executed, and whether VS Code took it back meanwhile. */
     private executing: Command | undefined;
@@ -261,16 +302,27 @@ export class WorkflowCommandStack extends DefaultCommandStack {
         }
         this.executing = command;
         this.takenBack = false;
+        takeEditOfGroups(this.modelState);
+        takeStepsOfTheEdit(this.modelState);
         try {
+            noteLayoutToCome(this.modelState, await layoutToCome(this.modelState, this.layoutPersistence));
             await command.execute();
         } catch (error) {
             this.handleError(error);
         } finally {
             this.executing = undefined;
+            placesWritten(this.modelState);
         }
+        const { toCome: _toCome, ...edit } = takeEditOfGroups(this.modelState);
+        const steps = takeStepsOfTheEdit(this.modelState);
         if (changedNothing(command)) {
+            // (A step refused puts back what the steps before it wrote.)
+            noteGroupIds(this.modelState, idsUndone(edit.ids));
+            noteSteps(this.modelState, stepsUndone(steps));
             return;
         }
+        this.groups.set(command, edit);
+        this.steps.set(command, steps);
         this.tellOutOfBandWrites(command);
         // The rest is DefaultCommandStack.execute's (GLSP 2.7): the edits to
         // redo go, the command goes on top, and a save made at a state no
@@ -289,7 +341,11 @@ export class WorkflowCommandStack extends DefaultCommandStack {
         // it has landed): one undo takes both back.
         const previous = this.commands[this.top - 1];
         if (previous && (command as Partial<CommandThatMayJoin>).joins?.(previous) === true) {
-            this.commands.splice(this.top - 1, 2, new CompoundCommandThatMayChangeNothing(previous, command));
+            const both = new CompoundCommandThatMayChangeNothing(previous, command);
+            const first = this.groupsOf(previous);
+            this.groups.set(both, { ids: idsAfter(first.ids, edit.ids), before: first.before ?? edit.before });
+            this.steps.set(both, [...this.stepsOf(previous), ...steps]);
+            this.commands.splice(this.top - 1, 2, both);
             --this.top;
             if (this.saveIndex >= this.top) {
                 this.saveIndex = -2;
@@ -315,6 +371,44 @@ export class WorkflowCommandStack extends DefaultCommandStack {
             --this.top;
         } else if (done(this.commands[this.top + 1], 'redo')) {
             ++this.top;
+        }
+    }
+
+    private groupsOf(command: Command | undefined): EditOfGroups & { after?: DrawnLayout } {
+        return (command && this.groups.get(command)) ?? { ids: new Map() };
+    }
+
+    private stepsOf(command: Command): SourceStep[] {
+        return this.steps.get(command) ?? [];
+    }
+
+    /**
+     * `turn`, an undo or a redo, which changes `ids` and brings the layout
+     * `back`: noted before it writes the file, and taken back where it has
+     * not `done` so.
+     */
+    private async withGroups(
+        ids: GroupIds, back: DrawnLayout | undefined, now: DrawnLayout | undefined, turn: () => Promise<void>, done: () => boolean
+    ): Promise<void> {
+        noteGroupIds(this.modelState, ids);
+        let putAway: (() => Promise<void>) | undefined;
+        if (this.modelState && this.layoutPersistence && back && now) {
+            try {
+                const noted = notedGroupIds(this.modelState, back)?.ids;
+                putAway = await putBackLayout(this.modelState, this.layoutPersistence, { ...back, ids: noted, written: undefined }, now, ids);
+            } catch (error) {
+                console.warn('[WorkflowCommandStack] the layout could not be put back with the source:', error);
+            }
+        }
+        try {
+            await turn();
+        } finally {
+            placesWritten(this.modelState);
+            layoutWritten(this.modelState);
+            if (!done()) {
+                noteGroupIds(this.modelState, idsUndone(ids));
+                await putAway?.();
+            }
         }
     }
 
@@ -348,7 +442,16 @@ export class WorkflowCommandStack extends DefaultCommandStack {
     override async undo(): Promise<void> {
         const at = this.top;
         this.saidNo = undefined;
-        await super.undo();
+        const edit = this.groupsOf(this.commands[at]);
+        const now = edit.before && drawnLayoutOf(this.modelState);
+        // (Not drawn since the edit, the view has given nothing a new place;
+        // another view shown has not this one's.)
+        const moved = now !== undefined && now.drawing !== edit.before!.drawing && sameLayout(now, edit.before!);
+        if (moved) {
+            this.groups.set(this.commands[at], { ...edit, after: now });
+        }
+        await this.withGroups(idsUndone(edit.ids), moved ? edit.before : undefined, now, () => super.undo(),
+            () => this.top === at - 1 && !refused(this.commands[at]));
         if (this.top !== at - 1) {
             return;
         }
@@ -356,6 +459,7 @@ export class WorkflowCommandStack extends DefaultCommandStack {
             this.top = at;
             this.saidNo = refusalOf(this.commands[at]);
         } else {
+            noteSteps(this.modelState, stepsUndone(this.stepsOf(this.commands[at])));
             this.tellOutOfBandWrites(this.commands[at], true);
         }
     }
@@ -364,7 +468,10 @@ export class WorkflowCommandStack extends DefaultCommandStack {
     override async redo(): Promise<void> {
         const at = this.top;
         this.saidNo = undefined;
-        await super.redo();
+        const edit = this.groupsOf(this.commands[at + 1]);
+        const now = edit.after && drawnLayoutOf(this.modelState);
+        await this.withGroups(edit.ids, now && sameLayout(now, edit.after!) ? edit.after : undefined, now, () => super.redo(),
+            () => this.top === at + 1 && !refused(this.commands[at + 1]));
         if (this.top !== at + 1) {
             return;
         }
@@ -372,6 +479,7 @@ export class WorkflowCommandStack extends DefaultCommandStack {
             this.top = at;
             this.saidNo = refusalOf(this.commands[at + 1]);
         } else {
+            noteSteps(this.modelState, this.stepsOf(this.commands[at + 1]));
             this.tellOutOfBandWrites(this.commands[at + 1]);
         }
     }

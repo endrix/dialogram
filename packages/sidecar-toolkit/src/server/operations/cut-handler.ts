@@ -4,7 +4,7 @@ import { inject, injectable } from 'inversify';
 import * as vscode from 'vscode';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
 import { buildClipboardPayload, clipboardDataFromPayload } from '@dialogram/diagram-server/clipboard/clipboard';
-import { WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
+import { asWritten, nodeAddressOf, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import type { WorkflowDiagramModel } from '@dialogram/shared';
 import { WorkflowDiagramTypeGuards } from '@dialogram/shared';
 import { ReversibleWorkspaceEditCommand } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
@@ -47,12 +47,17 @@ export class CutOperationHandler extends OperationHandler {
         if (payload.items.length === 0) {
             return undefined;
         }
+        // Each item with what tells its node from another of its name, which
+        // the clipboard does not carry: read one element at a time, and the
+        // nodes of a diagram whose groups are edited from the top.
+        const items = asWritten(elementIds, id => this.modelState.index.find(id)).flatMap(id => buildClipboardPayload(this.modelState, sourceUri, [id]).items
+            .map(item => ({ ...item, address: nodeAddressOf(root, this.modelState.index.find(id)) })));
         // The connections first: a node taken out takes the connections at
         // it with it, and one cut with its node would then be asked for
         // when it is already gone.
         const removing = [
-            ...payload.items.filter(item => item.kind === 'connection'),
-            ...payload.items.filter(item => item.kind !== 'connection')
+            ...items.filter(item => item.kind === 'connection'),
+            ...items.filter(item => item.kind !== 'connection')
         ];
         const vscodeUri = vscode.Uri.parse(sourceUri);
         const workflowName = root.args?.['wf:workflowName'] as string | undefined;
@@ -68,7 +73,7 @@ export class CutOperationHandler extends OperationHandler {
                     if (item.kind === 'entity') {
                         if (!await steps.send({
                             op: this.sidecar.sidecarOp('deleteNode'),
-                            args: { workflow: workflowName, name: item.name }
+                            args: { workflow: workflowName, name: item.name, ...item.address }
                         }, `'${item.name}' was not cut.`)) {
                             return undefined;
                         }

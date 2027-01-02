@@ -11,11 +11,14 @@ import {
 } from '@eclipse-glsp/server';
 import { inject, injectable } from 'inversify';
 import { LayoutPersistenceService } from '../services/layout-persistence-service';
-import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
-import { portAnchor } from '@dialogram/shared';
-import { GModelSerializer } from '@eclipse-glsp/server';
+import { blockOfEdge, staysInFrame, verticalPortSide, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { portAnchor, type PortAnchor } from '@dialogram/shared';
+import { GModelSerializer, type GModelElement } from '@eclipse-glsp/server';
 import { routeOrthogonal, type RouterConnector, type RouterObstacle } from '../routing/libavoid-router';
-import { persistLayout } from '../server/layout-snapshot';
+import { routeInsideFrames } from '../routing/persisted-edge-routes';
+import { routesInFrame } from '../routing/routes-in-a-frame';
+import { crossesAFrame, framesOf, goesRound } from '../server/frames-beside';
+import { awaitedPlaces, nodeLayoutKeyOf, persistLayout } from '../server/layout-snapshot';
 import { LayoutRecordingCommand } from '../server/layout-recording-command';
 
 /**
@@ -34,6 +37,13 @@ export function isOrthogonalPolyline(points: readonly { x: number; y: number }[]
         }
     }
     return true;
+}
+
+/** An edge to route, and where its two ends are. */
+interface RoutableEdge {
+    edge: GEdge;
+    src: PortAnchor & { nodeId: string | undefined };
+    tgt: PortAnchor & { nodeId: string | undefined };
 }
 
 interface RerouteTiming {
@@ -106,6 +116,9 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
         // The routes the diagram asks for once a drop has landed are one
         // edit with the drop (command-stack.ts, `CommandThatMayJoin`).
         const role = operation.trigger === 'finished' && !operation.preview ? 'routesAfterADrop' as const : undefined;
+        if (role && this.isAwaitedElsewhere(operation)) {
+            return undefined;
+        }
         if (!this.timeReroute) {
             const command = new LayoutRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation), this.layoutPersistence);
             command.role = role;
@@ -316,17 +329,18 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
     private static readonly STUB = 25;     // horizontal stub length from ports
     private static readonly EDGE_GAP = 8;  // px between parallel edges in same channel
 
-    /** Collect padded bounding boxes for all GNodes in the graph. */
+    /** Collect padded bounding boxes for all GNodes in the graph; one for each of the groups in `whole`, and none for what is in it. */
     private collectObstacles(
         root: GGraph,
-        pad: number = WorkflowRerouteEdgesAvoidOverlapsOperationHandler.PAD
+        pad: number = WorkflowRerouteEdgesAvoidOverlapsOperationHandler.PAD,
+        whole: ReadonlySet<GNode> = new Set()
     ): Array<{ id: string; x: number; y: number; r: number; b: number }> {
         const obs: Array<{ id: string; x: number; y: number; r: number; b: number }> = [];
         const visit = (el: any): void => {
             // A group is a region, not an obstacle: its members are the
             // obstacles, and an edge inside it, or one passing through its
             // frame at a boundary port, has to be able to cross its box.
-            if (el instanceof GNode && el.position && el.type !== WorkflowDiagramTypes.NODE_GROUP) {
+            if (el instanceof GNode && el.position && (el.type !== WorkflowDiagramTypes.NODE_GROUP || whole.has(el))) {
                 const pos = this.absPos(el);
                 const sz = this.sizeOf(el);
                 if (sz.width > 0 && sz.height > 0) {
@@ -339,7 +353,7 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
                     });
                 }
             }
-            const ch = (el as any).children as any[] | undefined;
+            const ch = whole.has(el) ? undefined : (el as any).children as any[] | undefined;
             if (Array.isArray(ch)) { for (const c of ch) { visit(c); } }
         };
         visit(root);
@@ -1040,14 +1054,17 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
 
         // ── Slide: a selected edge keeps its route, with its ends on the ports ──
         // See slideRoute. An edge it refuses goes to the router below.
+        const frames = framesOf(root);
         const slidEdgeIds = new Set<string>();
         if (!resetAll) {
             for (const edgeId of selectedIds) {
                 const el = this.modelState.index.find(edgeId);
                 if (!(el instanceof GEdge) || isTransition(el)) { continue; }
                 const route = this.slideRoute(el, nodeBoxes);
-                if (route) {
-                    (el as any).routingPoints = route;
+                const block = route && this.blockAround(el);
+                if (route && (!block || staysInFrame(route, block.frame))
+                    && !crossesAFrame(route, this.modelState.index.find(el.sourceId), this.modelState.index.find(el.targetId), frames)) {
+                    (el as any).routingPoints = routeInsideFrames(this.modelState.index, el, route);
                     slidEdgeIds.add(String((el as any).id));
                 }
             }
@@ -1099,11 +1116,7 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
         // Resolve every endpoint once — both routers need the same anchors, and
         // an edge whose ports have gone missing is skipped by both.
         const anchorStartedAt = Date.now();
-        const routable: Array<{
-            edge: GEdge;
-            src: NonNullable<ReturnType<typeof this.portAnchorInfo>>;
-            tgt: NonNullable<ReturnType<typeof this.portAnchorInfo>>;
-        }> = [];
+        const routable: RoutableEdge[] = [];
         for (const edge of edgesToRoute) {
             const srcId = typeof edge.sourceId === 'string' ? edge.sourceId : undefined;
             const tgtId = typeof edge.targetId === 'string' ? edge.targetId : undefined;
@@ -1112,7 +1125,8 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
             if (srcA && tgtA) { routable.push({ edge, src: srcA, tgt: tgtA }); }
         }
 
-        const applyRoute = (edge: GEdge, route: { x: number; y: number }[]): void => {
+        const applyRoute = (edge: GEdge, made: { x: number; y: number }[]): void => {
+            const route = routeInsideFrames(this.modelState.index, edge, made);
             (edge as any).routingPoints = route;
             routed++;
             if (this.debugReroute >= 1) {
@@ -1129,10 +1143,17 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
         if (timing) { timing.anchorMs = Date.now() - anchorStartedAt; }
         const routeStartedAt = Date.now();
         let usedLibavoid = false;
+        if (this.useLibavoid) {
+            await this.routeInFrames(routable, applyRoute);
+        }
+        // The rest go round every block of the source none of them has an end in, as round a node.
+        const whole = new Set(frames.filter(frame => routable.every(({ edge }) =>
+            goesRound(frame, this.modelState.index.find(edge.sourceId), this.modelState.index.find(edge.targetId)))));
+        const inTheWay = whole.size > 0 ? this.collectObstacles(root, WorkflowRerouteEdgesAvoidOverlapsOperationHandler.PAD, whole) : obstacles;
         if (this.useLibavoid && routable.length <= WorkflowRerouteEdgesAvoidOverlapsOperationHandler.LIBAVOID_MAX_EDGES) {
-            const shapes: RouterObstacle[] = obstacles.map(o => ({
+            const shapes: RouterObstacle[] = inTheWay.map(o => ({
                 id: o.id,
-                // `obstacles` carries PAD already baked in; libavoid keeps its own
+                // `inTheWay` carries PAD already baked in; libavoid keeps its own
                 // clearance, so hand it the true node box and let it do the padding.
                 x: o.x + WorkflowRerouteEdgesAvoidOverlapsOperationHandler.PAD,
                 y: o.y + WorkflowRerouteEdgesAvoidOverlapsOperationHandler.PAD,
@@ -1164,7 +1185,7 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
                         applyRoute(r.edge, route);
                     } else {
                         const exclude = this.edgeEndpointNodeIds(r.edge);
-                        applyRoute(r.edge, this.computeRoute(r.src, r.tgt, obstacles, exclude, vChannels, hChannels));
+                        applyRoute(r.edge, this.computeRoute(r.src, r.tgt, inTheWay, exclude, vChannels, hChannels));
                     }
                 }
             }
@@ -1173,7 +1194,7 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
         if (!usedLibavoid) {
             for (const r of routable) {
                 const exclude = this.edgeEndpointNodeIds(r.edge);
-                applyRoute(r.edge, this.computeRoute(r.src, r.tgt, obstacles, exclude, vChannels, hChannels));
+                applyRoute(r.edge, this.computeRoute(r.src, r.tgt, inTheWay, exclude, vChannels, hChannels));
             }
         }
 
@@ -1183,7 +1204,7 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
         }
 
         if (this.dumpRoutingInput) {
-            void this.writeRoutingInput(obstacles, routable, Boolean(operation.preview), usedLibavoid);
+            void this.writeRoutingInput(inTheWay, routable, Boolean(operation.preview), usedLibavoid);
         }
 
         if (this.debugReroute >= 1) {
@@ -1197,6 +1218,61 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
 
         await this.persistRoutes(operation);
         this.logPerf(operation, startedAt, slidEdgeIds.size, routed, usedLibavoid ? 'libavoid' : 'manhattan');
+    }
+
+    /**
+     * Whether the node dropped is about to be drawn there from what its
+     * producer writes (a drop in another group), and every edge asked for
+     * ends at it: the view shows it where it was dropped, and the model as it
+     * still is, sent with its edges routed, would take it back.
+     */
+    private isAwaitedElsewhere(operation: WorkflowRerouteEdgesAvoidOverlapsOperation): boolean {
+        const awaited = new Set([...awaitedPlaces(this.modelState).values()].map(({ node }) => node));
+        const asked = operation.elementIds ?? [];
+        return awaited.size > 0 && asked.length > 0 && asked.every(id => {
+            const edge = this.modelState.index.findByClass(id, GEdge);
+            return [edge?.sourceId, edge?.targetId].some(port => awaited.has(nodeLayoutKeyOf(this.modelState.index.find(port ?? '')?.parent) ?? ''));
+        });
+    }
+
+    /** The block of the source `edge` runs in, and where its frame is drawn; none for an edge of any other group or of the diagram. */
+    private blockAround(edge: GEdge): { group: GNode; frame: { x: number; y: number; width: number; height: number } } | undefined {
+        const end = (id: string): GPort | undefined => this.modelState.index.findByClass(id, GPort);
+        const [source, target] = [end(edge.sourceId), end(edge.targetId)];
+        const group = source && target && blockOfEdge<GModelElement>(source, target);
+        return group instanceof GNode ? { group, frame: { ...this.absPos(group), ...this.sizeOf(group) } } : undefined;
+    }
+
+    /** Route the edges of `routable` that run in a block of the source, each block's by themselves, and take them out of it. */
+    private async routeInFrames(routable: RoutableEdge[], applyRoute: (edge: GEdge, route: { x: number; y: number }[]) => void): Promise<void> {
+        const blocks = new Map<GNode, { frame: { x: number; y: number; width: number; height: number }; edges: RoutableEdge[] }>();
+        for (const each of routable) {
+            const block = this.blockAround(each.edge);
+            const vertical = [each.edge.sourceId, each.edge.targetId].some(id =>
+                verticalPortSide(this.modelState.index.find(id)?.args?.[WorkflowDiagramMetadata.PORT_SIDE]) !== undefined);
+            if (block && !vertical && block.frame.width > 0 && block.frame.height > 0) {
+                const held = blocks.get(block.group) ?? { frame: block.frame, edges: [] };
+                held.edges.push(each);
+                blocks.set(block.group, held);
+            }
+        }
+        for (const [group, { frame, edges }] of blocks) {
+            if (edges.length > WorkflowRerouteEdgesAvoidOverlapsOperationHandler.LIBAVOID_MAX_EDGES) {
+                continue;
+            }
+            const routes = await routesInFrame(group, frame, edges.map(({ edge, src, tgt }) => ({
+                id: String(edge.id),
+                source: { ...src, onFrame: src.nodeId === group.id },
+                target: { ...tgt, onFrame: tgt.nodeId === group.id }
+            })), WorkflowRerouteEdgesAvoidOverlapsOperationHandler.EDGE_GAP);
+            for (const each of edges) {
+                const route = routes.get(String(each.edge.id));
+                if (route) {
+                    applyRoute(each.edge, route);
+                    routable.splice(routable.indexOf(each), 1);
+                }
+            }
+        }
     }
 
     /** Always-on breadcrumb, like the layout's: what a persisted reroute did and how long it took. */

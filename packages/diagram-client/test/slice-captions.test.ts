@@ -174,6 +174,15 @@ describe('how long a line is as drawn', () => {
         const b = [{ x: 0, y: 60 }, { x: 40, y: 60 }, { x: 40, y: 100 }, { x: 80, y: 100 }];
         expect(drawnRouteLength(a, 8) - drawnRouteLength(b, 8)).toBeCloseTo(60, 6);
 
+        // Two ports half a pixel off a level: no turn, and no corner drawn there, in a slanted leg or in a step.
+        const { WorkflowEdgeView } = await import('../src/views');
+        const pathOf = (points: Array<{ x: number; y: number }>): string => (new (WorkflowEdgeView as any)()).buildPath(points, 8);
+        const slanted = [{ x: 132, y: 122.5 }, { x: 207, y: 122.5 }, { x: 232, y: 123 }];
+        const step = [{ x: 132, y: 122.5 }, { x: 207, y: 122.5 }, { x: 207, y: 123 }, { x: 232, y: 123 }];
+        expect([pathOf(slanted), pathOf(step)]).toEqual(['M 132,122.5 L 207,122.5 L 232,123', 'M 132,122.5 L 207,122.5 L 207,123 L 232,123']);
+        expect([drawnRouteLength(slanted, 8), drawnRouteLength(step, 8)].map(Math.round)).toEqual([100, 101]);
+        expect(pathOf(turn)).toBe('M 0,0 L 92,0 Q 100,0 100,8 L 100,50');
+
         const here = path.dirname(fileURLToPath(import.meta.url));
         const views = readFileSync(path.resolve(here, '../src/views.ts'), 'utf8');
         expect(views).toContain("'--edge-dash-offset': `${edgeDashOffset(edge, drawnLength).toFixed(2)}px`");

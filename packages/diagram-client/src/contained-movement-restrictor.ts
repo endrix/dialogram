@@ -6,7 +6,9 @@
  * at the frame, so a member could be dropped anywhere, drawn outside the frame
  * it still belongs to, with the frame left where it was. Nothing in the
  * diagram can move a node to another group (`reparentable: false`), so outside
- * is never a place a member can go.
+ * is never a place a member can go. The exception is a group that says it
+ * takes nodes: one is dragged into it, out of it or to another such group,
+ * and its producer moves it (see {@link BetweenGroupsMovementRestrictor}).
  *
  * GLSP asks the bound `IMovementRestrictor` about every position a drag
  * passes through. A position outside the parent is refused: the node is drawn
@@ -33,11 +35,13 @@
  * two would overlap is refused as a place outside a member's group is: the
  * node goes back to where it was. It holds between the nodes of one parent,
  * the root or an arm. An `if` or a loop drawn closed is a node like any
- * other, and nodes, groups among them, may still lie over each other.
+ * other, and nodes, groups among them, may still lie over each other; but
+ * not the parts of a group that stacks them (`stacksItsParts`): each stays
+ * under the one before it and above the next.
  */
 import { inject, injectable, optional } from 'inversify';
 import { GChildElement, GModelElement, GNode, isMoveable, TYPES, type IMovementRestrictor, type ISnapper, type Point } from '@eclipse-glsp/client';
-import { WorkflowDiagramConstants, WorkflowDiagramTypes } from '@dialogram/shared';
+import { goesBetweenGroups, groupAt, groupsTakingNodes, isSourceBlock, stacksItsParts, takesNodes, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 
 type Size = { width: number; height: number };
 
@@ -133,26 +137,157 @@ export class ContainedMovementRestrictor implements IMovementRestrictor {
         const together = selected(element) ? selection(element).filter(node => !inSelected(node)) : [element];
         const from = (element as unknown as { position?: Point }).position ?? { x: 0, y: 0 };
         const step = { x: newLocation.x - from.x, y: newLocation.y - from.y };
+        const targetOf = this.targets(together);
         return together.every(node => {
             const parent = node.parent;
-            const stays = ((parent as { children?: readonly unknown[] } | undefined)?.children ?? []).filter(sibling => !together.includes(sibling as GChildElement));
             const at = (node as unknown as { position?: Point }).position ?? { x: 0, y: 0 };
             const to = node === element ? newLocation : { x: at.x + step.x, y: at.y + step.y };
             const size = (node as unknown as { size?: Size }).size ?? { width: 0, height: 0 };
+            const staysIn = (container: unknown): readonly unknown[] =>
+                ((container as { children?: readonly unknown[] } | undefined)?.children ?? []).filter(sibling => !together.includes(sibling as GChildElement));
+            const target = targetOf?.(node, to);
+            if (target) {
+                const box = { ...betweenParents(to, parent, target), ...size };
+                return !overlapsAFrame(node, box, staysIn(target));
+            }
+            const stays = staysIn(parent);
             if (parent instanceof GNode && !isInsideParent(parent.type, parent.size, size, to, armPaddingOf(parent as never))) {
                 return false;
             }
-            return !overlapsAFrame(node, { ...to, ...size }, stays);
+            return !overlapsAFrame(node, { ...to, ...size }, stays) && keepsItsPlaceInAColumn(node, { ...to, ...size }, stays);
         });
     }
+
+    /**
+     * Where each of `together`, at a place relative to its parent, would go
+     * when that is not its parent; nothing for one that stays there. This
+     * rule keeps each where it is.
+     */
+    protected targets(_together: readonly GChildElement[]): ((node: GChildElement, to: Point) => GModelElement | undefined) | undefined {
+        return undefined;
+    }
+}
+
+/** Whether `node`, at `box`, is under those before it and above those after it, where its parent stacks what it holds; `stays`: those that are not moved. */
+function keepsItsPlaceInAColumn(node: GChildElement, box: { y: number; height: number }, stays: readonly unknown[]): boolean {
+    const parent = node.parent as unknown as { children: readonly unknown[] } | undefined;
+    if (!parent || !stacksItsParts(parent)) {
+        return true;
+    }
+    const siblings = parent.children;
+    const own = siblings.indexOf(node);
+    return stays.every(other => {
+        if (!(other instanceof GNode)) {
+            return true;
+        }
+        return siblings.indexOf(other) < own ? other.position.y + other.size.height <= box.y : box.y + box.height <= other.position.y;
+    });
+}
+
+/** The pointer of a drag: the node it holds, and where it is on the diagram. */
+export interface DragPointer {
+    held?: string;
+    place(): Point | undefined;
+}
+
+/**
+ * The same rule for a drag with the mouse, but a node goes from one group
+ * that takes nodes to another, and to and from the diagram outside them:
+ * into the group the pointer is in, as what the palette makes does. It may be
+ * dropped there on the title and over the left edge too, and the server puts
+ * it under the title. Over a block of the producer's source that takes no
+ * nodes it is refused, as the palette is: drawn there it would read as in it.
+ * The arrow keys keep the rule above: a key's step sends no node to the
+ * producer.
+ */
+export class BetweenGroupsMovementRestrictor extends ContainedMovementRestrictor {
+    constructor(readonly pointer: DragPointer) {
+        super();
+    }
+
+    override validate(element: GModelElement, newLocation?: Point): boolean {
+        const at = this.pointer.place();
+        const root = topOf(element);
+        if (at && goesBetweenGroups(element) && groupsTakingNodes(root).length > 0) {
+            const over = groupAt(groupsTakingNodes(root, element => takesNodes(element) || isSourceBlock(element)), at);
+            if (over && !takesNodes(over)) {
+                return false;
+            }
+        }
+        return super.validate(element, newLocation);
+    }
+
+    protected override targets(together: readonly GChildElement[]): ((node: GChildElement, to: Point) => GModelElement | undefined) | undefined {
+        return groupChanges(together, this.pointer);
+    }
+
+    /** The group that would take the node the pointer holds, were `together` dropped now: another or its own; none where they would go back. */
+    takes(together: readonly GModelElement[]): GModelElement | undefined {
+        const held = together.find(node => node.id === this.pointer.held);
+        const targetOf = held && groupChanges(together, this.pointer);
+        const own = (held as GChildElement | undefined)?.parent as GModelElement | undefined;
+        const target = targetOf && (targetOf(held!, (held as unknown as { position: Point }).position) ?? own);
+        return takesNodes(target) && together.every(node => this.validate(node, (node as unknown as { position?: Point }).position)) ? target : undefined;
+    }
+}
+
+/**
+ * For nodes dragged together: the group each would be in, or the diagram's
+ * root, where that is not what it is in now, at the place given relative to
+ * its parent. The one the pointer holds goes to the group the pointer is in,
+ * and those beside it go with it; one dragged along out of another group goes
+ * to the one its middle is over. Nothing where no group takes nodes, and for
+ * a selection with anything in it that stays where it is (a group, a port of
+ * the diagram).
+ */
+export function groupChanges(together: readonly GModelElement[], pointer: DragPointer): ((node: GModelElement, to: Point) => GModelElement | undefined) | undefined {
+    const root = topOf(together[0]);
+    const frames = groupsTakingNodes(root);
+    if (frames.length === 0 || !together.every(node => goesBetweenGroups(node))) {
+        return undefined;
+    }
+    const parentOf = (node: GModelElement | undefined): GModelElement | undefined => (node as GChildElement | undefined)?.parent as GModelElement | undefined;
+    const from = parentOf(together.find(node => node.id === pointer.held));
+    const at = pointer.place();
+    return (node, to) => {
+        const parent = parentOf(node);
+        const origin = absoluteOf(parent);
+        const size = (node as unknown as { size?: Size }).size ?? { width: 0, height: 0 };
+        const middle = { x: origin.x + to.x + size.width / 2, y: origin.y + to.y + size.height / 2 };
+        const target = groupAt(frames, at && parent === from ? at : middle) ?? root;
+        return target === parent ? undefined : target;
+    };
+}
+
+/** The drawing `element` is in. */
+function topOf(element: GModelElement | undefined): GModelElement | undefined {
+    let top = element;
+    while ((top as { parent?: GModelElement } | undefined)?.parent) {
+        top = (top as unknown as { parent: GModelElement }).parent;
+    }
+    return top;
+}
+
+/** Where `element` is drawn, from the root's corner. */
+export function absoluteOf(element: unknown): Point {
+    let x = 0;
+    let y = 0;
+    for (let up = element as { position?: Point; parent?: unknown } | undefined; up; up = up.parent as typeof up) {
+        x += up.position?.x ?? 0;
+        y += up.position?.y ?? 0;
+    }
+    return { x, y };
+}
+
+/** `at`, relative to `parent`, as a place relative to `target`. */
+function betweenParents(at: Point, parent: unknown, target: unknown): Point {
+    const from = absoluteOf(parent);
+    const to = absoluteOf(target);
+    return { x: from.x + at.x - to.x, y: from.y + at.y - to.y };
 }
 
 /** Every selected node that can move, in the drawing `element` is in. */
 function selection(element: GChildElement): GChildElement[] {
-    let top: unknown = element;
-    while ((top as { parent?: unknown }).parent) {
-        top = (top as { parent?: unknown }).parent;
-    }
     const found: GChildElement[] = [];
     const visit = (node: unknown): void => {
         if (node instanceof GNode && (node as { selected?: boolean }).selected === true && isMoveable(node)) {
@@ -162,7 +297,7 @@ function selection(element: GChildElement): GChildElement[] {
             visit(child);
         }
     };
-    visit(top);
+    visit(topOf(element));
     return found.includes(element) ? found : [element, ...found];
 }
 

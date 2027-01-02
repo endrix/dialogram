@@ -63,7 +63,7 @@ export async function usesAcrossProject(
     if (!(await sidecar.hasFeature(diagramUri, PORT_USES_QUERY))) {
         return undefined;
     }
-    const result = await sidecar.sendSidecarOpDetailed(fileUri, { op: sidecar.sidecarOp('portUses'), args: { entity: entityType } })
+    const result = await sidecar.sendSidecarOpDetailed(fileUri, { op: sidecar.sidecarOp('portUses'), args: { entity: entityType } }, { readsOnly: true })
         .catch((error: unknown) => ({ ok: false as const, message: error instanceof Error ? error.message : String(error) }));
     const diagnostic = result.ok ? (result as { response?: any }).response?.diagnostic : undefined;
     if (!Array.isArray(diagnostic?.usedIn)) {

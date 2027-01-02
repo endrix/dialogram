@@ -74,7 +74,7 @@
  * run started with no id: when the run is no longer going).
  */
 import type { ExecutionNodeState, ExecutionNodeStatus } from '@dialogram/shared';
-import { WorkflowDiagramMetadata, WorkflowDiagramTypes, instanceNodeInView } from '@dialogram/shared';
+import { WorkflowDiagramMetadata, WorkflowDiagramTypes, instanceNodeInView, isInactive } from '@dialogram/shared';
 import { FeedbackCommand, TYPES } from '@eclipse-glsp/client';
 import type { Action, CommandExecutionContext, GModelRoot, IVNodePostprocessor } from '@eclipse-glsp/sprotty';
 import type { VNode } from 'snabbdom';
@@ -293,6 +293,10 @@ export function applyExecutionStates(
     }
     const changed: string[] = [];
     const visit = (element: PaintableElement): void => {
+        // What takes no part in what runs takes no state, nor does what it holds.
+        if (isInactive(element)) {
+            return;
+        }
         // (Not the frame of an open node: a state is drawn on a node's body,
         // a frame has none, and on it every member's body would take the state.)
         const frame = (element as { type?: string }).type === WorkflowDiagramTypes.NODE_GROUP;

@@ -130,6 +130,12 @@
         "to": "ContainedMovementRestrictor"
     },
     {
+        "id": "Symbol(stub.IContainerManager)",
+        "op": "bind",
+        "scope": "singleton",
+        "to": "GroupContainerManager"
+    },
+    {
         "id": "ComputedBoundsApplicator",
         "op": "bind",
         "scope": "singleton",
@@ -165,6 +171,11 @@
         "impl": "GraphStatusView",
         "op": "bindAsService",
         "service": "Symbol(stub.IGModelRootListener)"
+    },
+    {
+        "impl": "GroupTitleEditMouseListener",
+        "op": "bindAsService",
+        "service": "Symbol(stub.MouseListener)"
     },
     {
         "impl": "LibavoidEdgeRouter",

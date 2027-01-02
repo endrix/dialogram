@@ -19,7 +19,7 @@ import type {
     GraphSourceAnalysis,
     ModelSourceOptions
 } from '@dialogram/shared';
-import { isBoundaryNodeKind } from '@dialogram/shared';
+import { inactiveNodesOf, isBoundaryNodeKind } from '@dialogram/shared';
 import {
     GRAPH_SOURCE_URI_ARG,
     INSTANCE_PATH_ARG,
@@ -69,16 +69,17 @@ export interface SidecarModelSourceResult extends GraphDocument {
  * Turn a graph-doc's node list into neutral {@link GraphNodeIdentity}s (label→instance,
  * type→definition). A unit's own ports are left out: their label is a port's name, not an
  * instance's, and a nested workflow whose input shares a running instance's name would be
- * taken to hold that instance.
+ * taken to hold that instance. So is a node that takes no part in what runs.
  */
 export function nodeIdentitiesFromDoc(doc: any): GraphNodeIdentity[] | undefined {
     const nodes = Array.isArray(doc?.graph?.nodes) ? doc.graph.nodes : undefined;
     if (!nodes) {
         return undefined;
     }
+    const inactive = inactiveNodesOf(doc.graph);
     const identities: GraphNodeIdentity[] = [];
     for (const node of nodes) {
-        if (!node || typeof node !== 'object' || isBoundaryNodeKind(node.kind)) {
+        if (!node || typeof node !== 'object' || isBoundaryNodeKind(node.kind) || inactive.has(String(node.id))) {
             continue;
         }
         const instanceName = typeof node.label === 'string' ? node.label.trim() : '';
@@ -297,6 +298,7 @@ export class SidecarModelSource implements DiagramModelSource {
             }
             collectElements(payload.nodes);
             collectElements(payload.edges);
+            collectElements(payload.subgraphs ?? payload.scopes);
             if (Array.isArray(payload.children)) {
                 for (const child of payload.children) {
                     if (child && typeof child === 'object' && (child as any).graph) {

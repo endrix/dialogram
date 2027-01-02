@@ -3,7 +3,7 @@ import { parseBadgesMeta, parseBodyMeta, parseFactsMeta, parseLinesMeta, parseVi
 import { BoundaryPortGeometry, estimatePinLabelSize, estimateTextSize, headerHeight, headerLines, headerTextWidth, isBoundaryNodeType, summaryHeight, summaryLines, summaryWidth, portLabelSlot, SymbolGeometry, textColumns, WorkflowDiagramCss, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, normalizePortSide, portSide, portColumnCentres, portColumnsWidth, portLabelX, portLabelY, portRowOffset, stateSize, ToggleNodeOpenOperation, transitionLabelWidth, transitionLabelsOf, viewCreatesOf, viewEditsOf, type NodeBody, type PortSide, type StateStep, type SelectionLink, type SymbolKind } from '@dialogram/shared';
 import { normalizeViewOptionGroups, VIEW_OPTIONS_ARG } from '@dialogram/shared';
 import { nodeFamilyName, resolveNodeFamily } from '@dialogram/shared';
-import { isBoundaryNodeKind } from '@dialogram/shared';
+import { isBoundaryNodeKind, parseGroupEdits, parseSourceRevisions } from '@dialogram/shared';
 import { ProductReadOnlyParameters } from './product-read-only-parameters';
 import * as path from 'node:path';
 import { findLoopEdges } from './feedback-edges';
@@ -12,6 +12,7 @@ import { URI } from 'vscode-uri';
 import { boundaryMargin, bundlePorts, portSideOf, type PortBus, type PortBusState } from './port-bundles';
 import { stableNodeId as stableNodeIdOf, stableNodeIds, stablePortNames } from './stable-ids';
 import { canOpen, openNodes, openScopeId, startsOpen } from './open-nodes';
+import { markInactive, spreadInactive } from './inactive';
 import { compressAutomaton, type OpenRuns } from './automaton-compress';
 import { listColumns, listRowOf, type ListColumns, type ListMember } from './list-rows';
 import { picturePlanOf, pictureRoomOf, typedForPicture, type PictureOptions, type PortTyping } from './node-pictures';
@@ -63,6 +64,12 @@ export type PyGraphNode = {
     scope: string;
     ports: PyGraphPort[];
     meta?: Record<string, unknown>;
+    /** It takes no part in what runs: drawn dimmed, and left out of what is
+     *  about a run (`WorkflowDiagramMetadata.INACTIVE`). Only `true` counts. */
+    inactive?: boolean;
+    /** A few words about it, which its drawing does not say (what could not
+     *  be drawn of it): on its hover and in the panel. */
+    note?: string;
 };
 
 export type PyGraphEdge = {
@@ -72,6 +79,9 @@ export type PyGraphEdge = {
     scope: string;
     source?: { file?: string; line?: number } | null;
     meta?: Record<string, unknown>;
+    /** As a node's: it takes no part in what runs. An edge with an end that
+     *  takes none is so whatever it says. */
+    inactive?: boolean;
     /** The platform's: the connections this edge between two buses stands for. */
     bus?: { members: string[] };
 };
@@ -117,8 +127,56 @@ export type PyGraphScope = {
      * then carries what the node carries closed.
      */
     openNode?: PyGraphNode;
-    /** The platform's: the frame's title is its producer's (`meta.inner.title`), drawn as written. */
+    /** The frame's title is its producer's words (a line of a source, or the
+     *  `meta.inner.title` of the node it opens), drawn as written, where a
+     *  group's name is set in capitals. Only `true` counts. */
     titled?: boolean;
+    /** `'code'` for a title that is a line of code: as written, in the
+     *  editor's code font. */
+    titleStyle?: string;
+    /** The first characters of `label`, drawn in the colour the editor gives a
+     *  keyword. One the label does not begin with is not drawn. */
+    titleLead?: string;
+    /** More words of `label` drawn in that colour, wherever they stand in it
+     *  after `titleLead`: each one word, matched whole. */
+    titleKeywords?: string[];
+    /** A few words at the right end of the title's band: what the title alone
+     *  does not say (a count, why the group is inactive). */
+    note?: string;
+    /** The title can be edited, and this is the text an edit starts from: a
+     *  title may be drawn cut, and begin with a word that is not part of what
+     *  is edited (`titleLead`). The edit goes to the producer as
+     *  `updateScope`. */
+    editTitle?: string;
+    /** What the prompt for that text says, in the producer's words (what is
+     *  asked, an example); "Edit Title" without it. */
+    editTitlePrompt?: string;
+    /** What else the producer offers to do to the group, in the order of its
+     *  frame's context menu: each an `id` of its own, the `label` the menu
+     *  shows and, where a text is needed first, what the prompt for it says
+     *  (`ask`). The one chosen goes to the producer as `editScope`. */
+    edits?: Array<{ id: string; label: string; ask?: string }>;
+    /** The group takes nodes: one made with the palette where it is drawn is
+     *  made in it (`createNode` carries its id as `scope`), and a node may be
+     *  dragged into it, out of it, and between it and another that says so
+     *  (`moveNode`). Only `true` counts. */
+    accepts?: boolean;
+    /** An edge that crosses the group's border is drawn through it as one
+     *  line, its arrowhead at its end alone; otherwise a dot marks where it
+     *  crosses. Only `true` counts. */
+    edgesThrough?: boolean;
+    /** What the group holds takes no part in what runs: the group, the groups
+     *  and the nodes in it and their edges are drawn dimmed, its border
+     *  dashed, and they are left out of what is about a run
+     *  (`WorkflowDiagramMetadata.INACTIVE`). Only `true` counts. */
+    inactive?: boolean;
+    /** Where a `group` scope is written (lines from one, `endLine` the last
+     *  one): "Go to Source" on its frame opens it. */
+    source?: { file?: string; line?: number; endLine?: number } | null;
+    /** What the producer says of a `group` scope, as of a node: what it
+     *  offers on it (`actions`), what is wrong with it in its source
+     *  (`diagnostics`, `isErrored`, `errorMessage`), which marks its frame. */
+    meta?: Record<string, unknown>;
     /** The platform's: that node's own ports, drawn as pins of its frame (`meta.inner.pins`). */
     pins?: PyGraphPort[];
     /** A `group` scope whose members stand in one column, one under another in
@@ -136,6 +194,10 @@ export type PyGraph = {
     nodes: PyGraphNode[];
     edges: PyGraphEdge[];
     subgraphs?: PyGraphScope[];
+    /** What the producer says of the graph. `sourceRevisions`, by the absolute
+     *  path of each file a workflow of the document is written in: the
+     *  producer's own word for the version that is drawn, read before the file
+     *  is, which an edit that names a group sends back (`expectedRevision`). */
     meta?: Record<string, unknown>;
 };
 
@@ -414,6 +476,9 @@ export class GraphGModelSource {
             && doc.graph.nodes.length === 1 && doc.graph.edges.length === 0;
         const flowDown = oneNode && options?.flowDown === true;
         doc = resolveSourceFiles(doc);
+        // Where each node is written, for the producer's own edits of it (`nodeAddressOf`).
+        const nodesEdited = (doc.graph?.subgraphs ?? []).some(scope =>
+            scope.kind === 'group' && (scope.accepts === true || typeof scope.editTitle === 'string' || parseGroupEdits(scope.edits).length > 0));
         // A large automaton's runs folded and the ways into its hubs made stubs
         // (automaton-compress.ts); a run the reader unfolded is kept, as its
         // choice is kept: under the run's id, opened. A caller may say which
@@ -523,6 +588,10 @@ export class GraphGModelSource {
             const stableNodeId = stableNodeIdOf(stableIds, node);
             if (node.kind === 'wf-input' || node.kind === 'wf-output') {
                 const boundaryNode = this.createBoundaryNode(node, stableNodeId);
+                if (node.inactive === true) {
+                    markInactive(boundaryNode);
+                }
+                addNote(boundaryNode, node);
                 children.push(boundaryNode);
                 irNodeToStableId.set(node.id, boundaryNode.id);
                 for (const port of node.ports) {
@@ -930,6 +999,10 @@ export class GraphGModelSource {
             if (isGroupRow(rank)) {
                 gnode.args![WorkflowDiagramMetadata.RANK] = rank;
             }
+            if (node.inactive === true) {
+                markInactive(gnode);
+            }
+            addNote(gnode, node);
             if (node.meta) {
                 gnode.args = {
                     ...(gnode.args ?? {}),
@@ -994,6 +1067,10 @@ export class GraphGModelSource {
                 }
             }
             gnode.args = { ...(gnode.args ?? {}), [WorkflowDiagramMetadata.GRAPH_NODE_ID]: node.id };
+            const writtenAt = nodesEdited ? node.meta?.['source'] : undefined;
+            if (writtenAt && typeof writtenAt === 'object') {
+                gnode.args[WorkflowDiagramMetadata.GRAPH_NODE_SOURCE] = writtenAt as never;
+            }
             if (openable) {
                 // It holds a graph of its own: it can be opened in place.
                 gnode.args = { ...(gnode.args ?? {}), [WorkflowDiagramMetadata.NODE_OPENABLE]: true };
@@ -1090,21 +1167,12 @@ export class GraphGModelSource {
                 // the source, not run state, so it must survive that. Severity drives the color:
                 // error → red (a wrong port you typed), warning → amber (e.g. a node shown from
                 // source that couldn't be elaborated).
-                const graphDiagnostics = Array.isArray(node.meta['diagnostics'])
-                    ? node.meta['diagnostics'] as Array<{ severity?: string }>
-                    : [];
-                const hasGraphError = node.meta['isErrored'] === true
-                    || graphDiagnostics.some(d => d?.severity === 'error');
-                const hasGraphWarning = !hasGraphError
-                    && graphDiagnostics.some(d => d?.severity === 'warning');
-                if (hasGraphError && !gnode.cssClasses?.includes('cal-node-graph-error')) {
+                const { severity: graphSeverity, message: graphDiagMessage } = sourceDiagnosisOf(node.meta);
+                if (graphSeverity === 'error' && !gnode.cssClasses?.includes('cal-node-graph-error')) {
                     gnode.cssClasses = [...(gnode.cssClasses ?? []), 'cal-node-graph-error'];
-                } else if (hasGraphWarning && !gnode.cssClasses?.includes('cal-node-graph-warning')) {
+                } else if (graphSeverity === 'warning' && !gnode.cssClasses?.includes('cal-node-graph-warning')) {
                     gnode.cssClasses = [...(gnode.cssClasses ?? []), 'cal-node-graph-warning'];
                 }
-                const graphDiagMessage = typeof node.meta['errorMessage'] === 'string' && node.meta['errorMessage'].trim() !== ''
-                    ? node.meta['errorMessage'].trim()
-                    : (graphDiagnostics.find(d => typeof (d as { message?: string }).message === 'string') as { message?: string } | undefined)?.message?.trim();
                 if (graphDiagMessage) {
                     gnode.args = {
                         ...(gnode.args ?? {}),
@@ -1747,6 +1815,9 @@ export class GraphGModelSource {
                 gedge.cssClasses = [...(gedge.cssClasses ?? []), WorkflowDiagramCss.EDGE_BUS];
                 (gedge.args as Record<string, unknown>)[WorkflowDiagramMetadata.EDGE_BUS_MEMBERS] = edge.bus.members.length;
             }
+            if (edge.inactive === true) {
+                markInactive(gedge);
+            }
             const edgeMeta = edge.meta;
             if (edgeMeta && edgeMeta['isErrored'] === true) {
                 gedge.cssClasses = [...(gedge.cssClasses ?? []), WorkflowDiagramCss.EDGE_ERROR];
@@ -1859,6 +1930,10 @@ export class GraphGModelSource {
             children.push(...filtered);
         }
 
+        // What is in an inactive group takes no part in what runs, nor does an
+        // edge that ends there (inactive.ts).
+        spreadInactive(children, doc.graph);
+
         // An edge that enters or leaves a group is cut at the group's frame, so
         // each group can lay out on its own (see `group-edges.ts`). After the
         // loop marking, which the pieces inherit with the whole edge's ends,
@@ -1915,6 +1990,10 @@ export class GraphGModelSource {
         const surfaceData = doc.graph.meta?.['surface'];
         if (surfaceData !== undefined) {
             graphArgs[WorkflowDiagramMetadata.SURFACE] = surfaceData;
+        }
+        const sourceRevisions = parseSourceRevisions(doc.graph.meta?.['sourceRevisions']);
+        if (sourceRevisions) {
+            graphArgs[WorkflowDiagramMetadata.SOURCE_REVISIONS] = sourceRevisions;
         }
         if (doc.graph.meta?.['readOnly'] === true) {
             graphArgs[WorkflowDiagramMetadata.READ_ONLY_VIEW] = true;
@@ -2035,6 +2114,9 @@ export class GraphGModelSource {
                 [WorkflowDiagramMetadata.STRUCTURE_BRANCH]: name
             }
         };
+        if (scope?.inactive === true) {
+            markInactive(node);
+        }
 
         const memberIds = scope?.nodes ?? [];
         for (const memberIrId of memberIds) {
@@ -2081,7 +2163,7 @@ export class GraphGModelSource {
             children: [],
             args: {
                 [WorkflowDiagramMetadata.AST_PATH]: nodeId,
-                'wf:scopeId': scope.id,
+                [WorkflowDiagramMetadata.GROUP_SCOPE_ID]: scope.id,
                 [WorkflowDiagramMetadata.STRUCTURE_KIND]: 'group',
                 [WorkflowDiagramMetadata.GROUP_LABEL]: label,
                 // The row this group sits in, inside a group laid out in rows.
@@ -2096,8 +2178,73 @@ export class GraphGModelSource {
                 ...(scope.openNodeBundles ? { [WorkflowDiagramMetadata.OPEN_NODE_BUNDLES]: scope.openNodeBundles } : {})
             }
         };
-        if (scope.titled) {
+        // A title that is code is as its source writes it, never in capitals.
+        const code = scope.titleStyle === 'code';
+        if (scope.titled === true || code) {
             node.cssClasses!.push(WorkflowDiagramCss.GROUP_TITLED);
+        }
+        if (code) {
+            node.cssClasses!.push(WorkflowDiagramCss.GROUP_TITLE_CODE);
+        }
+        const args = node.args as Record<string, unknown>;
+        const lead = typeof scope.titleLead === 'string' ? scope.titleLead.trim() : '';
+        if (lead !== '' && label.startsWith(lead)) {
+            args[WorkflowDiagramMetadata.GROUP_TITLE_LEAD] = lead;
+        }
+        const keywords = Array.isArray(scope.titleKeywords) ? scope.titleKeywords.filter(word => typeof word === 'string' && word !== '') : [];
+        if (keywords.length > 0) {
+            args[WorkflowDiagramMetadata.GROUP_TITLE_KEYWORDS] = keywords;
+        }
+        // (A frame with no title has no band for a note.)
+        const note = typeof scope.note === 'string' ? scope.note.trim() : '';
+        if (note !== '' && (label !== '' || scope.openNodeKey)) {
+            args[WorkflowDiagramMetadata.GROUP_NOTE] = note;
+        }
+        // (Nor one to edit it from.)
+        if (typeof scope.editTitle === 'string' && label !== '') {
+            args[WorkflowDiagramMetadata.GROUP_EDIT_TITLE] = scope.editTitle;
+            const prompt = typeof scope.editTitlePrompt === 'string' ? scope.editTitlePrompt.trim() : '';
+            if (prompt !== '') {
+                args[WorkflowDiagramMetadata.GROUP_EDIT_TITLE_PROMPT] = prompt;
+            }
+        }
+        const edits = scope.openNodeKey ? [] : parseGroupEdits(scope.edits);
+        if (edits.length > 0) {
+            args[WorkflowDiagramMetadata.GROUP_EDITS] = edits;
+        }
+        // (What a node opened in place holds is another graph's.)
+        if (scope.accepts === true && !scope.openNodeKey) {
+            args[WorkflowDiagramMetadata.GROUP_ACCEPTS] = true;
+        }
+        if (scope.edgesThrough === true && !scope.openNodeKey) {
+            args[WorkflowDiagramMetadata.GROUP_EDGES_THROUGH] = true;
+        }
+        if (!scope.openNodeKey && (code || scope.inactive === true || BLOCK_ARGS.some(key => args[key] !== undefined))) {
+            node.cssClasses!.push(WorkflowDiagramCss.GROUP_BLOCK);
+        }
+        // Where the group is written, and what its producer says of it, as a
+        // node has them. Its producer names the place itself: it is opened as
+        // it is, and nothing is asked what is defined there.
+        const sourceFile = normalizeNavigationFileUri(typeof scope.source?.file === 'string' ? scope.source.file : undefined);
+        const sourceRange = lineRangeOf(scope.source);
+        if (sourceFile && sourceRange) {
+            args[WorkflowDiagramMetadata.REFERENCED_URI] = sourceFile;
+            args[WorkflowDiagramMetadata.REFERENCED_SOURCE_RANGE] = sourceRange;
+            args[WorkflowDiagramMetadata.REFERENCED_IS_DEFINITION] = true;
+        }
+        if (scope.meta && typeof scope.meta === 'object') {
+            args[WorkflowDiagramMetadata.NODE_META] = scope.meta;
+            args[WorkflowDiagramMetadata.GRAPH_NODE_ID] = scope.id;
+            const { severity, message } = sourceDiagnosisOf(scope.meta);
+            if (severity) {
+                node.cssClasses!.push(severity === 'error' ? WorkflowDiagramCss.GROUP_SOURCE_ERROR : WorkflowDiagramCss.GROUP_SOURCE_WARNING);
+            }
+            if (message) {
+                args['wf:errorMessage'] = message;
+            }
+        }
+        if (scope.inactive === true) {
+            markInactive(node);
         }
         const opened = scope.openNode;
         if (opened) {
@@ -2704,13 +2851,63 @@ export class GraphGModelSource {
     }
 }
 
+/**
+ * The lines a source names, from one, as an editor selects them: the start of
+ * its line, as of a node's, or, where it says its last line too (`endLine`),
+ * every line from the first to that one, whole. Undefined with no line.
+ */
+function lineRangeOf(source: { line?: number; endLine?: number } | null | undefined): SourceRange | undefined {
+    const line = source?.line;
+    if (typeof line !== 'number' || !Number.isInteger(line) || line < 1) {
+        return undefined;
+    }
+    const last = source?.endLine;
+    const end = typeof last === 'number' && Number.isInteger(last) && last > line ? last : line - 1;
+    return { start: { line: line - 1, character: 0 }, end: { line: end, character: 0 } };
+}
+
+type SourceRange = { start: { line: number; character: number }; end: { line: number; character: number } };
+
+/**
+ * What a producer says is wrong, in its source, with what `meta` is of (a
+ * node, a group): the gravest of its `diagnostics` (`isErrored` is an error),
+ * and its message, `errorMessage` or the first of theirs.
+ */
+function sourceDiagnosisOf(meta: Record<string, unknown>): { severity?: 'error' | 'warning'; message?: string } {
+    const diagnostics = Array.isArray(meta['diagnostics'])
+        ? meta['diagnostics'] as Array<{ severity?: string; message?: unknown } | null>
+        : [];
+    const severity = meta['isErrored'] === true || diagnostics.some(d => d?.severity === 'error') ? 'error'
+        : diagnostics.some(d => d?.severity === 'warning') ? 'warning'
+            : undefined;
+    const own = meta['errorMessage'];
+    const message = typeof own === 'string' && own.trim() !== ''
+        ? own.trim()
+        : (diagnostics.find(d => typeof d?.message === 'string')?.message as string | undefined)?.trim();
+    return { ...(severity ? { severity } : {}), ...(message ? { message } : {}) };
+}
+
+/** What the producer adds about the node, on the one drawn for it. */
+function addNote(drawn: GNode, { note }: PyGraphNode): void {
+    if (typeof note === 'string' && note.trim() !== '') {
+        drawn.args = { ...(drawn.args ?? {}), [WorkflowDiagramMetadata.NODE_NOTE]: note.trim() };
+    }
+}
+
+/** What makes a group a block of its producer's source, beside a title of code and being inactive (`GROUP_BLOCK`). */
+const BLOCK_ARGS = [
+    WorkflowDiagramMetadata.GROUP_TITLE_LEAD, WorkflowDiagramMetadata.GROUP_TITLE_KEYWORDS, WorkflowDiagramMetadata.GROUP_NOTE,
+    WorkflowDiagramMetadata.GROUP_EDIT_TITLE, WorkflowDiagramMetadata.GROUP_EDITS, WorkflowDiagramMetadata.GROUP_ACCEPTS,
+    WorkflowDiagramMetadata.GROUP_EDGES_THROUGH
+];
+
 type SourceLocation = { file?: string; line?: number } | null | undefined;
 
 /**
  * A location without a `file` is in the graph's own file.
  *
- * A hierarchy export repeats one absolute path on every node, port and edge of
- * every graph; a producer may leave it out where it is the graph's `meta.file`
+ * A hierarchy export repeats one absolute path on every node, port, edge and
+ * group of every graph; a producer may leave it out where it is the graph's `meta.file`
  * (a third of a large netlist's export), and this puts it back before anything
  * reads a location. A document whose locations all name their file, or whose
  * graph names no file, is returned as it is.
@@ -2748,7 +2945,8 @@ export function resolveSourceFiles(doc: PyGraphDocument): PyGraphDocument {
         return meta === node.meta && ports.every((port, i) => port === node.ports[i]) ? node : { ...node, meta, ports };
     });
     const edges = (doc.graph.edges ?? []).map(edge => fillKeys(edge, ['source']));
-    return changed ? { ...doc, graph: { ...doc.graph, nodes, edges } } : doc;
+    const subgraphs = doc.graph.subgraphs?.map(scope => fillKeys(scope, ['source']));
+    return changed ? { ...doc, graph: { ...doc.graph, nodes, edges, ...(subgraphs ? { subgraphs } : {}) } } : doc;
 }
 
 /** What a bus port, or a member of an open bundle, carries for the toggle and the views (port-bundles.ts). */

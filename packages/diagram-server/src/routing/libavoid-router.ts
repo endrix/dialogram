@@ -80,6 +80,9 @@ export interface RouterConnector {
     /** Which side of its node each anchor sits on, so the route can leave along it. */
     sourceSide?: 'WEST' | 'EAST';
     targetSide?: 'WEST' | 'EAST';
+    /** How far off its port this end starts, where that is not the call's `portStub`. */
+    sourceStub?: number;
+    targetStub?: number;
 }
 
 export interface LibavoidRoutingOptions {
@@ -364,8 +367,8 @@ export async function routeOrthogonal(
         stubs.get(portStubKey(id, end)) ?? base;
     const routed = connectors.map(c => ({
         id: c.id,
-        source: offsetOf(c.source, c.sourceSide, stubFor(c.id, 'source')),
-        target: offsetOf(c.target, c.targetSide, stubFor(c.id, 'target'))
+        source: offsetOf(c.source, c.sourceSide, c.sourceStub === undefined ? stubFor(c.id, 'source') : { distance: c.sourceStub, across: 0 }),
+        target: offsetOf(c.target, c.targetSide, c.targetStub === undefined ? stubFor(c.id, 'target') : { distance: c.targetStub, across: 0 })
     }));
 
     // The ceiling is set by where the router actually starts, i.e. the offset

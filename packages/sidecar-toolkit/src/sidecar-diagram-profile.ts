@@ -25,6 +25,7 @@ import { getCliInvocation,
     type SidecarRuntimeConfig,
     type CreateNodeStrings,
     type CreateNodeVariant,
+    type CreateScopeVariant,
     type CreateNodeBehavior,
     type CliFolderListVariable
 } from './server/sidecar-runtime-config.js';
@@ -394,6 +395,12 @@ export interface SidecarProfileInput {
     createNodeStrings: CreateNodeStrings;
     createNodeBehavior: CreateNodeBehavior;
     createNodeVariants?: CreateNodeVariant[];
+    /**
+     * Palette entries that make a group in place of a node. A platform older
+     * than this would make a node of them: declare the entries, here and in
+     * `entityPaletteItems`, where `createNodeFeatures` has `scopes`.
+     */
+    createScopeVariants?: CreateScopeVariant[];
 
     // Source file + palette.
     /** The extension the product's source files have, with the dot (`.py`). */
@@ -810,6 +817,7 @@ function sidecarRuntimeConfig(input: ResolvedSidecarProfileInput): SidecarRuntim
         createNodeStrings: input.createNodeStrings,
         createNodeBehavior: input.createNodeBehavior,
         createNodeVariants: input.createNodeVariants,
+        createScopeVariants: input.createScopeVariants,
         navigation: input.navigation,
         documentErrorsToProblems: input.documentErrorsToProblems,
         recordedErrorStatus: input.recordedErrorStatus,

@@ -4,6 +4,7 @@
  */
 import type { HierarchyOutlineEntry } from './diagram-seams';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes, isBoundaryNodeType } from './diagram-types';
+import { isInactive } from './inactive';
 
 export interface HierarchyCrumb {
     sourceUri: string;
@@ -181,7 +182,9 @@ export function viewInstanceName(element: InstanceViewElement): string | undefin
  * frame of a node opened in place): every node it draws, the members of an
  * if, a loop or a plain group included (they are of the same instance), and
  * the frame of a node opened in place, but not what that frame holds (another
- * instance's), nor a boundary node (a port of the unit, named as its port).
+ * instance's), nor a boundary node (a port of the unit, named as its port),
+ * nor one that takes no part in what runs (`inactive`): it is no instance, and
+ * may have the name of one that is.
  */
 export function instanceNodesOf<T extends InstanceViewElement>(container: T): T[] {
     const nodes: T[] = [];
@@ -194,7 +197,7 @@ export function instanceNodesOf<T extends InstanceViewElement>(container: T): T[
                 }
                 continue;
             }
-            if (isBoundaryNodeType(child.type)) {
+            if (isBoundaryNodeType(child.type) || isInactive(child)) {
                 continue;
             }
             if (isOpenNodeFrame(child)) {

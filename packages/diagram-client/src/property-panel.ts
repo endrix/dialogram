@@ -27,6 +27,7 @@ import { classifyLink, decodeURIComponentSafe, openTargetOf, referenceAction, ty
 import { producerFields, type ProducerField } from './producer-fields';
 import { AnnotationEditor } from './annotation-editor';
 import { lastPerKey } from './contributions';
+import { nodeNoteOf } from './node-note';
 import { NodeSectionContribution, type NodeInfoRow, type NodeSectionContext } from './node-section';
 import { createPropertySection, shortenPath } from './property-section';
 import { bringIntoSight, focusInSight } from './in-sight';
@@ -34,9 +35,11 @@ import { readPanelFolds, restorePanelFolds } from './panel-folds';
 import { isReadOnlyView } from './read-only-view';
 import { boundedValueRef, selectValueOnSelectAll } from './read-only-value';
 import { elementPanelSignature, networkPanelSignature } from './panel-signature';
+import { sendingFrom } from './edits-begun';
 import { DiagramSurfaceHost, SURFACE_MOUNTED_EVENT, type SurfaceSelectionCause } from './diagram-surface-host';
 import type { SurfaceRow, SurfaceSelection, SurfaceValue, SurfaceValuePart } from './diagram-surface';
 import { SurfaceFields } from './surface-fields';
+import { TitleField } from './title-field';
 
 /**
  * IGModelRootListener interface — fire on every model root change
@@ -120,8 +123,31 @@ const COMMITS_ON_CHANGE = '[data-commits-on="change"]';
 @injectable()
 export class PropertyPanel implements ISelectionListener, IGModelRootListener {
     
+    /**
+     * Sends what the panel asks for, from the drawing the panel is filled
+     * from (edits-begun.ts): the diagram may be drawn again under a field
+     * being typed in, and what the field names, its element and its value, are
+     * still the older drawing's. One for each filling, so that what was drawn
+     * in it may keep it.
+     */
+    protected get actionDispatcher(): IActionDispatcher {
+        const { shown, dispatcher } = this;
+        return shown ? shown.dispatcher ??= sendingFrom(() => shown.root, dispatcher) : dispatcher;
+    }
     @inject(TYPES.IActionDispatcher)
-    protected readonly actionDispatcher!: IActionDispatcher;
+    protected set actionDispatcher(dispatcher: IActionDispatcher) {
+        this.dispatcher = dispatcher;
+    }
+    private dispatcher!: IActionDispatcher;
+
+    /** The same for what the person is asked now: of this drawing, whatever is drawn before they answer. */
+    private get askedNow(): IActionDispatcher {
+        const root = this.shown?.root;
+        return sendingFrom(() => root, this.dispatcher);
+    }
+
+    /** The field of the title of the frame shown, where it can be edited; see `title-field.ts`. */
+    private readonly titleField = new TitleField(() => this.lastRoot, operation => { void this.dispatcher.dispatch(operation); });
 
     /** The editors products contributed for annotation cards; see `annotation-editor.ts`. */
     @multiInject(AnnotationEditor) @optional()
@@ -347,7 +373,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         if (!root || !this.showsViewFacts(root) || this.surfaceHost?.currentSelection()) {
             return;
         }
-        if (this.typingInPanel() || this.typedNotCommitted) {
+        if (this.typingInPanel() || this.typedNotCommitted || this.titleField.goesTo(root) === 'nowhere') {
             return;
         }
         // Already the view's: drawn again, it would lose its scroll.
@@ -375,6 +401,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             if (!this.leaveSurfaceFields()) {
                 return;
             }
+            this.titleField.redraw(undefined);
             content.innerHTML = '';
             this.drawnSurface = undefined;
         }
@@ -541,7 +568,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
 
         const panel = document.getElementById('property-panel');
         const isVisible = !!panel && !panel.classList.contains('collapsed');
-        if (!isVisible || !this.lastRoot) {
+        if (!isVisible || !this.lastRoot || this.titleField.goesTo(this.lastRoot)) {
             return;
         }
 
@@ -628,8 +655,10 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
      * What the panel shows: the element (none: the network), the node to
      * show if that element is gone (a port's), and the signature of what was
      * drawn, to draw it again when an edit changes it (`panel-signature.ts`).
+     * `root` is the drawing it is of: the one it was filled from, or a later
+     * one it would be filled from with the same; `dispatcher` sends from it.
      */
-    private shown: { id?: string; fallbackId?: string; signature: string } | undefined;
+    private shown: { id?: string; fallbackId?: string; signature: string; root: unknown; dispatcher?: IActionDispatcher } | undefined;
 
     /**
      * One editor per annotation name, in the order the names were first bound.
@@ -687,7 +716,8 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
      * true when it did. What it showed and is gone (renamed: its id is
      * another) gives way to its node, for a port, or to the network. Not
      * while something in the panel is being typed into: the next change
-     * draws it.
+     * draws it. A frame with a text for its title that is not written is
+     * shown, and selected, under the id it has now (`TitleField.goesTo`).
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     protected redrawIfChanged(root: any): boolean {
@@ -696,17 +726,25 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         if (!shown || !content) {
             return false;
         }
-        if (this.typingInPanel()) {
+        const goes = this.titleField.goesTo(root);
+        if (goes === 'nowhere' || this.typingInPanel()) {
             this.redrawPending = true;
+            if (!this.typingInPanel()) {
+                // What has the frame's id now is not what the panel shows: not selected, a click on it shows it.
+                void this.actionDispatcher.dispatch(SelectAction.create({ selectedElementsIDs: [], deselectedElementsIDs: true }));
+            }
             return false;
         }
         this.redrawPending = false;
-        let element = shown.id === undefined ? undefined : root?.index?.getById?.(shown.id);
+        const id = goes?.id ?? shown.id;
+        let element = id === undefined ? undefined : root?.index?.getById?.(id);
         if (shown.id !== undefined && !element && shown.fallbackId !== undefined) {
             element = root?.index?.getById?.(shown.fallbackId);
         }
         const now = element ? elementPanelSignature(element, root) : shown.id === undefined ? networkPanelSignature(root) : undefined;
-        if (now === shown.signature) {
+        if (now === shown.signature && !goes) {
+            shown.root = root;
+            this.titleField.follow(element);
             return false;
         }
         const scrolled = content.scrollTop;
@@ -718,10 +756,13 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             // The same card drawn again keeps what the reader opened and folded:
             // the element's, or its node's for a port renamed (the card was its
             // node's already).
-            const folds = element.id === shown.id || element.id === shown.fallbackId ? readPanelFolds(content) : undefined;
+            const folds = goes || element.id === shown.id || element.id === shown.fallbackId ? readPanelFolds(content) : undefined;
             this.updateContent(element, { requestAgentDiscovery: false });
             if (folds) {
                 restorePanelFolds(content, folds);
+            }
+            if (goes) {
+                void this.actionDispatcher.dispatch(SelectAction.create({ selectedElementsIDs: [goes.id], deselectedElementsIDs: true }));
             }
         } else {
             // The network's panel drawn again keeps them too.
@@ -806,10 +847,11 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         this.showingSurface = false;
         const content = document.getElementById('property-content');
         if (content) {
+            this.titleField.redraw(undefined);
             content.innerHTML = '';
 
             const root = this.lastRoot;
-            this.shown = root ? { signature: networkPanelSignature(root) } : undefined;
+            this.shown = root ? { signature: networkPanelSignature(root), root } : undefined;
             if (!root) {
                 content.innerHTML =
                     '<div class="no-selection">' +
@@ -834,13 +876,16 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
 
         // What was typed in a surface's field is committed first; the node is drawn whatever it answers.
         this.surfaceFields.leave();
+        // What was typed for a frame's title is kept for that frame, or sent.
+        this.titleField.redraw(element);
         content.innerHTML = '';
         this.typedNotCommitted = false;
         this.showingSurface = false;
         this.shown = {
             id: element.id,
             fallbackId: element.type?.startsWith('port') ? element.parent?.id : undefined,
-            signature: elementPanelSignature(element as any, this.lastRoot)
+            signature: elementPanelSignature(element as any, this.lastRoot),
+            root: this.lastRoot
         };
 
         // Track the rendered node for the sections' in-place updates, and let the
@@ -875,6 +920,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             this.addProperty(basicSection, 'ID', element.id);
             content.appendChild(basicSection);
         }
+        this.titleField.drawn();
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -890,7 +936,11 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         if (!entityName && isBoundary) {
             entityName = args[WorkflowDiagramMetadata.PORT_NAME] as string;
         }
-        if (!entityName) {
+        // A frame that is no node opened in place has a title, and none of what a node is.
+        const isFrame = node.type === WorkflowDiagramTypes.NODE_GROUP && typeof args[WorkflowDiagramMetadata.OPEN_NODE_KEY] !== 'string';
+        if (isFrame) {
+            entityName = (readStringArg(args, WorkflowDiagramMetadata.GROUP_LABEL) ?? '').trim();
+        } else if (!entityName) {
             entityName = node.id;
         }
 
@@ -935,7 +985,11 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
 
         const contributions = this.nodeSections();
         const sectionContext: NodeSectionContext = { entityName };
-        const infoRows = contributions.flatMap(contribution => contribution.infoRows?.(node) ?? []);
+        const note = nodeNoteOf(node);
+        const infoRows = [
+            ...(note ? [{ label: 'Note', value: note }] : []),
+            ...contributions.flatMap(contribution => contribution.infoRows?.(node) ?? [])
+        ];
 
         content.appendChild(
             this.buildBasicInfoSection(node, {
@@ -946,6 +1000,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                 isNetworkInstance,
                 entityType,
                 infoRows,
+                isFrame,
             })
         );
 
@@ -963,7 +1018,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         }
 
         const sections = clientBehavior().propertySections;
-        if (sections?.annotations !== false) {
+        if (sections?.annotations !== false && !isFrame) {
             content.appendChild(this.buildDefinitionAnnotationsSection(node.id, args, undefined, requestAgentDiscovery));
         }
 
@@ -984,7 +1039,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
 
         if (isNetworkModel) {
             content.appendChild(this.buildNetworkDefinitionParamsSection(node.id, args));
-        } else if (!hasEditableNetworkParams && fields.length === 0 && sections?.parameters !== false) {
+        } else if (!hasEditableNetworkParams && fields.length === 0 && sections?.parameters !== false && !isFrame) {
             content.appendChild(this.buildDefinitionParametersSection(node.id, args));
         }
 
@@ -1047,6 +1102,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         }
 
         const title = field === 'name' ? 'Rename Port' : 'Change Port Type';
+        const actionDispatcher = this.askedNow;
         const next = await VscodeUi.instance.inputBox({
             prompt: title,
             value: currentValue
@@ -1060,7 +1116,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             return;
         }
 
-        await this.actionDispatcher.dispatch(
+        await actionDispatcher.dispatch(
             WorkflowUpdateEntityPortOperation.create({
                 entityType,
                 entityDocumentUri,
@@ -1126,9 +1182,14 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
      * page, listens, is not in a collapsed panel or section, and the page is
      * not hidden. When it is not, the server says the outcome in a
      * notification. One the panel did not ask for is
-     * dropped, and answered as not shown.
+     * dropped, and answered as not shown; so is that of a frame's title,
+     * which the server says by itself.
      */
     editOutcomeArrived(outcomeId: string, outcome: EditOutcome): boolean {
+        // (Once the text is written, the drawing that was held back for it is shown.)
+        if (this.titleField.answered(outcomeId, outcome) && this.redrawPending && !this.typingInPanel()) {
+            this.redrawIfChanged(this.lastRoot);
+        }
         const key = this.awaitedOutcomes.get(outcomeId);
         if (key === undefined) {
             return false;
@@ -2542,6 +2603,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
     }
 
     protected async promptAndCreateBoundaryPort(direction: 'input' | 'output'): Promise<void> {
+        const actionDispatcher = this.askedNow;
         const name = await VscodeUi.instance.inputBox({
             prompt: `New ${direction} port name`
         });
@@ -2563,7 +2625,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             return;
         }
 
-        await this.actionDispatcher.dispatch(
+        await actionDispatcher.dispatch(
             WorkflowCreateBoundaryPortOperation.create({
                 direction,
                 portName,
@@ -2577,6 +2639,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         if (!kind) {
             return;
         }
+        const actionDispatcher = this.askedNow;
         const portName = (await VscodeUi.instance.inputBox({ prompt: `New ${direction} port name` }))?.trim();
         if (!portName) {
             return;
@@ -2587,7 +2650,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         if (!portType) {
             return;
         }
-        await this.actionDispatcher.dispatch({
+        await actionDispatcher.dispatch({
             kind,
             isOperation: true,
             elementId: node.id,
@@ -2799,11 +2862,14 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             isNetworkInstance: boolean;
             entityType: string;
             infoRows: readonly NodeInfoRow[];
+            /** A frame that is no node: its title for a name, unless a product says its own, and no type. */
+            isFrame: boolean;
         }
     ): HTMLElement {
         // The platform's kind of node (task, workflow) means nothing to a
         // product whose kinds are its own.
-        const showType = clientBehavior().propertySections?.entityType !== false;
+        const showType = clientBehavior().propertySections?.entityType !== false && !info.isFrame;
+        const showName = !info.isFrame || (info.infoRows.length === 0 && info.entityName !== '');
         // The file the node stands for, a double-click away and here a click away.
         const opens = openTargetOf(node);
         const opensPath = opens ? decodeURIComponentSafe(opens.uri.replace(/^file:\/\//, '')) : '';
@@ -2816,11 +2882,24 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                   </span>
               </div>`
             : nothing;
+        const plainRow = (row: NodeInfoRow) => html`<div class="pp-arow">
+                      <span class="pp-akey">${row.label}</span>
+                      <span class="pp-aval pp-aval-wrap">${row.value}</span>
+                  </div>`;
+        // The text of a frame's title, where a person can edit it, in the place of the product's row for it.
+        const ofTitle = info.infoRows.find(row => row.editsTitle === true);
+        const titleField = this.titleField.template(ofTitle?.label ?? 'Title');
+        const titleRow = titleField && html`<div class="pp-arow pp-title-row">
+                      <span class="pp-akey">${ofTitle?.label ?? 'Title'}</span>
+                      <span class="pp-aval">${titleField}</span>
+                  </div>`;
         const body = html`
-            <div class="pp-arow">
-                <span class="pp-akey">Name</span>
-                <span class="pp-aval">${info.entityName}</span>
-            </div>
+            ${showName
+                ? html`<div class="pp-arow">
+                    <span class="pp-akey">Name</span>
+                    <span class="pp-aval">${info.entityName}</span>
+                </div>`
+                : nothing}
             ${showType
                 ? html`<div class="pp-arow">
                     <span class="pp-akey">Type</span>
@@ -2830,10 +2909,8 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                     </span>
                 </div>`
                 : nothing}
-            ${info.infoRows.map(row => html`<div class="pp-arow">
-                      <span class="pp-akey">${row.label}</span>
-                      <span class="pp-aval pp-aval-wrap">${row.value}</span>
-                  </div>`)}
+            ${titleRow && !ofTitle ? titleRow : nothing}
+            ${info.infoRows.map(row => titleRow && row === ofTitle ? titleRow : plainRow(row))}
             ${opensRow}
         `;
         return this.litSection('Basic Info', { body });

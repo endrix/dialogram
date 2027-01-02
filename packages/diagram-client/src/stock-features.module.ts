@@ -21,6 +21,7 @@ import { ViewerMouseListener } from './viewer-mouse-listener';
 import { EdgeOpenMouseListener } from './edge-open-mouse-listener';
 import { PortBusToggleMouseListener } from './port-bus-toggle';
 import { bindNodeOpenToggle } from './node-open-toggle.module';
+import { GroupTitleEditMouseListener } from './group-title-edit';
 import { WhitespaceRootPropertiesMouseListener } from './whitespace-root-properties-mouse-listener';
 import { WorkflowElkLiveDragRouter } from './elk-live-drag-router';
 import { WorkflowChangeBoundsTool } from './change-bounds-drag-threshold';
@@ -156,6 +157,9 @@ export const workflowFeaturesModule = new ContainerModule((bind, unbind, isBound
     // screen (node-open-toggle.module.ts).
     bindNodeOpenToggle(context);
     bindAsService(context, TYPES.MouseListener, PortBusToggleMouseListener);
+
+    // The title of a group's frame, edited where its producer says it can be.
+    bindAsService(context, TYPES.MouseListener, GroupTitleEditMouseListener);
 
     // Client-side handlers for server-driven context menu actions.
     configureActionHandler(context, WorkflowPromptLabelEditAction.KIND, WorkflowPromptLabelEditActionHandler);

@@ -3,10 +3,10 @@ import { OperationHandler, ModelState, type Command, type MaybePromise } from '@
 import { inject, injectable } from 'inversify';
 import * as vscode from 'vscode';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
-import { WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
-import type { WorkflowDiagramModel } from '@dialogram/shared';
+import { takesNodes, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata } from '@dialogram/shared';
+import type { DiagramClipboardItem, WorkflowDiagramModel } from '@dialogram/shared';
 import { ReversibleWorkspaceEditCommand } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
-import { buildClipboardPayload } from '@dialogram/diagram-server/clipboard/clipboard';
+import { buildClipboardPayload, type DiagramClipboardPayload } from '@dialogram/diagram-server/clipboard/clipboard';
 import { SidecarInvoker } from './sidecar-invoker';
 import { recreateItems } from './recreate-items';
 
@@ -43,7 +43,10 @@ export class DuplicateOperationHandler extends OperationHandler {
             uri: vscodeUri,
             computeEdits: async () => {
                 const beforeText = (await vscode.workspace.openTextDocument(vscodeUri)).getText();
-                const payload = buildClipboardPayload(this.modelState, sourceUri, operation.elementIds ?? []);
+                // Each with the group it is in, where the copy is made too.
+                const scopes = new Map<DiagramClipboardItem, string | undefined>((operation.elementIds ?? []).flatMap(id =>
+                    buildClipboardPayload(this.modelState, sourceUri, [id]).items.map(item => [item, this.groupOf(id)] as const)));
+                const payload: DiagramClipboardPayload = { version: 1, sourceUri, items: [...scopes.keys()] };
                 if (payload.items.length === 0) return undefined;
                 const workflowName = this.modelState.root.args?.['wf:workflowName'] as string | undefined;
                 const takenResp = await this.sendSidecarList(sourceUri, {
@@ -51,7 +54,7 @@ export class DuplicateOperationHandler extends OperationHandler {
                     args: { workflow: workflowName }
                 });
                 const taken = new Set((takenResp?.diagnostic?.names as string[] | undefined) ?? []);
-                const fileBeforeWrite = await recreateItems(this.sidecar, sourceUri, workflowName, payload, taken);
+                const fileBeforeWrite = await recreateItems(this.sidecar, sourceUri, workflowName, payload, taken, item => scopes.get(item));
                 if (fileBeforeWrite === undefined) {
                     return undefined;
                 }
@@ -63,6 +66,13 @@ export class DuplicateOperationHandler extends OperationHandler {
             },
         });
         return command;
+    }
+
+    /** The group that takes nodes in which the element is, by its producer's id. */
+    private groupOf(id: string): string | undefined {
+        const group = (this.modelState.index.find(id) as { parent?: { args?: Record<string, unknown> } } | undefined)?.parent;
+        const scope = takesNodes(group) ? group?.args?.[WorkflowDiagramMetadata.GROUP_SCOPE_ID] : undefined;
+        return typeof scope === 'string' ? scope : undefined;
     }
 
     private async sendSidecarList(sourceUri: string, payload: { op: string; args: Record<string, unknown> }): Promise<any | undefined> {

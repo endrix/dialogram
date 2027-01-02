@@ -178,6 +178,14 @@ describe('the node, as its view draws it', () => {
         expect(title(render({ [M.FIRING_OUTCOME]: 'failed', [M.FIRING_ERROR]: long }))).toBe(`writer: failed.\n${'x'.repeat(159)}\u2026`);
     });
 
+    it('says what its producer adds about it, after its state, if any, and the reason', () => {
+        const note = { [M.NODE_NOTE]: 'One connection of it is not drawn.' };
+        expect(title(render(note))).toBe('writer.\nOne connection of it is not drawn.');
+        expect(title(render(note, ['cal-node-active']))).toBe('writer: running.\nOne connection of it is not drawn.');
+        expect(title(render({ ...note, [M.FIRING_OUTCOME]: 'failed', [M.FIRING_ERROR]: 'no reply' }))).toBe('writer: failed.\nno reply\nOne connection of it is not drawn.');
+        expect(title(render({ ...note, [M.SYMBOL]: 'and' }))).toBe('writer.\nOne connection of it is not drawn.');
+    });
+
     it('says why on a node drawn as a symbol too', () => {
         expect(title(render({ [M.SYMBOL]: 'and', [M.FIRING_OUTCOME]: 'failed', [M.FIRING_ERROR]: 'no reply' }))).toBe('writer: failed.\nno reply');
     });

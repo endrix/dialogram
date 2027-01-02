@@ -15,6 +15,7 @@
 
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
+import { inactiveNodesOf } from '@dialogram/shared';
 import type { SidecarOpResult } from './sidecar-graph-export.js';
 
 export interface SourceReferenceDeps {
@@ -80,12 +81,15 @@ function describe(node: PayloadNode): string {
     return of ? `${kind} (${of})` : kind;
 }
 
-/** One line per node: what it is and where to read it. */
-export function nodeLine(node: PayloadNode, ownFile: string): string {
+/** One line per node: what it is, whether it takes part in what runs, and where to read it. */
+export function nodeLine(node: PayloadNode, ownFile: string, inactive = false): string {
     // The raw export carries `location`; a plan document, already normalized, carries `meta.source`.
     const at = where(node.location ?? node.meta?.source, ownFile);
     const defined = node.metadata?.referencedSource ? where(node.metadata.referencedSource, ownFile) : undefined;
     const parts = [`${node.label ?? node.id}: ${describe(node)}`];
+    if (inactive) {
+        parts.push('inactive (takes no part in a run)');
+    }
     if (at) {
         parts.push(`at ${at}`);
     }
@@ -101,7 +105,8 @@ export function summarizeGraph(payload: Payload, ownFile: string, limit = DEFAUL
     const edges = payload.edges ?? [];
     const head = `Structure of ${payload.network ?? path.basename(ownFile)}: ${nodes.length} nodes, ${edges.length} edges. ` +
         'The source file is not attached: read the line ranges named here, and call get_graph for the full structure.';
-    const lines = nodes.slice(0, limit).map(n => `- ${nodeLine(n, ownFile)}`);
+    const inactive = inactiveNodesOf(payload);
+    const lines = nodes.slice(0, limit).map(n => `- ${nodeLine(n, ownFile, inactive.has(n.id))}`);
     const more = nodes.length > limit ? [`- ... and ${nodes.length - limit} more; get_graph lists them all.`] : [];
     return [head, ...lines, ...more].join('\n');
 }
@@ -117,6 +122,7 @@ export function selectionBlocks(
         return [];
     }
     const byId = new Map((payload?.nodes ?? []).map(n => [n.id, n] as const));
+    const inactive = inactiveNodesOf(payload);
     const lines: string[] = [];
     const files = new Set<string>();
     for (const id of selectedNodeIds.slice(0, 20)) {
@@ -125,7 +131,7 @@ export function selectionBlocks(
             lines.push(`- ${id}`);
             continue;
         }
-        lines.push(`- ${nodeLine(node, ownFile)}`);
+        lines.push(`- ${nodeLine(node, ownFile, inactive.has(node.id))}`);
         for (const loc of [node.location, node.metadata?.referencedSource]) {
             if (loc && typeof loc.line === 'number') {
                 files.add(loc.file ?? ownFile);

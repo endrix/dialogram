@@ -2,7 +2,7 @@ import { Action, Command, ModelState, OperationHandler } from '@eclipse-glsp/ser
 import { inject, injectable } from 'inversify';
 import * as vscode from 'vscode';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
-import { WorkflowDiagramMetadata } from '@dialogram/shared';
+import { nodeAddressOf, WorkflowDiagramMetadata } from '@dialogram/shared';
 
 import { ReversibleWorkspaceEditCommand } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
 import { SidecarInvoker } from './sidecar-invoker';
@@ -67,7 +67,8 @@ export class UpdateEntityParameterOperationHandler extends OperationHandler {
                         workflow: workflowName,
                         entity: entityName,
                         parameterName: operation.parameterName,
-                        newValue: operation.newValue
+                        newValue: operation.newValue,
+                        ...nodeAddressOf(root, element)
                     }
                 }, `Parameter '${operation.parameterName}' of '${entityName}' was not changed.`);
                 if (!ok) {

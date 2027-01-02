@@ -273,6 +273,7 @@ def child():
         storage.storageOptions = { settingsNamespace: 'wfLang', operationPrefix: 'wfpy' };
         let updatedRoot: any;
         storage.modelState = {
+            get: () => undefined,
             set: () => undefined,
             updateRoot: (rootModel: unknown) => {
                 updatedRoot = rootModel;

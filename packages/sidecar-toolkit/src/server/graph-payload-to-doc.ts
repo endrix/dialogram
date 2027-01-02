@@ -8,6 +8,35 @@
 import type { GraphDocument } from '@dialogram/shared';
 import { normalizeGraphLoadErrors } from '@dialogram/diagram-server/server/graph-load-request-options';
 
+const isObject = (value: unknown): value is Record<string, unknown> =>
+    typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/**
+ * The fields of a scope that are the platform's own (`PyGraphScope`): it
+ * writes them on the scope it makes of a node opened in place, and a producer
+ * that gave one would pass its group off as that node's frame.
+ */
+const PLATFORM_SCOPE_FIELDS = ['openNodeKey', 'openNodeBundles', 'openNode', 'pins'] as const;
+
+/**
+ * What a producer says of a scope, as the document has it: every field it
+ * gives, so that one the document's schema learns reaches the diagram from
+ * here too, as it does from a product whose document is read as it is. Where
+ * a payload says a place and its facts as it does a node's (`location`,
+ * `metadata`), they are the document's `source` and `meta`.
+ */
+function scopeFields(scope: Record<string, unknown>): Record<string, unknown> {
+    const { location, metadata, ...given } = scope;
+    for (const field of PLATFORM_SCOPE_FIELDS) {
+        delete given[field];
+    }
+    const source = isObject(given.source) ? given.source : isObject(location) ? location : undefined;
+    const meta = isObject(given.meta) ? given.meta : isObject(metadata) ? metadata : undefined;
+    delete given.source;
+    delete given.meta;
+    return { ...given, ...(source ? { source } : {}), ...(meta ? { meta } : {}) };
+}
+
 /**
  * Normalize a raw sidecar/CLI graph payload into the `{version, graph: {...}}` doc shape the
  * server's `finishLoadFromDoc`/GModel transform consume.
@@ -25,6 +54,10 @@ export function graphPayloadToDoc(graphPayload: Record<string, unknown>): GraphD
     const graphMeta: Record<string, unknown> = graphMetadataSource
         ? { ...graphMetadataSource }
         : {};
+    // (Said in `meta`, as on the graph of a plan, by a payload whose own facts are in `metadata`, too.)
+    if (graphMeta.sourceRevisions === undefined && isObject(graphPayload.meta) && graphPayload.meta.sourceRevisions !== undefined) {
+        graphMeta.sourceRevisions = graphPayload.meta.sourceRevisions;
+    }
     const graphParameters = graphPayload.parameters
         ?? graphPayload.networkParameters
         ?? graphPayload.workflowParameters;
@@ -149,6 +182,10 @@ export function graphPayloadToDoc(graphPayload: Record<string, unknown>): GraphD
                         : undefined
                 }))
                 : [],
+                // It takes no part in what runs.
+                ...(node.inactive === true ? { inactive: true } : {}),
+                // What its drawing does not say of it.
+                ...(typeof node.note === 'string' ? { note: node.note } : {}),
                 meta: metadata
             };
         });
@@ -174,6 +211,7 @@ export function graphPayloadToDoc(graphPayload: Record<string, unknown>): GraphD
                         line: typeof edge.location.line === 'number' ? edge.location.line : undefined
                     }
                     : undefined,
+                ...(edge.inactive === true ? { inactive: true } : {}),
                 ...(edgeMetaSource ? { meta: edgeMetaSource } : {})
             };
         });
@@ -181,6 +219,8 @@ export function graphPayloadToDoc(graphPayload: Record<string, unknown>): GraphD
     const subgraphs = scopesRaw
         .filter((scope: any) => scope && typeof scope === 'object')
         .map((scope: any) => ({
+            // All a producer gives, then what every scope has, as its type is.
+            ...scopeFields(scope),
             id: String(scope.id ?? ''),
             kind: String(scope.kind ?? 'network'),
             // What a group's frame is titled; an empty one is a frame with no title.

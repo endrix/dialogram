@@ -9,7 +9,11 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as vscode from 'vscode';
-import { EditOutcomeAction, WorkflowDiagramMetadata, editWarningsText, type EditOutcome } from '@dialogram/shared';
+import { GModelIndex } from '@eclipse-glsp/server';
+import { EditOutcomeAction, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, editWarningsText, type EditOutcome } from '@dialogram/shared';
+import { GraphGModelSource, type PyGraphDocument } from '@dialogram/diagram-server/model/graph-gmodel-source';
+import { convertToGModelRoot } from '@dialogram/diagram-server/server/gmodel-convert';
+import { groupsBefore } from '@dialogram/diagram-server/server/recorded-place';
 import { sendSidecarEdit } from '../src/server/operations/sidecar-edit.js';
 import { EditOutcomeReceipts } from '@dialogram/diagram-server/server/edit-outcome-receipts';
 import { SidecarInvoker } from '../src/server/operations/sidecar-invoker.js';
@@ -64,6 +68,36 @@ describe('the warnings of an edit written', () => {
         const { invoker } = invokerAnswering({ ok: true, response: { status: 'ok' } });
         expect(await sendSidecarEdit(invoker, 'file:///ws/a.py', PAYLOAD, 'not changed')).toBe(true);
         expect(said).toEqual([]);
+    });
+});
+
+describe('the new ids of groups in an answer', () => {
+    /** The view shown, with one group its producer edits. */
+    const viewOf = () => {
+        const source = { version: '1', graph: { id: 'top', nodes: [], edges: [], subgraphs: [
+            { id: 'root', kind: 'workflow' }, { id: 'block:1', kind: 'group', label: 'if x', parent: 'root', nodes: [], accepts: true }
+        ] } } as unknown as PyGraphDocument;
+        const root = convertToGModelRoot(new GraphGModelSource().transform(source), new GModelIndex());
+        const state = new Map<unknown, unknown>([[WORKFLOW_NETWORK_MODEL_KEY, { documentUri: 'file:///ws/a.py', workflowName: 'top' }]]);
+        return { root, get: (key: unknown) => state.get(key), set: (key: unknown, value: unknown) => void state.set(key, value) } as any;
+    };
+    const asked = async (answer: Record<string, unknown>) => {
+        const { invoker } = invokerAnswering(answer);
+        const modelState = viewOf();
+        await sendSidecarEdit(Object.assign(invoker, { modelState }), 'file:///ws/a.py', PAYLOAD, 'not changed', () => undefined);
+        return groupsBefore(modelState, '/ws/a.py', 'top').noted?.ids;
+    };
+
+    it('are known to the diagram for any edit, until it is drawn again', async () => {
+        expect(await asked({ ok: true, response: { status: 'ok', diagnostic: { renamedScopes: { 'block:1': 'block:2' } } } }))
+            .toEqual(new Map([['scope:block:1', 'scope:block:2']]));
+    });
+
+    it('are none for an answer that gives none, or in another shape, or refuses', async () => {
+        for (const diagnostic of [undefined, {}, { renamedScopes: ['block:2'] }, { renamedScopes: { 'block:1': 2, 'block:2': '', 'block:3': 'block:3' } }]) {
+            expect(await asked({ ok: true, response: { status: 'ok', diagnostic } })).toBeUndefined();
+        }
+        expect(await asked({ ok: false, failure: 'rejected', response: { diagnostic: { renamedScopes: { 'block:1': 'block:2' } } } })).toBeUndefined();
     });
 });
 

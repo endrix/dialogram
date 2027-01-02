@@ -30,6 +30,15 @@ export interface PanelModelRoot {
 export interface NodeInfoRow {
     readonly label: string;
     readonly value: string;
+    /**
+     * The row is the text of the frame's title, without what the frame draws
+     * around it (`editTitle` on its scope). Where a person can edit that text,
+     * the panel draws its field in the row's place, named `label`; anywhere
+     * else, as in a view that is read-only, the row is its `value`. The first
+     * row that says it counts. Where a title can be edited and no row says it,
+     * the field is named "Title", before the rows.
+     */
+    readonly editsTitle?: boolean;
 }
 
 export interface NodeSectionContext {

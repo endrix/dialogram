@@ -50,6 +50,7 @@ const NOT_EXPORTED: Record<string, string> = {
     'text-decoration': 'shorthand; the computed longhands are carried instead',
     'border-top-color': 'covered by the border-top longhand',
     resize: 'panel chrome',
+    'field-sizing': 'a field of the panel, never inside the diagram svg',
     'scrollbar-width': 'panel chrome',
     'will-change': 'a rendering hint, not an appearance',
     'touch-action': 'nothing to touch',

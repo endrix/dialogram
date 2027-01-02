@@ -11,7 +11,8 @@ import { ChangeBoundsOperation } from '@eclipse-glsp/protocol';
 import { DiagramConfiguration, GModelChangeBoundsOperationHandler, GModelSerializer, type Command, type MaybePromise } from '@eclipse-glsp/server';
 import { inject, injectable, optional } from 'inversify';
 import type { Dimension, Point } from '@eclipse-glsp/protocol';
-import { growGroupsToFit, restoreGroupGeometry } from '../server/group-geometry';
+import { edgesAcross, growGroupsToFit, lowerParts, restoreGroupGeometry } from '../server/group-geometry';
+import { edgesThroughFrames, frameSizes, makeRoomForFrames } from '../server/frames-beside';
 import { isStructureFrame, settleStructureFrames } from '../server/structure-frame-geometry';
 
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
@@ -24,7 +25,7 @@ import {
 } from './reroute-edges-avoid-overlaps-handler';
 import { layoutTargetOf } from '../server/layout-target';
 import { LayoutRecordingCommand } from '../server/layout-recording-command';
-import { collectEdgeRoutes, collectNodePositions } from '../server/layout-snapshot';
+import { collectEdgeRoutes, collectNodePositions, moveAwaited, persistLayout, placeTaken, withAwaitedPlaces } from '../server/layout-snapshot';
 
 @injectable()
 export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOperationHandler {
@@ -46,6 +47,9 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
 
     /** The ports the frames of an `if` or a loop moved when the last change of bounds settled them. */
     private settledPorts = new Set<string>();
+
+    /** The parts of a group the last change of bounds took down, under one that grew. */
+    private lowered: GNode[] = [];
 
     /** The nodes a change of bounds moved out of a frame's way, saved with the nodes it moved. */
     private readonly clearedBy = new WeakMap<ChangeBoundsOperation, GNode[]>();
@@ -70,8 +74,9 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
         return hints?.find(hint => hint.elementTypeId === type)?.resizable === true;
     }
 
-    override createCommand(operation: ChangeBoundsOperation): MaybePromise<Command | undefined> {
+    override createCommand(asked: ChangeBoundsOperation): MaybePromise<Command | undefined> {
         const drop = new LayoutRecordingCommand(this.modelState, this.serializer, async () => {
+            const operation = this.withoutAwaited(asked);
             this.applyMove(operation);
 
             // Keyboard moves typically only send ChangeBounds; without an explicit reroute op,
@@ -81,7 +86,11 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
             const recent = Number.isFinite(lastClientRerouteAtMs) && Date.now() - lastClientRerouteAtMs < 400;
             // The client's reroute after a drag routes the dragged nodes'
             // edges, not the edges of the pins and members a frame moved.
-            const incidentEdgeIds = this.collectIncidentEdgeIds(operation, recent);
+            const incidentEdgeIds = [...new Set([
+                ...this.collectIncidentEdgeIds(operation, recent),
+                ...edgesAcross(this.modelState.root, this.lowered).map(edge => edge.id),
+                ...(this.grownGroups.length > 0 ? edgesThroughFrames(this.modelState.root).map(edge => edge.id) : [])
+            ])];
             if (incidentEdgeIds.length > 0) {
                 await this.rerouteHandler.runReroute({
                     isOperation: true,
@@ -97,11 +106,46 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
             // size, and a frame grown by the drop alone would open otherwise.
             const holding = this.groupsHolding(operation);
             if (holding.size > 0) {
-                restoreGroupGeometry(this.modelState.root, collectEdgeRoutes(this.modelState.root), holding);
+                const lowered: GNode[] = [];
+                const sizes = frameSizes(this.modelState.root);
+                restoreGroupGeometry(this.modelState.root, collectEdgeRoutes(this.modelState.root), holding, lowered);
+                // Something went aside for what the routes made of a frame: its edges are routed once more.
+                const aside = makeRoomForFrames(this.modelState.root, sizes);
+                const through = aside.length > 0 ? edgesAcross(this.modelState.root, aside).map(edge => edge.id) : [];
+                if (through.length > 0) {
+                    await this.rerouteHandler.runReroute({
+                        isOperation: true,
+                        kind: WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND,
+                        elementIds: through,
+                        preview: false,
+                        source: 'changeBounds'
+                    });
+                } else if (lowered.length + aside.length > 0) {
+                    // A part went down for what the routes made of the one above it.
+                    await persistLayout(this.modelState, this.layoutPersistence, { noteInMeta: false });
+                }
             }
         }, this.layoutPersistence);
         drop.role = 'drop';
         return drop;
+    }
+
+    /**
+     * `operation` without the nodes an edit has put elsewhere, which the view
+     * is still to be drawn with: they are moved there (`moveAwaited`).
+     */
+    private withoutAwaited(operation: ChangeBoundsOperation): ChangeBoundsOperation {
+        return {
+            ...operation,
+            newBounds: operation.newBounds.filter(({ elementId, newPosition }) => {
+                const node = this.modelState.index.findByClass(elementId, GNode);
+                if (!node?.position || !newPosition) {
+                    return true;
+                }
+                const now = this.getAbsolutePosition(node);
+                return !moveAwaited(this.modelState, node, { x: now.x + newPosition.x - node.position.x, y: now.y + newPosition.y - node.position.y });
+            })
+        };
     }
 
     protected override executeChangeBounds(operation: ChangeBoundsOperation): void {
@@ -113,6 +157,12 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
         }
 
         const { filePath: workflowFilePath, networkId } = layoutTargetOf(diagramModel as any);
+        for (const element of operation.newBounds) {
+            const node = this.modelState.index.findByClass(element.elementId, GNode);
+            if (node) {
+                placeTaken(this.modelState, node);
+            }
+        }
 
         void (async () => {
             // A view shown on its fallback's layout has no record of its own:
@@ -150,7 +200,7 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
 
             // Only persist positions. Edge routing is handled by the canonical
             // server-side reroute operation (and is skipped for drag previews).
-            this.layoutPersistence.saveLayout(workflowFilePath, networkId, positions);
+            this.layoutPersistence.saveLayout(workflowFilePath, networkId, withAwaitedPlaces(this.modelState, positions));
         })();
     }
 
@@ -161,6 +211,7 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
      */
     protected applyMove(operation: ChangeBoundsOperation): void {
         this.executeChangeBounds(operation);
+        const sizes = frameSizes(this.modelState.root);
         // A member dragged towards its group's edge takes the frame with it.
         this.grownGroups = [];
         for (const element of operation.newBounds) {
@@ -175,6 +226,12 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
         // pins on its edge), so the drop draws, and saves, what the next
         // opening will.
         this.settledPorts = this.settleFramesOf(operation);
+        // The parts under one that grew make room for it, and so does what is beside it.
+        this.lowered = lowerParts(this.modelState.root, this.grownGroups);
+        if (this.grownGroups.length > 0) {
+            this.lowered.push(...makeRoomForFrames(this.modelState.root, sizes).filter(aside => !this.lowered.includes(aside)));
+        }
+        this.clearedBy.set(operation, [...(this.clearedBy.get(operation) ?? []), ...this.lowered]);
     }
 
     /** The groups that hold a node `operation` moves, at any depth. */

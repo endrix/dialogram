@@ -143,9 +143,21 @@ export namespace WorkflowDiagramCss {
     export const GROUP_END_PORT = 'workflow-group-end-port';
     /** On a boundary port that is an open node's own port, named on its frame. */
     export const GROUP_FRAME_PIN = 'workflow-group-frame-pin';
-    /** A frame its producer titled (`meta.inner.title`): the title is drawn as written, not in capitals. */
+    /** A frame its producer titled (`titled` on its scope, `meta.inner.title` on the node it opens): the title is drawn as written, not in capitals. */
     export const GROUP_TITLED = 'workflow-group-titled';
-    /** An open node's frame whose node has an error, or a warning, in its source. */
+    /** Such a frame whose title is a line of code (`titleStyle: 'code'`): in the editor's code font. */
+    export const GROUP_TITLE_CODE = 'workflow-group-title-code';
+    /** A frame whose producer says any of what a block of its source says: a
+     *  title of code, a keyword in it, a note, what an edit starts from, that
+     *  it takes nodes, that it is inactive, that edges run through it; and
+     *  every group in such a one. It is highlighted without the frames in it,
+     *  and the parts stacked in it have one width (`alignParts`). */
+    export const GROUP_BLOCK = 'workflow-group-block';
+    /** A frame that would take the node dragged over it, while it is dragged. */
+    export const GROUP_TAKES = 'workflow-group-takes';
+    /** A node, a frame or an edge that takes no part in what runs (`INACTIVE`): dimmed, a frame's border and an edge's line dashed. */
+    export const INACTIVE = 'workflow-inactive';
+    /** A frame with an error, or a warning, in its source: its scope's, or those of the node it opens. */
     export const GROUP_SOURCE_ERROR = 'workflow-group-source-error';
     export const GROUP_SOURCE_WARNING = 'workflow-group-source-warning';
     /** A group whose loop stands for an edge in error. */
@@ -261,6 +273,11 @@ export namespace WorkflowDiagramMetadata {
      *  node (a `#<id>` link in its text, a published node state, an outline
      *  row) finds it. */
     export const GRAPH_NODE_ID = 'wf:graphNodeId';
+    /** Where the node is written, as the producer's document says it (its
+     *  `meta.source`: `{ file, line }`), for an edit of the node to say back,
+     *  as long as no edit wrote that file since.
+     *  Given only where the document has groups that are edited. */
+    export const GRAPH_NODE_SOURCE = 'wf:graphNodeSource';
     export const IS_EXTERNAL_ACTOR = 'cal:isExternalActor';
     /** Marks a node as actively executing during a live run overlay. */
     export const IS_EXECUTING = 'cal:isExecuting';
@@ -496,7 +513,8 @@ export namespace WorkflowDiagramMetadata {
      * On an open node's frame: the room it keeps beyond a group's padding,
      * `{ left, right, bottom, width }`: beside its members for the names of
      * its pins, under them for the pins no edge ends on, and the least width
-     * its title needs. What sizes the frame reads it: the layout, and a saved
+     * its title needs. A group with a title of its producer's, or a note, has
+     * the width alone. What sizes the frame reads it: the layout, and a saved
      * layout opened again.
      */
     export const FRAME_ROOM = 'wf:frameRoom';
@@ -586,6 +604,12 @@ export namespace WorkflowDiagramMetadata {
      */
     export const READ_ONLY_VIEW = 'wf:readOnlyView';
     /**
+     * On the root: which version of each file is drawn, in the producer's own
+     * word (`graph.meta.sourceRevisions`, by absolute path). What an edit that
+     * names a group is checked by (source-revisions.ts); absent for none.
+     */
+    export const SOURCE_REVISIONS = 'wf:sourceRevisions';
+    /**
      * On the root: the graph shown is the last one the file built, kept
      * because the latest build failed. Its value is when that graph was
      * drawn, in epoch ms. The client dims the graph under a red bar that
@@ -671,6 +695,41 @@ export namespace WorkflowDiagramMetadata {
     /** The label a group container shows: the scope's `label`, else the last
      *  segment of its id. */
     export const GROUP_LABEL = 'wf:groupLabel';
+    /** On a group: the first characters of its label, drawn in the colour the
+     *  editor gives a keyword (`titleLead` on its scope). */
+    export const GROUP_TITLE_LEAD = 'wf:groupTitleLead';
+    /** On a group: the other words of its label drawn in that colour
+     *  (`titleKeywords` on its scope). */
+    export const GROUP_TITLE_KEYWORDS = 'wf:groupTitleKeywords';
+    /** On a group: a few words at the right end of its title's band (`note`
+     *  on its scope). */
+    export const GROUP_NOTE = 'wf:groupNote';
+    /** On a group: its producer's id for it (the scope's), which an edit of
+     *  the frame names it by. */
+    export const GROUP_SCOPE_ID = 'wf:scopeId';
+    /** On a group whose title can be edited: the text an edit starts from
+     *  (`editTitle` on its scope), which need not be the title drawn. */
+    export const GROUP_EDIT_TITLE = 'wf:groupEditTitle';
+    /** On such a group: what the prompt for that text says, where its
+     *  producer words it (`editTitlePrompt` on its scope). */
+    export const GROUP_EDIT_TITLE_PROMPT = 'wf:groupEditTitlePrompt';
+    /** On a group: what its producer offers on it in the context menu of its
+     *  frame, as `GroupEditSpec`s (`edits` on its scope); absent for none. */
+    export const GROUP_EDITS = 'wf:groupEdits';
+    /** On a group, `true` when it takes nodes: one may be made in it, or moved
+     *  into it and out of it (`accepts` on its scope). */
+    export const GROUP_ACCEPTS = 'wf:groupAccepts';
+    /** On a group, `true` when an edge runs through its border as one line:
+     *  no dot where it crosses (`edgesThrough` on its scope). */
+    export const GROUP_EDGES_THROUGH = 'wf:groupEdgesThrough';
+    /**
+     * On a node, a group or an edge, `true` when it takes no part in what
+     * runs: its producer says so (`inactive` in the document), or it is in a
+     * group that says so, or it is an edge with such an end. It is drawn
+     * dimmed, selected and gone to as any other, and left out of what is
+     * about a run: a run's marks, a list of nodes, what a run is resumed at.
+     */
+    export const INACTIVE = 'wf:inactive';
     /** On a piece of an edge split at group frames: the id of the edge it is a
      *  piece of (the first, for a piece several edges share). The piece that
      *  keeps the edge's own id carries it too. */
@@ -724,6 +783,9 @@ export namespace WorkflowDiagramMetadata {
      *  `meta.lines`): bands across the bottom of its body, their text drawn
      *  only close in. */
     export const NODE_LINES = 'wf:nodeLines';
+    /** On a node: a few words its producer adds about it (`note` of the node
+     *  in the document), said on its hover and in the panel. */
+    export const NODE_NOTE = 'wf:nodeNote';
     /** On a node: what it says, wrapped (`string[]`, from `meta.summary`;
      *  node-summary.ts): a paragraph in its body, a code span in backticks. */
     export const NODE_SUMMARY = 'wf:nodeSummary';

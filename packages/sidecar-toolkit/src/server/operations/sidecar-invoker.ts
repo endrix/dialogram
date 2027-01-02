@@ -1,9 +1,12 @@
+import { ModelState } from '@eclipse-glsp/server';
 import { inject, injectable, optional } from 'inversify';
 import { AgentEditOutcomeSink } from '@dialogram/diagram-server/server/agent-edit-outcome';
+import { groupsBeforeAnEdit } from '@dialogram/diagram-server/server/group-ids';
+import { requestsOnItsVersion, type RequestOnItsVersion } from '@dialogram/diagram-server/server/source-revisions';
 import * as vscode from 'vscode';
-import { editWarningsText } from '@dialogram/shared';
+import { EDIT_CHANGED_SINCE, editWarningsText } from '@dialogram/shared';
 import { URI } from 'vscode-uri';
-import { SidecarRuntimeService, type CreateNodeStrings, type CreateNodeBehavior, CreateNodeVariant } from '../sidecar-runtime-config';
+import { SidecarRuntimeService, type CreateNodeStrings, type CreateNodeBehavior, CreateNodeVariant, type CreateScopeVariant } from '../sidecar-runtime-config';
 import { canonicalSidecarOp, parseCapabilitiesDiagnostic, type SidecarCapabilities, type SidecarEdgeRole } from '../../sidecar-capabilities';
 import { invokeSidecar, type SidecarOpResult } from '../../sidecar-transport';
 
@@ -27,6 +30,11 @@ export class SidecarInvoker {
     @inject(AgentEditOutcomeSink)
     @optional()
     protected readonly editOutcomes?: AgentEditOutcomeSink;
+
+    /** The view the edits are asked from, whose groups an answer may give other ids (group-ids.ts). */
+    @inject(ModelState)
+    @optional()
+    protected readonly modelState?: ModelState;
 
     constructor(
         @inject(SidecarRuntimeService)
@@ -74,6 +82,10 @@ export class SidecarInvoker {
         return this.runtimeProfile.createNodeVariants;
     }
 
+    createScopeVariants(): CreateScopeVariant[] {
+        return this.runtimeProfile.createScopeVariants;
+    }
+
     operationKindCreateEntityPort(): string {
         return this.runtimeProfile.operationKinds.createEntityPort;
     }
@@ -87,13 +99,30 @@ export class SidecarInvoker {
      * (`result.warnings`) is said to the person here, once, in one
      * notification, unless the caller says it itself
      * (`warningsSaidByCaller`: a panel that hears the outcome).
+     *
+     * A request that names a group is sent with the version of the file its
+     * id is of, where the producer says one, and is refused by the producer
+     * where the file is another by now (`requestsOnItsVersion`, which says
+     * what is asked then, if anything). A request that only reads
+     * (`readsOnly`) is no edit, and its answer says nothing of what one made.
      */
     async sendSidecarOpDetailed(
         sourceUri: string,
         payload: { op: string; args: Record<string, unknown> },
-        options?: { warningsSaidByCaller?: boolean }
+        options?: { warningsSaidByCaller?: boolean; readsOnly?: boolean }
     ): Promise<SidecarInvocationResult> {
-        const result = await this.invokeSidecar(sourceUri, payload);
+        const answered = groupsBeforeAnEdit(this.modelState);
+        const requests: RequestOnItsVersion[] = options?.readsOnly ? [payload] : requestsOnItsVersion(this.modelState, URI.parse(sourceUri).fsPath, payload.args);
+        let [request] = requests;
+        let result = await this.invokeSidecar(sourceUri, { ...payload, args: request.args });
+        for (let next = 1; next < requests.length && !result.ok && result.code === EDIT_CHANGED_SINCE; next++) {
+            request = requests[next];
+            result = await this.invokeSidecar(sourceUri, { ...payload, args: request.args });
+        }
+        if (result.ok) {
+            request.answered?.(result.response);
+        }
+        answered(result.ok ? result.response : undefined);
         this.editOutcomes?.record({ op: payload.op, ok: result.ok, ...(result.ok ? {} : { message: result.message }) });
         if (result.warnings && result.warnings.length > 0 && options?.warningsSaidByCaller !== true) {
             void vscode.window.showWarningMessage(editWarningsText(result.warnings));

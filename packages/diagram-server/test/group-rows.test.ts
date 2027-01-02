@@ -20,6 +20,8 @@ import { applyBoundaryFlowLayerConstraints } from '../src/operations/boundary-fl
 import { WorkflowElkLayoutEngine } from '../src/server/elk-layout-engine';
 import { WorkflowLayoutConfigurator } from '../src/server/layout-configurator';
 import { convertToGModelRoot } from '../src/server/gmodel-convert';
+import { windowOn } from './drawn-window';
+import { boxOf, nodes } from './structure-frames-helpers';
 
 type Element = { id: string; type: string; args?: Record<string, any>; layoutOptions?: Record<string, string>; children?: Element[] };
 
@@ -590,6 +592,43 @@ describe('a column whose rows are fed by members of no row', () => {
         for (const feeder of feeders) {
             expect(feeder.position.x + feeder.size.width, feeder.id).toBeLessThanOrEqual(rows[0].position.x);
         }
+    });
+});
+
+/**
+ * A column is stacked anew, as it grows and as it is opened, where its group is
+ * a block of its producer's source. One that says nothing of that is drawn as
+ * it was laid out and left, whatever stands beside whatever in it.
+ */
+describe('a column that is no block of a source', () => {
+    /** Where each node is: what a record keeps of it. */
+    const places = (root: any): Record<string, unknown> => Object.fromEntries(nodes(root).map(node => [node.id, { x: boxOf(node).x, y: boxOf(node).y }]));
+    const three: Parameters<typeof statements>[0] = [['s0', ['a'], 'x'], ['s1', ['b'], 'y'], ['s2', ['c'], 'z']];
+
+    it.each([
+        ['whose rows are fed by members of no row', ifBlockWithOperators()],
+        ['whose first member feeds the next', statements(three, [['n:0', 'x', 'n:1']])]
+    ])('opens as it was laid out, and its record is left as it is: %s', async (_name, doc) => {
+        let laid = {};
+        const view = await windowOn(doc, root => { laid = places(root); });
+        const saved = JSON.stringify([...view.record.positions]);
+        expect(places(view.root())).toEqual(laid);
+        await view.shown();
+        expect(places(view.root())).toEqual(laid);
+        expect(JSON.stringify([...view.record.positions])).toBe(saved);
+    });
+
+    it('keeps two members a person put side by side, in the record of an earlier version, and as another is dragged', async () => {
+        const view = await windowOn(statements(three), root => {
+            const [s0, s1] = ['s0', 's1'].map(id => nodes(root).find(node => node.id === id)!);
+            s1.position = { x: s0.position.x + 220, y: s0.position.y };
+        });
+        const [s0, s1, s2] = ['s0', 's1', 's2'].map(view.box);
+        expect([s1.x - s0.x, s1.y - s0.y]).toEqual([220, 0]);
+        await view.drag('s2', 0, 30);
+        await view.shown();
+        expect(['s0', 's1', 's2'].map(view.box)).toEqual([s0, s1, { ...s2, y: s2.y + 30 }]);
+        expect(view.record.positions.get('s1')).toEqual({ x: s1.x, y: s1.y });
     });
 });
 

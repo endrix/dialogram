@@ -12,6 +12,7 @@ import { inject, injectable, multiInject, optional } from 'inversify';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { NodeOpener, openNode, openersInOrder } from './node-opener';
 import { portBusToggleOf } from './port-bus-toggle';
+import { groupTitleEditOf } from './group-title-edit';
 import { doubleClickNodeAction } from './node-actions';
 
 const SHOW_OPTIONS_ARG = 'jsonOpenerOptions';
@@ -178,6 +179,10 @@ export class ViewerMouseListener extends MouseListener implements Ranked {
     override doubleClick(target: GModelElement, event: MouseEvent): (Action | Promise<Action>)[] {
         // A double-click on a bus toggle is two toggles, not a request to open the node.
         if (portBusToggleOf(event)) {
+            return [];
+        }
+        // One on a title that can be edited edits it.
+        if (groupTitleEditOf(event)) {
             return [];
         }
         // What the producer marked for a double-click here is the product's

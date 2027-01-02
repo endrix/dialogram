@@ -21,6 +21,14 @@
  * again after the notification, a hidden card, an answer after the deadline).
  */
 
+/**
+ * The code of a refusal for the version the edit was begun on: the file is
+ * another by then. A producer gives it to a request whose `expectedRevision`
+ * is not the version of the file, and the platform to an edit it does not
+ * make because the diagram was drawn before the file, or the view, changed.
+ */
+export const EDIT_CHANGED_SINCE = 'concurrent_source_modification';
+
 /** One warning of an edit the producer wrote, as it gave it. */
 export interface EditWarning {
     /** The producer's code for it, when it gave one. */
@@ -75,6 +83,25 @@ export function editWarningsOf(answer: unknown): EditWarning[] {
 export function editWarningsText(warnings: readonly EditWarning[]): string {
     const sentences = warnings.map(warning => /[.!?]$/.test(warning.message) ? warning.message : `${warning.message}.`);
     return `Written, with ${warnings.length === 1 ? 'a warning' : `${warnings.length} warnings`}: ${sentences.join(' ')}`;
+}
+
+/**
+ * What a producer's answer says of the ids of its groups: `made`, the one the
+ * edit made (`diagnostic.scope`), and `renamed`, the new id of each group
+ * whose id the edit changed (`diagnostic.renamedScopes`, an object of old ids
+ * to new ones). A producer that numbers its groups by their order in the
+ * source gives others new ids when it writes one before them. What the
+ * diagram keeps under a group's id goes to the new one; a producer that says
+ * nothing is read as before.
+ */
+export function groupIdsOf(answer: unknown): { made?: string; renamed: Map<string, string> } {
+    const diagnostic = (answer as { diagnostic?: { scope?: unknown; renamedScopes?: unknown } | null } | null | undefined)?.diagnostic;
+    const said = diagnostic?.renamedScopes;
+    const renamed = said && typeof said === 'object' && !Array.isArray(said) ? Object.entries(said) : [];
+    return {
+        ...(typeof diagnostic?.scope === 'string' ? { made: diagnostic.scope } : {}),
+        renamed: new Map(renamed.filter((each): each is [string, string] => typeof each[1] === 'string' && each[1] !== '' && each[1] !== each[0]))
+    };
 }
 
 /** The outcome of an edit, sent to the panel that asked for it under the id it gave. */

@@ -35,6 +35,7 @@ import {
 } from '@eclipse-glsp/client';
 import { WorkflowContextMenuService } from './context-menu-service';
 import { diagramBaseModule } from './base.module';
+import { menuModule, modelSourceModule, withMenuModule } from './edits-begun';
 import { ContainedGridSnapper } from './contained-movement-restrictor';
 import { workflowViewsModule } from './stock-views.module';
 import { workflowFeaturesModule } from './stock-features.module';
@@ -91,7 +92,11 @@ export function composeDiagramModules(options: DiagramContainerOptions): Contain
  * The product's modules come after every stock *feature* module, but
  * `createDiagramContainer` still loads the VS Code integration and GLSP's grid,
  * helper-line, hover and context-menu modules after them and rebinds the
- * context-menu service last: those bindings cannot be replaced from here.
+ * context-menu service last: those bindings cannot be replaced from here. But
+ * a model source (`GLSPModelSource`) and a registry of the context menu's
+ * entries (`TYPES.IContextMenuProviderRegistry`) that a module binds, or
+ * rebinds after it lists GLSP's `contextMenuModule`, are used in place of the
+ * library's (edits-begun.ts).
  *
  * Throws when `features` repeats a stock module: GLSP would throw on the
  * duplicate element registration and leave the webview blank.
@@ -133,11 +138,14 @@ export function createDiagramContainer(
 
     const created = initializeDiagramContainer(
         new Container() as never,
+        // An edit says which drawing it was begun on (edits-begun.ts). First, so
+        // that a model source bound by any module below is used instead.
+        modelSourceModule as never,
         // Neutral base + optional stock views + consumer features (DEFAULT_MODULES
         // are added by initializeDiagramContainer itself).
-        ...(modules as never[]),
+        ...(withMenuModule(modules) as never[]),
         // VS Code integration modules from the starter (diagram options, bindings).
-        ...(containerConfiguration as never[]),
+        ...(withMenuModule(containerConfiguration) as never[]),
         // Optional visible grid + snap-to-grid support (toggle via ShowGridAction).
         gridModule as never,
         // Alignment helper lines during move/resize (GLSP optional feature).
@@ -145,8 +153,12 @@ export function createDiagramContainer(
         // Hover popups (used for validation marker details).
         hoverModule as never,
         // Enable right-click context menu feature (must come after VS Code
-        // integration, which removes the default context menu module).
-        contextMenuModule as never
+        // integration, which removes the default context menu module), with a
+        // registry of its entries of ours, or the one a module above bound.
+        // (It loads once, and GLSP's not at all: where a module above lists
+        // GLSP's, ours stands there already, for the modules after it to rebind.)
+        { remove: contextMenuModule } as never,
+        menuModule as never
     ) as Container;
 
     rebindContextMenuService(created);
