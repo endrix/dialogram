@@ -33,6 +33,7 @@ import { GEdge, GModelElement, GModelIndex, GModelRoot, GNode, GPort } from '@ec
 import { blockOfEdge, isSourceBlock, stacksItsParts, staysInFrame, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, verticalPortSide } from '@dialogram/shared';
 import { frameRoomOf } from '../model/group-edges';
 import { buildEdgeSignatureCounts, edgeRouteKeyFor, normalizePersistedRouteToFullPolyline, routeInsideFrames } from '../routing/persisted-edge-routes';
+import { isMovableNode, nodeLayoutKeyOf } from './layout-snapshot';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -284,6 +285,24 @@ function routeKeys(root: GModelElement, routes: ReadonlyMap<string, Point[]>): (
     };
 }
 
+/** `routes` without those of the edges at something that has no place yet: saved of what was there under its name before, they say nothing of where it goes. */
+export function routesOfPlaced(root: GModelElement, routes: Map<string, Point[]>): Map<string, Point[]> {
+    const fresh = new Set<string>();
+    const visit = (element: GModelElement): void => {
+        if (isMovableNode(element) && nodeLayoutKeyOf(element) !== undefined && !(element as GNode).position) {
+            idsIn(element, fresh);
+        }
+        element.children?.forEach(visit);
+    };
+    visit(root);
+    const of = new Map(routes);
+    if (fresh.size > 0) {
+        const keyOf = routeKeys(root, routes);
+        edgesIn(root).filter(edge => fresh.has(edge.sourceId) || fresh.has(edge.targetId)).forEach(edge => of.delete(keyOf(edge)));
+    }
+    return of;
+}
+
 /** The edges that go in or out of one of `parts`: the ones to route again when those moved. */
 export function edgesAcross(root: GModelElement, parts: readonly GModelElement[]): GEdge[] {
     const insides = parts.map(part => idsIn(part));
@@ -527,20 +546,26 @@ export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Poin
  * (`growGroupsToFit`). A member's position is its own, from the container's
  * corner, as every model position is: a member given the root's coordinates
  * is drawn outside its frame by the frame's own offset. In a group the first
- * row starts below the header, inside the padding. Returns the groups that
- * grew, whose edges need routing again.
+ * row starts below the header, inside the padding. In a block of the source
+ * one goes beside the member it is wired to, where there is room, and the rest
+ * close under the others, as the block's layout has them, so that one put back
+ * needs no more room than it had; the parts of a block that stacks them go one
+ * under another. Returns the groups that grew, whose edges need routing again.
  */
 export function placeMembersUnder(
     container: GModelElement,
     fresh: readonly GModelElement[],
     options: { gapX?: number; gapY?: number; perRow?: number } = {}
 ): GNode[] {
+    const stacked = stacksItsParts(container);
     const gapX = options.gapX ?? 70;
-    const gapY = options.gapY ?? 18;
-    const perRow = options.perRow ?? 6;
+    const gapY = options.gapY ?? (stacked ? WorkflowDiagramConstants.GROUP_PARTS_GAP_PX : 18);
+    const under = isSourceBlock(container) ? WorkflowDiagramConstants.GROUP_PARTS_GAP_PX : 3 * gapY;
+    const perRow = options.perRow ?? (stacked ? 1 : 6);
     const pad = groupPadding(container);
     const top = (isGroup(container) ? WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX : 0) + pad;
-    const unplaced = new Set<GModelElement>(fresh);
+    const beside = isSourceBlock(container) && !stacked ? placeBesideMembers(container, fresh, { x: pad, y: top }) : new Set<GModelElement>();
+    const unplaced = new Set<GModelElement>(fresh.filter(member => !beside.has(member)));
     let left = Number.POSITIVE_INFINITY;
     let foot = Number.NEGATIVE_INFINITY;
     for (const child of ((container as any).children ?? []) as GModelElement[]) {
@@ -553,20 +578,22 @@ export function placeMembersUnder(
     }
     const startX = Number.isFinite(left) ? Math.max(left, 0) : pad;
     let x = startX;
-    let y = Number.isFinite(foot) ? foot + 3 * gapY : top;
+    let y = Number.isFinite(foot) ? foot + under : top;
     let rowHeight = 0;
     let inRow = 0;
     const grown: GNode[] = [];
     for (const member of fresh) {
         const size = sizeOf(member) ?? { width: 0, height: 0 };
-        (member as any).position = { x, y };
-        rowHeight = Math.max(rowHeight, size.height);
-        x += size.width + gapX;
-        if (++inRow >= perRow) {
-            x = startX;
-            y += rowHeight + gapY;
-            rowHeight = 0;
-            inRow = 0;
+        if (unplaced.has(member)) {
+            (member as any).position = { x, y };
+            rowHeight = Math.max(rowHeight, size.height);
+            x += size.width + gapX;
+            if (++inRow >= perRow) {
+                x = startX;
+                y += rowHeight + gapY;
+                rowHeight = 0;
+                inRow = 0;
+            }
         }
         if (member instanceof GNode) {
             for (const group of growGroupsToFit(member)) {
@@ -577,6 +604,60 @@ export function placeMembersUnder(
         }
     }
     return grown;
+}
+
+/** Between two nodes of a group that are wired to each other, as its layout leaves it. */
+const BESIDE_PX = 58;
+
+/**
+ * Put each of `fresh` that is wired to a member of `container` with a place
+ * beside it, at the height that makes the edge straight: right of the one that
+ * feeds it, left of the one it feeds, where nothing else is, not past `least`,
+ * the first place in the frame. Answers those put.
+ */
+function placeBesideMembers(container: GModelElement, fresh: readonly GModelElement[], least: Point): Set<GModelElement> {
+    const members = (container.children ?? []).filter((child): child is GNode => child instanceof GNode);
+    const put = new Set<GModelElement>();
+    const ends = new Map<string, { member: GNode; y: number }>();
+    const visit = (element: GModelElement, member: GNode, y: number): void => (element.children ?? []).forEach(child => {
+        const at = y + ((child as GNode).position?.y ?? 0);
+        if (child instanceof GPort) {
+            ends.set(child.id, { member, y: at + (sizeOf(child)?.height ?? 0) / 2 });
+        }
+        visit(child, member, at);
+    });
+    members.forEach(member => visit(member, member, 0));
+    const wires = edgesIn(container.root).flatMap(({ sourceId, targetId }) => {
+        const [from, to] = [ends.get(sourceId), ends.get(targetId)];
+        return from && to && from.member !== to.member ? [{ from, to }] : [];
+    });
+    const waits = (member: GNode): boolean => fresh.includes(member) && !put.has(member);
+    const free = (member: GNode, { x, y }: Point): boolean => {
+        const [size, gap] = [sizeOf(member)!, WorkflowDiagramConstants.GROUP_PARTS_GAP_PX];
+        return x >= least.x && y >= least.y && members.every(other => {
+            const [at, { width, height }] = [other.position, sizeOf(other) ?? { width: 0, height: 0 }];
+            return other === member || waits(other) || x >= at.x + width + gap || at.x >= x + size.width + gap || y >= at.y + height + gap || at.y >= y + size.height + gap;
+        });
+    };
+    for (let k = 0; k < wires.length; k++) {
+        const { from, to } = wires[k];
+        const [one, other] = waits(to.member) ? [to, from] : [from, to];
+        if (!waits(one.member) || waits(other.member) || !sizeOf(one.member)) {
+            continue;
+        }
+        const at = other.member.position;
+        const place = {
+            x: one === to ? at.x + (sizeOf(other.member)?.width ?? 0) + BESIDE_PX : at.x - BESIDE_PX - sizeOf(one.member)!.width,
+            y: at.y + other.y - one.y
+        };
+        if (free(one.member, place)) {
+            one.member.position = place;
+            put.add(one.member);
+            // (Those wired to it may go beside it now.)
+            k = -1;
+        }
+    }
+    return put;
 }
 
 /**

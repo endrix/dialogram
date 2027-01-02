@@ -62,8 +62,8 @@ describe('a group that takes nodes, in a saved layout', () => {
     it('made where the palette was clicked is drawn there, and the rest stays', async () => {
         expect(await opened({ '': ['a', 'b', 'c'], new: [] }, { ...NODES, [NEW_GROUP_PLACE_KEY]: { x: 100, y: 500 } }))
             .toEqual({ new: { x: 100, y: 500 } });
-        // With no place at all, as any group: the diagram is laid out again.
-        expect(await opened({ '': ['a', 'b', 'c'], new: [] }, NODES)).toBeUndefined();
+        // With no place at all the saved layout is used too: it is placed once it is measured.
+        expect(await opened({ '': ['a', 'b', 'c'], new: [] }, NODES)).toBeDefined();
     });
 
     it('goes round its members where it has no place, or one that cannot hold them', async () => {
@@ -82,6 +82,7 @@ describe('a group that takes nodes, in a saved layout', () => {
 
     it('is the only kind read so: any other without a place has the diagram laid out again', async () => {
         expect(await opened({ '': ['a'], one: ['b', 'c'] }, NODES, false)).toBeUndefined();
+        expect(await opened({ '': ['a', 'b', 'c'], new: [] }, NODES, false)).toBeUndefined();
         expect(await opened({ '': ['a'], one: ['b', 'c'] }, { ...NODES, 'scope:one': { x: 500, y: 100 } }, false)).toEqual({ one: { x: 500, y: 100 } });
     });
 

@@ -2,10 +2,11 @@
  * The source of an open diagram edited as a text: the groups put in another
  * order, one taken out, one put in the place of another. Each group is known
  * again by its title and what it holds, whatever id its producer gives it now,
- * so that none moves and nothing in one does; and the text put back, the
- * drawing is what it was. And an edit of the diagram whose source does not
- * build at once. The whole way: the diagram opened from its record, measured
- * and routed after each change of the text.
+ * so that none moves and nothing in one does. What is new in the text, or put
+ * back into it, goes beside the rest, which is never laid out again for it.
+ * And an edit of the diagram whose source does not build at once. The whole
+ * way: the diagram opened from its record, measured and routed after each
+ * change of the text.
  */
 import { describe, expect, it } from 'vitest';
 import { WorkflowDiagramMetadata } from '@dialogram/shared';
@@ -14,12 +15,12 @@ import { nodeLayoutKeyOf } from '../src/server/layout-snapshot';
 import { windowOn } from './drawn-window';
 import { boxOf, nodes, type Box } from './structure-frames-helpers';
 
-/** A choice of the source, and what its two parts hold. */
-interface Choice { title: string; then?: string[]; else?: string[] }
+/** A choice of the source, what its two parts hold, and whether each node in one feeds the next. */
+interface Choice { title: string; then?: string[]; else?: string[]; chain?: boolean }
 type Window = Awaited<ReturnType<typeof windowOn>>;
 
-/** The document of `choices`; their ids are numbered from the top, or each choice has one of its own. */
-function documentOf(choices: readonly Choice[], numbered: boolean): PyGraphDocument {
+/** The document of `choices`; their ids are numbered from the top, or each choice has one of its own. A name after a dot is the node's, and its id the whole. */
+function documentOf(choices: readonly Choice[], numbered: boolean, grows = true): PyGraphDocument {
     const ports = (id: string): object[] => [{ id: `${id}:In`, name: 'In', direction: 'in' }, { id: `${id}:Out`, name: 'Out', direction: 'out' }];
     const list: object[] = ['start', 'end'].map(id => ({ id, kind: 'task', label: id, type: 'T', scope: 'root', ports: ports(id) }));
     const edges: object[] = [];
@@ -30,13 +31,14 @@ function documentOf(choices: readonly Choice[], numbered: boolean): PyGraphDocum
         for (const part of ['then', 'else'] as const) {
             const names = choice[part] ?? [];
             subgraphs.push({ id: `${id}.${part}`, kind: 'group', label: part, parent: id, nodes: names, accepts: true });
-            for (const name of names) {
-                list.push({ id: name, kind: 'task', label: name, type: 'T', scope: `${id}.${part}`, ports: ports(name) });
-                edges.push(...[['start', name], [name, 'end']].map(([from, to]) => ({ id: `${from}-${to}`, from: `${from}:Out`, to: `${to}:In`, scope: 'root' })));
+            for (const [n, name] of names.entries()) {
+                list.push({ id: name, kind: 'task', label: name.split('.').pop(), type: 'T', scope: `${id}.${part}`, ports: ports(name) });
+                const [from, to] = choice.chain ? [names[n - 1] ?? 'start', names[n + 1] ?? 'end'] : ['start', 'end'];
+                edges.push(...(choice.chain && to !== 'end' ? [[from, name]] : [[from, name], [name, to]]).map(([from, to]) => ({ id: `${from}-${to}`, from: `${from}:Out`, to: `${to}:In`, scope: 'root' })));
             }
         }
     });
-    return { version: '1', graph: { id: 'g', meta: { incremental: true }, nodes: list, edges, subgraphs } } as unknown as PyGraphDocument;
+    return { version: '1', graph: { id: 'g', meta: { incremental: grows }, nodes: list, edges, subgraphs } } as unknown as PyGraphDocument;
 }
 
 /** The frames of `view` by their titles, a part's after its choice's, and its nodes by their names: where each is drawn, and how large. */
@@ -56,6 +58,8 @@ const A: Choice = { title: 'if a', then: ['a1', 'a2'], else: ['a3'] };
 const B: Choice = { title: 'if b', then: ['b1'] };
 const C: Choice = { title: 'if c', else: ['c1', 'c2', 'c3'] };
 const D: Choice = { title: 'if d', then: ['d1'] };
+/** One with nothing in it. */
+const E: Choice = { title: 'if e' };
 
 describe.each([['numbered from the top', true], ['of their own', false]])('the groups of a text edited by hand, their ids %s', (_name, numbered) => {
     /** The choices far apart, as a person has put them: no frame is round its members and no more. */
@@ -76,16 +80,19 @@ describe.each([['numbered from the top', true], ['of their own', false]])('the g
         const [before, drawn] = [places(view), view.drawn()];
         view.write(documentOf(written, numbered));
         const after = await view.shown();
-        expect(places(view)).toEqual(alsoIn(before, places(view)));
+        const left = places(view);
+        expect(left).toEqual(alsoIn(before, left));
         expect(await view.shown(), 'drawn again').toEqual(after);
         for (const node of nodes(view.root())) {
             expect(view.record.positions.get(nodeLayoutKeyOf(node)!), `${node.id}, in the record`).toEqual({ x: boxOf(node).x, y: boxOf(node).y });
         }
         view.write(documentOf([A, B, C], numbered));
         const back = await view.shown();
-        expect(places(view)).toEqual(before);
         if (written.length === 3) {
+            expect(places(view)).toEqual(before);
             expect(back, 'the edges too').toEqual(drawn);
+        } else {
+            expect(alsoIn(places(view), left)).toEqual(left);
         }
     });
 
@@ -98,7 +105,7 @@ describe.each([['numbered from the top', true], ['of their own', false]])('the g
         expect(alsoIn(places(view), before)).toEqual(alsoIn(before, places(view)));
         view.write(documentOf([A, B, C], numbered));
         await view.shown();
-        const kept = ['start', 'end', 'if b', 'if b: then', 'b1', 'if c', 'if c: else', 'c1', 'c2', 'c3', 'if a'];
+        const kept = ['start', 'end', 'if b', 'if b: then', 'b1', 'if c', 'if c: else', 'c1', 'c2', 'c3'];
         expect(kept.map(name => ({ name, x: places(view)[name].x, y: places(view)[name].y })))
             .toEqual(kept.map(name => ({ name, x: before[name].x, y: before[name].y })));
     });
@@ -180,11 +187,144 @@ describe('groups drawn the same', () => {
         for (const [written, expected] of [
             [[B, E, E], [b, first, last]], [[E, B, E], [first, b, last]],
             // The one after `b`.
-            [[B, E], [b, last]], [[E, B, E], [first, b, last]]
+            [[B, E], [b, last]]
         ] as const) {
             view.write(documentOf(written, true));
             await view.shown();
             expect(placesOf(view)).toEqual(expected);
+        }
+        view.write(documentOf([E, B, E], true));
+        await view.shown();
+        expect(placesOf(view).slice(1)).toEqual([b, last]);
+        expect(view.faults()).toEqual([]);
+    });
+});
+
+const titlesOf = (choices: readonly Choice[]): string => choices.map(({ title }) => title.slice(3)).join('');
+
+/** Every order of `all`. */
+function ordersOf<T>(all: readonly T[]): T[][] {
+    return all.length < 2 ? [[...all]] : all.flatMap(one => ordersOf(all.filter(other => other !== one)).map(rest => [one, ...rest]));
+}
+
+/** What `view` has of what `before` had is where it was, and nothing lies over anything. */
+function expectStill(view: Window, before: Record<string, Box>, said: string): void {
+    const corners = (boxes: Record<string, Box>): unknown => Object.fromEntries(Object.entries(boxes).map(([name, { x, y }]) => [name, [x, y]]));
+    const now = places(view);
+    expect(corners(alsoIn(now, before)), said).toEqual(corners(alsoIn(before, now)));
+    expect(view.faults().filter(fault => fault.includes(' over ')), said).toEqual([]);
+}
+
+/** The record as a save of the whole layout leaves it: with what is drawn, and no more. */
+function save(view: Window): void {
+    const drawn = new Set(nodes(view.root()).map(node => nodeLayoutKeyOf(node)));
+    [...view.record.positions.keys()].filter(key => !drawn.has(key)).forEach(key => view.record.positions.delete(key));
+}
+
+// `shown` fails where the whole diagram is laid out again.
+describe.each([['numbered from the top', true], ['of their own', false]])('groups cut out and put in again, their ids %s', (_name, numbered) => {
+    const all = [A, E, B, C];
+    const open = async (): Promise<Window> => {
+        const view = await windowOn(documentOf(all, numbered, false));
+        // (As a person has put it: a diagram laid out again has it elsewhere.)
+        await view.drag('start', -300, 0);
+        await view.shown();
+        return view;
+    };
+    const draw = async (view: Window, choices: readonly Choice[], said: string): Promise<void> => {
+        const before = places(view);
+        view.write(documentOf(choices, numbered, false));
+        await view.shown();
+        expectStill(view, before, said);
+    };
+
+    const cuts = [[A], [E], [B], [C], [A, E], [A, B], [E, B], [E, C], [B, C], all];
+    it.each(cuts.map((cut, k) => [titlesOf(cut), cut, k] as const))('leave the rest where it is: %s, put in again in another order, at once and one after another', async (_cut, cut, k) => {
+        const view = await open();
+        const first = places(view);
+        const left = all.filter(one => !cut.includes(one));
+        for (const order of ordersOf(all).filter((_order, n) => n % 3 === k % 3)) {
+            const said = `${titlesOf(all)} > ${titlesOf(left)} > ${titlesOf(order)}`;
+            await draw(view, left, said);
+            await draw(view, order, said);
+            await draw(view, left, said);
+            await draw(view, order.filter(one => left.includes(one) || one === cut[0]), `${said}, the first of them`);
+            await draw(view, order, `${said}, the rest`);
+            if (!numbered) {
+                // Its id says which it was: it is where it was.
+                expectStill(view, first, said);
+            }
+        }
+    });
+
+    it('leave the rest where it is where the record was saved meanwhile, and lost what was in them', async () => {
+        for (const cut of [A, E, B, C]) {
+            const view = await open();
+            await draw(view, all.filter(one => one !== cut), `without ${cut.title}`);
+            save(view);
+            await draw(view, all, `with ${cut.title}`);
+        }
+    });
+});
+
+describe('a node without a place, where groups are edited', () => {
+    const turns: Choice = { title: 'for x', then: ['mark', 'mark_1'] };
+
+    it.each([['beside the one that feeds it', true], ['under the others of its frame', false]])('goes %s, and nothing that has a place moves: a turn of a loop that a fault in the source took', async (_where, chain) => {
+        const loop = { ...turns, chain };
+        const view = await windowOn(documentOf([A, loop, C], true, false));
+        await view.drag('start', -300, 0);
+        await view.shown();
+        const first = places(view);
+        for (const written of [{ ...loop, then: ['mark'] }, loop]) {
+            const before = places(view);
+            view.write(documentOf([A, written, C], true, false));
+            await view.shown();
+            save(view);
+            expectStill(view, before, written.then.join());
+        }
+        if (chain) {
+            expectStill(view, first, 'as it was');
+        } else {
+            expect(places(view).mark_1.y).toBeGreaterThan(places(view).mark.y);
+        }
+    });
+
+    it('goes under the others of its frame: a node made in a loop that is drawn twice', async () => {
+        const view = await windowOn(documentOf([A, { ...turns, then: [] }, C], true, false));
+        await view.drag('start', -300, 0);
+        await view.shown();
+        const before = places(view);
+        const at = { x: before['for x: then'].x + 30, y: before['for x: then'].y + 50 };
+        await view.edit(documentOf([A, turns, C], true, false), {}, at, 'mark');
+        await view.shown();
+        // (The other part of its own frame makes room for it.)
+        expectStill(view, { ...before, 'for x: else': places(view)['for x: else'] }, 'made');
+        expect(places(view).mark).toMatchObject(at);
+        expect(places(view).mark_1.y).toBeGreaterThan(places(view).mark.y);
+    });
+
+    it.each([['with nodes', C], ['with nothing in it', E]])('waits for its place through a drawing that is not measured yet, and a group too: one %s', async (_what, made) => {
+        const view = await windowOn(documentOf([A, B], true, false));
+        await view.drag('start', -300, 0);
+        await view.shown();
+        const before = places(view);
+        view.write(documentOf([made, A, B], true, false));
+        await view.storage.loadSourceModelDocument({ options: {} }, 'file:///w/flow.src');
+        await view.shown();
+        expectStill(view, before, 'drawn twice');
+        const { x, y, width, height } = places(view)[made.title];
+        expect(Object.values(before).filter(each => each.x < x + width && x < each.x + each.width && each.y < y + height && y < each.y + each.height), 'under it').toEqual([]);
+    });
+
+    it('beside one of its name keeps its own place, whatever group is gone', async () => {
+        const [P, Q, R]: Choice[] = [{ title: 'if p', then: ['p.same', 'p1'] }, { title: 'if q', then: ['q1'], else: ['q.same'] }, { title: 'if r', then: ['r.same'] }];
+        const view = await windowOn(documentOf([P, Q, R], true));
+        for (const written of [[P, R], [R], [Q, R], [R, Q, P]]) {
+            const { 'if r': { x, y, height }, 'if r: then': { height: part } } = places(view);
+            view.write(documentOf(written, true));
+            await view.shown();
+            expect(places(view), titlesOf(written)).toMatchObject({ 'if r': { x, y, height }, 'if r: then': { height: part } });
         }
     });
 });

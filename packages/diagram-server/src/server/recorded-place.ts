@@ -11,7 +11,7 @@ import type { ModelState } from '@eclipse-glsp/server';
 import { WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramConstants } from '@dialogram/shared';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
 import { drawingShown, layoutDrawn, layoutPutBack, type DrawnLayout } from './drawn-layout';
-import { drawnGroupsOf, groupPlaceKeyOf, NEW_GROUP_PLACE_KEY, withGroupsRenamed, type DrawnGroup, type GroupPlaces, type MadeGroup } from './frame-places';
+import { drawnGroupsOf, groupPlaceKeyOf, isOfGroup, NEW_GROUP_PLACE_KEY, withGroupsRenamed, type DrawnGroup, type GroupPlaces, type MadeGroup } from './frame-places';
 import { groupIdsDrawn, notedGroupIds, type NotedGroupIds } from './group-ids';
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
 import type { Point } from './layout-snapshot';
@@ -25,13 +25,6 @@ export interface RecordedPlace {
     redo(): Promise<void>;
     /** The producer has written the edit, and calls the group it made `id`. */
     written?(id: string | undefined): void;
-}
-
-/** Where the groups that are gone from the source are remembered, for the session (`GroupPlaces.gone`). */
-const GONE_GROUPS_KEY = 'dialogram.goneGroups';
-
-interface GoneGroups extends LayoutTarget {
-    groups: readonly DrawnGroup[];
 }
 
 /** Where the group being made is noted, in the session, until the diagram is drawn from what the producer wrote. */
@@ -81,7 +74,7 @@ export async function recordPlace(
         // The groups as they are drawn, which an edit that made one has not
         // saved. Undone, they are there again, whatever ids they have now.
         const drawn = drawnGroupsOf(modelState.root);
-        const groups = new Map(drawn.map(group => [group.key, group.at] as const));
+        const groups = new Map(drawn.flatMap(({ key: of, at }) => at ? [[of, at] as const] : []));
         const to = groups.size > 0 ? offTheOthers(place, key, new Map([...positions, ...groups])) : place;
         const change = async (at: Point | undefined, back?: ReadonlyMap<string, Point[]>): Promise<Map<string, Point[]>> => {
             const taken = new Map<string, Point[]>();
@@ -158,14 +151,14 @@ export async function recordPlace(
  */
 export interface GroupsBefore {
     drawn: DrawnGroup[];
+    /** Whether this view was shown. */
+    shown: boolean;
     made?: NotedGroup;
     noted?: NotedGroupIds;
     putBack?: DrawnLayout;
     /** The nodes as the view shows them, and whether it was drawn since the groups were noted, with the ids they have now. */
     nodes: DrawnNode[];
     sameIds: boolean;
-    /** Those of earlier drawings that are gone. */
-    gone: readonly DrawnGroup[];
 }
 
 export function groupsBefore(modelState: ModelState | undefined, filePath: string, networkId: string, kept = false): GroupsBefore {
@@ -176,15 +169,13 @@ export function groupsBefore(modelState: ModelState | undefined, filePath: strin
     const shown = (modelState?.get(WORKFLOW_NETWORK_MODEL_KEY) as { layoutTarget?: { filePath: string; networkId: string } } | undefined)?.layoutTarget;
     const root = shown?.filePath === filePath && shown.networkId === networkId ? modelState?.root : undefined;
     if (kept) {
-        return { drawn: drawnGroupsOf(root), nodes: drawnNodesOf(root), sameIds: true, gone: [] };
+        return { drawn: drawnGroupsOf(root), shown: root !== undefined, nodes: drawnNodesOf(root), sameIds: true };
     }
     const [since, drawing] = [made ?? noted, drawingShown(modelState)];
     // (Of a drawing still shown, where they are by now: a kept one can be dragged in.)
     const drawn = since && since.root !== drawing ? since.drawn : drawnGroupsOf(root);
-    const remembered = modelState?.get(GONE_GROUPS_KEY) as GoneGroups | undefined;
-    const gone = remembered?.filePath === filePath && remembered.networkId === networkId ? remembered.groups : [];
     return {
-        drawn, gone, nodes: drawnNodesOf(root), sameIds: noted !== undefined && noted.root !== drawing,
+        drawn, shown: root !== undefined, nodes: drawnNodesOf(root, true), sameIds: noted !== undefined && noted.root !== drawing,
         ...(made && { made }), ...(noted && { noted }), ...(putBack && { putBack })
     };
 }
@@ -204,7 +195,7 @@ export async function recordGroupPlaces(
     places: GroupPlaces,
     before: GroupsBefore
 ): Promise<void> {
-    const { drawn, made, noted, putBack } = before;
+    const { made, noted, putBack } = before;
     if (putBack) {
         // (A drawing of what the source was before it was put back is not from it.)
         if (places.asPutBack) {
@@ -218,16 +209,12 @@ export async function recordGroupPlaces(
     if (made?.written === false || waits) {
         return;
     }
-    if (places.gone) {
-        modelState.set(GONE_GROUPS_KEY, { filePath, networkId, groups: places.gone } satisfies GoneGroups);
-    }
     if (!made && !noted?.written && places.renamed.size === 0 && !places.nodes?.size && !places.back) {
         return;
     }
     const now = await layout.loadLayout(filePath, networkId);
     if (now) {
-        now.delete(NEW_GROUP_PLACE_KEY);
-        drawn.forEach(({ key }) => now.delete(key));
+        [...now.keys()].filter(key => isOfGroup(key) && !places.positions.has(key)).forEach(key => now.delete(key));
         for (const [key, at] of places.positions) {
             if (key.startsWith(NEW_GROUP_PLACE_KEY)) {
                 now.set(key, at);

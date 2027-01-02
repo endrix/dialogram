@@ -589,8 +589,8 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
      *    group's own coordinates, and the frame grows to hold it
      *    (`placeMembersUnder`). First, so a frame has its size before it is
      *    given a place itself;
-     * 2. in a graph that grows, a new node of the root goes beside the node
-     *    it is wired to (`placeGrowth`);
+     * 2. in a graph that grows, or whose groups are edited, a new node of
+     *    the root goes beside the node it is wired to (`placeGrowth`);
      * 3. what is left is parked under the diagram (`placeNewNodes`).
      *
      * What is saved is where each node is drawn, from the root's corner, as
@@ -713,9 +713,9 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
     }
 
     /**
-     * Step 2, in a graph that grows: puts each node of the root that has no
-     * place beside the node it is wired to (incremental-placement.ts) and
-     * leaves every other node where it is.
+     * Step 2, in a graph that grows or whose groups are edited: puts each
+     * node of the root that has no place beside the node it is wired to
+     * (incremental-placement.ts) and leaves every other node where it is.
      *
      * Returns the edges to route: those of the new nodes, those whose saved
      * route a new node now sits on, and those of a group that grew, their

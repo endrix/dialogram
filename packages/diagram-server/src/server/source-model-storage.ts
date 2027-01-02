@@ -20,7 +20,7 @@ import { RequestModelAction, SaveModelAction } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { URI } from 'vscode-uri';
 import { instanceLayoutFor, type LayoutTarget, viewKey } from './layout-target';
-import { instanceNodeInView, instanceNodesOf, isInactive, normalizeLoadProgress, recordedFiringOutcomesOf, type RecordedFiringOutcome, parseNodeActions, indexRunStops, parseRunStops, isAnotherMachinesPath, picturesShown, reloadOfRequestId, RUN_STOPS_FILE, trailInstancePath, type GraphSourceAnalysis, type InstanceViewElement, type LoadProgress, type RunStopsIndex } from '@dialogram/shared';
+import { editsGroups, instanceNodeInView, instanceNodesOf, isInactive, normalizeLoadProgress, recordedFiringOutcomesOf, type RecordedFiringOutcome, parseNodeActions, indexRunStops, parseRunStops, isAnotherMachinesPath, picturesShown, reloadOfRequestId, RUN_STOPS_FILE, trailInstancePath, type GraphSourceAnalysis, type InstanceViewElement, type LoadProgress, type RunStopsIndex } from '@dialogram/shared';
 import { fileIdentity, sameIdentity, type FileIdentity } from './same-file';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
@@ -55,12 +55,12 @@ import { STORAGE_RUNTIME_OPTIONS, type StorageRuntimeOptions } from './storage-r
 import { LoadProgressReporter, counted, isBackgroundLoad } from './load-progress';
 import { convertToGModelRoot } from './gmodel-convert';
 import { applyPersistedEdgeRoutes } from '../routing/persisted-edge-routes';
-import { hasGroups, withGroupPlaces, withGroupsRenamed, type GroupPlaces } from './frame-places';
+import { hasGroups, placesDrawn, withGroupPlaces, withGroupsRenamed, type GroupPlaces } from './frame-places';
 import { edgesThroughFrames, frameSizes, makeRoomForFrames } from './frames-beside';
 import { drawnAgain } from './drawn-layout';
 import { groupIdsDrawn, renameGroupsIn } from './group-ids';
 import { groupsBefore, recordGroupPlaces } from './recorded-place';
-import { edgesAcross, edgesOutOfTheirBlock, relativeToParent, restoreGroupGeometry } from './group-geometry';
+import { edgesAcross, edgesOutOfTheirBlock, relativeToParent, restoreGroupGeometry, routesOfPlaced } from './group-geometry';
 import { clearAround, coversASibling, savedForOtherFrames, settleStructureFrames, unrouteEdgesOf, unstairFrameRoutes } from './structure-frame-geometry';
 import { withBoundaryBusPositions } from './boundary-bus-positions';
 import { withOpenNodePositions } from '../model/open-nodes';
@@ -145,6 +145,12 @@ const RUN_OUTPUT_FALLBACK_MAX_RESULTS = 50;
  * some node (`placedNodeCount`); the nodes it does not place are put beside
  * their neighbours once the client has measured them
  * (incremental-placement.ts), so none is left at the origin.
+ *
+ * So is a diagram whose producer edits its groups (`editsGroups`), for its
+ * source is edited beside it: a block taken out of the text and put back, a
+ * line that does not parse until the next key, a node made in a loop drawn
+ * twice. Each has nodes without a place, and none is a reason to move the
+ * rest, which a person has arranged.
  */
 export function savedLayoutIsUsable(
     hasSavedPositions: boolean,
@@ -988,9 +994,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             countMissing((diagramModel as any).graph);
         }
 
-        // A graph that grows keeps the places it has and gets places for the
-        // rest; any other is laid out afresh for want of one.
-        const grows = graphGrows(doc as any);
+        // A graph that grows, or whose groups are edited (and one all of whose
+        // groups have just been taken out), keeps the places it has and gets
+        // places for the rest; any other is laid out afresh for want of one.
+        const edited = editsGroups((diagramModel as any).graph) || before.drawn.length > 0;
+        const grows = graphGrows(doc as any) || edited;
         // A record saved for the frames of an `if` or a loop as an earlier
         // version drew them is laid out again whole, as one that misses a
         // node is: put back, it lays the frames over their neighbours.
@@ -999,7 +1007,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         const hasPersistedLayout = savedLayoutIsUsable(
             loadedLayoutPositions !== undefined,
             unpositionedNodeCount,
-            countCoincidentNodes(loadedLayoutPositions?.values() ?? []),
+            countCoincidentNodes(edited && loadedLayoutPositions
+                ? placesDrawn((diagramModel as any).graph, loadedLayoutPositions) : loadedLayoutPositions?.values() ?? []),
             grows ? totalNodeCount - unpositionedNodeCount : undefined
         ) && !framesRedrawn;
         const hasPersistedEdgeRoutesEffective = hasPersistedLayout && hasPersistedEdgeRoutes;
@@ -1161,6 +1170,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             layoutIsFallbacks && fallbackLayout ? fallbackLayout.networkId : networkId
         );
         if (hasPersistedLayout) {
+            if (edited && edgeRoutes) {
+                edgeRoutes = routesOfPlaced(gmodelRoot, edgeRoutes);
+            }
             restoreGroupGeometry(gmodelRoot as any, edgeRoutes, undefined, lowered);
             // And what a frame came over that is larger than it was drawn.
             for (const aside of makeRoomForFrames(gmodelRoot, groupPlaces?.sizes ?? new Map(), edgeRoutes)) {

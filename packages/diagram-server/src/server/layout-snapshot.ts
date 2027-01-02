@@ -38,7 +38,7 @@ export interface LayoutPersistenceMeta {
     placesMoved?: boolean;
     /** The nodes that load moved: the only ones whose new place may route an edge it does not list. */
     movedNodeIds?: string[];
-    /** The graph grows a step at a time (`graph.meta.incremental`): new nodes go beside their neighbours. */
+    /** The graph grows a step at a time (`graph.meta.incremental`), or its groups are edited: new nodes go beside their neighbours. */
     incremental?: boolean;
     /**
      * The places the load gave the nodes, by layout key, absolute: the view's
