@@ -4,6 +4,7 @@
  * storage, the handlers, the router and the undo that an editor runs.
  */
 import 'reflect-metadata';
+import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { expect } from 'vitest';
 import { DefaultGModelSerializer, GModelIndex, GNode, ServerLayoutKind, type GModelElement } from '@eclipse-glsp/server';
@@ -13,7 +14,7 @@ import { WorkflowChangeBoundsOperationHandler } from '../src/operations/change-b
 import { WorkflowRerouteEdgesAvoidOverlapsOperationHandler } from '../src/operations/reroute-edges-avoid-overlaps-handler';
 import { WorkflowCommandStack } from '../src/server/command-stack';
 import { WorkflowDiagramConfiguration } from '../src/server/diagram-configuration';
-import { NEW_GROUP_PLACE_KEY } from '../src/server/frame-places';
+import { groupPlaceKeyOf, NEW_GROUP_PLACE_KEY } from '../src/server/frame-places';
 import { edgesThroughFrames } from '../src/server/frames-beside';
 import { groupsBeforeAnEdit } from '../src/server/group-ids';
 import { collectEdgeRoutes, collectNodePositions } from '../src/server/layout-snapshot';
@@ -33,6 +34,12 @@ function seen(root: any): Record<string, unknown> {
         return [...(straight ? points.slice(0, -1) : points), point];
     }, []);
     return Object.fromEntries(Object.entries(drawing(root)).map(([id, at]) => [id, Array.isArray(at) ? turns(at) : at]));
+}
+
+/** `document`, of a producer that says which version of its source it has drawn: one word for one text. */
+export function versioned(document: PyGraphDocument): PyGraphDocument {
+    const word = createHash('sha256').update(JSON.stringify(document)).digest('hex');
+    return { ...document, graph: { ...document.graph, meta: { ...document.graph.meta, sourceRevisions: { '/w/flow.src': word } } } };
 }
 
 /** The diagram of `first`, laid out and then opened; each `shown` is a drawing of what its source is by then, measured and routed. */
@@ -123,7 +130,9 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
             let placed: RecordedPlace | undefined;
             await stack.execute({
                 execute: async () => {
-                    placed = at && await recordPlace(modelState, layoutPersistence, key, at, undefined, node);
+                    const scope = written.graph.nodes.find(({ id }) => id === key)?.scope;
+                    const into = scope === undefined ? undefined : scope === 'root' ? '' : groupPlaceKeyOf(String(scope));
+                    placed = at && await recordPlace(modelState, layoutPersistence, key, at, undefined, node, into);
                     const answered = groupsBeforeAnEdit(modelState);
                     source = written;
                     answered({ status: 'ok', diagnostic });
@@ -145,9 +154,9 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
                 modelState, layoutPersistence, rerouteHandler, diagramConfiguration: new WorkflowDiagramConfiguration(), serializer
             });
             const node = find(id) as GNode;
-            await handler.createCommand({
+            await stack.execute(handler.createCommand({
                 kind: 'changeBounds', newBounds: [{ elementId: id, newSize: { ...node.size }, newPosition: { x: node.position.x + dx, y: node.position.y + dy } }]
-            }).execute();
+            }));
         }
     };
 }

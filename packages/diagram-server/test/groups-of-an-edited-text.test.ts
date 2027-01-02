@@ -11,11 +11,12 @@
 import { describe, expect, it } from 'vitest';
 import { WorkflowDiagramMetadata } from '@dialogram/shared';
 import type { PyGraphDocument } from '../src/model/graph-gmodel-source';
+import { NEW_GROUP_PLACE_KEY } from '../src/server/frame-places';
 import { nodeLayoutKeyOf } from '../src/server/layout-snapshot';
-import { windowOn } from './drawn-window';
+import { versioned, windowOn } from './drawn-window';
 import { boxOf, nodes, type Box } from './structure-frames-helpers';
 
-/** A choice of the source, what its two parts hold, and whether each node in one feeds the next. */
+/** A choice of the source, what its two parts hold, and whether each node in one feeds the next. One without a title is none: its nodes are on the diagram itself. */
 interface Choice { title: string; then?: string[]; else?: string[]; chain?: boolean }
 type Window = Awaited<ReturnType<typeof windowOn>>;
 
@@ -25,14 +26,18 @@ function documentOf(choices: readonly Choice[], numbered: boolean, grows = true)
     const list: object[] = ['start', 'end'].map(id => ({ id, kind: 'task', label: id, type: 'T', scope: 'root', ports: ports(id) }));
     const edges: object[] = [];
     const subgraphs: object[] = [{ id: 'root', kind: 'root' }];
-    choices.forEach((choice, k) => {
-        const id = numbered ? `block:${k + 1}` : `of ${choice.title}`;
-        subgraphs.push({ id, kind: 'group', label: choice.title, parent: 'root', nodes: [], editTitle: 'x', column: true });
+    choices.forEach(choice => {
+        const id = numbered ? `block:${subgraphs.filter(({ editTitle }: any) => editTitle).length + 1}` : `of ${choice.title}`;
+        if (choice.title) {
+            subgraphs.push({ id, kind: 'group', label: choice.title, parent: 'root', nodes: [], editTitle: 'x', column: true });
+        }
         for (const part of ['then', 'else'] as const) {
             const names = choice[part] ?? [];
-            subgraphs.push({ id: `${id}.${part}`, kind: 'group', label: part, parent: id, nodes: names, accepts: true });
+            if (choice.title) {
+                subgraphs.push({ id: `${id}.${part}`, kind: 'group', label: part, parent: id, nodes: names, accepts: true });
+            }
             for (const [n, name] of names.entries()) {
-                list.push({ id: name, kind: 'task', label: name.split('.').pop(), type: 'T', scope: `${id}.${part}`, ports: ports(name) });
+                list.push({ id: name, kind: 'task', label: name.split('.').pop(), type: 'T', scope: choice.title ? `${id}.${part}` : 'root', ports: ports(name) });
                 const [from, to] = choice.chain ? [names[n - 1] ?? 'start', names[n + 1] ?? 'end'] : ['start', 'end'];
                 edges.push(...(choice.chain && to !== 'end' ? [[from, name]] : [[from, name], [name, to]]).map(([from, to]) => ({ id: `${from}-${to}`, from: `${from}:Out`, to: `${to}:In`, scope: 'root' })));
             }
@@ -93,6 +98,78 @@ describe.each([['numbered from the top', true], ['of their own', false]])('the g
             expect(back, 'the edges too').toEqual(drawn);
         } else {
             expect(alsoIn(places(view), left)).toEqual(left);
+        }
+    });
+
+    /** `written` with the node `a1` in it, which was in the first. */
+    const into = (written: Choice): Choice[] => [{ ...A, then: ['a2'] }, B, ...(written.title ? [] : [C]), written];
+    it.each([
+        ['into another of them', into({ ...C, else: [...C.else!, 'a1'] }), 'if c: else'],
+        ['out of them', into({ title: '', then: ['a1'] }), undefined]
+    ])('stay where a line is moved %s, whose node is put beside its new neighbours, at once and by way of a text without it', async (_where, written, part) => {
+        for (const between of [false, true]) {
+            const view = await open([A, B, C]);
+            const before = places(view);
+            if (between) {
+                view.write(documentOf([{ ...A, then: ['a2'] }, B, C], numbered));
+                await view.shown();
+            }
+            view.write(documentOf(written, numbered));
+            const after = await view.shown();
+            const now = places(view);
+            const at = ({ x, y }: Box): object => ({ x, y });
+            const others = Object.keys(before).filter(name => name !== 'a1');
+            expect(Object.fromEntries(others.map(name => [name, at(now[name])]))).toEqual(Object.fromEntries(others.map(name => [name, at(before[name])])));
+            if (part) {
+                // Under the last of them.
+                expect(now[part].height).toBeLessThan(before[part].height + 100);
+                expect(now.a1.y).toBeGreaterThan(now.c3.y);
+            }
+            expect(view.faults()).toEqual([]);
+            expect(view.record.positions.get('a1'), 'in the record').toEqual(at(now.a1));
+            expect(await view.shown(), 'drawn again').toEqual(after);
+        }
+    });
+
+    it('stay where a node is dropped into one of them and the text then has it in another: the drop is no place there', async () => {
+        const write = (...choices: Choice[]): PyGraphDocument => versioned(documentOf(choices, numbered));
+        const view = await windowOn(write(A, B, C));
+        const before = places(view);
+        const without = { ...A, then: ['a2'] };
+        await view.edit(write(without, { ...B, then: ['b1', 'a1'] }, C), {}, { x: before.b1.x, y: before.b1.y + 100 }, 'a1');
+        view.write(write(without, B, { ...C, else: [...C.else!, 'a1'] }));
+        await view.shown();
+        const now = places(view);
+        expect(['a2', 'a3', 'b1', 'c1', 'c2', 'c3'].map(name => now[name])).toEqual(['a2', 'a3', 'b1', 'c1', 'c2', 'c3'].map(name => before[name]));
+        expect(now.a1.y).toBeGreaterThan(now.c3.y);
+        expect(view.faults()).toEqual([]);
+    });
+
+    it('stay where one is made between them and the file is put back by hand before it is drawn', async () => {
+        const write = (...choices: Choice[]): PyGraphDocument => versioned(documentOf(choices, numbered));
+        const view = await windowOn(write(A, B, C));
+        const [before, was] = [await view.shown(), places(view)];
+        const id = (k: number): string => `block:${k}`;
+        const renamedScopes = Object.fromEntries([3, 2].flatMap(k => ['', '.then', '.else'].map(part => [id(k) + part, id(k + 1) + part])));
+        await view.edit(write(A, E, B, C), numbered ? { scope: id(2), renamedScopes } : { scope: 'of if e' }, { x: 900, y: 700 });
+        view.write(write(A, B, C));
+        expect(await view.shown()).toEqual(before);
+        expect(view.record.positions.has(NEW_GROUP_PLACE_KEY), 'no place is left for the next').toBe(false);
+        // And one made now goes where it is asked for.
+        await view.edit(write(A, E, B, C), numbered ? { scope: id(2), renamedScopes } : { scope: 'of if e' }, { x: 900, y: 700 });
+        await view.shown();
+        expect(places(view)['if e']).toMatchObject({ x: 900, y: 700 });
+        expect(alsoIn(places(view), was)).toEqual(was);
+    });
+
+    it('go round nodes where these are, and leave them there when they are gone', async () => {
+        const view = await open([A, B, C]);
+        const before = places(view);
+        for (const written of [[{ ...A, title: '' }, B, C], [A, B, C]]) {
+            view.write(documentOf(written, numbered));
+            await view.shown();
+            const held = { start: 0, a1: 0, a2: 0, a3: 0, b1: 0, c1: 0 };
+            expect(alsoIn(places(view), held)).toEqual(alsoIn(before, held));
         }
     });
 

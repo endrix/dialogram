@@ -30,8 +30,8 @@
 import type { GModelElement } from '@eclipse-glsp/server';
 import { editsGroups, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { absolutePosition, groupPadding } from './group-geometry';
-import { isMovableNode, nodeLayoutKeyOf, type Point } from './layout-snapshot';
-import { drawnNodesOf, placesOfNodes, saysNameAndGroup, type DrawnNode } from './nodes-of-one-name';
+import { isMovableNode, nodeLayoutKeyOf, type AwaitedPlace, type Point } from './layout-snapshot';
+import { drawnNodesOf, homeOf, placesAwaited, placesOfNodes, saysNameAndGroup, type DrawnNode, type NodesGone } from './nodes-of-one-name';
 
 /**
  * The key the place of a group about to be made is saved under, until the
@@ -144,10 +144,10 @@ function sizeOf(group: GModelElement): { size?: Size } {
     return size ? { size: { width: size.width, height: size.height } } : {};
 }
 
-/** Whether the groups of `graph` are `drawn`, by their keys. */
-export function hasGroups(graph: unknown, drawn: readonly DrawnGroup[]): boolean {
+/** Whether the groups of `graph` are `drawn`, by their keys; and `whole`, by what each says too. */
+export function hasGroups(graph: unknown, drawn: readonly DrawnGroup[], whole = false): boolean {
     const groups = groupsOf(graph as GModelElement);
-    return groups.length === drawn.length && groups.every(({ key }, k) => key === drawn[k].key);
+    return groups.length === drawn.length && groups.every((group, k) => group.key === drawn[k].key && (!whole || saysTheSame(group, drawn[k])));
 }
 
 /** The groups of a drawing with their places, the new key of each whose producer gave it another, and the size each had before, by its key now. */
@@ -155,8 +155,12 @@ export interface GroupPlaces {
     positions: Map<string, Point>;
     renamed: Map<string, string>;
     sizes: Map<string, Size>;
-    /** The place each node has now whose key, or whose place, an edit has changed (`placesOfNodes`). */
+    /** The place each node has now whose key, or whose place, has changed (`placesOfNodes`, `placesAwaited`). */
     nodes?: ReadonlyMap<string, Point | undefined>;
+    /** The nodes that were drawn before and are gone. */
+    gone?: NodesGone;
+    /** The places that waited for this drawing (`placesAwaited`). */
+    waited?: ReadonlySet<string>;
     /** Drawn from a layout put back with the source (drawn-layout.ts). */
     asPutBack?: boolean;
     /** Whether a group that had been taken out is drawn again, where it was. */
@@ -177,6 +181,13 @@ export interface KnownBefore {
     nodes?: readonly DrawnNode[];
     /** Whether the groups had then the ids they have now. */
     sameIds?: boolean;
+    /** Those that were drawn before, and had gone by then. */
+    gone?: NodesGone;
+    /** The places edits have saved for a drawing to come, and whether the source of this one was read after such an edit was written. */
+    awaited?: ReadonlyMap<string, AwaitedPlace>;
+    later?: (written: number | undefined) => boolean;
+    /** Whether the places are those of a layout put back with its source, in which each node has its own. */
+    asPutBack?: boolean;
 }
 
 /** Whether `key` is a group's in a layout file. */
@@ -208,17 +219,26 @@ export function placesDrawn(graph: unknown, positions: ReadonlyMap<string, Point
  * `positions` itself when there is nothing to do.
  */
 export function withGroupPlaces(
-    graph: unknown, positions: Map<string, Point>, { drawn = [], shown = drawn.length > 0, made, ids, nodes = [], sameIds = false }: KnownBefore = {}
+    graph: unknown, positions: Map<string, Point>,
+    {
+        drawn = [], shown = drawn.length > 0, made, ids, nodes: nodesDrawn = [], sameIds = false,
+        gone = new Map(), awaited = new Map(), later = () => false, asPutBack = false
+    }: KnownBefore = {}
 ): GroupPlaces {
     const clicked = made?.at ?? positions.get(NEW_GROUP_PLACE_KEY);
     const groups = groupsOf(graph as GModelElement);
     const renamed = new Map<string, string>();
     const sizes = new Map<string, Size>();
-    if (groups.length === 0 && !clicked) {
+    if (groups.length === 0 && !clicked && awaited.size === 0) {
         return { positions, renamed, sizes };
     }
+    const nodes = asPutBack ? [] : nodesDrawn;
     const placed = new Map(positions);
     placed.delete(NEW_GROUP_PLACE_KEY);
+    const give = (places: ReadonlyMap<string, Point | undefined>): void =>
+        places.forEach((place, key) => place ? placed.set(key, place) : placed.delete(key));
+    /** What an edit, or a text, has put elsewhere: the nodes, and the groups with all that is in them. */
+    const unplaced = new Set<string>();
     const known = ids && ids.size > 0 ? pairsByKey(drawn, groups, ids) : undefined;
     const at = clicked ? madeGroupAt(groups, positions, drawn, made?.key, known) : -1;
     const fresh = at < 0 ? [] : groups.slice(at, at + groups[at].size);
@@ -226,8 +246,8 @@ export function withGroupPlaces(
     let back = false;
     /** The key each group drawn has now; none for one that is gone. */
     const keyNow = new Map<string, string | undefined>();
+    const pairs = shown ? known ?? pairsOf(drawn, others) : new Map<KeyedGroup, DrawnGroup>();
     if (shown) {
-        const pairs = known ?? pairsOf(drawn, others);
         drawn.forEach(({ key }) => keyNow.set(key, undefined));
         pairs.forEach((before, { key }) => keyNow.set(before.key, key));
         // A place under the id of a group just made, or of one that has another
@@ -251,13 +271,26 @@ export function withGroupPlaces(
                 sizes.set(key, before.size);
             }
         }
+        const both = new Set(keyNow.values());
+        for (const [{ group, within }, before] of pairs) {
+            if (homeOf(groupsRound(before.within, drawn).map(key => keyNow.get(key)), both) !== homeOf(groupsRound(within, groups), both)) {
+                keysDrawn(group).forEach(key => unplaced.add(key));
+            }
+        }
+        unplaced.forEach(key => isOfGroup(key) && placed.delete(key));
+    }
+    // (Drawn since, the nodes are in the groups by the ids these have now.)
+    const idsNow = sameIds ? new Map([...keyNow.values()].flatMap(key => key === undefined ? [] : [[key, key] as const])) : keyNow;
+    const waits = placesAwaited(graph as GModelElement, awaited, later, nodesDrawn, asPutBack ? new Map() : idsNow);
+    give(waits.places);
+    const ofNodes = placesOfNodes(graph as GModelElement, placed, { drawn: nodes, gone: asPutBack ? new Map() : gone, groups: idsNow, unplaced, settled: waits.settled });
+    give(ofNodes.changed);
+    if (shown) {
         back = placesOfReturned(others, pairs, drawn, nodes, placed);
     }
     if (at >= 0) {
         placeMade(groups[at], clicked!, placed);
     }
-    const ofNodes = placesOfNodes(graph as GModelElement, placed, nodes, sameIds ? new Map() : keyNow);
-    ofNodes.forEach((place, key) => place ? placed.set(key, place) : placed.delete(key));
     // Innermost first: a group in a group is one of its members.
     const unknown = others.some(({ key, holds }) => holds && !placed.has(key));
     for (const { group, key, members } of others.reverse()) {
@@ -273,7 +306,16 @@ export function withGroupPlaces(
         }
     }
     onePlaceEach(groups, placed);
-    return { positions: placed, renamed, sizes, nodes: ofNodes, ...(back && { back }) };
+    return {
+        positions: placed, renamed, sizes, gone: ofNodes.gone, waited: waits.waited, ...(back && { back }),
+        // (A place that waits on is saved as it is.)
+        nodes: new Map([...waits.changed, ...ofNodes.changed].filter(([key]) => !awaited.has(key) || waits.waited.has(key)))
+    };
+}
+
+/** The group called `within`, and each that one is in, in its turn. */
+function groupsRound(within: string | undefined, groups: readonly ToldGroup[]): string[] {
+    return within === undefined ? [] : [within, ...groupsRound(groups.find(({ key }) => key === within)?.within, groups)];
 }
 
 /** How far right of its corner, or under it, the first of what a group holds may be for the group to be round it. */

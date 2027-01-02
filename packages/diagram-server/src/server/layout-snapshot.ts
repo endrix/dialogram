@@ -253,6 +253,10 @@ export interface AwaitedPlace {
     at: Point;
     node: string;
     group?: string;
+    /** The key of the group the edit puts the node in, '' for the diagram itself; none where it is not said. */
+    into?: string;
+    /** Which of the edits written the edit was, once it is made (`placesWritten`). */
+    written?: number;
 }
 
 interface AwaitedPlaces extends LayoutTarget {
@@ -274,12 +278,35 @@ function awaitedIn(modelState: ModelState): AwaitedPlaces | undefined {
 
 /**
  * The places an edit has saved for what it writes (`recordPlace`), each until
- * the view is drawn with its node there (`endAwaitedPlaces`), or its edit is
- * refused or undone. A move of anything else ends none of them: the view is
- * moved and saved as it still is, with the node where it was.
+ * the view is drawn from that (`endAwaitedPlaces`), or its edit is refused or
+ * undone. A move of anything else ends none of them: the view is moved and
+ * saved as it still is, with the node where it was.
  */
 export function awaitedPlaces(modelState: ModelState): ReadonlyMap<string, AwaitedPlace> {
     return awaitedIn(modelState)?.places ?? new Map();
+}
+
+/** How many edits have been written so far. */
+const WRITES_KEY = 'dialogram.editsWritten';
+
+export function writesSoFar(modelState: ModelState | undefined): number {
+    return (modelState?.get(WRITES_KEY) as number | undefined) ?? 0;
+}
+
+/** An edit has been written: what is read from here on is the text it wrote, or a later one. Answers which edit it is. */
+export function oneMoreWritten(modelState: ModelState): number {
+    const written = writesSoFar(modelState) + 1;
+    modelState.set(WRITES_KEY, written);
+    return written;
+}
+
+/** An edit is made, undone or made again, and the places it saved wait for what is read from here on. */
+export function placesWritten(modelState: ModelState | undefined): void {
+    const waiting = modelState ? [...awaitedPlaces(modelState)].filter(([, { written }]) => written === undefined) : [];
+    if (waiting.length > 0) {
+        const written = oneMoreWritten(modelState!);
+        waiting.forEach(([key, place]) => awaitPlace(modelState!, key, { ...place, written }));
+    }
 }
 
 /** Note `place` as that of the node `key` in a drawing to come; none: what the view shows of it holds. */
@@ -299,13 +326,26 @@ export function placesPutBack(modelState: ModelState, putBack: ReadonlyMap<strin
     }
 }
 
-/** A person has moved `node` itself, with all that is in it: that is its place, whatever an edit before it had saved. */
+/**
+ * A person moves `node` itself to `at` (absolute), which waits for its place
+ * in a drawing to come: it waits for that one now, and the view has it where
+ * it was. Moved there, in the group it goes from, it would stretch that group
+ * to it. Answers whether it waits.
+ */
+export function moveAwaited(modelState: ModelState, node: GModelElement, at: Point): boolean {
+    const [key, place] = [...awaitedPlaces(modelState)].find(([, each]) => each.node === nodeLayoutKeyOf(node)) ?? [];
+    if (key !== undefined && place) {
+        awaitPlace(modelState, key, { ...place, at });
+    }
+    return key !== undefined;
+}
+
+/** A person has moved `node` itself, with all that is in it: that is its place, whatever a layout put back had saved. */
 export function placeTaken(modelState: ModelState, node: GModelElement): void {
     const noted = awaitedIn(modelState);
-    if (!noted || noted.places.size + noted.putBack.size === 0) {
+    if (!noted || noted.putBack.size === 0) {
         return;
     }
-    noted.places.forEach((place, key) => place.node === nodeLayoutKeyOf(node) && awaitPlace(modelState, key, undefined));
     const putBack = new Map(noted.putBack);
     walk(node, each => { putBack.delete(nodeLayoutKeyOf(each) ?? ''); });
     placesPutBack(modelState, putBack);

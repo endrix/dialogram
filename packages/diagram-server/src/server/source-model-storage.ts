@@ -20,7 +20,7 @@ import { RequestModelAction, SaveModelAction } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { URI } from 'vscode-uri';
 import { instanceLayoutFor, type LayoutTarget, viewKey } from './layout-target';
-import { editsGroups, instanceNodeInView, instanceNodesOf, isInactive, normalizeLoadProgress, recordedFiringOutcomesOf, type RecordedFiringOutcome, parseNodeActions, indexRunStops, parseRunStops, isAnotherMachinesPath, picturesShown, reloadOfRequestId, RUN_STOPS_FILE, trailInstancePath, type GraphSourceAnalysis, type InstanceViewElement, type LoadProgress, type RunStopsIndex } from '@dialogram/shared';
+import { drawnRevisionsOf, editsGroups, instanceNodeInView, instanceNodesOf, isInactive, normalizeLoadProgress, recordedFiringOutcomesOf, type RecordedFiringOutcome, parseNodeActions, indexRunStops, parseRunStops, isAnotherMachinesPath, picturesShown, reloadOfRequestId, RUN_STOPS_FILE, trailInstancePath, type GraphSourceAnalysis, type InstanceViewElement, type LoadProgress, type RunStopsIndex } from '@dialogram/shared';
 import { fileIdentity, sameIdentity, type FileIdentity } from './same-file';
 import * as path from 'node:path';
 import { promises as fs } from 'node:fs';
@@ -59,12 +59,12 @@ import { hasGroups, placesDrawn, withGroupPlaces, withGroupsRenamed, type GroupP
 import { edgesThroughFrames, frameSizes, makeRoomForFrames } from './frames-beside';
 import { drawnAgain } from './drawn-layout';
 import { groupIdsDrawn, renameGroupsIn } from './group-ids';
-import { endAwaitedPlaces, groupsBefore, placesUntilWritten, recordGroupPlaces } from './recorded-place';
+import { endAwaitedPlaces, groupsBefore, recordGroupPlaces } from './recorded-place';
 import { edgesAcross, edgesOutOfTheirBlock, relativeToParent, restoreGroupGeometry, routesOfPlaced } from './group-geometry';
 import { clearAround, coversASibling, savedForOtherFrames, settleStructureFrames, unrouteEdgesOf, unstairFrameRoutes } from './structure-frame-geometry';
 import { withBoundaryBusPositions } from './boundary-bus-positions';
 import { withOpenNodePositions } from '../model/open-nodes';
-import { collectEdgeRoutes, collectNodePositions, nodeLayoutKeyOf, type LayoutPersistenceMeta } from './layout-snapshot';
+import { collectEdgeRoutes, collectNodePositions, nodeLayoutKeyOf, writesSoFar, type LayoutPersistenceMeta } from './layout-snapshot';
 import { PERF_ENABLED, perfNow, GraphLoadPerf, nextBuildCount } from './graph-load-perf';
 import { DEFAULT_DIAGNOSTIC_COLLECTION, DEFAULT_DIAGNOSTIC_SOURCE, DIAGNOSTIC_COLLECTION, DIAGNOSTIC_SOURCE, getGraphDiagnosticsCollection } from './graph-diagnostics';
 import { LoadAbandoned, LoadCancellation } from './load-cancellation';
@@ -556,6 +556,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // abandoned: the words would be laid over the newer load's.
             let reading = true;
             let doc: GraphDocument | undefined;
+            const writes = writesSoFar(this.modelState);
             try {
                 doc = modelSource
                     ? await modelSource.getGraph(sourceUri, {
@@ -647,7 +648,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     { file: workflowFilePath, ...size }
                 );
             }
-            await this.finishLoadFromDoc(doc, sourceUri, workflowFilePath, resolvedOptions, perf);
+            await this.finishLoadFromDoc(doc, sourceUri, workflowFilePath, resolvedOptions, perf, undefined, writes);
         } catch (error) {
             // No model follows a load that failed, so nothing else would end the
             // wait. One that was abandoned is not this load's to end: a newer
@@ -768,7 +769,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         filePath: string,
         opts: Record<string, unknown>,
         perf?: GraphLoadPerf,
-        current?: { positions: Map<string, { x: number; y: number }>; routes: Map<string, { x: number; y: number }[]> }
+        current?: { positions: Map<string, { x: number; y: number }>; routes: Map<string, { x: number; y: number }[]> },
+        /** How many edits had been written when this was read (`placesWritten`). */
+        writes = 0
     ): Promise<void> {
         // A file that is one unit's view and nothing else is answered with
         // that view, asked or not: shown, kept and edited as that view. Only
@@ -918,12 +921,17 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             loadedLayoutPositions = withBoundaryBusPositions((diagramModel as any).graph, loadedLayoutPositions);
             loadedLayoutPositions = withOpenNodePositions((diagramModel as any).graph, loadedLayoutPositions, !fromCurrent);
             const graph = (diagramModel as any).graph;
-            if (before.shown && !fromCurrent) {
-                loadedLayoutPositions = placesUntilWritten(this.modelState, graph, loadedLayoutPositions);
-            }
+            // A producer that says which version it drew says what it has
+            // read: after an edit was written, that edit's text or a later one.
+            const later = (written: number | undefined): boolean =>
+                written !== undefined && written <= writes && drawnRevisionsOf(graph) !== undefined;
+            // With the groups it had before the edit, under the ids they had,
+            // it was put back by hand: the new ids are of no text any more,
+            // nor is the group the edit made.
+            const takenBack = later(before.noted?.edit) && hasGroups(graph, before.drawn, true);
             groupPlaces = before.putBack && hasGroups(graph, before.putBack.groups)
-                ? { ...withGroupPlaces(graph, loadedLayoutPositions, { drawn: before.putBack.groups }), asPutBack: true }
-                : withGroupPlaces(graph, loadedLayoutPositions, { ...before, ids: before.noted?.ids });
+                ? { ...withGroupPlaces(graph, loadedLayoutPositions, { ...before, later, shown: undefined, drawn: before.putBack.groups, asPutBack: true }), asPutBack: true }
+                : withGroupPlaces(graph, loadedLayoutPositions, { ...before, later, ...(takenBack ? { made: undefined } : { ids: before.noted?.ids }) });
             loadedLayoutPositions = groupPlaces.positions;
             if (edgeRoutes && groupPlaces.renamed.size > 0) {
                 edgeRoutes = withGroupsRenamed(edgeRoutes, groupPlaces.renamed);
@@ -1366,7 +1374,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         this.modelState.set(WORKFLOW_NETWORK_MODEL_KEY, diagramModel as any);
         this.modelState.updateRoot(gmodelRoot);
         if (!again) {
-            endAwaitedPlaces(this.modelState);
+            endAwaitedPlaces(this.modelState, { filePath: workflowFilePath, networkId }, groupPlaces);
         }
         perf?.mark('submit');
         // Now that the model is submitted and `modelState.root` is current, kick off the deferred

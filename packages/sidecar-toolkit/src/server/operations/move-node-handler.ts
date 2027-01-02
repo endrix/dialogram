@@ -56,7 +56,8 @@ export class MoveNodeOperationHandler extends OperationHandler {
             && node.parent !== (group ?? root);
         const address = nodeAddressOf(root, node);
         const own = nodeLayoutKeyOf(node);
-        const key = own && placeKeyIn(root, typeof scope === 'string' ? groupPlaceKeyOf(scope) : '', String(name), own);
+        const into = typeof scope === 'string' ? groupPlaceKeyOf(scope) : '';
+        const key = own && placeKeyIn(root, into, String(name), own);
         const place = operation.location && group ? placeInGroup(group, operation.location) : operation.location;
         const outdated = moves ? routeKeysOfEdgesAt(root, node as GModelElement) : undefined;
         return producerWriteCommand({
@@ -78,7 +79,7 @@ export class MoveNodeOperationHandler extends OperationHandler {
                     }
                 }
                 : undefined,
-            place: async () => key === undefined ? undefined : recordPlace(this.modelState, this.layoutPersistence, key, place, outdated, own)
+            place: async () => key === undefined ? undefined : recordPlace(this.modelState, this.layoutPersistence, key, place, outdated, own, into)
         });
     }
 }

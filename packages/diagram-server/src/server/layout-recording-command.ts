@@ -21,7 +21,7 @@ import { CompoundCommand, GModelRecordingCommand, type Command, type GModelEleme
 import { WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
 import type { CommandThatMayJoin, CommandThatMayRefuse } from './command-stack';
-import { persistLayout } from './layout-snapshot';
+import { awaitedPlaces, awaitPlace, persistLayout, type Point } from './layout-snapshot';
 import { layoutTargetOf } from './layout-target';
 
 /** What a command is made on: the record the view writes, and the drawing's elements in order. */
@@ -33,6 +33,8 @@ interface View {
 
 export class LayoutRecordingCommand extends GModelRecordingCommand implements CommandThatMayRefuse, CommandThatMayJoin {
     private made?: View;
+    /** Where the nodes that wait for a drawing were to be, and are now, for each that it moved (`moveAwaited`), by key. */
+    private awaited: Array<{ key: string; from: Point; to: Point }> = [];
     private left?: string;
     private refusedWith?: string;
     /**
@@ -52,7 +54,12 @@ export class LayoutRecordingCommand extends GModelRecordingCommand implements Co
 
     override async execute(): Promise<void> {
         const before = this.viewNow();
+        const waited = awaitedPlaces(this.modelState);
         await super.execute();
+        this.awaited = [...awaitedPlaces(this.modelState)].flatMap(([key, { at }]) => {
+            const from = waited.get(key)?.at;
+            return from && from !== at ? [{ key, from, to: at }] : [];
+        });
         this.made = before;
         this.left = this.viewNow().elements;
     }
@@ -73,7 +80,7 @@ export class LayoutRecordingCommand extends GModelRecordingCommand implements Co
      */
     changedNothing(): boolean {
         const patch = (this as unknown as { redoPatch?: unknown[] }).redoPatch;
-        return Array.isArray(patch) && patch.length === 0;
+        return Array.isArray(patch) && patch.length === 0 && this.awaited.length === 0;
     }
 
     /**
@@ -120,6 +127,10 @@ export class LayoutRecordingCommand extends GModelRecordingCommand implements Co
             console.warn(`[dialogram] the layout change could not be ${phase === 'undo' ? 'undone' : 'redone'}:`, error);
             this.refusedWith = `Cannot ${phase} the last layout change: the diagram has changed since it was made.`;
             return;
+        }
+        for (const { key, from, to } of this.awaited) {
+            const place = awaitedPlaces(this.modelState).get(key);
+            awaitPlace(this.modelState, key, place && { ...place, at: phase === 'undo' ? from : to });
         }
         await this.writeRecord();
     }

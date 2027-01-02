@@ -54,7 +54,7 @@ function session(getGraph: DiagramModelSource['getGraph'], { firstLoad = false }
     storage.loadProgress = reporterTo(told);
     storage.loadCancellation = cancellation;
     storage.publishGraphDiagnostics = async () => undefined;
-    storage.modelState = { root: firstLoad ? undefined : { id: 'shown' } };
+    storage.modelState = { root: firstLoad ? undefined : { id: 'shown' }, get: () => undefined };
     let built = 0;
     storage.finishLoadFromDoc = async () => { built += 1; };
     const load = (requestId: string) =>
@@ -261,7 +261,7 @@ describe('the request whose load was abandoned', () => {
  */
 function queuedSession(getGraph: DiagramModelSource['getGraph']) {
     const cancellation = new LoadCancellation();
-    const modelState: { root?: { id: string; revision?: number }; setAll(): void } = { setAll: () => undefined };
+    const modelState: { root?: { id: string; revision?: number }; setAll(): void; get(): undefined } = { setAll: () => undefined, get: () => undefined };
     const storage = new WorkflowSourceModelStorage() as any;
     storage.injectedModelSource = { getGraph } satisfies DiagramModelSource;
     storage.loadCancellation = cancellation;

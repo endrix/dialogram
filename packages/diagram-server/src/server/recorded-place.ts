@@ -11,12 +11,12 @@ import { GEdge, GModelIndex, GNode, type GModelElement, type GModelRoot, type GM
 import { editsGroups, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramConstants } from '@dialogram/shared';
 import { absolutePosition, routeOntoPorts } from '../routing/persisted-edge-routes';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
-import { drawingShown, layoutDrawn, layoutPutBack, type DrawnLayout } from './drawn-layout';
+import { drawingShown, layoutDrawn, layoutPutBack, sameLayout, type DrawnLayout } from './drawn-layout';
 import { drawnGroupsOf, groupPlaceKeyOf, isOfGroup, NEW_GROUP_PLACE_KEY, withGroupsRenamed, type DrawnGroup, type GroupPlaces, type MadeGroup } from './frame-places';
 import { groupIdsDrawn, notedGroupIds, type NotedGroupIds } from './group-ids';
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
 import { awaitedPlaces, awaitPlace, nodeLayoutKeyOf, placesPutBack, type AwaitedPlace, type Point } from './layout-snapshot';
-import { drawnNodesOf, nodeUnder, type DrawnNode } from './nodes-of-one-name';
+import { drawnNodesOf, nodeUnder, type DrawnNode, type NodesGone } from './nodes-of-one-name';
 
 /** A place saved, which goes with the edit it was saved for. */
 export interface RecordedPlace {
@@ -48,7 +48,8 @@ interface NotedGroup extends MadeGroup {
  * given, or when that layout places nothing yet (a diagram never saved, a
  * nested view drawn from its fallback): a layout of the one node alone would
  * have every other node placed anew. `node` is the key the view has the node
- * under, where that is another.
+ * under, where that is another, and `into` that of the group the edit puts it
+ * in ('' for the diagram itself).
  */
 export async function recordPlace(
     modelState: ModelState,
@@ -56,7 +57,8 @@ export async function recordPlace(
     key: string,
     place: Point | undefined,
     outdated?: ReadonlySet<string>,
-    node = key
+    node = key,
+    into?: string
 ): Promise<RecordedPlace | undefined> {
     if (!layout || !place || !Number.isFinite(place.x) || !Number.isFinite(place.y)) {
         return undefined;
@@ -122,7 +124,7 @@ export async function recordPlace(
             }
         };
         note(made);
-        awaits({ at: to, ...shown });
+        awaits({ at: to, ...shown, into });
         const taken = await change(to);
         // (The layout put back with the source has every place in it.)
         const putBack = (): boolean => layoutPutBack(modelState, { filePath, networkId }) !== undefined;
@@ -131,7 +133,7 @@ export async function recordPlace(
                 note(undefined);
                 // (Not drawn there yet, as when it is refused: the view shows it where it goes back to.)
                 const now = nodeShown(modelState, key, node);
-                awaits(now.group === shown.group ? earlier : before && !putBack() ? { at: before, ...now } : undefined);
+                awaits(now.group === shown.group ? earlier : before && !putBack() ? { at: before, ...now, into: shown.group } : undefined);
                 if (!putBack()) {
                     await change(before, taken);
                 }
@@ -139,7 +141,7 @@ export async function recordPlace(
             redo: async () => {
                 note(putBack() ? undefined : made);
                 const now = nodeShown(modelState, key, node);
-                awaits(now.group === shown.group && !putBack() ? { at: to, ...now } : undefined);
+                awaits(now.group === shown.group && !putBack() ? { at: to, ...now, into } : undefined);
                 if (!putBack()) {
                     await change(to);
                 }
@@ -198,42 +200,18 @@ export function modelToShow(modelState: ModelState, serializer: GModelSerializer
 }
 
 /**
- * `positions`, for a drawing of `graph`: of a source read before an edit was
- * written, a node the edit moves is in the group it goes from still, and
- * stays where the view shows it. At its new place there, it would stretch
- * that group to it, over and past what is between.
+ * The view of the layout `target` has just been drawn anew, with `places`. A
+ * place waits no more once the view is drawn from what the edit wrote, or from
+ * a later text (`placesAwaited`), and none waits in a view without a layout.
  */
-export function placesUntilWritten(modelState: ModelState, graph: GModelElement, positions: Map<string, Point>): Map<string, Point> {
-    const awaited = [...awaitedPlaces(modelState).values()];
-    if (awaited.length === 0) {
-        return positions;
-    }
-    const [nodes, shown] = [drawnNodesOf(graph, true), drawnNodesOf(modelState.root, true)];
-    const places = new Map(positions);
-    for (const { node, group } of awaited) {
-        const still = nodeUnder(node, nodes);
-        const at = still?.group === group ? nodeUnder(node, shown)?.at : undefined;
-        if (still && at) {
-            places.set(still.key, at);
-        }
-    }
-    return places;
-}
-
-/**
- * The view has just been drawn anew. A place waits no more once its node is
- * in another group than it was, or is there at all where it was not: that is
- * the drawing it was saved for. One of a source read before the edit was
- * written is not.
- */
-export function endAwaitedPlaces(modelState: ModelState): void {
+export function endAwaitedPlaces(modelState: ModelState, target: LayoutTarget, places: GroupPlaces | undefined): void {
     placesPutBack(modelState, undefined);
-    for (const [key, { node, group }] of awaitedPlaces(modelState)) {
-        const shown = nodeShown(modelState, key, node).group;
-        if (key === NEW_GROUP_PLACE_KEY ? modelState.get(MADE_GROUP_KEY) === undefined : shown !== undefined && shown !== group) {
+    for (const key of awaitedPlaces(modelState).keys()) {
+        if (key === NEW_GROUP_PLACE_KEY ? modelState.get(MADE_GROUP_KEY) === undefined : !places || places.waited?.has(key)) {
             awaitPlace(modelState, key, undefined);
         }
     }
+    modelState.set(NODES_GONE_KEY, { ...target, nodes: places?.gone ?? new Map() } satisfies NotedGone);
 }
 
 /**
@@ -255,6 +233,16 @@ export interface GroupsBefore {
     /** The nodes as the view shows them, and whether it was drawn since the groups were noted, with the ids they have now. */
     nodes: DrawnNode[];
     sameIds: boolean;
+    /** The nodes that were gone by then, and the places saved for what the view is drawn from next. */
+    gone?: NodesGone;
+    awaited?: ReadonlyMap<string, AwaitedPlace>;
+}
+
+/** Where the nodes are noted that are drawn no more, with the layout that has their places still. */
+const NODES_GONE_KEY = 'dialogram.nodesGone';
+
+interface NotedGone extends LayoutTarget {
+    nodes: NodesGone;
 }
 
 export function groupsBefore(modelState: ModelState | undefined, filePath: string, networkId: string, kept = false): GroupsBefore {
@@ -264,14 +252,17 @@ export function groupsBefore(modelState: ModelState | undefined, filePath: strin
     const putBack = layoutPutBack(modelState, { filePath, networkId });
     const shown = (modelState?.get(WORKFLOW_NETWORK_MODEL_KEY) as { layoutTarget?: { filePath: string; networkId: string } } | undefined)?.layoutTarget;
     const root = shown?.filePath === filePath && shown.networkId === networkId ? modelState?.root : undefined;
+    const waits = root && modelState && { awaited: awaitedPlaces(modelState) };
     if (kept) {
-        return { drawn: drawnGroupsOf(root), shown: root !== undefined, nodes: drawnNodesOf(root), sameIds: true };
+        return { drawn: drawnGroupsOf(root), shown: root !== undefined, nodes: drawnNodesOf(root), sameIds: true, ...waits };
     }
     const [since, drawing] = [made ?? noted, drawingShown(modelState)];
     // (Of a drawing still shown, where they are by now: a kept one can be dragged in.)
     const drawn = since && since.drawing !== drawing ? since.drawn : drawnGroupsOf(root);
+    const gone = modelState?.get(NODES_GONE_KEY) as NotedGone | undefined;
     return {
         drawn, shown: root !== undefined, nodes: drawnNodesOf(root, true), sameIds: noted !== undefined && noted.drawing !== drawing,
+        ...waits, ...(root && gone && sameLayout(gone, { filePath, networkId }) && { gone: gone.nodes }),
         ...(made && { made }), ...(noted && { noted }), ...(putBack && { putBack })
     };
 }

@@ -32,7 +32,7 @@
 import { GEdge, GModelElement, GModelIndex, GModelRoot, GNode, GPort } from '@eclipse-glsp/server';
 import { blockOfEdge, isSourceBlock, stacksItsParts, staysInFrame, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, verticalPortSide } from '@dialogram/shared';
 import { frameRoomOf } from '../model/group-edges';
-import { buildEdgeSignatureCounts, edgeRouteKeyFor, normalizePersistedRouteToFullPolyline, routeInsideFrames } from '../routing/persisted-edge-routes';
+import { buildEdgeSignatureCounts, edgeRouteKeyFor, edgesWhollyAt, normalizePersistedRouteToFullPolyline, routeInsideFrames } from '../routing/persisted-edge-routes';
 import { isMovableNode, nodeLayoutKeyOf } from './layout-snapshot';
 
 type Point = { x: number; y: number };
@@ -317,7 +317,7 @@ export function routesOfPlaced(root: GModelElement, routes: Map<string, Point[]>
     const of = new Map(routes);
     if (fresh.size > 0) {
         const keyOf = routeKeys(root, routes);
-        edgesIn(root).filter(edge => fresh.has(edge.sourceId) || fresh.has(edge.targetId)).forEach(edge => of.delete(keyOf(edge)));
+        edgesWhollyAt(edgesIn(root), fresh).forEach(edge => of.delete(keyOf(edge)));
     }
     return of;
 }

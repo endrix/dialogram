@@ -15,7 +15,7 @@ import { GModelIndex } from '@eclipse-glsp/server';
 import { EditScopeOperation, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { GraphGModelSource, type PyGraphDocument } from '@dialogram/diagram-server/model/graph-gmodel-source';
 import { convertToGModelRoot } from '@dialogram/diagram-server/server/gmodel-convert';
-import { collectEdgeRoutes, persistLayout } from '@dialogram/diagram-server/server/layout-snapshot';
+import { awaitedPlaces, collectEdgeRoutes, persistLayout } from '@dialogram/diagram-server/server/layout-snapshot';
 import { groupsBefore } from '@dialogram/diagram-server/server/recorded-place';
 import { showsWhatItWrote } from '@dialogram/diagram-server/server/command-stack';
 import { WorkflowOperationActionHandler } from '@dialogram/diagram-server/server/operation-action-handler';
@@ -38,6 +38,9 @@ const URI = vscode.Uri.file(FILE).toString();
 const WRITTEN = 'written by the producer\n';
 beforeEach(() => writeFileSync(FILE, 'as it was\n'));
 afterAll(() => { unlinkSync(FILE); rmdirSync(folder); });
+
+/** The group the place saved for `name` waits for it in: no other group of the next drawing is where it was put. */
+const waitsIn = (on: ReturnType<typeof product>, name: string): string | undefined => awaitedPlaces(on.services.modelState as any).get(name)?.into;
 
 /** `out` on the diagram; `in` in the group `one`, which takes nodes where `accepts`; the group `two`, empty; `out` feeds `in`, and `far`. */
 function drawing(accepts: boolean, edits?: object[]) {
@@ -299,6 +302,7 @@ describe('a node made from the palette', () => {
         expect(on.asked).toEqual(request('createNode', { workflow: 'two', type: 'T', name: 'made', params: undefined, scope: 'one' }));
         // Under the group's title, not on it.
         expect(on.layout.positions.get('made')).toEqual({ x: 300, y: 38 });
+        expect(waitsIn(on, 'made')).toBe('scope:one');
     });
 
     it('is made in the group the request names, which the pointer was in, whatever the grid made of its place', async () => {
@@ -320,6 +324,7 @@ describe('a node made from the palette', () => {
             expect(on.asked).toEqual(request('createNode', { workflow: 'two', type: 'T', name: 'made', params: undefined }));
             expect(Object.keys((on.asked[0] as any).payload.args)).not.toContain('scope');
             expect(on.layout.positions.get('made')).toEqual(at);
+            expect([undefined, ''], 'the diagram itself, where groups take nodes').toContain(waitsIn(on, 'made'));
         }
     });
 });
@@ -393,6 +398,7 @@ describe('a node dropped in another group', () => {
         expect(outside.asked).toEqual(request('moveNode', { workflow: 'two', name: 'in', nodeId: 'id:in', nodeScope: 'one', nodeSource: SOURCE('in') }));
         expect('scope' in (outside.asked[0] as any).payload.args).toBe(false);
         expect(outside.layout.positions.get('in')).toEqual({ x: 20, y: 300 });
+        expect([waitsIn(into, 'out'), waitsIn(outside, 'in')]).toEqual(['scope:two', '']);
 
         const across = product();
         await across.run(MoveNodeOperationHandler, drop(across, 'in', 'two', { x: 230, y: 450 }));

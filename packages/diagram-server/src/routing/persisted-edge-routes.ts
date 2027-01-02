@@ -289,6 +289,17 @@ export function edgeRouteKeyFor(
     return undefined;
 }
 
+/** Those of `edges` that have an end among `ends`, with the other pieces of each: but for a piece that other edges share. */
+export function edgesWhollyAt(edges: readonly GEdge[], ends: ReadonlySet<string>): GEdge[] {
+    /** The edges as the producer wrote them that `edge` stands for. */
+    const writtenOf = (edge: GEdge): string[] => {
+        const of = edge.args?.[WorkflowDiagramMetadata.EDGES_OF];
+        return Array.isArray(of) ? of as unknown as string[] : [edge.id];
+    };
+    const at = new Set(edges.filter(edge => ends.has(edge.sourceId) || ends.has(edge.targetId)).flatMap(writtenOf));
+    return edges.filter(edge => writtenOf(edge).every(id => at.has(id)));
+}
+
 /**
  * The keys the routes of the edges at `node` are kept under. An edge drawn in
  * pieces, at the frames it crosses, has one for each; a piece that other
@@ -308,15 +319,8 @@ export function routeKeysOfEdgesAt(root: GModelRoot, node: GModelElement): Set<s
         (element.children ?? []).forEach(child => visit(child, within));
     };
     visit(root, false);
-    /** The edges as the producer wrote them that `edge` stands for. */
-    const writtenOf = (edge: GEdge): string[] => {
-        const of = edge.args?.[WorkflowDiagramMetadata.EDGES_OF];
-        return Array.isArray(of) ? of as unknown as string[] : [edge.id];
-    };
-    const atNode = new Set(edges.filter(edge => ends.has(edge.sourceId) || ends.has(edge.targetId)).flatMap(writtenOf));
     const signatures = buildEdgeSignatureCounts(root);
-    return new Set(edges
-        .filter(edge => writtenOf(edge).every(id => atNode.has(id)))
+    return new Set(edgesWhollyAt(edges, ends)
         .flatMap(edge => edgeRouteKeyFor(edge.args as Record<string, unknown> | undefined, signatures) ?? []));
 }
 

@@ -11,7 +11,7 @@ import { recordPlace } from '../src/server/recorded-place';
 import { nodeLayoutKeyOf } from '../src/server/layout-snapshot';
 import { placeKeyIn } from '../src/server/nodes-of-one-name';
 import { boxOf, index, nodes } from './structure-frames-helpers';
-import { windowOn } from './drawn-window';
+import { versioned, windowOn } from './drawn-window';
 
 const NAMES = ['start', 'mark', 'then', 'last', 'end'];
 
@@ -181,6 +181,55 @@ describe('a node dropped outside its group, fed by one that stays in it', () => 
             await view.drag('start', 0, 20);
             await expectDrawn(view, { last: to });
         }
+    });
+
+    it.each([
+        ['near its group', { x: 500, y: 260 }], ['right of it, past the next node', { x: 1100, y: 500 }], ['under it', { x: 600, y: 900 }]
+    ])('is moved a little before it is drawn there, and nothing else with it: dropped %s', async (_where, at) => {
+        const view = await windowOn(documentOf());
+        const was = Object.fromEntries(NAMES.map(name => [name, corner(view, name)]));
+        const further = { x: at.x + 10, y: at.y + 10 };
+        await view.edit(documentOf('last'), {}, at, 'last');
+        await view.drag('last', further.x - was.last.x, further.y - was.last.y);
+        await expectSent(view, { last: further });
+        expect(view.record.positions.get('last'), 'in the record').toEqual(further);
+        // Undone, it is where it was dropped, and made again, where it was moved to.
+        await view.stack.undo();
+        await expectSent(view, { last: at });
+        expect(view.record.positions.get('last'), 'in the record, undone').toEqual(at);
+        await view.stack.redo();
+        await expectDrawn(view, { ...was, last: further });
+    });
+
+    it.each([
+        ['at once', false, false], ['after a text that does not build', true, false], ['with a drawing of the text before the drop in between', false, true]
+    ])('is in its group again when the file is put back by hand before it is drawn outside: %s', async (_when, failed, late) => {
+        const view = await windowOn(versioned(documentOf()));
+        const was = Object.fromEntries(NAMES.map(name => [name, corner(view, name)]));
+        // A drawing asked for before the drop is written, and drawn after it.
+        let answer = (): void => undefined;
+        const answered = new Promise<void>(resolve => { answer = resolve; });
+        const source = view.storage.injectedModelSource;
+        const { getGraph } = source;
+        source.getGraph = async () => { const read = await getGraph(); await answered; return read; };
+        const drawn = late ? view.shown() : undefined;
+        source.getGraph = getGraph;
+        await view.edit(versioned(documentOf('last')), {}, AT, 'last');
+        answer();
+        await drawn;
+        await expectSent(view, { last: AT });
+        if (failed) {
+            await view.failed();
+            await expectSent(view, { last: AT });
+        }
+        view.write(versioned(documentOf()));
+        await expectDrawn(view, was);
+        await expectSent(view, {});
+        // Nothing of the drop is left: a node of the name outside is put beside its neighbours, as any new one.
+        view.write(versioned(documentOf('last')));
+        await view.shown();
+        expect(corner(view, 'last')).not.toEqual(AT);
+        expect(view.faults()).toEqual([]);
     });
 
     it('stays where it was dropped when a second drop of it is refused', async () => {

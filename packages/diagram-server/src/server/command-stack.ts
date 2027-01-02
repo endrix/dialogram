@@ -4,6 +4,7 @@ import { inject, injectable, optional } from 'inversify';
 import { LayoutPersistenceService } from '../services/layout-persistence-service';
 import { drawnLayoutOf, putBackLayout, sameLayout, type DrawnLayout } from './drawn-layout';
 import { idsAfter, idsUndone, noteGroupIds, takeEditOfGroups, type EditOfGroups, type GroupIds } from './group-ids';
+import { placesWritten } from './layout-snapshot';
 import { noteSteps, stepsUndone, takeStepsOfTheEdit, type SourceStep } from './source-revisions';
 import { OUT_OF_BAND_WRITE_SINK, type CommandThatWritesOutOfBand, type OutOfBandWrite, type OutOfBandWriteSink } from './out-of-band-writes';
 
@@ -309,6 +310,7 @@ export class WorkflowCommandStack extends DefaultCommandStack {
             this.handleError(error);
         } finally {
             this.executing = undefined;
+            placesWritten(this.modelState);
         }
         const edit = takeEditOfGroups(this.modelState);
         const steps = takeStepsOfTheEdit(this.modelState);
@@ -399,6 +401,7 @@ export class WorkflowCommandStack extends DefaultCommandStack {
         try {
             await turn();
         } finally {
+            placesWritten(this.modelState);
             if (!done()) {
                 noteGroupIds(this.modelState, idsUndone(ids));
                 await putAway?.();

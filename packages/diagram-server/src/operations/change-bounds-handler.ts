@@ -25,7 +25,7 @@ import {
 } from './reroute-edges-avoid-overlaps-handler';
 import { layoutTargetOf } from '../server/layout-target';
 import { LayoutRecordingCommand } from '../server/layout-recording-command';
-import { collectEdgeRoutes, collectNodePositions, persistLayout, placeTaken, withAwaitedPlaces } from '../server/layout-snapshot';
+import { collectEdgeRoutes, collectNodePositions, moveAwaited, persistLayout, placeTaken, withAwaitedPlaces } from '../server/layout-snapshot';
 
 @injectable()
 export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOperationHandler {
@@ -74,8 +74,9 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
         return hints?.find(hint => hint.elementTypeId === type)?.resizable === true;
     }
 
-    override createCommand(operation: ChangeBoundsOperation): MaybePromise<Command | undefined> {
+    override createCommand(asked: ChangeBoundsOperation): MaybePromise<Command | undefined> {
         const drop = new LayoutRecordingCommand(this.modelState, this.serializer, async () => {
+            const operation = this.withoutAwaited(asked);
             this.applyMove(operation);
 
             // Keyboard moves typically only send ChangeBounds; without an explicit reroute op,
@@ -127,6 +128,24 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
         }, this.layoutPersistence);
         drop.role = 'drop';
         return drop;
+    }
+
+    /**
+     * `operation` without the nodes an edit has put elsewhere, which the view
+     * is still to be drawn with: they are moved there (`moveAwaited`).
+     */
+    private withoutAwaited(operation: ChangeBoundsOperation): ChangeBoundsOperation {
+        return {
+            ...operation,
+            newBounds: operation.newBounds.filter(({ elementId, newPosition }) => {
+                const node = this.modelState.index.findByClass(elementId, GNode);
+                if (!node?.position || !newPosition) {
+                    return true;
+                }
+                const now = this.getAbsolutePosition(node);
+                return !moveAwaited(this.modelState, node, { x: now.x + newPosition.x - node.position.x, y: now.y + newPosition.y - node.position.y });
+            })
+        };
     }
 
     protected override executeChangeBounds(operation: ChangeBoundsOperation): void {

@@ -13,6 +13,7 @@ import { groupIdsOf, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
 import { drawingShown, drawnLayoutOf, type DrawnLayout } from './drawn-layout';
 import { drawnGroupsOf, groupPlaceKeyOf, withGroupsRenamed, type DrawnGroup } from './frame-places';
+import { oneMoreWritten } from './layout-snapshot';
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
 
 /** The new key of each group whose key has changed, by the one it had; keys as a layout file has them. */
@@ -33,8 +34,9 @@ export interface EditOfGroups {
 /** The drawing an edit was written under: until the view is drawn again, it says nothing of what the next edit finds. */
 const WRITTEN_UNDER_KEY = 'dialogram.editWrittenUnder';
 
-/** The groups of one view as they were drawn, and what has become of their ids since; `written` once the producer has answered. */
+/** The groups of one view as they were drawn, and what has become of their ids since; `written` once the producer has answered, and then which of the edits written it was. */
 export interface NotedGroupIds extends LayoutTarget {
+    edit?: number;
     /** The one they were noted from. */
     drawing: unknown;
     drawn: DrawnGroup[];
@@ -98,7 +100,7 @@ export function groupsBeforeAnEdit(modelState: ModelState | undefined): (answer?
         const changed = new Map([...groupIdsOf(answer).renamed].map(([was, is]) => [groupPlaceKeyOf(was), groupPlaceKeyOf(is)] as const));
         const ids = idsAfter(asked.ids, changed);
         // A drawing made meanwhile has saved nothing: the next one does.
-        modelState.set(NOTED_KEY, ids.size > 0 || drawingShown(modelState) !== drawing ? { ...asked, ids, written: true } : undefined);
+        modelState.set(NOTED_KEY, ids.size > 0 || drawingShown(modelState) !== drawing ? { ...asked, ids, written: true, edit: oneMoreWritten(modelState) } : undefined);
         const so = takeEditOfGroups(modelState);
         modelState.set(EDIT_KEY, { ...so, ids: idsAfter(so.ids, changed) });
     };
@@ -121,7 +123,7 @@ export function noteGroupIds(modelState: ModelState | undefined, ids: GroupIds):
     }
     const noted = notedGroupIds(modelState, target) ?? { ...target, drawing: drawingShown(modelState), drawn: drawnGroupsOf(modelState.root), ids: NONE };
     const all = idsAfter(noted.ids, ids);
-    modelState.set(NOTED_KEY, all.size > 0 ? { ...noted, ids: all, written: true } : undefined);
+    modelState.set(NOTED_KEY, all.size > 0 ? { ...noted, ids: all, written: true, edit: undefined } : undefined);
 }
 
 /** Save the groups of the layout `target`, which is not the one shown, under their new ids: their places, and the routes at their frames. */

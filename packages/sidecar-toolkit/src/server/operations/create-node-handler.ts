@@ -606,8 +606,9 @@ export class CreateNodeOperationHandler extends OperationHandler {
                 }
                 // Where the palette was clicked, saved before the producer
                 // writes, so the diagram the write brings draws it there.
-                const placed = await recordPlace(this.modelState, this.layoutPersistence,
-                    placeKeyIn(this.modelState.root, clicked.scope === undefined ? '' : groupPlaceKeyOf(clicked.scope), entityName), clicked.place);
+                const into = clicked.scope === undefined ? '' : groupPlaceKeyOf(clicked.scope);
+                const key = placeKeyIn(this.modelState.root, into, entityName);
+                const placed = await recordPlace(this.modelState, this.layoutPersistence, key, clicked.place, undefined, key, into);
                 // The file as it is now, after every question: what undo puts back.
                 (command as any)._fileBeforeWrite = await readAuthoritativeSourceText(vscodeUri);
                 // What the row a node is placed from knows of its definition,
