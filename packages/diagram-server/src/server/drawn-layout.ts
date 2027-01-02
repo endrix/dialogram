@@ -18,7 +18,7 @@ import type { ModelState } from '@eclipse-glsp/server';
 import { WORKFLOW_LAYOUT_PERSISTENCE_KEY, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
 import { drawnGroupsOf, NEW_GROUP_PLACE_KEY, withGroupsRenamed, type DrawnGroup } from './frame-places';
-import { collectEdgeRoutes, collectNodePositions, placesPutBack, type LayoutPersistenceMeta, type Point } from './layout-snapshot';
+import { collectEdgeRoutes, collectNodePositions, oneMoreWritten, placesPutBack, type LayoutPersistenceMeta, type Point } from './layout-snapshot';
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
 import { saysNameAndGroup } from './nodes-of-one-name';
 
@@ -49,6 +49,9 @@ export interface DrawnLayout extends LayoutTarget {
     groups: DrawnGroup[];
     positions: ReadonlyMap<string, Point>;
     routes: ReadonlyMap<string, Point[]>;
+    /** Of one put back: the new ids of groups noted then (group-ids.ts), and which of the edits written it came with. */
+    ids?: ReadonlyMap<string, string>;
+    written?: number;
 }
 
 export function sameLayout(one: LayoutTarget, other: LayoutTarget | undefined): boolean {
@@ -64,7 +67,15 @@ export function layoutPutBack(modelState: ModelState | undefined, target: Layout
     return back && sameLayout(back, target) ? back : undefined;
 }
 
-/** The view was drawn from `back`. */
+/** The source that goes with the layout put back is written. */
+export function layoutWritten(modelState: ModelState | undefined): void {
+    const back = modelState?.get(PUT_BACK_KEY) as DrawnLayout | undefined;
+    if (back && back.written === undefined) {
+        back.written = oneMoreWritten(modelState!);
+    }
+}
+
+/** The view was drawn from `back`, or from a text that has other groups than it. */
 export function layoutDrawn(modelState: ModelState, back: DrawnLayout | undefined): void {
     if (back && modelState.get(PUT_BACK_KEY) === back) {
         modelState.set(PUT_BACK_KEY, undefined);
@@ -113,8 +124,9 @@ export async function putBackLayout(
         new Map([...saved ?? []].filter(([key]) => !drawn.has(key)));
     modelState.set(PUT_BACK_KEY, { ...back, drawing: now.drawing });
     // What is saved of the view before it is drawn from this layout leaves the places it puts back.
+    const seen = collectNodePositions(modelState.root);
     placesPutBack(modelState, new Map([...back.positions].filter(([key, at]) => {
-        const shown = now.positions.get(key);
+        const shown = seen.get(key);
         return shown !== undefined && (shown.x !== at.x || shown.y !== at.y);
     })));
     await layout.saveLayoutImmediate(filePath, networkId,

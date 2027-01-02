@@ -2,8 +2,8 @@ import { Command, CompoundCommand, CompoundOperationHandler, DefaultCommandStack
 import type { CompoundOperation } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
 import { LayoutPersistenceService } from '../services/layout-persistence-service';
-import { drawnLayoutOf, putBackLayout, sameLayout, type DrawnLayout } from './drawn-layout';
-import { idsAfter, idsUndone, noteGroupIds, takeEditOfGroups, type EditOfGroups, type GroupIds } from './group-ids';
+import { drawnLayoutOf, layoutWritten, putBackLayout, sameLayout, type DrawnLayout } from './drawn-layout';
+import { idsAfter, idsUndone, layoutToCome, notedGroupIds, noteGroupIds, noteLayoutToCome, takeEditOfGroups, type EditOfGroups, type GroupIds } from './group-ids';
 import { placesWritten } from './layout-snapshot';
 import { noteSteps, stepsUndone, takeStepsOfTheEdit, type SourceStep } from './source-revisions';
 import { OUT_OF_BAND_WRITE_SINK, type CommandThatWritesOutOfBand, type OutOfBandWrite, type OutOfBandWriteSink } from './out-of-band-writes';
@@ -305,6 +305,7 @@ export class WorkflowCommandStack extends DefaultCommandStack {
         takeEditOfGroups(this.modelState);
         takeStepsOfTheEdit(this.modelState);
         try {
+            noteLayoutToCome(this.modelState, await layoutToCome(this.modelState, this.layoutPersistence));
             await command.execute();
         } catch (error) {
             this.handleError(error);
@@ -312,7 +313,7 @@ export class WorkflowCommandStack extends DefaultCommandStack {
             this.executing = undefined;
             placesWritten(this.modelState);
         }
-        const edit = takeEditOfGroups(this.modelState);
+        const { toCome: _toCome, ...edit } = takeEditOfGroups(this.modelState);
         const steps = takeStepsOfTheEdit(this.modelState);
         if (changedNothing(command)) {
             // (A step refused puts back what the steps before it wrote.)
@@ -393,7 +394,8 @@ export class WorkflowCommandStack extends DefaultCommandStack {
         let putAway: (() => Promise<void>) | undefined;
         if (this.modelState && this.layoutPersistence && back && now) {
             try {
-                putAway = await putBackLayout(this.modelState, this.layoutPersistence, back, now, ids);
+                const noted = notedGroupIds(this.modelState, back)?.ids;
+                putAway = await putBackLayout(this.modelState, this.layoutPersistence, { ...back, ids: noted, written: undefined }, now, ids);
             } catch (error) {
                 console.warn('[WorkflowCommandStack] the layout could not be put back with the source:', error);
             }
@@ -402,6 +404,7 @@ export class WorkflowCommandStack extends DefaultCommandStack {
             await turn();
         } finally {
             placesWritten(this.modelState);
+            layoutWritten(this.modelState);
             if (!done()) {
                 noteGroupIds(this.modelState, idsUndone(ids));
                 await putAway?.();

@@ -57,7 +57,7 @@ import { convertToGModelRoot } from './gmodel-convert';
 import { applyPersistedEdgeRoutes } from '../routing/persisted-edge-routes';
 import { hasGroups, placesDrawn, withGroupPlaces, withGroupsRenamed, type GroupPlaces } from './frame-places';
 import { edgesThroughFrames, frameSizes, makeRoomForFrames } from './frames-beside';
-import { drawnAgain } from './drawn-layout';
+import { drawnAgain, layoutDrawn } from './drawn-layout';
 import { groupIdsDrawn, renameGroupsIn } from './group-ids';
 import { endAwaitedPlaces, groupsBefore, recordGroupPlaces } from './recorded-place';
 import { edgesAcross, edgesOutOfTheirBlock, relativeToParent, restoreGroupGeometry, routesOfPlaced } from './group-geometry';
@@ -841,7 +841,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // build: what an edit noted of them, and saved, is for the next
         // drawing made from the source, and waits for it.
         const kept = doc?.stale !== undefined;
-        const before = groupsBefore(this.modelState, workflowFilePath, networkId, kept);
+        let before = groupsBefore(this.modelState, workflowFilePath, networkId, kept);
         const places = current ?? (kept && before.drawn.length > 0 ? this.shownPlacesOf(workflowFilePath, networkId) : undefined);
         const fromCurrent = places !== undefined && places.positions.size > 0;
         let loadedLayoutPositions = fromCurrent
@@ -925,6 +925,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // read: after an edit was written, that edit's text or a later one.
             const later = (written: number | undefined): boolean =>
                 written !== undefined && written <= writes && drawnRevisionsOf(graph) !== undefined;
+            if (before.putBack && !hasGroups(graph, before.putBack.groups) && later(before.putBack.written)) {
+                // The text that came with that layout is not the one drawn.
+                layoutDrawn(this.modelState, before.putBack);
+                before = { ...before, putBack: undefined };
+            }
             // With the groups it had before the edit, under the ids they had,
             // it was put back by hand: the new ids are of no text any more,
             // nor is the group the edit made.

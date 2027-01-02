@@ -10,7 +10,7 @@
 import { GEdge, GModelElement, GModelIndex, GModelRoot, GNode, GPort, ModelState } from '@eclipse-glsp/server';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes, WORKFLOW_LAYOUT_PERSISTENCE_KEY, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import type { WorkflowDiagramModel } from '@dialogram/shared';
-import { buildEdgeSignatureCounts, edgeRouteKeyFor, type Point } from '../routing/persisted-edge-routes';
+import { buildEdgeSignatureCounts, edgeRouteKeyFor, routeKeysOfEdgesAt, type Point } from '../routing/persisted-edge-routes';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
 import { keptPortOrderChanges, type PortOrderChanges } from '../model/definition-port-order';
@@ -262,8 +262,10 @@ export interface AwaitedPlace {
 interface AwaitedPlaces extends LayoutTarget {
     /** By the key the layout has the place under. */
     places: ReadonlyMap<string, AwaitedPlace>;
-    /** Those of a layout put back whole (`putBackLayout`), which are drawn together. */
-    putBack: ReadonlyMap<string, Point>;
+    /** Those of a layout put back whole (`putBackLayout`), which are drawn together; none where no layout is. */
+    putBack?: ReadonlyMap<string, Point>;
+    /** With them: the routes moved since, each as it is to be saved, none for one to be routed again. */
+    routes?: ReadonlyMap<string, Point[] | undefined>;
 }
 
 function awaitedIn(modelState: ModelState): AwaitedPlaces | undefined {
@@ -273,7 +275,7 @@ function awaitedIn(modelState: ModelState): AwaitedPlaces | undefined {
     }
     const target = layoutTargetOf(shown);
     const noted = modelState.get(AWAITED_PLACES_KEY) as AwaitedPlaces | undefined;
-    return noted && noted.filePath === target.filePath && noted.networkId === target.networkId ? noted : { ...target, places: new Map(), putBack: new Map() };
+    return noted && noted.filePath === target.filePath && noted.networkId === target.networkId ? noted : { ...target, places: new Map() };
 }
 
 /**
@@ -321,8 +323,8 @@ export function awaitPlace(modelState: ModelState, key: string, place: AwaitedPl
 /** The places of a layout put back, until the view is drawn anew; none once it is. */
 export function placesPutBack(modelState: ModelState, putBack: ReadonlyMap<string, Point> | undefined): void {
     const noted = awaitedIn(modelState);
-    if (noted && (putBack || noted.putBack.size > 0)) {
-        modelState.set(AWAITED_PLACES_KEY, { ...noted, putBack: putBack ?? new Map() });
+    if (noted && (putBack || noted.putBack)) {
+        modelState.set(AWAITED_PLACES_KEY, { ...noted, putBack, routes: new Map() });
     }
 }
 
@@ -343,18 +345,28 @@ export function moveAwaited(modelState: ModelState, node: GModelElement, at: Poi
 /** A person has moved `node` itself, with all that is in it: that is its place, whatever a layout put back had saved. */
 export function placeTaken(modelState: ModelState, node: GModelElement): void {
     const noted = awaitedIn(modelState);
-    if (!noted || noted.putBack.size === 0) {
+    if (!noted?.putBack) {
         return;
     }
     const putBack = new Map(noted.putBack);
     walk(node, each => { putBack.delete(nodeLayoutKeyOf(each) ?? ''); });
-    placesPutBack(modelState, putBack);
+    const routes = new Map([...noted.routes ?? [], ...[...routeKeysOfEdgesAt(modelState.root, node)].map(key => [key, undefined] as const)]);
+    modelState.set(AWAITED_PLACES_KEY, { ...noted, putBack, routes });
+}
+
+/** An undo or a redo of a move puts `places` and `routes` in the view: a layout put back before, and not drawn yet, has them there too. */
+export function movedBack(modelState: ModelState, places: ReadonlyMap<string, Point>, routes: ReadonlyMap<string, Point[] | undefined>): void {
+    const noted = awaitedIn(modelState);
+    if (noted?.putBack) {
+        const putBack = new Map([...noted.putBack].map(([key, at]) => [key, places.get(key) ?? at] as const));
+        modelState.set(AWAITED_PLACES_KEY, { ...noted, putBack, routes: new Map([...noted.routes ?? [], ...routes]) });
+    }
 }
 
 /** `positions`, about to be saved of the view as it is, with the places that are saved for the next drawing. */
 export function withAwaitedPlaces(modelState: ModelState, positions: Map<string, Point>): Map<string, Point> {
     const noted = awaitedIn(modelState);
-    noted?.putBack.forEach((at, key) => positions.set(key, at));
+    noted?.putBack?.forEach((at, key) => positions.set(key, at));
     noted?.places.forEach(({ at }, key) => positions.set(key, at));
     return positions;
 }
@@ -386,7 +398,13 @@ export async function persistLayout(
     const layoutMeta = modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as LayoutPersistenceMeta | undefined;
     const persisted = options.keepPersistedPositions ? await layoutPersistence.loadLayout(workflowFilePath, networkId) : undefined;
     const positions = withAwaitedPlaces(modelState, persisted ?? collectNodePositions(root));
-    const routes = collectEdgeRoutes(root);
+    let routes = collectEdgeRoutes(root);
+    const since = awaitedIn(modelState);
+    if (since?.putBack) {
+        // (The next drawing is made from the routes put back, not from those of the view.)
+        routes = await layoutPersistence.loadEdgeRoutes(workflowFilePath, networkId) ?? new Map();
+        since.routes?.forEach((route, key) => route ? routes.set(key, route) : routes.delete(key));
+    }
     // The routes end on the ports' rows: the order the definitions are drawn
     // in is saved with them (definition-port-order.ts).
     await layoutPersistence.saveLayoutImmediate(workflowFilePath, networkId, positions, routes, keptPortOrderChanges(root));

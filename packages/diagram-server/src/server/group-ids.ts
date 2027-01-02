@@ -9,11 +9,11 @@
  * was asked, and nothing is saved under their ids until it has answered.
  */
 import type { ModelState } from '@eclipse-glsp/server';
-import { groupIdsOf, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
+import { drawnRevisionsOf, groupIdsOf, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
-import { drawingShown, drawnLayoutOf, type DrawnLayout } from './drawn-layout';
-import { drawnGroupsOf, groupPlaceKeyOf, withGroupsRenamed, type DrawnGroup } from './frame-places';
-import { oneMoreWritten } from './layout-snapshot';
+import { drawingShown, drawnLayoutOf, layoutPutBack, type DrawnLayout } from './drawn-layout';
+import { drawnGroupsOf, groupPlaceKeyOf, NEW_GROUP_PLACE_KEY, withGroupsRenamed, type DrawnGroup } from './frame-places';
+import { awaitedPlaces, oneMoreWritten } from './layout-snapshot';
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
 
 /** The new key of each group whose key has changed, by the one it had; keys as a layout file has them. */
@@ -29,6 +29,8 @@ const EDIT_KEY = 'dialogram.groupsOfTheEdit';
 export interface EditOfGroups {
     ids: GroupIds;
     before?: DrawnLayout;
+    /** What `before` is to be where the view waited for a drawing as the edit began (`layoutToCome`); in it, none where that is not known. */
+    toCome?: { layout?: DrawnLayout };
 }
 
 /** The drawing an edit was written under: until the view is drawn again, it says nothing of what the next edit finds. */
@@ -69,10 +71,55 @@ export function notedGroupIds(modelState: ModelState | undefined, target: Layout
     return noted && noted.filePath === target?.filePath && noted.networkId === target.networkId ? noted : undefined;
 }
 
+/** The new ids of the groups of the view shown, of which it is not drawn yet. */
+export function idsToCome(modelState: ModelState): GroupIds {
+    const noted = notedGroupIds(modelState, shownIn(modelState));
+    return noted?.drawing === drawingShown(modelState) ? noted!.ids : NONE;
+}
+
 /** The view was drawn with what `noted` says: no more to be done for it. */
 export function groupIdsDrawn(modelState: ModelState, noted: NotedGroupIds | undefined): void {
     if (noted && modelState.get(NOTED_KEY) === noted) {
         modelState.set(NOTED_KEY, undefined);
+    }
+}
+
+/**
+ * The layout the next drawing is made from, where the view waits for one: an
+ * edit was written since it was drawn, a node waits for its place, or a layout
+ * was put back. It is the file's, which each of them has changed, with the
+ * groups the view has. Nothing where the view waits for none; and a layout of
+ * none where the groups of that drawing are not known: one was made, or has
+ * another id, or the producer does not say which version it draws, by which a
+ * layout of other groups would be known (source-model-storage.ts).
+ */
+export async function layoutToCome(modelState: ModelState | undefined, layout: LayoutPersistenceService | undefined): Promise<EditOfGroups['toCome']> {
+    const target = shownIn(modelState);
+    const shown = modelState && drawnLayoutOf(modelState);
+    if (!modelState || !layout || !target || !shown || shown.groups.length === 0) {
+        return undefined;
+    }
+    const isBack = shown === layoutPutBack(modelState, target);
+    const waiting = awaitedPlaces(modelState);
+    const written = modelState.get(WRITTEN_UNDER_KEY) === drawingShown(modelState);
+    if (!isBack && !written && waiting.size === 0) {
+        return undefined;
+    }
+    const [ids, known] = [notedGroupIds(modelState, target)?.ids ?? NONE, (isBack && shown.ids) || NONE];
+    const sameGroups = !waiting.has(NEW_GROUP_PLACE_KEY) && ids.size === known.size && [...ids].every(([was, is]) => known.get(was) === is);
+    const places = sameGroups && (!written || drawnRevisionsOf(modelState.root)) ? await layout.loadLayout(target.filePath, target.networkId) : undefined;
+    return places ? {
+        layout: {
+            ...shown, positions: places, routes: await layout.loadEdgeRoutes(target.filePath, target.networkId) ?? new Map(),
+            groups: shown.groups.map(group => ({ ...group, at: places.get(group.key) ?? group.at }))
+        }
+    } : {};
+}
+
+/** The edit about to be made finds the view waiting for a drawing from `toCome`. */
+export function noteLayoutToCome(modelState: ModelState | undefined, toCome: EditOfGroups['toCome']): void {
+    if (modelState && toCome) {
+        modelState.set(EDIT_KEY, { ids: NONE, toCome } satisfies EditOfGroups);
     }
 }
 
@@ -89,7 +136,8 @@ export function groupsBeforeAnEdit(modelState: ModelState | undefined): (answer?
     }
     const edit = takeEditOfGroups(modelState);
     // (Of an edit of several steps, as the first of them found it.)
-    const before = 'before' in edit ? edit.before : modelState.get(WRITTEN_UNDER_KEY) === drawing ? undefined : drawnLayoutOf(modelState);
+    const before = 'before' in edit ? edit.before : edit.toCome ? edit.toCome.layout
+        : modelState.get(WRITTEN_UNDER_KEY) === drawing ? undefined : drawnLayoutOf(modelState);
     modelState.set(EDIT_KEY, { ...edit, before });
     const asked: NotedGroupIds = { ...(notedGroupIds(modelState, target) ?? { ...target, drawing, drawn, ids: NONE }), written: false };
     modelState.set(NOTED_KEY, asked);

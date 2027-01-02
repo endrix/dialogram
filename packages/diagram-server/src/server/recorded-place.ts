@@ -79,7 +79,9 @@ export async function recordPlace(
         // The groups as they are drawn, which an edit that made one has not
         // saved. Undone, they are there again, whatever ids they have now.
         const drawn = drawnGroupsOf(modelState.root);
-        const groups = new Map(drawn.flatMap(({ key: of, at }) => at ? [[of, at] as const] : []));
+        // (A layout put back that the view is not drawn from yet has them as they will be.)
+        const earlierBack = layoutPutBack(modelState, { filePath, networkId });
+        const groups = new Map((earlierBack?.drawing === drawingShown(modelState) ? earlierBack.groups : drawn).flatMap(({ key: of, at }) => at ? [[of, at] as const] : []));
         const to = groups.size > 0 ? offTheOthers(place, key, new Map([...positions, ...groups])) : place;
         const change = async (at: Point | undefined, back?: ReadonlyMap<string, Point[]>): Promise<Map<string, Point[]>> => {
             const taken = new Map<string, Point[]>();
@@ -126,8 +128,11 @@ export async function recordPlace(
         note(made);
         awaits({ at: to, ...shown, into });
         const taken = await change(to);
-        // (The layout put back with the source has every place in it.)
-        const putBack = (): boolean => layoutPutBack(modelState, { filePath, networkId }) !== undefined;
+        // (The layout put back with the source has every place in it. One put back with another edit, written by now, has not this one.)
+        const putBack = (): boolean => {
+            const back = layoutPutBack(modelState, { filePath, networkId });
+            return back !== undefined && back.written === undefined;
+        };
         return {
             undo: async () => {
                 note(undefined);
