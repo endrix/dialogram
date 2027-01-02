@@ -17,6 +17,7 @@ import { formatAgentOutputs } from './agent-outputs';
 import { renderMarkdownSafe } from './markdown';
 import { RunAgentStreamActionHandler, type LiveAgentState } from './editing-action-handlers';
 import { FLOATING_PANELS_MOVED } from './floating-panels';
+import { AGENT_STATUS_TICK_EVENT, shownStatusWords } from './agent-status-text';
 
 /** The bar's width when nothing is in its way (the stylesheet's). */
 const BAR_WIDTH_PX = 340;
@@ -130,6 +131,7 @@ export class RunningAgentsBar implements IDiagramStartup {
     postModelInitialization(): void {
         this.ensureHost();
         window.addEventListener('dialogram.runAgents.updated', () => this.scheduleRender());
+        window.addEventListener(AGENT_STATUS_TICK_EVENT, () => this.countOn());
         window.addEventListener('dialogram.chat.runView', (e) => {
             // The chat panel shows a running agent: one place for the run, not two.
             panelState.behindChat = Boolean((e as CustomEvent<{ visible?: boolean }>).detail?.visible);
@@ -194,6 +196,13 @@ export class RunningAgentsBar implements IDiagramStartup {
         }
     }
 
+    /** The times counted, and nothing else: no card is scrolled for them. */
+    private countOn(): void {
+        if (this.host && runningAgentsPanel().shown) {
+            render(this.template(RunAgentStreamActionHandler.getAgents(), RunAgentStreamActionHandler.isRunActive()), this.host);
+        }
+    }
+
     /** Beside the open outlines, not under them. */
     private placeBesidePanels(): void {
         const host = this.host;
@@ -235,6 +244,7 @@ export class RunningAgentsBar implements IDiagramStartup {
     }
 
     private card(a: LiveAgentState): TemplateResult {
+        const words = shownStatusWords(a);
         return html`
             <div
                 class="wf-rab-card ${a.status}"
@@ -249,7 +259,9 @@ export class RunningAgentsBar implements IDiagramStartup {
                               <span class="codicon codicon-tools"></span>${a.toolCalls.length}
                           </span>`
                         : nothing}
-                    <span class="wf-rab-status">${a.status === 'running' ? 'streaming…' : a.status}</span>
+                    ${words !== undefined
+                        ? html`<span class="wf-rab-status said" title=${words}>${words}</span>`
+                        : html`<span class="wf-rab-status">${a.status === 'running' ? 'streaming…' : a.status}</span>`}
                 </div>
                 ${a.error ? html`<div class="wf-rab-error" title=${a.error}>${a.error}</div>` : nothing}
                 ${a.reasoning

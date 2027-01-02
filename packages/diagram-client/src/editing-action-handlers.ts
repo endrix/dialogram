@@ -1,3 +1,4 @@
+import { agentStatusTextKnown, agentStatusWords, countStatusTimes, type AgentStatusWords } from './agent-status-text';
 import { inject, injectable, multiInject, optional } from 'inversify';
 import { AnnotationTemplate, CUSTOM_ANNOTATION_ENTRY } from './annotation-template';
 import { lastPerKey } from './contributions';
@@ -662,6 +663,10 @@ export interface LiveAgentState {
     error?: string;
     /** The number of its last firing, when the run driver gives it. */
     fire?: number;
+    /** Where its last firing is, in the product's words, where it gives any (`AgentStatusText`). */
+    words?: AgentStatusWords;
+    /** The events of its last firing that came before the product's function was known (`readEarlierEvents`). */
+    unread?: RunStreamEvent[];
     toolCalls: string[];
     lastSeq: number;
     updatedAt: number;
@@ -822,6 +827,25 @@ export class RunAgentStreamActionHandler implements IActionHandler {
         return state;
     }
 
+    /**
+     * Ask the product's function for the events that came before it was known.
+     * A diagram opened during a run is sent the run's history as its page
+     * registers, before the container that has the function is made.
+     */
+    static readEarlierEvents(): void {
+        let read = false;
+        for (const state of RunAgentStreamActionHandler.agents.values()) {
+            for (const event of state.unread ?? []) {
+                state.words = agentStatusWords(event) ?? state.words;
+                read = true;
+            }
+            state.unread = undefined;
+        }
+        if (read) {
+            RunAgentStreamActionHandler.notify();
+        }
+    }
+
     /** Clear all live state (e.g. when a new run starts or the panel is dismissed). */
     static reset(): void {
         RunAgentStreamActionHandler.agents.clear();
@@ -835,6 +859,7 @@ export class RunAgentStreamActionHandler implements IActionHandler {
         // the painter the published states use (it tells the diagram only on a change).
         showFiringOutcomes(RunAgentStreamActionHandler.firingOutcomes());
         if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+            countStatusTimes(RunAgentStreamActionHandler.agents.values());
             // eslint-disable-next-line no-console
             console.log('[wf-lang overlay] firing dialogram.runAgents.updated CustomEvent');
             window.dispatchEvent(new CustomEvent('dialogram.runAgents.updated'));
@@ -923,6 +948,8 @@ export class RunAgentStreamActionHandler implements IActionHandler {
             for (const s of store.values()) {
                 if (s.status === 'running') {
                     s.status = endedWell ? 'done' : 'stopped';
+                    s.words = undefined;
+                    s.unread = undefined;
                     if (endedWell && !statusSaid) {
                         RunAgentStreamActionHandler.leftDoneByRunEnd.add(s.instance);
                     }
@@ -943,8 +970,12 @@ export class RunAgentStreamActionHandler implements IActionHandler {
             for (const s of store.values()) {
                 if (s.status === 'running') {
                     s.status = endedBadly ? 'stopped' : 'done';
+                    s.words = undefined;
+                    s.unread = undefined;
                 } else if (endedBadly && s.status === 'done' && RunAgentStreamActionHandler.leftDoneByRunEnd.has(s.instance)) {
                     s.status = 'stopped';
+                    s.words = undefined;
+                    s.unread = undefined;
                 }
             }
             RunAgentStreamActionHandler.leftDoneByRunEnd.clear();
@@ -968,6 +999,8 @@ export class RunAgentStreamActionHandler implements IActionHandler {
                 // view shows the current turn, and its last firing's outcome with it.
                 state.status = 'running';
                 state.error = undefined;
+                state.words = undefined;
+                state.unread = undefined;
                 // A start without a number forgets the last: its end is not compared with it.
                 state.fire = typeof ev.fire === 'number' ? ev.fire : undefined;
                 state.text = '';
@@ -1024,9 +1057,11 @@ export class RunAgentStreamActionHandler implements IActionHandler {
             case 'agent.message.end': {
                 // The end of an earlier firing than the one running is not the node's state.
                 if (typeof ev.fire === 'number' && typeof state.fire === 'number' && ev.fire < state.fire) {
-                    break;
+                    return;
                 }
                 state.status = liveFiringOutcome(ev);
+                state.words = undefined;
+                state.unread = undefined;
                 state.error = liveAgentEndedBadlyError(state.status, ev.error);
                 // The firing's session, on its turn: it can be opened in the
                 // agent's own CLI once the firing is over.
@@ -1044,6 +1079,15 @@ export class RunAgentStreamActionHandler implements IActionHandler {
             }
             default:
                 break;
+        }
+        // Where it is now, in the product's words where it has any for the event;
+        // an event that comes after its firing's end says nothing of it.
+        if (state.status === 'running' || type === 'agent.message.end') {
+            if (agentStatusTextKnown()) {
+                state.words = agentStatusWords(ev) ?? state.words;
+            } else {
+                (state.unread ??= []).push(ev);
+            }
         }
     }
 }

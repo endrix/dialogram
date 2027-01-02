@@ -17,10 +17,11 @@
  */
 import { IActionDispatcher, IDiagramStartup, IFeedbackActionDispatcher, TYPES } from '@eclipse-glsp/client';
 import { Action as GlspAction, type Disposable } from '@eclipse-glsp/sprotty';
-import { inject, injectable, optional } from 'inversify';
+import { inject, injectable, multiInject, optional } from 'inversify';
 import { EXECUTION_OVERLAY_ACTION_KIND } from '@dialogram/shared';
 import { RunAgentStreamActionHandler } from './editing-action-handlers';
 import { ExecutionStatesFeedbackAction, setExecutionStatePainter } from './execution-states';
+import { AgentStatusText, setAgentStatusText } from './agent-status-text';
 import { DiagramWebviewChannel } from './webview-channel';
 
 /** Host-initiated grid toggle — a client-only kind routed to the dispatcher. */
@@ -93,11 +94,17 @@ export class ExecutionOverlayMessageBridge implements IDiagramStartup {
     @optional()
     protected readonly feedbackDispatcher?: IFeedbackActionDispatcher;
 
+    @multiInject(AgentStatusText)
+    @optional()
+    protected readonly agentStatusText?: AgentStatusText[];
+
     /** The states drawn now, as registered feedback; disposing it takes them off. */
     private statesFeedback?: Disposable;
 
     postModelInitialization(): void {
         setOverlayActionDispatcher(this.actionDispatcher);
+        setAgentStatusText(this.agentStatusText?.at(-1));
+        RunAgentStreamActionHandler.readEarlierEvents();
         const feedback = this.feedbackDispatcher;
         if (!feedback) {
             return;

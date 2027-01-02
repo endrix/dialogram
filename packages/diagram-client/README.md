@@ -351,6 +351,28 @@ read-only, whatever the reason says. The server puts them there from the
 product's `readOnlyParameters(meta)` (its storage options); they are kept
 apart from `ENTITY_PARAMETERS`, which a paste and an edit write back.
 
+**An agent's status text.** The Running agents panel, the chat's header of
+an agent and the chat's list of agents say how an agent's firing stands
+(`streaming…`, `done`, `failed`, `stopped`). Where the events of your runs
+say more, bind one function that gives the words:
+
+```ts
+import { ContainerModule } from 'inversify';
+import { AgentStatusText } from '@dialogram/diagram-client';
+
+export const myStatusModule = new ContainerModule(bind => {
+    bind<AgentStatusText>(AgentStatusText).toConstantValue(event =>
+        event.type === 'my.printing' ? { text: 'printing', since: Number(event.at) } : undefined);
+});
+```
+
+It is asked for each event of the stream that names an agent. Its words
+stand until it gives others for that agent, or the firing ends or a new one
+begins. With `since` (milliseconds since 1970) the time since then is added
+and counted (`printing, 34 s`) while the firing runs. For an event it returns
+nothing for, nothing changes; without the function every word is the
+platform's. Only the words change: a question that waits is said first.
+
 **Node sections.** To show more about a node than the panel's own sections,
 bind a `NodeSectionContribution`. It needs an `id`; every hook is optional:
 

@@ -106,6 +106,8 @@ export {
     type NodeSectionHost,
     type PanelModelRoot
 } from './node-section';
+export { AgentStatusText, type AgentStatusWords } from './agent-status-text';
+export type { RunStreamEvent } from './editing-action-handlers';
 export { createPropertySection, escapeHtml, shortenPath } from './property-section';
 export { NodeOpener, type NodeOpenerContext, detachedElement, nodeOpenability, openNode, openersInOrder } from './node-opener';
 export {
