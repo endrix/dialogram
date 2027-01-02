@@ -10,7 +10,7 @@ import 'reflect-metadata';
 import { createRequire } from 'node:module';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Container, ContainerModule, injectable } from 'inversify';
-import { GLSPModelSource, TYPES } from '@eclipse-glsp/client';
+import { contextMenuModule, GLSPModelSource, TYPES } from '@eclipse-glsp/client';
 import { ApplyLabelEditOperation, ContextMenuProviderRegistry } from '@eclipse-glsp/sprotty';
 import { EditScopeOperation, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { diagramBaseModule } from '../src/base.module';
@@ -108,6 +108,22 @@ describe('an edit says the versions it was begun on', () => {
             bind(TYPES.IContextMenuProviderRegistry).to(OwnMenu as never);
         }));
         expect([own.get(GLSPModelSource), own.get(TYPES.IContextMenuProviderRegistry)]).toEqual([expect.any(OwnSource), expect.any(OwnMenu)]);
+    });
+
+    it.each([
+        ['among the product\'s modules', (menu: ContainerModule, own: ContainerModule) => [[menu, own], []]],
+        ['among them, and taken out by the editor\'s own modules', (menu: ContainerModule, own: ContainerModule) => [[menu, own], [{ remove: [menu] }]]],
+        ['in the configuration after them', (menu: ContainerModule, own: ContainerModule) => [[], [{ add: [menu, own] }]]]
+    ])('nor where it lists GLSP\'s context menu and rebinds the registry of it: %s', (_where, listed) => {
+        class OwnMenu extends ContextMenuProviderRegistry {}
+        injectable()(OwnMenu as never);
+        const [features, configuration] = listed(contextMenuModule as never, new ContainerModule((_bind, _unbind, _isBound, rebind) => {
+            rebind(TYPES.IContextMenuProviderRegistry).to(OwnMenu as never);
+        }));
+        shownNow = { currentRoot: drawn('v1') };
+        const container = createDiagramContainer({ clientId: 'c', features: features as never }, ...configuration as never[]) as any;
+        container.rebind(GLSP_TYPES.IContextMenuItemProvider).toConstantValue({ getItems: async () => [] });
+        expect(container.get(TYPES.IContextMenuProviderRegistry)).toBeInstanceOf(OwnMenu);
     });
 
     it('those of the drawing a context menu was asked for on, in its submenus too', async () => {

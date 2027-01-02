@@ -3,7 +3,7 @@ import { ChangeBoundsOperation, ChangeRoutingPointsOperation, CreateEdgeOperatio
 import { inject, injectable } from 'inversify';
 import { OperationActionHandler } from '@eclipse-glsp/server';
 import { Operations, type OperationHandler } from '@eclipse-glsp/server';
-import { ToggleNodeOpenOperation, TogglePortBusOperation, WorkflowDiagramMetadata } from '@dialogram/shared';
+import { EditScopeOperation, ToggleNodeOpenOperation, TogglePortBusOperation, WorkflowDiagramMetadata } from '@dialogram/shared';
 import { WORKFLOW_LAYOUT_BOUNDARY_FLOW_OPERATION_KIND } from '../operations/layout-boundary-flow-handler';
 import { WORKFLOW_LAYOUT_SERPENTINE_MESH_OPERATION_KIND } from '../operations/layout-serpentine-mesh-handler';
 import { WORKFLOW_LAYOUT_FREE_PORTS_OPERATION_KIND, WORKFLOW_LAYOUT_UNTANGLED_OPERATION_KIND } from '../operations/layout-tuned-handler';
@@ -35,7 +35,7 @@ export function staleGraphViewOperations(): ReadonlySet<string> {
 /** Said when an edit is refused because the graph on screen is the last one the file built. */
 export const STALE_GRAPH_EDIT_REFUSED = 'The diagram is the last one the file built. Fix the error in the file to edit it again.';
 
-/** Said when an edit is not made because what it was made on is not found in the drawing that came meanwhile. */
+/** Said when an edit is not made because what it was made on is not found in the drawing that came meanwhile, or does not offer it there. */
 export const DRAWN_BEFORE_EDIT_REFUSED = 'The file has changed since this diagram was drawn. Wait for the new drawing, then try again.';
 
 /** Said when an edit is not made because the editor shows another workflow than the one the edit was begun in. */
@@ -91,12 +91,16 @@ export class WorkflowOperationActionHandler extends OperationActionHandler {
 
     /**
      * As GLSP's, but the model is not sent again after an edit the view
-     * shows already and that was written: what was written is drawn next.
+     * shows already and that was written: what was written is drawn next. And
+     * an edit that was begun on another drawing than the one shown, of which
+     * nothing can be made there, says so. An edit of a group is offered by its
+     * frame, so one that the frame does not offer was begun on another too,
+     * whether or not its producer says versions.
      */
     protected override async executeHandler(operation: Operation, handler: OperationHandler): Promise<Action[]> {
         const command = await handler.execute(operation);
         if (!command) {
-            return begunElsewhere(this.modelState) && changesFileWhileStale(operation, staleGraphViewOperations())
+            return (EditScopeOperation.is(operation) || begunElsewhere(this.modelState)) && changesFileWhileStale(operation, staleGraphViewOperations())
                 ? [MessageAction.create(DRAWN_BEFORE_EDIT_REFUSED, { severity: 'WARNING' })]
                 : [];
         }
