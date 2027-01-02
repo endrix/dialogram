@@ -50,7 +50,12 @@ export function saysNameAndGroup(key: string): boolean {
     return SAID_BY_BOTH.test(key);
 }
 
-/** Whether a place saved under `key` (`placeKeyIn`) is for `node`. */
+/** The one of `nodes` whose place is saved under `key` (`placeKeyIn`). */
+export function nodeUnder(key: string, nodes: readonly DrawnNode[]): DrawnNode | undefined {
+    return nodes.find(node => node.key === key || keyOfBoth(node.group, node.name) === key);
+}
+
+/** Whether a place saved under `key` (`placeKeyIn`) is for `node`, which is still in the group it goes from. */
 export function isPlaceOf(key: string, node: GModelElement | undefined): boolean {
     const name = (node as { args?: Record<string, unknown> } | undefined)?.args?.[WorkflowDiagramMetadata.ENTITY_NAME];
     return key === nodeLayoutKeyOf(node) || (name !== undefined && SAID_BY_BOTH.exec(key)?.[2] === name);

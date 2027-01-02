@@ -7,15 +7,15 @@
  * would come too late, and the node be drawn where it was, or the whole
  * diagram laid out again for a node without one.
  */
-import type { ModelState } from '@eclipse-glsp/server';
+import type { GModelElement, ModelState } from '@eclipse-glsp/server';
 import { editsGroups, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramConstants } from '@dialogram/shared';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
 import { drawingShown, layoutDrawn, layoutPutBack, type DrawnLayout } from './drawn-layout';
 import { drawnGroupsOf, groupPlaceKeyOf, isOfGroup, NEW_GROUP_PLACE_KEY, withGroupsRenamed, type DrawnGroup, type GroupPlaces, type MadeGroup } from './frame-places';
 import { groupIdsDrawn, notedGroupIds, type NotedGroupIds } from './group-ids';
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
-import { awaitPlace, type Point } from './layout-snapshot';
-import { drawnNodesOf, type DrawnNode } from './nodes-of-one-name';
+import { awaitedPlaces, awaitPlace, placesPutBack, type AwaitedPlace, type Point } from './layout-snapshot';
+import { drawnNodesOf, nodeUnder, type DrawnNode } from './nodes-of-one-name';
 
 /** A place saved, which goes with the edit it was saved for. */
 export interface RecordedPlace {
@@ -34,8 +34,8 @@ const MADE_GROUP_KEY = 'dialogram.madeGroup';
 interface NotedGroup extends MadeGroup {
     filePath: string;
     networkId: string;
-    /** The drawing they are of. */
-    root: unknown;
+    /** The one they are of. */
+    drawing: unknown;
     drawn: DrawnGroup[];
     written: boolean;
 }
@@ -104,35 +104,39 @@ export async function recordPlace(
             return taken;
         };
         // Of a group being made the id is known only from the answer.
-        let made: NotedGroup | undefined = key === NEW_GROUP_PLACE_KEY ? { at: to, filePath, networkId, root: drawingShown(modelState), drawn, written: false } : undefined;
+        let made: NotedGroup | undefined = key === NEW_GROUP_PLACE_KEY ? { at: to, filePath, networkId, drawing: drawingShown(modelState), drawn, written: false } : undefined;
         const note = (noted: NotedGroup | undefined): void => {
             if (made) {
                 modelState.set(MADE_GROUP_KEY, noted);
             }
         };
         // A save of the view as it still is (a node dragged meanwhile) leaves this place.
-        const awaits = (at: Point | undefined): void => {
+        const earlier = awaitedPlaces(modelState).get(key);
+        const group = groupShown(modelState, key);
+        const awaits = (place: AwaitedPlace | undefined): void => {
             if (editsGroups(modelState.root)) {
-                awaitPlace(modelState, key, at);
+                awaitPlace(modelState, key, place);
             }
         };
         note(made);
-        awaits(to);
+        awaits({ at: to, group });
         const taken = await change(to);
         // (The layout put back with the source has every place in it.)
         const putBack = (): boolean => layoutPutBack(modelState, { filePath, networkId }) !== undefined;
         return {
             undo: async () => {
                 note(undefined);
-                awaits(undefined);
+                // (Not drawn there yet, as when it is refused: the view shows it where it goes back to.)
+                const shown = groupShown(modelState, key);
+                awaits(shown === group ? earlier : before && !putBack() ? { at: before, group: shown } : undefined);
                 if (!putBack()) {
                     await change(before, taken);
                 }
             },
             redo: async () => {
                 note(putBack() ? undefined : made);
+                awaits(groupShown(modelState, key) === group && !putBack() ? { at: to, group } : undefined);
                 if (!putBack()) {
-                    awaits(to);
                     await change(to);
                 }
             },
@@ -146,6 +150,50 @@ export async function recordPlace(
     } catch {
         // The edit is still made; the diagram places the node as before.
         return undefined;
+    }
+}
+
+/** The key of the group the view shows the node in whose place is saved under `key`; none where it shows no such node. */
+function groupShown(modelState: ModelState, key: string): string | undefined {
+    return nodeUnder(key, drawnNodesOf(modelState.root, true))?.group;
+}
+
+/**
+ * `positions`, for a drawing of `graph`: of a source read before an edit was
+ * written, a node the edit moves is in the group it goes from still, and
+ * stays where the view shows it. At its new place there, it would stretch
+ * that group to it, over and past what is between.
+ */
+export function placesUntilWritten(modelState: ModelState, graph: GModelElement, positions: Map<string, Point>): Map<string, Point> {
+    const awaited = [...awaitedPlaces(modelState)];
+    if (awaited.length === 0) {
+        return positions;
+    }
+    const [nodes, shown] = [drawnNodesOf(graph, true), drawnNodesOf(modelState.root, true)];
+    const places = new Map(positions);
+    for (const [key, { group }] of awaited) {
+        const node = nodeUnder(key, nodes);
+        const at = node?.group === group ? nodeUnder(key, shown)?.at : undefined;
+        if (node && at) {
+            places.set(node.key, at);
+        }
+    }
+    return places;
+}
+
+/**
+ * The view has just been drawn anew. A place waits no more once its node is
+ * in another group than it was, or is there at all where it was not: that is
+ * the drawing it was saved for. One of a source read before the edit was
+ * written is not.
+ */
+export function endAwaitedPlaces(modelState: ModelState): void {
+    placesPutBack(modelState, undefined);
+    for (const [key, { group }] of awaitedPlaces(modelState)) {
+        const shown = groupShown(modelState, key);
+        if (key === NEW_GROUP_PLACE_KEY ? modelState.get(MADE_GROUP_KEY) === undefined : shown !== undefined && shown !== group) {
+            awaitPlace(modelState, key, undefined);
+        }
     }
 }
 
@@ -182,9 +230,9 @@ export function groupsBefore(modelState: ModelState | undefined, filePath: strin
     }
     const [since, drawing] = [made ?? noted, drawingShown(modelState)];
     // (Of a drawing still shown, where they are by now: a kept one can be dragged in.)
-    const drawn = since && since.root !== drawing ? since.drawn : drawnGroupsOf(root);
+    const drawn = since && since.drawing !== drawing ? since.drawn : drawnGroupsOf(root);
     return {
-        drawn, shown: root !== undefined, nodes: drawnNodesOf(root, true), sameIds: noted !== undefined && noted.root !== drawing,
+        drawn, shown: root !== undefined, nodes: drawnNodesOf(root, true), sameIds: noted !== undefined && noted.drawing !== drawing,
         ...(made && { made }), ...(noted && { noted }), ...(putBack && { putBack })
     };
 }

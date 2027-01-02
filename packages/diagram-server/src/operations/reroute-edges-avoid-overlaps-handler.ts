@@ -1223,13 +1223,14 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
 
     /**
      * Whether the node dropped is about to be drawn there from what its
-     * producer writes (a drop in another group): the view shows it where it
-     * was dropped, and the model as it still is, sent with its edges routed,
-     * would take it back.
+     * producer writes (a drop in another group), and every edge asked for
+     * ends at it: the view shows it where it was dropped, and the model as it
+     * still is, sent with its edges routed, would take it back.
      */
     private isAwaitedElsewhere(operation: WorkflowRerouteEdgesAvoidOverlapsOperation): boolean {
         const awaited = [...awaitedPlaces(this.modelState).keys()];
-        return awaited.length > 0 && (operation.elementIds ?? []).some(id => {
+        const asked = operation.elementIds ?? [];
+        return awaited.length > 0 && asked.length > 0 && asked.every(id => {
             const edge = this.modelState.index.findByClass(id, GEdge);
             const nodes = [edge?.sourceId, edge?.targetId].map(port => port === undefined ? undefined : this.modelState.index.find(port)?.parent);
             return nodes.some(node => awaited.some(key => isPlaceOf(key, node)));

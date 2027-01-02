@@ -14,11 +14,11 @@
  * the drawings whose producer edits its groups (`editsGroups`); the layout of
  * any other is left as it is.
  */
-import type { GModelRoot, ModelState } from '@eclipse-glsp/server';
+import type { ModelState } from '@eclipse-glsp/server';
 import { WORKFLOW_LAYOUT_PERSISTENCE_KEY, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
 import { drawnGroupsOf, NEW_GROUP_PLACE_KEY, withGroupsRenamed, type DrawnGroup } from './frame-places';
-import { collectEdgeRoutes, collectNodePositions, type LayoutPersistenceMeta, type Point } from './layout-snapshot';
+import { collectEdgeRoutes, collectNodePositions, placesPutBack, type LayoutPersistenceMeta, type Point } from './layout-snapshot';
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
 import { saysNameAndGroup } from './nodes-of-one-name';
 
@@ -27,22 +27,25 @@ const DRAWN_AGAIN_KEY = 'dialogram.drawnAgain';
 
 /**
  * The drawing the view shows, by which the notes of an edit tell whether the
- * view has been drawn since. A graph kept while its source does not build
- * (stale-graph.ts) is the drawing before it, made again: nothing is new in it.
+ * view has been drawn since: the model its load made, which stays while its
+ * elements are moved (a move that is recorded makes another root of them). A
+ * graph kept while its source does not build (stale-graph.ts) is the drawing
+ * before it, made again: nothing is new in it.
  */
-export function drawingShown(modelState: ModelState | undefined): GModelRoot | undefined {
-    const again = modelState?.get(DRAWN_AGAIN_KEY) as { root: GModelRoot; of: GModelRoot } | undefined;
-    return again && again.root === modelState?.root ? again.of : modelState?.root;
+export function drawingShown(modelState: ModelState | undefined): unknown {
+    const model = modelState?.get(WORKFLOW_NETWORK_MODEL_KEY);
+    const again = modelState?.get(DRAWN_AGAIN_KEY) as { model: unknown; of: unknown } | undefined;
+    return again && again.model === model ? again.of : model;
 }
 
-/** `root`, about to be shown, is the drawing shown now, made again. */
-export function drawnAgain(modelState: ModelState, root: GModelRoot): void {
-    modelState.set(DRAWN_AGAIN_KEY, { root, of: drawingShown(modelState) ?? root });
+/** `model`, about to be shown, is the drawing shown now, made again. */
+export function drawnAgain(modelState: ModelState, model: unknown): void {
+    modelState.set(DRAWN_AGAIN_KEY, { model, of: drawingShown(modelState) ?? model });
 }
 
-/** The layout `target` as the view drew it in `root`: absolute places and routes, by the keys a layout file has them under. */
+/** The layout `target` as the view showed it in `drawing`: absolute places and routes, by the keys a layout file has them under. */
 export interface DrawnLayout extends LayoutTarget {
-    root: GModelRoot;
+    drawing: unknown;
     groups: DrawnGroup[];
     positions: ReadonlyMap<string, Point>;
     routes: ReadonlyMap<string, Point[]>;
@@ -52,7 +55,7 @@ export function sameLayout(one: LayoutTarget, other: LayoutTarget | undefined): 
     return one.filePath === other?.filePath && one.networkId === other.networkId;
 }
 
-/** The layout put back, until the view is drawn from it; `root` the drawing it was put back under. */
+/** The layout put back, until the view is drawn from it; `drawing` the one it was put back under. */
 const PUT_BACK_KEY = 'dialogram.layoutPutBack';
 
 /** The layout put back in the file of `target`, which the view has not been drawn from yet. */
@@ -77,15 +80,15 @@ export function drawnLayoutOf(modelState: ModelState | undefined): DrawnLayout |
     }
     const target = layoutTargetOf(shown);
     const back = layoutPutBack(modelState, target);
-    const drawing = drawingShown(modelState)!;
-    if (back?.root === drawing) {
+    const drawing = drawingShown(modelState);
+    if (back?.drawing === drawing) {
         // (Not drawn yet: what the view shows is the layout before it.)
         return back;
     }
     const meta = modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as LayoutPersistenceMeta | undefined;
     const placed = meta?.didInitialLayout === true || (meta?.hasPersistedLayout === true && (meta.unpositionedNodeCount ?? 0) === 0);
     return placed
-        ? { ...target, root: drawing, groups: drawnGroupsOf(root), positions: collectNodePositions(root), routes: new Map(collectEdgeRoutes(root)) }
+        ? { ...target, drawing, groups: drawnGroupsOf(root), positions: collectNodePositions(root), routes: new Map(collectEdgeRoutes(root)) }
         : undefined;
 }
 
@@ -108,12 +111,18 @@ export async function putBackLayout(
     const before = modelState.get(PUT_BACK_KEY);
     const left = <T>(saved: ReadonlyMap<string, T> | undefined, drawn: ReadonlyMap<string, T>): Map<string, T> =>
         new Map([...saved ?? []].filter(([key]) => !drawn.has(key)));
-    modelState.set(PUT_BACK_KEY, { ...back, root: now.root });
+    modelState.set(PUT_BACK_KEY, { ...back, drawing: now.drawing });
+    // What is saved of the view before it is drawn from this layout leaves the places it puts back.
+    placesPutBack(modelState, new Map([...back.positions].filter(([key, at]) => {
+        const shown = now.positions.get(key);
+        return shown !== undefined && (shown.x !== at.x || shown.y !== at.y);
+    })));
     await layout.saveLayoutImmediate(filePath, networkId,
         new Map([...[...left(places, now.positions)].filter(([key]) => key !== NEW_GROUP_PLACE_KEY && !saysNameAndGroup(key)), ...back.positions]),
         new Map([...withGroupsRenamed(left(routes, now.routes), ids), ...back.routes]));
     return async () => {
         modelState.set(PUT_BACK_KEY, before);
+        placesPutBack(modelState, undefined);
         await layout.saveLayoutImmediate(filePath, networkId, places, routes ?? new Map());
     };
 }

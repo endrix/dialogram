@@ -25,7 +25,7 @@ import {
 } from './reroute-edges-avoid-overlaps-handler';
 import { layoutTargetOf } from '../server/layout-target';
 import { LayoutRecordingCommand } from '../server/layout-recording-command';
-import { collectEdgeRoutes, collectNodePositions, persistLayout } from '../server/layout-snapshot';
+import { collectEdgeRoutes, collectNodePositions, persistLayout, placeTaken, withAwaitedPlaces } from '../server/layout-snapshot';
 
 @injectable()
 export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOperationHandler {
@@ -138,6 +138,12 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
         }
 
         const { filePath: workflowFilePath, networkId } = layoutTargetOf(diagramModel as any);
+        for (const element of operation.newBounds) {
+            const node = this.modelState.index.findByClass(element.elementId, GNode);
+            if (node) {
+                placeTaken(this.modelState, node);
+            }
+        }
 
         void (async () => {
             // A view shown on its fallback's layout has no record of its own:
@@ -175,7 +181,7 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
 
             // Only persist positions. Edge routing is handled by the canonical
             // server-side reroute operation (and is skipped for drag previews).
-            this.layoutPersistence.saveLayout(workflowFilePath, networkId, positions);
+            this.layoutPersistence.saveLayout(workflowFilePath, networkId, withAwaitedPlaces(this.modelState, positions));
         })();
     }
 
