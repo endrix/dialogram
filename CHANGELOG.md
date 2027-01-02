@@ -68,6 +68,27 @@ platform API version.
 
 ### Fixed
 
+- **A drawing of an older text does not stay when a file is written again
+  while it is being read.** The producer's answer (the hierarchy export and
+  the plan) was kept under the files as they read after it was given. One
+  written meanwhile, by the next edit or by a second save, was then drawn
+  from the text before for as long as it stayed as it was, and each edit of
+  a group was refused with "Wait for the new drawing", which did not come.
+  An answer is now kept under the files it was made from: each reads the
+  same before the producer is asked and after it has answered, and the
+  answer says one version of each (`sourceRevisions`). Where one does not,
+  the producer is asked again, three times in all at most; for a file that
+  is written all the time the last answer is then shown, and not kept. A
+  load asked while another waits for the same export gets that answer only
+  where no file was written between them, and else one of its own.
+- **A new node, port or type that is refused is refused in the producer's
+  own words.** The message began with the name of the producer, what was
+  tried and the code of the refusal, so that the reason was cut off on the
+  one line a notification shows. It is the producer's sentence now, as a
+  warning, as for every other edit; an agent is told which node or port it
+  is of as well. Where the producer does not answer a question that a new
+  node needs (its types, the names taken), its reason comes first too.
+
 - **A route that moves by less than a pixel is drawn straight there.** A
   saved route can step by half a pixel where a port was rounded. The line
   was given a rounded corner at each side of the step, which was seen as a

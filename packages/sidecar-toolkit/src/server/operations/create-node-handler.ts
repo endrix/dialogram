@@ -336,11 +336,7 @@ export class CreateNodeOperationHandler extends OperationHandler {
                         }
                     });
                     if (!result.ok) {
-                        const failureMessage = this.sidecarFailureMessage(`create ${direction} port '${portName}'`, result);
-                        void vscode.window.showErrorMessage(failureMessage);
-                        if (headless) {
-                            this.createNodeOutcomeSink?.recordRejected(failureMessage);
-                        }
+                        this.sayRefused(`The ${direction} port '${portName}' was not added`, result, headless);
                         return undefined;
                     }
                     const afterText = await readAuthoritativeSourceText(vscodeUri);
@@ -500,7 +496,7 @@ export class CreateNodeOperationHandler extends OperationHandler {
                             }
                         );
                         if (!created.ok) {
-                            this.showSidecarFailure(`create ${typeLabel} type '${className}'`, created);
+                            this.sayRefused(`The ${typeLabel} type '${className}' was not made`, created);
                             return undefined;
                         }
                         this.recordTypeListCacheHit(sourceUri, requestedKind, className);
@@ -693,11 +689,7 @@ export class CreateNodeOperationHandler extends OperationHandler {
                 }
                 if (!result.ok) {
                     await placed?.undo();
-                    const failureMessage = this.sidecarFailureMessage(`create node '${entityName}'`, result);
-                    void vscode.window.showErrorMessage(failureMessage);
-                    if (headless) {
-                        this.createNodeOutcomeSink?.recordRejected(failureMessage);
-                    }
+                    this.sayRefused(`The node '${entityName}' was not made`, result, headless);
                     return undefined;
                 }
                 const afterText = await readAuthoritativeSourceText(vscodeUri);
@@ -748,7 +740,7 @@ export class CreateNodeOperationHandler extends OperationHandler {
             kept => kept !== undefined && missingFrom(kept).length === 0
         );
         if (!result.ok) {
-            this.showSidecarFailure('query create-node capabilities', result);
+            this.sayUnanswered('ask what can be made here', result);
             return false;
         }
         if (!capabilities) {
@@ -1095,7 +1087,7 @@ export class CreateNodeOperationHandler extends OperationHandler {
         }
 
         if (!result.ok) {
-            this.showSidecarFailure(`list ${this.typeLabelForPicker(variant.kind)} candidates`, result);
+            this.sayUnanswered(`list ${this.typeLabelForPicker(variant.kind)} candidates`, result);
             return undefined;
         }
         if (candidates.length === 0) {
@@ -1367,7 +1359,7 @@ export class CreateNodeOperationHandler extends OperationHandler {
     private extractDiagnosticStringArray(result: SidecarInvocationResult, field: 'types' | 'names', action: string): string[] | undefined {
         if (!result.ok) {
             if (this.sidecar.createNodeBehavior().surfaceSidecarListErrors) {
-                this.showSidecarFailure(action, result);
+                this.sayUnanswered(action, result);
                 return undefined;
             }
             return [];
@@ -1441,15 +1433,24 @@ export class CreateNodeOperationHandler extends OperationHandler {
         return message;
     }
 
-    private showSidecarFailure(action: string, result: SidecarInvocationResult): void {
-        void vscode.window.showErrorMessage(this.sidecarFailureMessage(action, result));
+    /**
+     * Say why the producer did not do an edit: its own sentence, as for every
+     * other edit (`sayEditOutcome`), or `failed` where it gives none. An agent,
+     * which may have asked for several at once, is told which one it is of.
+     */
+    private sayRefused(failed: string, result: SidecarInvocationResult, headless = false): void {
+        const reason = result.message?.trim();
+        void vscode.window.showWarningMessage(reason || `${failed}.`);
+        if (headless) {
+            this.createNodeOutcomeSink?.recordRejected(reason ? `${failed}: ${reason}` : `${failed}.`);
+        }
     }
 
-    private sidecarFailureMessage(action: string, result: SidecarInvocationResult): string {
-        const detail = result.code ? ` (${result.code})` : '';
-        const base = this.sidecar.createNodeStrings().sidecarDisplayName;
-        const message = result.message?.trim() || `Operation failed while trying to ${action}.`;
-        return `${base} failed to ${action}${detail}: ${message}`;
+    /** Say that the producer did not answer a question a new node needs answered: its reason first, then what was asked. */
+    private sayUnanswered(action: string, result: SidecarInvocationResult): void {
+        const reason = result.message?.trim();
+        const asked = `Could not ${action}.`;
+        void vscode.window.showErrorMessage(reason ? `${reason}${/[.!?]$/.test(reason) ? '' : '.'} ${asked}` : asked);
     }
 
     /**

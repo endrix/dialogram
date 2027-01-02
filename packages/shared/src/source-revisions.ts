@@ -15,7 +15,12 @@
  */
 import { WorkflowDiagramMetadata } from './diagram-types';
 
-/** The producer's word for the version of each file, by the file's absolute path. */
+/**
+ * The producer's word for the version of each file, by the file's absolute
+ * path. One answer has one word for one file: two (a nested graph's another than
+ * its parent's) are two texts, read before a write and after it, and the
+ * producer is then asked again.
+ */
 export type SourceRevisions = Readonly<Record<string, string>>;
 
 /** The words `raw` says; nothing where it says none, as a producer that does not know of them. */
