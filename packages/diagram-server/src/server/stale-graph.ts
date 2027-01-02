@@ -15,10 +15,11 @@
  */
 import * as path from 'node:path';
 import type { GraphDiagnostic, GraphDocument, StaleGraphError } from '@dialogram/shared';
+import { GRAPH_NOT_DRAWN } from './graph-problem';
 import { INSTANCE_PATH_ARG, ROOT_WORKFLOW_ARG, VIEW_ARG, parseStringListArg } from './graph-load-request-options';
 
-/** The code of the file-level diagnostic a failure document carries at line 1, which names no line of the error. */
-const FILE_LEVEL_FAILURE = 'graph_export_failed';
+/** The codes of the file-level diagnostics a failure document carries at line 1, which name no line of the error. */
+const FILE_LEVEL_FAILURE: ReadonlySet<string | undefined> = new Set(['graph_export_failed', GRAPH_NOT_DRAWN]);
 
 const isLine = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 1;
 
@@ -72,7 +73,7 @@ function firstErrorAsReported(doc: Pick<GraphDocument, 'errors' | 'diagnostics'>
             ...(isLine(located.column) ? { column: located.column } : {})
         };
     }
-    const diagnostic = diagnostics.find(each => isLine(each.startLine) && each.code !== FILE_LEVEL_FAILURE);
+    const diagnostic = diagnostics.find(each => isLine(each.startLine) && !FILE_LEVEL_FAILURE.has(each.code));
     if (diagnostic) {
         return {
             message: diagnostic.message.trim(),
@@ -83,7 +84,7 @@ function firstErrorAsReported(doc: Pick<GraphDocument, 'errors' | 'diagnostics'>
     }
     const first = errors[0];
     if (first) {
-        return { message: first.message!.trim(), ...(first.file ? { file: first.file } : {}) };
+        return { message: first.message!.trim(), ...(first.file ? { file: first.file } : {}), ...(first.detail ? { detail: first.detail } : {}) };
     }
     const anyDiagnostic = diagnostics[0];
     return anyDiagnostic ? { message: anyDiagnostic.message.trim(), ...(anyDiagnostic.uri ? { file: anyDiagnostic.uri } : {}) } : undefined;

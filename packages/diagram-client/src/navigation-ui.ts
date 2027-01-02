@@ -1071,7 +1071,8 @@ export class WorkflowNavigationUi {
                     message,
                     ...(typeof entry.file === 'string' && entry.file.trim() !== '' ? { file: entry.file.trim() } : {}),
                     ...(typeof entry.line === 'number' && Number.isFinite(entry.line) ? { line: entry.line } : {}),
-                    ...(typeof entry.column === 'number' && Number.isFinite(entry.column) ? { column: entry.column } : {})
+                    ...(typeof entry.column === 'number' && Number.isFinite(entry.column) ? { column: entry.column } : {}),
+                    ...(typeof entry.detail === 'string' && entry.detail.trim() !== '' ? { detail: entry.detail.trim() } : {})
                 };
             })
             .filter((entry): entry is GraphLoadError => entry !== undefined);
@@ -1085,7 +1086,8 @@ export class WorkflowNavigationUi {
         if (typeof error.line === 'number') {
             locationParts.push(typeof error.column === 'number' ? `${error.line}:${error.column}` : String(error.line));
         }
-        return locationParts.length > 0 ? `${error.message} (${locationParts.join(' ')})` : error.message;
+        const said = locationParts.length > 0 ? `${error.message} (${locationParts.join(' ')})` : error.message;
+        return error.detail ? `${said}\n${error.detail}` : said;
     }
 
     private parseParentWorkflowOptions(raw: unknown, currentSourceUri: string): ParentWorkflowOption[] {

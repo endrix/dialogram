@@ -168,6 +168,12 @@ describe('createSidecarDiagramProfile', () => {
             .toBe('free-ports');
     });
 
+    it('carries the product’s words for a graph that cannot be drawn to the server', () => {
+        const graphProblem = () => 'Mend it.';
+        expect(createSidecarDiagramProfile(baseInput({ graphProblem })).storageOptions?.graphProblem).toBe(graphProblem);
+        expect(createSidecarDiagramProfile(baseInput()).storageOptions?.graphProblem).toBeUndefined();
+    });
+
     it('carries a product that keeps no layout record to the server and the host', () => {
         expect(createSidecarDiagramProfile(baseInput()).storageOptions?.keepLayoutRecord).toBeUndefined();
         expect(createSidecarDiagramProfile(baseInput({ keepLayoutRecord: false })).storageOptions?.keepLayoutRecord).toBe(false);

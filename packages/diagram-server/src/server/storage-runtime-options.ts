@@ -1,4 +1,4 @@
-import type { EntityPaletteItemSpec, NodeFamilySpec, NodeListSpec, NodePictureBase, NodePictureSpec, ReadOnlyParameter } from '@dialogram/shared';
+import type { EntityPaletteItemSpec, GraphProblem, NodeFamilySpec, NodeListSpec, NodePictureBase, NodePictureSpec, ReadOnlyParameter } from '@dialogram/shared';
 import type { RunOutputBase } from './run-output-folder';
 /**
  * Neutral runtime options the source-model storage (and tool palette) need.
@@ -137,6 +137,15 @@ export interface StorageRuntimeOptions {
      * (`model/product-read-only-parameters.ts`); a Promise gives nothing.
      */
     readOnlyParameters?: (meta: Readonly<Record<string, unknown>>) => readonly ReadOnlyParameter[] | undefined;
+    /**
+     * The sentence a person reads where a graph cannot be drawn, or a
+     * connection of it is left out (`GraphProblem`): a product knows its
+     * producer, and what to do about it. The person reads the start of it
+     * first, so what is wrong comes first and what to do last; the ids stay
+     * in the detail, which the platform shows on hover, in the panel and in
+     * the host's problems. Nothing, or a throw: the platform's words.
+     */
+    graphProblem?: (problem: GraphProblem) => string | undefined;
     /**
      * The setting, under `settingsNamespace`, that names the folder the runs
      * of a file go to (the run driver's `runOutputDirSettingKey`). Absent,

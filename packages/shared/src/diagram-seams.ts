@@ -174,7 +174,8 @@ export interface GraphDocument {
     version?: string;
     graph: unknown;
     partial?: boolean;
-    errors?: Array<{ message?: string; file?: string; line?: number; column?: number }>;
+    /** `detail`: what the message leaves out (ids, a place in the graph), shown where the diagram keeps an error's detail. */
+    errors?: Array<{ message?: string; file?: string; line?: number; column?: number; detail?: string }>;
     /**
      * The build failed, and this document only says so (its `errors`, its
      * `diagnostics`): its graph is a placeholder, not the file's. Where the
@@ -224,6 +225,8 @@ export interface StaleGraphError {
     file?: string;
     line?: number;
     column?: number;
+    /** What the message leaves out, shown on hover. */
+    detail?: string;
 }
 
 /** One instance's graph in a hierarchy export (`GraphDocument.hierarchyGraphs`). */

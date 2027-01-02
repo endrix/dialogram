@@ -3,6 +3,8 @@ export type GraphLoadError = {
     file?: string;
     line?: number;
     column?: number;
+    /** What the message leaves out, shown on hover and in the panel. */
+    detail?: string;
 };
 
 export type GraphLoadIssueOverlayState = {

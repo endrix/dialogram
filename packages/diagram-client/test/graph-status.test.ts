@@ -152,6 +152,20 @@ describe('the view', () => {
         expect(card().textContent).toContain('SyntaxError: invalid syntax (broken.py, line 3)');
     });
 
+    it('keeps what the message leaves out behind the card and the bar, on hover', () => {
+        const { view: statusView } = view();
+        const said = { message: 'Two nodes have the same id.', file: '/w/a.src', detail: 'id n:1 is given twice' };
+        statusView.modelRootChanged({ type: 'graph', args: { 'wf:partial': true, 'wf:errors': [said] }, children: [] });
+        const card = document.querySelector<HTMLElement>('#workflow-center-issue-overlay .workflow-center-issue-card')!;
+        expect(card.textContent).not.toContain('n:1');
+        expect(card.title).toBe('/w/a.src: Two nodes have the same id.\nid n:1 is given twice');
+
+        statusView.modelRootChanged(staleRoot(said));
+        const text = document.querySelector<HTMLElement>('#workflow-stale-bar .workflow-stale-bar-text')!;
+        expect(text.textContent).not.toContain('n:1');
+        expect(text.title).toContain('\nid n:1 is given twice');
+    });
+
     it('counts the nodes the model draws, at every depth', () => {
         expect(countRenderableNodes({ children: [{ type: 'node:a', children: [{ type: 'node:b' }, { type: 'edge' }] }, { type: 'port' }] })).toBe(2);
         expect(countRenderableNodes({})).toBe(0);

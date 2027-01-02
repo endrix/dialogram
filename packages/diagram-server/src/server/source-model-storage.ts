@@ -83,6 +83,7 @@ import {
 import { DIAGRAM_MODEL_SOURCE } from './model-source-token';
 import { applyNodePictures, NODE_PICTURE_SINK, pictureFactsOfAll, picturesArrived, type NodePictureSink } from './node-picture-facts';
 import { picturePathsOf, type PictureOptions } from '../model/node-pictures';
+import { GraphNotDrawn, looseConnections, notDrawnDocument, problemDiagnostic, problemOf, sameIdProblem, wordsOf } from './graph-problem';
 import { asksForKeptView, buildFailed, firstBuildError, staleDocument } from './stale-graph';
 import { DEFAULT_RUN_OUTPUT_DIR_SETTING_KEY, runOutputFolders } from './run-output-folder';
 
@@ -566,7 +567,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             } catch (error) {
                 // A producer that stops when told to may well throw: that is
                 // the abandonment, not a failure to show the reader.
-                throw abandoned() ?? error;
+                const gone = abandoned();
+                if (gone) {
+                    throw gone;
+                }
+                doc = this.notDrawn(error, undefined, workflowFilePath);
             } finally {
                 reading = false;
                 // The signal is for the product's own work, which is over:
@@ -591,10 +596,12 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             if (!doc) {
                 // Nothing to draw anew, and not the end of the wait yet. The
                 // handler goes on to submit what there was, and that submit
-                // ends it, at the model it sends; where there was nothing
-                // (the first load of a session) the submit fails, and the
-                // handler ends it there.
-                return;
+                // ends it, at the model it sends. Where there was nothing
+                // (the first load of a session) the reader is told so.
+                if (this.modelState?.root !== undefined) {
+                    return;
+                }
+                doc = this.notDrawn('the model source answered with no graph', undefined, workflowFilePath);
             }
             // The model source pre-normalizes its diagnostics onto `doc.diagnostics` (walking its own
             // pre-transform payload). Storage publishes them verbatim -- no product-shaped walking here.
@@ -606,27 +613,12 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // built, marked stale with the error (stale-graph.ts). Its
             // diagnostics are published above all the same.
             const failed = buildFailed(doc);
-            const kept = failed ? this.keptGraphFor(workflowFilePath, resolvedOptions) : undefined;
-            if (kept) {
-                const stale = staleDocument(kept.doc, kept.drawnAt, firstBuildError(doc, workflowFilePath));
-                // The view is the kept one (asksForKeptView), and whatever
-                // else the request chose (a run, a trail) is taken, so a
-                // later rebuild asks for it.
-                const keptOptions = { ...kept.opts, ...resolvedOptions };
-                this.lastDocument = { doc: stale, sourceUri: kept.sourceUri, filePath: kept.filePath, opts: keptOptions };
-                if (watched) {
-                    reporter?.sayPhase(
-                        'drawing',
-                        { message: 'Drawing the diagram', detail: sizeOfGraph(stale) },
-                        { file: kept.filePath, ...countOfGraph(stale) }
-                    );
-                }
-                await this.finishLoadFromDoc(stale, kept.sourceUri, kept.filePath, keptOptions, perf);
+            if (failed) {
+                await this.drawFailure(doc, sourceUri, workflowFilePath, resolvedOptions, perf, watched ? reporter : undefined);
                 return;
             }
-            if (!failed) {
-                this.lastBuilt = { doc, sourceUri, filePath: workflowFilePath, opts: resolvedOptions, drawnAt: Date.now() };
-            }
+            const builtBefore = this.lastBuilt;
+            this.lastBuilt = { doc, sourceUri, filePath: workflowFilePath, opts: resolvedOptions, drawnAt: Date.now() };
             this.lastDocument = { doc, sourceUri, filePath: workflowFilePath, opts: resolvedOptions };
             if (watched) {
                 const size = countOfGraph(doc);
@@ -636,7 +628,18 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     { file: workflowFilePath, ...size }
                 );
             }
-            await this.finishLoadFromDoc(doc, sourceUri, workflowFilePath, resolvedOptions, perf);
+            try {
+                await this.finishLoadFromDoc(doc, sourceUri, workflowFilePath, resolvedOptions, perf);
+            } catch (error) {
+                // A graph that cannot be drawn is a build that failed, told
+                // as one: in the bar over the last graph drawn, or on the card
+                // of an empty canvas.
+                if (error instanceof LoadAbandoned) {
+                    throw error;
+                }
+                this.lastBuilt = builtBefore;
+                await this.drawFailure(this.notDrawn(error, doc, workflowFilePath), sourceUri, workflowFilePath, resolvedOptions, perf, watched ? reporter : undefined);
+            }
         } catch (error) {
             // No model follows a load that failed, so nothing else would end the
             // wait. One that was abandoned is not this load's to end: a newer
@@ -652,6 +655,50 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 this.loadCancellation?.end(signal);
             }
         }
+    }
+
+    /** The document that says why a graph is not drawn, with its problem published. */
+    private notDrawn(error: unknown, doc: GraphDocument | undefined, filePath: string): GraphDocument {
+        const problem = problemOf(error, doc, filePath);
+        const said = notDrawnDocument(doc, problem, wordsOf(problem, this.storageOptions?.graphProblem));
+        console.warn(`[dialogram] ${filePath}: the graph cannot be drawn: ${problem.detail}`);
+        if (doc) {
+            void this.publishGraphDiagnostics(said.diagnostics ?? [], filePath);
+        }
+        return said;
+    }
+
+    /**
+     * Draw a build that failed: the graph the view last built, marked stale
+     * with the error (stale-graph.ts), else the document itself.
+     */
+    private async drawFailure(
+        doc: GraphDocument,
+        sourceUri: string,
+        filePath: string,
+        opts: Record<string, unknown>,
+        perf: GraphLoadPerf,
+        reporter: LoadProgressReporter | undefined
+    ): Promise<void> {
+        const kept = this.keptGraphFor(filePath, opts);
+        const shown = kept
+            ? {
+                doc: staleDocument(kept.doc, kept.drawnAt, firstBuildError(doc, filePath)),
+                sourceUri: kept.sourceUri,
+                filePath: kept.filePath,
+                // The view is the kept one (asksForKeptView), and whatever
+                // else the request chose (a run, a trail) is taken, so a
+                // later rebuild asks for it.
+                opts: { ...kept.opts, ...opts }
+            }
+            : { doc, sourceUri, filePath, opts };
+        this.lastDocument = shown;
+        reporter?.sayPhase(
+            'drawing',
+            { message: 'Drawing the diagram', detail: sizeOfGraph(shown.doc) },
+            { file: shown.filePath, ...countOfGraph(shown.doc) }
+        );
+        await this.finishLoadFromDoc(shown.doc, shown.sourceUri, shown.filePath, shown.opts, perf);
     }
 
     /** The last graph that built, when a failed build of `filePath` asks for its view. */
@@ -1019,6 +1066,27 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
 
         const gmodelRoot = convertToGModelRoot(diagramModel as any);
         perf?.mark('convert');
+        // Refused here, before anything of the model shown is touched: the
+        // index would refuse it at the end, with the session half changed.
+        const sameId = sameIdProblem(gmodelRoot as any, doc, filePath);
+        if (sameId) {
+            throw new GraphNotDrawn(sameId);
+        }
+        // A connection the client will leave out is said, on the chip and in
+        // the problems; not again over the last graph of a build that failed.
+        const loose = doc.stale ? [] : looseConnections(gmodelRoot as any, doc, filePath)
+            .map(problem => ({ problem, words: wordsOf(problem, this.storageOptions?.graphProblem) }));
+        if (loose.length > 0) {
+            (gmodelRoot as any).args = {
+                ...(gmodelRoot as any).args,
+                'wf:errors': [
+                    ...(Array.isArray(doc.errors) ? doc.errors : []),
+                    ...loose.map(({ problem, words }) => ({ message: words, file: filePath, detail: problem.detail }))
+                ]
+            };
+            void this.publishGraphDiagnostics(
+                [...(doc.diagnostics ?? []), ...loose.map(({ problem, words }) => problemDiagnostic(problem, words))], filePath);
+        }
         // A port's row is its node's, whatever the node's place.
         applyKeptPortOrders(gmodelRoot, portOrders);
         // The product's default layout, as graph options: the first layout on
