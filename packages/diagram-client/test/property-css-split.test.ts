@@ -18,7 +18,7 @@
  * and the value and reason of a parameter shown and not edited
  * (`.pp-read-only-value` and its focus, `.pp-read-only-reason`) and their
  * count in the section's header (`.pp-read-only-count`), and the field of a
- * frame's title (`.pp-title-input`).
+ * frame's title (`.pp-title-input`) with its row (`.pp-title-row`).
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

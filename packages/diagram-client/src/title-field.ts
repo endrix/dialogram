@@ -10,7 +10,9 @@
  *
  * The panel is drawn again while a person types and while an edit is on its
  * way, so what is typed is kept here and not in the page: for the frame it was
- * typed for, and begun on the drawing it was typed on (edits-begun.ts). An
+ * typed for, and begun on the drawing it was typed on (edits-begun.ts), or on
+ * a later one that has that frame, with that title. Where it cannot be told
+ * which frame it is now, the panel stays as it is, with the text (`goesTo`). An
  * edit that was refused stays in the field, to be corrected or sent again,
  * until the source gives the frame another title. The server says the refusal,
  * as of an edit on the frame; that there was one is all that is heard here.
@@ -18,9 +20,10 @@
 import { html, type TemplateResult } from 'lit';
 import { ref } from 'lit/directives/ref.js';
 import { ApplyLabelEditOperation, type Operation } from '@eclipse-glsp/protocol';
-import { begunOn, EDIT_CHANGED_SINCE, WorkflowDiagramMetadata, type EditOutcome } from '@dialogram/shared';
+import { begunOn, drawnRevisionsOf, EDIT_CHANGED_SINCE, viewShownBy, WorkflowDiagramMetadata, type EditOutcome } from '@dialogram/shared';
 import { editTitleOf } from './group-title-edit';
 import type { PropertyElement } from './property-model';
+import { isReadOnlyView } from './read-only-view';
 
 /** A frame whose title is edited, as it was last drawn. */
 interface Frame {
@@ -28,6 +31,8 @@ interface Frame {
     readonly title: string;
     /** The names of the nodes in it: with its title, what tells it from another that has its id now. */
     readonly holds: string;
+    /** The drawing it is in. */
+    readonly drawing: unknown;
 }
 
 /** An edit that was sent, and what became of it. */
@@ -43,8 +48,8 @@ interface Sent {
 /** What is typed in the field and is not the title. */
 interface Draft {
     text: string;
-    /** The drawing it is typed on; nothing where nothing was typed since it was sent. */
-    typedOn?: { readonly drawing: unknown };
+    /** The frame as it was drawn when this was typed; nothing where nothing was typed since it was sent. */
+    typedOn?: Frame;
     sent?: Sent;
 }
 
@@ -56,10 +61,51 @@ function namesIn(element: PropertyElement): string[] {
 }
 
 function frameOf(element: PropertyElement | undefined): Frame | undefined {
-    // (A port is drawn as what it is on.)
-    const frame = element?.type?.startsWith('port') ? element.parent : element;
-    const title = editTitleOf(frame);
-    return frame && title !== undefined ? { id: frame.id, title, holds: JSON.stringify(namesIn(frame)) } : undefined;
+    const title = editTitleOf(element);
+    return element && title !== undefined
+        ? { id: element.id, title, holds: JSON.stringify(namesIn(element)), drawing: (element as { root?: unknown }).root }
+        : undefined;
+}
+
+/** The frames of a drawing whose titles can be edited. */
+function framesIn(drawing: unknown): Frame[] {
+    return ((drawing as PropertyElement | undefined)?.children ?? []).flatMap(child => {
+        const frame = frameOf(child);
+        return [...(frame ? [frame] : []), ...framesIn(child)];
+    });
+}
+
+/**
+ * The frame `was` of an earlier drawing of the same view, in `drawing`. Its id
+ * may be counted from the top of the source, and so be another frame's once the
+ * source is another: it is then the one with its title and its nodes, where
+ * each of the two drawings has exactly one such.
+ */
+function sameFrame(was: Frame, drawing: unknown): Frame | undefined {
+    if (viewShownBy(was.drawing) !== viewShownBy(drawing)) {
+        return undefined;
+    }
+    const source = drawnRevisionsOf(drawing);
+    if (source && JSON.stringify(source) === JSON.stringify(drawnRevisionsOf(was.drawing))) {
+        return framesIn(drawing).find(frame => frame.id === was.id);
+    }
+    const alike = (root: unknown): Frame[] => framesIn(root).filter(({ title, holds }) => title === was.title && holds === was.holds);
+    const now = alike(drawing);
+    return now.length === 1 && alike(was.drawing).length === 1 ? now[0] : undefined;
+}
+
+/**
+ * The frame `was` where it is not as it was: the one that kept its id, and its
+ * title (or has the one `sent` for it) or its nodes, where no other can be it.
+ */
+function changedFrame(was: Frame, drawing: unknown, sent?: string): Frame | undefined {
+    const others = framesIn(was.drawing).filter(({ id }) => id !== was.id);
+    const wasAnother = (frame: Frame): boolean =>
+        others.some(({ title, holds }) => holds === frame.holds && (title === frame.title || holds !== was.holds));
+    const found = framesIn(drawing).filter(frame => !wasAnother(frame)
+        && (frame.title === was.title || frame.title === sent || (frame.holds === was.holds && frame.holds !== '[]')));
+    return viewShownBy(was.drawing) === viewShownBy(drawing) && found.length === 1 && found[0].id === was.id
+        && !others.some(({ title }) => title === was.title) ? found[0] : undefined;
 }
 
 export class TitleField {
@@ -73,10 +119,10 @@ export class TitleField {
     private sentCount = 0;
 
     /**
-     * @param drawing the drawing the panel is filled from
+     * @param newest the drawing that came last, which the panel may not show yet
      * @param send sends an operation, begun on the drawing it says
      */
-    constructor(private readonly drawing: () => unknown, private readonly send: (operation: Operation) => void) {}
+    constructor(private readonly newest: () => unknown, private readonly send: (operation: Operation) => void) {}
 
     /** The field of the frame shown, named `label`; nothing where its title cannot be edited. */
     template(label: string): TemplateResult | undefined {
@@ -100,7 +146,7 @@ export class TitleField {
             this.draft = {
                 ...this.draft,
                 text: (event.target as HTMLTextAreaElement).value,
-                typedOn: this.draft?.typedOn ?? { drawing: this.drawing() }
+                typedOn: this.draft?.typedOn ?? this.frame
             };
         };
         // The window has the focus again: VS Code gives it to the field and takes it away, and nobody left the field.
@@ -140,15 +186,17 @@ export class TitleField {
      * leaving the field.
      */
     follow(element: PropertyElement | undefined): void {
-        const [was, now] = [this.frame, frameOf(element)];
-        const { draft } = this;
+        // (A port is drawn as what it is on.)
+        const now = frameOf(element?.type?.startsWith('port') ? element.parent : element);
+        const { frame: was, draft } = this;
         if (was && draft) {
             const title = now?.title;
-            const same = now?.id === was.id && (title === was.title || title === draft.sent?.text || (now.holds === was.holds && now.holds !== '[]'));
+            const same = now !== undefined && this.placeIn(now.drawing)?.id === now.id;
             if (!same) {
                 this.commit();
             }
-            if (!same || (!draft.typedOn && draft.sent && this.isSettled(draft.sent, title !== was.title, title))) {
+            const drawn = now?.drawing !== was.drawing;
+            if (!same || (drawn && !draft.typedOn && draft.sent && this.isSettled(draft.sent, title !== was.title, title))) {
                 this.draft = undefined;
             }
         }
@@ -156,13 +204,38 @@ export class TitleField {
         this.show();
     }
 
-    /** What became of an edit, if it is the last one of this field. */
-    answered(outcomeId: string, outcome: EditOutcome): void {
-        const sent = this.draft?.sent;
-        if (sent?.outcomeId === outcomeId) {
-            sent.drawings = 0;
-            sent.answer = outcome.ok ? 'written' : outcome.code === EDIT_CHANGED_SINCE ? 'outdated' : 'refused';
+    /**
+     * Where the panel goes as `drawing` comes, for the text in the field that
+     * is not written: to its frame, which has another `id` there, or
+     * `nowhere`, since what has its id there may be another frame, and the text
+     * would be lost. It then stays as it is until something else is selected,
+     * the text is given up, or a drawing comes that has the frame. Nothing
+     * where the panel is drawn as ever.
+     */
+    goesTo(drawing: unknown): { readonly id: string } | 'nowhere' | undefined {
+        const { frame, draft } = this;
+        if (!frame || !draft || (!draft.typedOn && draft.sent?.answer === 'written')
+            || isReadOnlyView(drawing) || viewShownBy(frame.drawing) !== viewShownBy(drawing)) {
+            return undefined;
         }
+        const now = this.placeIn(drawing);
+        return !now ? 'nowhere' : now.id === frame.id ? undefined : { id: now.id };
+    }
+
+    /** The frame shown, in `drawing`. */
+    private placeIn(drawing: unknown): Frame | undefined {
+        return this.frame && (sameFrame(this.frame, drawing) ?? changedFrame(this.frame, drawing, this.draft?.sent?.text));
+    }
+
+    /** What became of an edit, if it is the last one of this field; false where it is not. */
+    answered(outcomeId: string, outcome: EditOutcome): boolean {
+        const sent = this.draft?.sent;
+        if (sent?.outcomeId !== outcomeId) {
+            return false;
+        }
+        sent.drawings = 0;
+        sent.answer = outcome.ok ? 'written' : outcome.code === EDIT_CHANGED_SINCE ? 'outdated' : 'refused';
+        return true;
     }
 
     /** Whether a new drawing shows what became of `sent`, so that the field shows the title again. */
@@ -215,9 +288,10 @@ export class TitleField {
         }
         const outcomeId = `title\u0000${++this.sentCount}`;
         draft.sent = { outcomeId, text, drawings: 0 };
-        this.send(begunOn(
-            { ...ApplyLabelEditOperation.create({ labelId: frame.id, text }), outcomeId },
-            typedOn ? typedOn.drawing : this.drawing()
-        ));
+        // Where the newest drawing has not the frame with the title this was typed for, the server follows it there, or refuses.
+        const from = typedOn ?? frame;
+        const now = sameFrame(from, this.newest()) ?? changedFrame(from, this.newest());
+        const { id, drawing } = now?.title === from.title ? now : from;
+        this.send(begunOn({ ...ApplyLabelEditOperation.create({ labelId: id, text }), outcomeId }, drawing));
     }
 }

@@ -384,7 +384,10 @@ platform API version.
   the field is named "Title". Enter, or leaving the field, writes it, and
   Escape puts the old text back. Text that is refused stays in the field,
   and text that is typed while the diagram is drawn again is written for
-  the frame it was typed for. Any other frame, and any node, has the panel
+  the frame it was typed for, at once where the new drawing has that frame
+  with its title, also under another id. Where it cannot be told which
+  frame it is now, nothing is written, and the panel keeps the text until
+  something else is selected. Any other frame, and any node, has the panel
   it had.
 
 - **A group's frame can offer its producer's own edits.** A `group` scope

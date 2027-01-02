@@ -3490,6 +3490,9 @@ details[open] > summary .agent-chat-expand-arrow {
         padding: 5px 0;
         align-items: start;
     }
+    .property-panel .pp-title-row .pp-akey {
+        padding-top: 0;
+    }
 }
 
 /* ── Read-only live "Running agents" bar (streamed from the run) ────────── */

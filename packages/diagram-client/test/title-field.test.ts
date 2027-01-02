@@ -6,7 +6,7 @@
  * typed for until it is written.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ApplyLabelEditOperation } from '@eclipse-glsp/protocol';
+import { ApplyLabelEditOperation, SelectAction } from '@eclipse-glsp/protocol';
 import { EDIT_CHANGED_SINCE, WorkflowDiagramMetadata as M, WorkflowDiagramTypes as T } from '@dialogram/shared';
 import type { NodeInfoRow } from '../src/node-section';
 import { installPage } from './panel-harness/harness';
@@ -53,13 +53,15 @@ const type = (text: string) => {
 };
 const press = (key: string) => field().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 /** What was sent since: the frame, the text and the version it was begun on. */
-const sent = (panel: TestPanel) => panel.dispatched.map(({ kind, labelId, text, sourceRevisions }) => {
+const sent = (panel: TestPanel) => panel.dispatched.filter(({ kind }) => kind !== SelectAction.KIND).map(({ kind, labelId, text, sourceRevisions }) => {
     expect(kind).toBe(ApplyLabelEditOperation.KIND);
     return [labelId, text, sourceRevisions['/w/flow.src']];
 });
+/** What the panel selected last. */
+const selected = (panel: TestPanel) => panel.last(SelectAction.KIND)?.selectedElementsIDs;
 /** The server answers the last edit, and sends what it shows once more where the producer was asked. */
 const answer = (panel: TestPanel, outcome: { ok: boolean; code?: string }, again?: any) => {
-    panel.editOutcomeArrived(panel.dispatched.at(-1).outcomeId, { warnings: [], ...outcome });
+    panel.editOutcomeArrived(panel.last(ApplyLabelEditOperation.KIND).outcomeId, { warnings: [], ...outcome });
     if (again) {
         panel.modelRootChanged(again);
     }
@@ -124,21 +126,22 @@ describe('the field of a frame\'s title', () => {
     it('shows what the source has after the edit, its undo and its redo', () => {
         // (The title drawn is cut before what differs.)
         const label = 'when …';
-        const [before, after] = [drawing('v1', [{ title: 'fast', label }]), drawing('v2', [{ title: 'not fast', label, holds: ['a', 'b'] }])];
-        const panel = panelOn(before);
+        const before = () => drawing('v1', [{ title: 'fast', label }]);
+        const after = () => drawing('v2', [{ title: 'not fast', label, holds: ['a', 'b'] }]);
+        const panel = panelOn(before());
         type('not  fast');
         press('Enter');
-        answer(panel, { ok: true }, before);
+        answer(panel, { ok: true }, before());
         expect(field().value).toBe('not  fast');
         for (const [root, text] of [[after, 'not fast'], [before, 'fast'], [after, 'not fast']] as const) {
-            panel.modelRootChanged(root);
+            panel.modelRootChanged(root());
             expect(field().value).toBe(text);
         }
         // Undone before it was drawn.
         type('slow');
         press('Enter');
-        answer(panel, { ok: true }, after);
-        panel.modelRootChanged(after);
+        answer(panel, { ok: true }, after());
+        panel.modelRootChanged(after());
         expect(field().value).toBe('not fast');
     });
 
@@ -159,16 +162,103 @@ describe('the field of a frame\'s title', () => {
         expect(field().value).toBe('n');
     });
 
-    it.each([['elsewhere', 'fast'], ['in the title', 'quick']])('can be sent again after the file changed %s', async (_where, title) => {
+    it.each([['elsewhere', ['a']], ['in the frame', ['a', 'b']]])('is written at once after the file changed %s while it was typed', (_where, holds) => {
+        // (Around the frame is another, with the same nodes.)
+        const around = (word: string, held: string[]) => drawing(word, [{ title: 'fast', holds: held }, { id: 'scope:block:0', title: 'each', holds: held }]);
+        const panel = panelOn(around('v1', ['a']));
+        type('slow');
+        panel.modelRootChanged(around('v2', holds));
+        press('Enter');
+        expect(sent(panel)).toEqual([[FRAME, 'slow', 'v2']]);
+    });
+
+    it('can be sent again after the file changed in the title', async () => {
         const panel = panelOn(drawing('v1', [{ title: 'fast' }]));
         type('slow');
-        panel.modelRootChanged(drawing('v2', [{ title }]));
+        panel.modelRootChanged(drawing('v2', [{ title: 'quick' }]));
         press('Enter');
         answer(panel, { ok: false, code: EDIT_CHANGED_SINCE });
         await tick();
         expect(field().value).toBe('slow');
         press('Enter');
         expect(sent(panel)).toEqual([[FRAME, 'slow', 'v1'], [FRAME, 'slow', 'v2']]);
+    });
+
+    const SECOND = 'scope:block:2';
+    it.each(['before', 'after'])('goes to its frame under the id it has in a new drawing that comes %s Enter', async when => {
+        const above = (word: string, title: string) => drawing(word, [{ title: 'new', holds: ['z'] }, { id: SECOND, title }]);
+        const panel = panelOn(drawing('v1', [{ title: 'fast' }]));
+        type('slow');
+        if (when === 'after') {
+            press('Enter');
+            answer(panel, { ok: false, code: EDIT_CHANGED_SINCE });
+        }
+        panel.modelRootChanged(above('v2', 'fast'));
+        if (when === 'before') {
+            expect([field().value, document.activeElement === field()]).toEqual(['slow', true]);
+        }
+        press('Enter');
+        await tick();
+        expect(sent(panel).at(-1)).toEqual([SECOND, 'slow', 'v2']);
+        expect([field().value, selected(panel)]).toEqual(['slow', [SECOND]]);
+        answer(panel, { ok: true }, above('v2', 'fast'));
+        expect(field().value).toBe('slow');
+        for (const title of ['slow', 'fast']) {
+            panel.modelRootChanged(above(title, title));
+            expect(field().value).toBe(title);
+        }
+    });
+
+    const [ONE, ALIKE] = [{ title: 'fast' }, { id: SECOND, title: 'fast' }];
+    it.each<[string, Said[], Said[], string]>([
+        ['none is it', [ONE], [{ title: 'new', holds: ['z'] }, { id: SECOND, title: 'quick' }], 'new'],
+        ['two may be it', [ONE], [ONE, ALIKE], 'fast'],
+        ['one has its title and another its nodes', [ONE], [{ title: 'fast', holds: ['z'] }, { id: SECOND, title: 'quick' }], 'fast'],
+        ['one of two alike is gone', [ONE, ALIKE], [ONE], 'fast'],
+        ['one of two with its title is gone', [ONE, { ...ALIKE, holds: ['b'] }], [{ title: 'fast', holds: ['b', 'c'] }], 'fast'],
+        ['it is gone and another has its title now', [ONE, { id: SECOND, title: 'late', holds: ['b'] }], [{ title: 'fast', holds: ['b'] }], 'fast']
+    ])('is written nowhere and stays in the field where %s', async (_why, before, after, shown) => {
+        const panel = panelOn(drawing('v1', before));
+        type('slow');
+        panel.modelRootChanged(drawing('v2', after));
+        for (const _ of [1, 2]) {
+            press('Enter');
+            await tick();
+            answer(panel, { ok: false, code: EDIT_CHANGED_SINCE });
+            (panel as any).redrawIfShowing(FRAME);
+            panel.modelRootChanged(drawing('v2', after));
+            expect(field().value).toBe('slow');
+        }
+        expect([sent(panel), selected(panel)]).toEqual([[[FRAME, 'slow', 'v1'], [FRAME, 'slow', 'v1']], []]);
+        // (For a product that shows the view's facts while nothing is selected.)
+        vi.spyOn(panel as any, 'showsViewFacts').mockReturnValue(true);
+        field().dispatchEvent(new Event('change', { bubbles: true }));
+        panel.selectionChanged((panel as any).lastRoot, [], [FRAME]);
+        expect(field().value).toBe('slow');
+        field().focus();
+        press('Escape');
+        await tick();
+        expect([field().value, sent(panel).length]).toEqual([shown, 2]);
+    });
+
+    it('gives way to the newest drawing once the server wrote it where the frame is not told', async () => {
+        const panel = panelOn(drawing('v1', [ONE]));
+        type('slow');
+        press('Enter');
+        panel.modelRootChanged(drawing('v2', [{ title: 'new', holds: ['z'] }, { id: SECOND, title: 'slow' }]));
+        await tick();
+        expect(field().value).toBe('slow');
+        answer(panel, { ok: true });
+        expect(field().value).toBe('new');
+    });
+
+    it('is not kept over another view', () => {
+        const panel = panelOn(drawing('v1', [ONE], { 'wf:workflowName': 'one' }));
+        type('slow');
+        press('Enter');
+        answer(panel, { ok: false });
+        panel.modelRootChanged(drawing('v2', [{ title: 'late' }, { id: SECOND, title: 'fast' }], { 'wf:workflowName': 'two' }));
+        expect([field().value, sent(panel).length]).toEqual(['late', 1]);
     });
 
     it('keeps what is being typed, and the caret, while the panel is drawn again', () => {
@@ -180,21 +270,13 @@ describe('the field of a frame\'s title', () => {
         (panel as any).redrawIfShowing(FRAME);
         expect([field().value, document.activeElement === field(), field().selectionStart]).toEqual(['fast or slow', true, 4]);
         press('Enter');
-        expect(sent(panel)).toEqual([[FRAME, 'fast or slow', 'v1']]);
+        expect(sent(panel)).toEqual([[FRAME, 'fast or slow', 'v2']]);
     });
 
-    it('is sent for the frame it was typed for where another is shown, or has its id', () => {
-        const both = [{ title: 'fast' }, { id: 'scope:block:2', title: 'late', holds: ['z'] }];
-        const panel = panelOn(drawing('v1', both));
+    it('is sent for the frame it was typed for where another is shown', () => {
+        const panel = panelOn(drawing('v1', [ONE, { id: SECOND, title: 'late', holds: ['z'] }]));
         type('slow');
         (panel as any).updateContent((panel as any).lastRoot.children[1]);
         expect([field().value, sent(panel)]).toEqual(['late', [[FRAME, 'slow', 'v1']]]);
-
-        const other = panelOn(drawing('v1', both));
-        type('slow');
-        const renumbered = drawing('v2', [{ title: 'new', holds: ['z'] }, { id: 'scope:block:2', title: 'fast' }]);
-        other.modelRootChanged(renumbered);
-        (other as any).redrawIfShowing(FRAME);
-        expect([field().value, sent(other)]).toEqual(['new', [[FRAME, 'slow', 'v1']]]);
     });
 });

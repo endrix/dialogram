@@ -147,7 +147,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
     }
 
     /** The field of the title of the frame shown, where it can be edited; see `title-field.ts`. */
-    private readonly titleField = new TitleField(() => this.shown?.root, operation => { void this.dispatcher.dispatch(operation); });
+    private readonly titleField = new TitleField(() => this.lastRoot, operation => { void this.dispatcher.dispatch(operation); });
 
     /** The editors products contributed for annotation cards; see `annotation-editor.ts`. */
     @multiInject(AnnotationEditor) @optional()
@@ -373,7 +373,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         if (!root || !this.showsViewFacts(root) || this.surfaceHost?.currentSelection()) {
             return;
         }
-        if (this.typingInPanel() || this.typedNotCommitted) {
+        if (this.typingInPanel() || this.typedNotCommitted || this.titleField.goesTo(root) === 'nowhere') {
             return;
         }
         // Already the view's: drawn again, it would lose its scroll.
@@ -568,7 +568,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
 
         const panel = document.getElementById('property-panel');
         const isVisible = !!panel && !panel.classList.contains('collapsed');
-        if (!isVisible || !this.lastRoot) {
+        if (!isVisible || !this.lastRoot || this.titleField.goesTo(this.lastRoot)) {
             return;
         }
 
@@ -716,7 +716,8 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
      * true when it did. What it showed and is gone (renamed: its id is
      * another) gives way to its node, for a port, or to the network. Not
      * while something in the panel is being typed into: the next change
-     * draws it.
+     * draws it. A frame with a text for its title that is not written is
+     * shown, and selected, under the id it has now (`TitleField.goesTo`).
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     protected redrawIfChanged(root: any): boolean {
@@ -725,17 +726,23 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         if (!shown || !content) {
             return false;
         }
-        if (this.typingInPanel()) {
+        const goes = this.titleField.goesTo(root);
+        if (goes === 'nowhere' || this.typingInPanel()) {
             this.redrawPending = true;
+            if (!this.typingInPanel()) {
+                // What has the frame's id now is not what the panel shows: not selected, a click on it shows it.
+                void this.actionDispatcher.dispatch(SelectAction.create({ selectedElementsIDs: [], deselectedElementsIDs: true }));
+            }
             return false;
         }
         this.redrawPending = false;
-        let element = shown.id === undefined ? undefined : root?.index?.getById?.(shown.id);
+        const id = goes?.id ?? shown.id;
+        let element = id === undefined ? undefined : root?.index?.getById?.(id);
         if (shown.id !== undefined && !element && shown.fallbackId !== undefined) {
             element = root?.index?.getById?.(shown.fallbackId);
         }
         const now = element ? elementPanelSignature(element, root) : shown.id === undefined ? networkPanelSignature(root) : undefined;
-        if (now === shown.signature) {
+        if (now === shown.signature && !goes) {
             shown.root = root;
             this.titleField.follow(element);
             return false;
@@ -749,10 +756,13 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             // The same card drawn again keeps what the reader opened and folded:
             // the element's, or its node's for a port renamed (the card was its
             // node's already).
-            const folds = element.id === shown.id || element.id === shown.fallbackId ? readPanelFolds(content) : undefined;
+            const folds = goes || element.id === shown.id || element.id === shown.fallbackId ? readPanelFolds(content) : undefined;
             this.updateContent(element, { requestAgentDiscovery: false });
             if (folds) {
                 restorePanelFolds(content, folds);
+            }
+            if (goes) {
+                void this.actionDispatcher.dispatch(SelectAction.create({ selectedElementsIDs: [goes.id], deselectedElementsIDs: true }));
             }
         } else {
             // The network's panel drawn again keeps them too.
@@ -1176,7 +1186,10 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
      * which the server says by itself.
      */
     editOutcomeArrived(outcomeId: string, outcome: EditOutcome): boolean {
-        this.titleField.answered(outcomeId, outcome);
+        // (Once the text is written, the drawing that was held back for it is shown.)
+        if (this.titleField.answered(outcomeId, outcome) && this.redrawPending && !this.typingInPanel()) {
+            this.redrawIfChanged(this.lastRoot);
+        }
         const key = this.awaitedOutcomes.get(outcomeId);
         if (key === undefined) {
             return false;
@@ -2876,7 +2889,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         // The text of a frame's title, where a person can edit it, in the place of the product's row for it.
         const ofTitle = info.infoRows.find(row => row.editsTitle === true);
         const titleField = this.titleField.template(ofTitle?.label ?? 'Title');
-        const titleRow = titleField && html`<div class="pp-arow">
+        const titleRow = titleField && html`<div class="pp-arow pp-title-row">
                       <span class="pp-akey">${ofTitle?.label ?? 'Title'}</span>
                       <span class="pp-aval">${titleField}</span>
                   </div>`;

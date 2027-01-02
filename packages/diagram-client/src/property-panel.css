@@ -666,6 +666,14 @@
     resize: none;
     field-sizing: content;
 }
+/* Its name is on the line of the first line of the text, as the field pads it. */
+.property-panel .pp-title-row {
+    align-items: start;
+}
+.property-panel .pp-title-row .pp-akey {
+    padding-top: 6px;
+    line-height: 16px;
+}
 /* A parameter the product shows and keeps out of the edits: its value as
    text, the product's reason under it (read-only-parameters.ts). Plain
    text, without the fill a webview gives `code`, so that it does not read
