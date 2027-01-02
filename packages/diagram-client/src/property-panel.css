@@ -653,6 +653,19 @@
 .property-panel .pp-aval .pp-input {
     flex: 1;
 }
+/* The title of a frame (title-field.ts): a control of one line that grows
+   with its text, so that a long one is read and edited whole. */
+.property-panel .pp-title-input {
+    display: block;
+    height: auto;
+    min-height: var(--pp-control-h);
+    max-height: calc(8 * 16px + 12px);
+    padding: 5px 8px;
+    line-height: 16px;
+    overflow-wrap: anywhere;
+    resize: none;
+    field-sizing: content;
+}
 /* A parameter the product shows and keeps out of the edits: its value as
    text, the product's reason under it (read-only-parameters.ts). Plain
    text, without the fill a webview gives `code`, so that it does not read

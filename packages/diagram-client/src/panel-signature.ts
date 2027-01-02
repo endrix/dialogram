@@ -46,6 +46,7 @@ const NODE_KEYS = [
     M.PORT_NAME,
     M.PORT_TYPE,
     M.GROUP_LABEL,
+    M.GROUP_EDIT_TITLE,
     M.STATE_INITIAL
 ];
 

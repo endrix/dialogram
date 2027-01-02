@@ -4,7 +4,7 @@ import { AgentEditOutcomeSink } from '@dialogram/diagram-server/server/agent-edi
 import { groupsBeforeAnEdit } from '@dialogram/diagram-server/server/group-ids';
 import { requestsOnItsVersion, type RequestOnItsVersion } from '@dialogram/diagram-server/server/source-revisions';
 import * as vscode from 'vscode';
-import { editWarningsText } from '@dialogram/shared';
+import { EDIT_CHANGED_SINCE, editWarningsText } from '@dialogram/shared';
 import { URI } from 'vscode-uri';
 import { SidecarRuntimeService, type CreateNodeStrings, type CreateNodeBehavior, CreateNodeVariant, type CreateScopeVariant } from '../sidecar-runtime-config';
 import { canonicalSidecarOp, parseCapabilitiesDiagnostic, type SidecarCapabilities, type SidecarEdgeRole } from '../../sidecar-capabilities';
@@ -12,9 +12,6 @@ import { invokeSidecar, type SidecarOpResult } from '../../sidecar-transport';
 
 /** What one sidecar request came back as; the transport's result. */
 export type SidecarInvocationResult = SidecarOpResult;
-
-/** The producer's refusal of a request whose `expectedRevision` is not the version the file is. */
-const CHANGED_SINCE = 'concurrent_source_modification';
 
 /** What a sidecar answered when it was asked what it can do. */
 export interface SidecarCapabilitiesAnswer {
@@ -118,7 +115,7 @@ export class SidecarInvoker {
         const requests: RequestOnItsVersion[] = options?.readsOnly ? [payload] : requestsOnItsVersion(this.modelState, URI.parse(sourceUri).fsPath, payload.args);
         let [request] = requests;
         let result = await this.invokeSidecar(sourceUri, { ...payload, args: request.args });
-        for (let next = 1; next < requests.length && !result.ok && result.code === CHANGED_SINCE; next++) {
+        for (let next = 1; next < requests.length && !result.ok && result.code === EDIT_CHANGED_SINCE; next++) {
             request = requests[next];
             result = await this.invokeSidecar(sourceUri, { ...payload, args: request.args });
         }

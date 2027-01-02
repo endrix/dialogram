@@ -1,9 +1,9 @@
 import type { Action, MaybePromise, Operation } from '@eclipse-glsp/protocol';
-import { ChangeBoundsOperation, ChangeRoutingPointsOperation, CreateEdgeOperation, LayoutOperation, MessageAction } from '@eclipse-glsp/protocol';
+import { ApplyLabelEditOperation, ChangeBoundsOperation, ChangeRoutingPointsOperation, CreateEdgeOperation, LayoutOperation, MessageAction } from '@eclipse-glsp/protocol';
 import { inject, injectable } from 'inversify';
 import { OperationActionHandler } from '@eclipse-glsp/server';
 import { Operations, type OperationHandler } from '@eclipse-glsp/server';
-import { EditScopeOperation, ToggleNodeOpenOperation, TogglePortBusOperation, WorkflowDiagramMetadata } from '@dialogram/shared';
+import { EDIT_CHANGED_SINCE, EditOutcomeAction, EditScopeOperation, ToggleNodeOpenOperation, TogglePortBusOperation, WorkflowDiagramMetadata } from '@dialogram/shared';
 import { WORKFLOW_LAYOUT_BOUNDARY_FLOW_OPERATION_KIND } from '../operations/layout-boundary-flow-handler';
 import { WORKFLOW_LAYOUT_SERPENTINE_MESH_OPERATION_KIND } from '../operations/layout-serpentine-mesh-handler';
 import { WORKFLOW_LAYOUT_FREE_PORTS_OPERATION_KIND, WORKFLOW_LAYOUT_UNTANGLED_OPERATION_KIND } from '../operations/layout-tuned-handler';
@@ -41,6 +41,20 @@ export const DRAWN_BEFORE_EDIT_REFUSED = 'The file has changed since this diagra
 /** Said when an edit is not made because the editor shows another workflow than the one the edit was begun in. */
 export const ANOTHER_VIEW_EDIT_REFUSED = 'This edit was not made: the editor shows another diagram now.';
 
+/**
+ * `operation` is not made, for what the diagram shows: `said` to the person,
+ * and told to the field of a title it came from, which keeps what was typed.
+ */
+function notMade(operation: Action, said: string): Action[] {
+    const { outcomeId } = operation as { outcomeId?: unknown };
+    return [
+        MessageAction.create(said, { severity: 'WARNING' }),
+        ...(ApplyLabelEditOperation.is(operation) && typeof outcomeId === 'string'
+            ? [EditOutcomeAction.create(outcomeId, { ok: false, code: EDIT_CHANGED_SINCE, message: said, warnings: [] })]
+            : [])
+    ];
+}
+
 @injectable()
 export class WorkflowOperationActionHandler extends OperationActionHandler {
     constructor(@inject(Operations) actionKinds: string[]) {
@@ -62,7 +76,7 @@ export class WorkflowOperationActionHandler extends OperationActionHandler {
         // What it names is of the view it was begun in, and the one shown may
         // have something else of that id (source-revisions.ts).
         if (begunInAnotherView(this.modelState, action)) {
-            return [MessageAction.create(ANOTHER_VIEW_EDIT_REFUSED, { severity: 'WARNING' })];
+            return notMade(action, ANOTHER_VIEW_EDIT_REFUSED);
         }
 
         // A stale graph (stale-graph.ts) is read-only for every edit,
@@ -70,7 +84,7 @@ export class WorkflowOperationActionHandler extends OperationActionHandler {
         // palette and the menu hide the edits, and this refuses the rest.
         const rootArgs = (this.modelState?.root as { args?: Record<string, unknown> } | undefined)?.args;
         if (rootArgs?.[WorkflowDiagramMetadata.STALE_SINCE] !== undefined && changesFileWhileStale(action, staleGraphViewOperations())) {
-            return [MessageAction.create(STALE_GRAPH_EDIT_REFUSED, { severity: 'WARNING' })];
+            return notMade(action, STALE_GRAPH_EDIT_REFUSED);
         }
 
         return this.make(action);
@@ -81,7 +95,7 @@ export class WorkflowOperationActionHandler extends OperationActionHandler {
         const edit = beginEdit(this.modelState, action);
         try {
             if (edit.lost && changesFileWhileStale(action, staleGraphViewOperations())) {
-                return [MessageAction.create(DRAWN_BEFORE_EDIT_REFUSED, { severity: 'WARNING' })];
+                return notMade(action, DRAWN_BEFORE_EDIT_REFUSED);
             }
             return await super.execute(edit.operation);
         } finally {
@@ -101,7 +115,7 @@ export class WorkflowOperationActionHandler extends OperationActionHandler {
         const command = await handler.execute(operation);
         if (!command) {
             return (EditScopeOperation.is(operation) || begunElsewhere(this.modelState)) && changesFileWhileStale(operation, staleGraphViewOperations())
-                ? [MessageAction.create(DRAWN_BEFORE_EDIT_REFUSED, { severity: 'WARNING' })]
+                ? notMade(operation, DRAWN_BEFORE_EDIT_REFUSED)
                 : [];
         }
         await this.executeCommand(command);
