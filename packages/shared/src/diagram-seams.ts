@@ -655,6 +655,12 @@ export interface EntityPaletteItemSpec {
     icon?: string;
     /** Passed through to the create operation, e.g. to select a variant. */
     args?: Record<string, string | number | boolean>;
+    /**
+     * The category the row is in, in place of Entities. Rows with one `label`
+     * are one category, with the first `icon` given; the categories come after
+     * Entities and before Ports, in the order the rows name them.
+     */
+    group?: { label: string; icon?: string };
 }
 
 export interface DiagramClientAssets {

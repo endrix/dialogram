@@ -273,6 +273,11 @@ platform API version.
 
 ### Added
 
+- **A palette row can be in a category of the product's own.** A row of
+  `entityPaletteItems` may say `group` (a `label`, and an `icon` for its
+  header). Rows with one label are one category, after Entities and before
+  Ports. A row that says none is an entity, as before.
+
 - **A group's frame says what its producer writes of its title.** On a
   `group` scope of a graph document, each optional: `titled: true` shows
   the label as written and not in capitals; `titleStyle: 'code'` shows

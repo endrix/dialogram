@@ -58,6 +58,25 @@ describe('entity palette contributions', () => {
         expect(items.map((i: any) => i.id)).toEqual(['palette-ports', 'palette-connections']);
     });
 
+    it('puts a row that names a category there, after Entities and before Ports', async () => {
+        const row = (label: string, group?: { label: string; icon?: string }) => ({ elementTypeId: 'node:actor', label, description: label, icon: 'add', ...(group ? { group } : {}) });
+        const items = await providerWith({
+            settingsNamespace: 'hw',
+            operationPrefix: 'hw',
+            entityPaletteItems: [row('Module'), row('When', { label: 'Blocks' }), row('Memory', { label: 'Parts' }), row('Each', { label: 'Blocks', icon: 'list-tree' })]
+        }).getItems();
+        // As the client shows them: by `sortString`.
+        const shown = [...items].sort((a: any, b: any) => a.sortString.localeCompare(b.sortString));
+        expect(shown.map((i: any) => [i.label, i.icon, i.children.map((c: any) => c.label)])).toEqual([
+            ['Entities', 'symbol-class', ['Module']],
+            ['Blocks', 'list-tree', ['When', 'Each']],
+            ['Parts', 'symbol-class', ['Memory']],
+            ['Ports', 'plug', ['Input Port', 'Output Port']],
+            ['Connections', 'arrow-right', ['Connection']]
+        ]);
+        expect(new Set(items.map((i: any) => i.id)).size).toBe(items.length);
+    });
+
     it('names no kind of its own: the Entities are the product\'s, in its order', async () => {
         const entities = await entitiesOf(providerWith({
             settingsNamespace: 'wfpy',

@@ -88,8 +88,17 @@ export class WorkflowToolPaletteItemProvider extends ToolPaletteItemProvider {
         // each some product's word, and a platform that knew them would have to
         // learn every product's vocabulary.
         const entityItems: PaletteItem[] = [];
+        // A row that names a category is there, and not among the Entities.
+        const ownGroups = new Map<string, { icon?: string; children: PaletteItem[] }>();
         for (const spec of this.storageOptions?.entityPaletteItems ?? []) {
-            entityItems.push(this.createNodeItem(
+            let into = entityItems;
+            if (spec.group) {
+                const group = ownGroups.get(spec.group.label) ?? { children: [] };
+                group.icon ??= spec.group.icon;
+                ownGroups.set(spec.group.label, group);
+                into = group.children;
+            }
+            into.push(this.createNodeItem(
                 spec.elementTypeId,
                 spec.label,
                 spec.description,
@@ -107,6 +116,20 @@ export class WorkflowToolPaletteItemProvider extends ToolPaletteItemProvider {
                 actions: [],
                 children: entityItems,
                 icon: 'symbol-class'
+            });
+        }
+
+        let ownGroup = 0;
+        for (const [label, { icon, children }] of ownGroups) {
+            ownGroup += 1;
+            items.push({
+                id: `palette-group-${ownGroup}`,
+                label,
+                // After Entities ('A') and before Ports ('B').
+                sortString: `A${String(ownGroup).padStart(3, '0')}`,
+                actions: [],
+                children,
+                icon: icon ?? 'symbol-class'
             });
         }
         
