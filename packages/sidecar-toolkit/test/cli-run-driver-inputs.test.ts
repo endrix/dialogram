@@ -129,6 +129,7 @@ describe('a run of the diagram', () => {
         expect(after(spawns[0], '--workflow')).toEqual(['shout']);
         // Text stays text; a File input is the file picked.
         expect(after(spawns[0], '--input')).toEqual(['Text="hello"', 'Doc=/data/in.txt']);
+        expect((vscode.window as any).showInputBox.mock.calls[0][0].prompt).toMatch(/^Type a value for 'Text'.*\. Leave it empty to send nothing\.$/);
     });
 
     it('keeps the workflow its caller named, and takes the inputs it gives without asking', async () => {
@@ -358,7 +359,7 @@ describe("a run of a CLI with a `run` of its own", () => {
         const first = vscode.commands.executeCommand(RUN_CMD, { sourceUri: uri, resumeFrom: runDir, atStep: 2 });
         const second = vscode.commands.executeCommand(RUN_CMD, { sourceUri: uri, resumeFrom: runDir, atStep: 2 });
         planReady();
-        expect(await second).toEqual({ error: 'A run is waiting for its inputs: answer or cancel it first.' });
+        expect(await second).toEqual({ error: 'A run is waiting for its inputs: answer or cancel it first.', told: true });
         await first;
         expect(spawns).toHaveLength(1);
         await vi.waitFor(() => expect(finished).toContain('Workflow run finished.'), { timeout: 4000 });

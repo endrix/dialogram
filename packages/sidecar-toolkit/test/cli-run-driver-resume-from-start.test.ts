@@ -496,7 +496,7 @@ describe('a run whose trace gives a step, or that only a step or a node names', 
             // Asked once at the failed run's end, for the fix's task.
             expect(askedFromStart).toEqual([runDir]);
             const result = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', resumeFrom: runDir, ...request });
-            expect(result).toEqual({ error: `The run in ${runDir} has no queue trace to resume from.` });
+            expect(result).toEqual({ error: `The run in ${runDir} has no queue trace to resume from.`, told: true });
             expect(askedFromStart).toEqual([runDir]);
             expect(resumes()).toEqual([]);
         });
@@ -606,7 +606,7 @@ describe('a resume offered from its start that the product no longer agrees to',
         await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' });
         const runDir = started[0].runDir!;
         const result = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', resumeFrom: runDir, resumeAtLastStep: true });
-        expect(result).toEqual({ error: `The run in ${runDir} has no queue trace to resume from.` });
+        expect(result).toEqual({ error: `The run in ${runDir} has no queue trace to resume from.`, told: true });
     });
 });
 
@@ -671,7 +671,7 @@ describe('a product call on the way from the press to the process that throws', 
         for (const request of [{ atStep: 2 }, { resumeAtActor: 'a' }, { resumeAtLastStep: true }]) {
             told.length = 0;
             const result = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', resumeFrom: runDir, ...request });
-            expect(result).toEqual({ error: `The run in ${runDir} could not be resumed: ${WHY}` });
+            expect(result).toEqual({ error: `The run in ${runDir} could not be resumed: ${WHY}`, told: true });
             expect(told.filter(t => t.kind === 'error').map(t => t.message)).toEqual([`The run in ${runDir} could not be resumed: ${WHY}`]);
         }
         expect(resumes()).toEqual([]);
@@ -693,9 +693,9 @@ describe('a product call on the way from the press to the process that throws', 
         const runDir = started[0].runDir!;
         fail.now = true;
         expect(await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top' }))
-            .toEqual({ error: 'The run of top could not be started: no arguments' });
+            .toEqual({ error: 'The run of top could not be started: no arguments', told: true });
         expect(await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', resumeFrom: runDir, atStep: 1 }))
-            .toEqual({ error: `The run in ${runDir} could not be resumed: no arguments` });
+            .toEqual({ error: `The run in ${runDir} could not be resumed: no arguments`, told: true });
         expect(started).toHaveLength(1);
         expect(unhandled).toEqual([]);
     });
@@ -711,7 +711,7 @@ describe('a product call on the way from the press to the process that throws', 
             makeDriver({ config: { cliRunArgs: () => { throw thrown; } } });
             const file = topFile();
             expect(await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}` }))
-                .toEqual({ error: `The run could not be started: ${why}` });
+                .toEqual({ error: `The run could not be started: ${why}`, told: true });
             expect(told.filter(t => t.kind === 'error').map(t => t.message)).toEqual([`The run could not be started: ${why}`]);
             expect(started).toEqual([]);
             expect(unhandled).toEqual([]);

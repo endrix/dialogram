@@ -68,6 +68,14 @@ platform API version.
 
 ### Fixed
 
+- **A failed run is told once.** The run driver said the failure in a
+  notification with its buttons, and the palette's header showed the run
+  command's `error` in a second one with none. The run command's answer
+  now says `told: true` where the driver has told the person (a failed
+  run, a run or a resume that could not start, a second press), and the
+  header shows an `error` only where it is not told: a run cancelled at
+  its inputs still says so.
+
 - **"Jump to a caller" shows after a cold open.** The callers of the
   workflow on screen are found after its first drawing where the server
   has not found them recently, and come back in a quiet redelivery, an
@@ -267,6 +275,15 @@ platform API version.
   the other controls are, in every answer of `cliResumeHow`.
 
 ### Added
+
+- A product's own words for a run that failed (a sidecar profile's
+  `runFailed`), in the platform's one message. The product is asked with
+  the file, the workflow, the run's folder and the platform's headline,
+  and answers a message and buttons of its own, which stand before the
+  platform's (Fix with AI, Show Output). Until now a product that knew
+  more than the headline could only show a second notification beside it.
+  With no answer, a throw or 15 seconds without one, the headline is said
+  as before; the chat's run tool is told the headline in every case.
 
 - A product is asked before a run starts (a sidecar profile's
   `beforeRun`): once for each run, at every door (the header's Run, the

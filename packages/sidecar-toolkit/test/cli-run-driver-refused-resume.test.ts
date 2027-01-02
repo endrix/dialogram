@@ -412,7 +412,7 @@ describe('the start of a run\'s process', () => {
         expect(emitted.map(batch => batch.events)).toEqual([[{ type: 'run.stream.closing', reason: 'the run ended without closing its stream' }]]);
         const message = `The run in ${runDir} could not be resumed: its program could not be run (spawn fake-cli ENOENT).`;
         expect(told).toEqual([{ message, items: ['Show Output'] }]);
-        expect(result).toEqual({ error: message });
+        expect(result).toEqual({ error: message, told: true });
         expect(ended.at(-1)).toMatchObject({ outcome: 'failed', headline: message });
         expect(ended.at(-1)).not.toHaveProperty('resumeRefused');
     });
@@ -424,7 +424,7 @@ describe('the start of a run\'s process', () => {
         expect(releases()).toEqual([]);
         const message = 'The run of top could not be started: its program could not be run (spawn fake-cli ENOENT).';
         expect(told).toEqual([{ message, items: ['Show Output'] }]);
-        expect(result).toEqual({ error: message });
+        expect(result).toEqual({ error: message, told: true });
     });
 
     it('a chat waiting on a run whose program is missing is told it did not start, with no fix', async () => {
@@ -456,7 +456,7 @@ describe('a resume the runtime refuses', () => {
         const { runDir, result } = await aRefusedResume();
         const message = `The run in ${runDir} could not be resumed: Error: the workflow's graph is not the run's`;
         expect(told).toEqual([{ message, items: ['Show Output'] }]);
-        expect(result).toEqual({ error: message });
+        expect(result).toEqual({ error: message, told: true });
         // The platform's end of the run: failed, a refused resume, with that text, and no run folder.
         expect(ended.at(-1)).toMatchObject({ outcome: 'failed', headline: message, resumeRefused: true });
         expect(ended.at(-1)).not.toHaveProperty('runDir');
@@ -554,7 +554,7 @@ describe('a run ended by a signal', () => {
         const result = await vscode.commands.executeCommand(RUN_CMD, { sourceUri: `file://${file}`, workflowName: 'top', inputs: {} });
         expect(told[0]).toEqual({ message: 'Run failed: ended by the signal SIGTERM', items: ['Fix with AI', 'Show Output'] });
         expect(ended.at(-1)).toMatchObject({ outcome: 'failed', headline: 'Run failed: ended by the signal SIGTERM' });
-        expect(result).toEqual({ error: 'Run failed: ended by the signal SIGTERM' });
+        expect(result).toEqual({ error: 'Run failed: ended by the signal SIGTERM', told: true });
     });
 
     it('and the fix the person asks for is told the signal', async () => {
@@ -654,7 +654,7 @@ describe('a resume that ran and failed', () => {
         // Told by what ended it: the signal, not an exit code it never had.
         expect(told[0].message).toBe('Run failed: ended by the signal SIGKILL');
         expect(told[0].items).toEqual(['Fix with AI', 'Show Output']);
-        expect(result).toEqual({ error: 'Run failed: ended by the signal SIGKILL' });
+        expect(result).toEqual({ error: 'Run failed: ended by the signal SIGKILL', told: true });
         expect(ended.at(-1)).toMatchObject({ outcome: 'failed', headline: 'Run failed: ended by the signal SIGKILL' });
         expect(ended.at(-1)).not.toHaveProperty('resumeRefused');
     });

@@ -540,7 +540,7 @@ describe('the stepper’s resume and "Rerun from Here", for each answer', () => 
             plain.trace = 'steps';
             makeDriver(always(NONE));
             const { runDir, result } = await aStepResume(request);
-            expect(result).toEqual({ error: `The run in ${runDir} cannot be resumed. What the runtime says of the resume: ${SAYS}` });
+            expect(result).toEqual({ error: `The run in ${runDir} cannot be resumed. What the runtime says of the resume: ${SAYS}`, told: true });
             expect(told.filter(t => t.kind === 'error').map(t => t.message)).toContain(`The run in ${runDir} cannot be resumed. What the runtime says of the resume: ${SAYS}`);
             await settle();
             expect(resumes()).toEqual([]);
@@ -551,7 +551,7 @@ describe('the stepper’s resume and "Rerun from Here", for each answer', () => 
             plain.trace = 'steps';
             makeDriver(always({ resume: 'none' }));
             const { runDir, result } = await aStepResume(request);
-            expect(result).toEqual({ error: `The run in ${runDir} cannot be resumed.` });
+            expect(result).toEqual({ error: `The run in ${runDir} cannot be resumed.`, told: true });
         });
     }
 });

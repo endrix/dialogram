@@ -162,6 +162,40 @@ export type BeforeRunAnswer =
     | { go: true; args?: readonly string[] }
     | { go: false; said?: string };
 
+/** A run that failed, as a product is asked for its words (`CliRunDriverConfig.runFailed`). */
+export type FailedRun = {
+    /** The workflow's file, as a path. */
+    file: string;
+    workflowName?: string;
+    /** The run's folder, where it made one. */
+    runDir?: string;
+    /** What the platform says of the failure where the product says nothing. */
+    headline: string;
+    exitCode: number;
+};
+
+/**
+ * What a product says of a failed run in the platform's place: the message,
+ * and buttons of its own. The platform's (Fix with AI, Show Output) follow
+ * them.
+ */
+export type RunFailureSaid = {
+    message: string;
+    actions?: ReadonlyArray<{ label: string; run: () => unknown }>;
+};
+
+/** How long a product is waited for before the platform says a failure in its own words. */
+export const RUN_FAILED_ANSWER_MS = 15_000;
+
+/**
+ * The run command's result where it failed and the person has been told so
+ * already, by a notification of the driver's. One failure, one message: who
+ * called the command shows an `error` only where it is not `told`.
+ */
+function toldError(error: string): { error: string; told: true } {
+    return { error, told: true };
+}
+
 /**
  * The arguments `args` gives its run alone, and what the output says of what
  * was given and not taken. A list of strings is taken as it is, an empty
@@ -647,6 +681,8 @@ export interface CliRunDriverConfig {
     openTargetOf?: (uri: string) => Promise<string | undefined>;
     /** Asked once before each run's process starts (`SidecarDiagramProfileInput.beforeRun`). */
     beforeRun?: (question: BeforeRunQuestion) => Promise<BeforeRunAnswer>;
+    /** A product's own words for a run that failed, in the platform's one message (`SidecarDiagramProfileInput.runFailed`). */
+    runFailed?: (run: FailedRun) => Promise<RunFailureSaid | undefined>;
     liveExecutionGlowSettingKey: string;
     agentToolsSettingKey: string;
     agentToolAuthSettingKey: string;
@@ -2239,7 +2275,24 @@ export class CliRunDriver {
         const FIX = 'Fix with AI';
         const OUTPUT = 'Show Output';
         const actions = this.host.startChatTask ? [FIX, OUTPUT] : [OUTPUT];
-        const choice = await vscode.window.showErrorMessage(headline, ...actions);
+        const said = await this.productSaysOfFailure({
+            file: opts.sourceUri.fsPath,
+            ...(opts.workflowName ? { workflowName: opts.workflowName } : {}),
+            ...(opts.runDir ? { runDir: opts.runDir } : {}),
+            headline,
+            exitCode: opts.exitCode
+        });
+        const own = (said?.actions ?? []).filter(action => !actions.includes(action.label));
+        const choice = await vscode.window.showErrorMessage(said?.message ?? headline, ...own.map(action => action.label), ...actions);
+        const picked = own.find(action => action.label === choice);
+        if (picked) {
+            try {
+                await picked.run();
+            } catch (error) {
+                opts.output.appendLine(`[wf-lang] "${picked.label}" failed: ${error instanceof Error ? error.message : String(error)}`);
+            }
+            return;
+        }
         if (choice === OUTPUT) {
             opts.output.show(true);
             return;
@@ -2263,6 +2316,40 @@ export class CliRunDriver {
         const started = await this.host.startChatTask(task, opts.sourceUri.toString());
         if (!started) {
             void vscode.window.showWarningMessage('Open the chat on this diagram to have the failure looked at.');
+        }
+    }
+
+    /**
+     * The product's words for a failed run (`runFailed`), read: undefined
+     * where it has none, throws, answers what is no message, or has not
+     * answered in {@link RUN_FAILED_ANSWER_MS}. The failure is then said in
+     * the platform's words, and a later answer is not read: one failure, one
+     * message.
+     */
+    private async productSaysOfFailure(run: FailedRun): Promise<RunFailureSaid | undefined> {
+        if (!this.config.runFailed) {
+            return undefined;
+        }
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        try {
+            const said = await Promise.race([
+                Promise.resolve().then(() => this.config.runFailed!(run)),
+                new Promise<undefined>(resolve => { timer = setTimeout(() => resolve(undefined), RUN_FAILED_ANSWER_MS); })
+            ]);
+            if (typeof said?.message !== 'string' || !said.message.trim()) {
+                return undefined;
+            }
+            const actions = Array.isArray(said.actions) ? said.actions : [];
+            return {
+                message: said.message.trim(),
+                actions: actions.filter(action => typeof action?.label === 'string' && action.label.trim() !== '' && typeof action.run === 'function')
+            };
+        } catch (error) {
+            const why = error instanceof Error ? error.message : String(error);
+            this.host.output.appendLine(`[wf-lang] The product could not say why the run failed (${why}).`);
+            return undefined;
+        } finally {
+            clearTimeout(timer);
         }
     }
 
@@ -2646,7 +2733,7 @@ export class CliRunDriver {
         }
         return vscode.window.showInputBox({
             title,
-            prompt: `The value of '${input.name}'${input.type ? ` (${input.type})` : ''}. Empty: no token on that input.`,
+            prompt: `Type a value for '${input.name}'${input.type ? ` (${input.type})` : ''}. Leave it empty to send nothing.`,
             value: last ?? '',
             ignoreFocusOut: true
         });
@@ -2863,7 +2950,7 @@ export class CliRunDriver {
             }
             const message = couldNotStart(args, error);
             vscode.window.showErrorMessage(message);
-            return { error: message };
+            return toldError(message);
         } finally {
             if (this.startingRun === run) {
                 this.startingRun = undefined;
@@ -2885,7 +2972,7 @@ export class CliRunDriver {
             const message = `A workflow run is already active (${runningLabel}): stop it first.`;
             // For a moment: that run will end, and a notification that stayed would outlive it.
             CliRunDriver.sayForAMoment(message);
-            return { error: message };
+            return toldError(message);
         }
 
         const runStartedAtMs = Date.now();
@@ -2893,7 +2980,7 @@ export class CliRunDriver {
         const sourceUri = sourceUriStr ? vscode.Uri.parse(sourceUriStr) : this.getActiveWorkflowDiagramUri();
         if (!sourceUri) {
             vscode.window.showWarningMessage('No active workflow diagram found. Focus an open diagram and try again.');
-            return { error: 'No active workflow diagram found' };
+            return toldError('No active workflow diagram found');
         }
 
         let workflowName = typeof args?.workflowName === 'string' && args.workflowName.trim() ? args.workflowName.trim() : undefined;
@@ -2917,19 +3004,19 @@ export class CliRunDriver {
             const message = 'A run is waiting for its inputs: answer or cancel it first.';
             // For a moment: the wait will end, and a notification that stayed would outlive it.
             CliRunDriver.sayForAMoment(message);
-            return { error: message };
+            return toldError(message);
         }
         // Claimed before the first wait: a second press in the same moment
         // (the notice's Resume and the run command, say) starts no second run.
         if (this.beforeRunWaits.has(sourceUri.fsPath)) {
             const message = 'A run of this workflow is waiting to start: answer what it asks, or press Stop to end the wait.';
             CliRunDriver.sayForAMoment(message);
-            return { error: message };
+            return toldError(message);
         }
         if (this.startingRun) {
             const message = 'A workflow run is starting: wait for it, and stop it first if needed.';
             CliRunDriver.sayForAMoment(message);
-            return { error: message };
+            return toldError(message);
         }
         this.startingRun = begun;
         if (plans && !resuming) {
@@ -2995,7 +3082,7 @@ export class CliRunDriver {
         if (!cli) {
             const message = noCliCommandMessage(this.config);
             vscode.window.showErrorMessage(message);
-            return { error: message };
+            return toldError(message);
         }
 
         const output = this.host.output;
@@ -3053,7 +3140,7 @@ export class CliRunDriver {
             if (!this.config.cliResumeArgs) {
                 const message = 'This runtime cannot resume a run at a step.';
                 vscode.window.showErrorMessage(message);
-                return { error: message };
+                return toldError(message);
             }
             const atLastStep = args?.resumeAtLastStep === true;
             const resolved = await resumeStepFor(resumeFrom, {
@@ -3077,7 +3164,7 @@ export class CliRunDriver {
                         ? `The run in ${resumeFrom} can no longer be resumed.`
                         : 'error' in resolved ? resolved.error : `The run in ${resumeFrom} cannot be resumed.`;
                 vscode.window.showErrorMessage(error);
-                return { error };
+                return toldError(error);
             }
             const step = how.resume === 'at-step' ? how.step : how.resume === 'from-start' ? 0 : 'step' in resolved ? resolved.step : 0;
             done.how = how;
@@ -3528,7 +3615,7 @@ export class CliRunDriver {
             const message = processNotStarted(args, processStart.error);
             this.tellRunEnd({ kind: 'failed', headline: message, cause: 'not-started' }, { sourceUri, workflowName });
             void this.reportRefusedResume(message, output);
-            return { error: message };
+            return toldError(message);
         }
         if (exitCode !== 0) {
             // Show where it failed on the diagram, then say so -- and, with a
@@ -3557,7 +3644,7 @@ export class CliRunDriver {
                 this.refusedResumes.set(path.resolve(args!.resumeFrom!.trim()), message);
                 this.tellRunEnd({ kind: 'failed', headline: message, cause: 'refused' }, { sourceUri, workflowName });
                 void this.reportRefusedResume(message, output);
-                return { error: message };
+                return toldError(message);
             }
             // A run that left no record: its run log line says what the record would have said.
             const noRecord = runDir ? await this.noRecordLine(runOutDir, runDir) : undefined;
@@ -3577,7 +3664,7 @@ export class CliRunDriver {
             const headline = failureHeadline(failure, exitCode, signal);
             this.tellRunEnd({ kind: 'failed', headline, runDir, ...(resumes ? { resumes } : {}), ...(noRecord ? { noRecord: true } : {}) }, { sourceUri, workflowName });
             void this.reportFailure({ sourceUri, workflowName, failure, exitCode, signal, stderrTail, runDir, ...(resumes ? { resumes } : {}), output });
-            return { error: headline };
+            return toldError(headline);
         }
 
         // Refresh diagram so overlay decorations can pick up the new run artifacts.

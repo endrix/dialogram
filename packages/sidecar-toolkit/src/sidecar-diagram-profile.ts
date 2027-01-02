@@ -61,7 +61,9 @@ import {
     type CliRunRequest,
     type AgentToolEntitySettings,
     type BeforeRunQuestion,
-    type BeforeRunAnswer
+    type BeforeRunAnswer,
+    type FailedRun,
+    type RunFailureSaid
 } from './cli-run-driver.js';
 
 /**
@@ -612,6 +614,17 @@ export interface SidecarProfileInput {
      * Dialogram older than this option ignores it and asks nothing.
      */
     beforeRun?: (question: BeforeRunQuestion) => Promise<BeforeRunAnswer>;
+    /**
+     * Asked once for each run that failed, before the person is told: a
+     * product that knows more than the platform's headline (what its runtime
+     * lacks, what to press) gives the message and buttons of its own, and the
+     * platform shows them in its one message in place of the headline, with
+     * its own buttons after them. A product that shows a notification of its
+     * own for a failed run (from `onDidEndRun`) tells the failure twice.
+     * Undefined, a throw, or no answer in 15 seconds: the platform's headline.
+     * A Dialogram older than this option ignores it and says the headline.
+     */
+    runFailed?: (run: FailedRun) => Promise<RunFailureSaid | undefined>;
     liveExecutionGlowSettingKey?: string;
     agentToolsSettingKey?: string;
     agentToolAuthSettingKey?: string;
@@ -1034,6 +1047,7 @@ export function createSidecarDiagramProfile(givenInput: SidecarProfileInput) {
             runOutputBase: input.runOutputBase,
             ...(input.openTargetOf ? { openTargetOf: input.openTargetOf } : {}),
             ...(input.beforeRun ? { beforeRun: input.beforeRun } : {}),
+            ...(input.runFailed ? { runFailed: input.runFailed } : {}),
             liveExecutionGlowSettingKey: input.liveExecutionGlowSettingKey,
             agentToolsSettingKey: input.agentToolsSettingKey,
             agentToolAuthSettingKey: input.agentToolAuthSettingKey,
