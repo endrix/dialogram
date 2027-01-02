@@ -510,6 +510,7 @@ export class WorkflowEditAnnotationsActionHandler implements IActionHandler {
             return;
         }
 
+        const asked = begunOn(action, root);
         const defAnnotations: Array<{ name: string; text?: string; arguments?: Array<{ name: string; value: string }> }> =
             (args['cal:entityDefAnnotations'] as any[]) ?? [];
         const annotationNames = defAnnotations.map(a => a.name).filter(Boolean);
@@ -534,12 +535,12 @@ export class WorkflowEditAnnotationsActionHandler implements IActionHandler {
                 return;
             }
             await this.actionDispatcher.dispatch(
-                WorkflowUpdateDefinitionAnnotationOperation.create({
+                begunOn(WorkflowUpdateDefinitionAnnotationOperation.create({
                     isOperation: true,
                     elementId: action.elementId,
                     action: 'remove',
                     annotationName: toRemove
-                })
+                }), asked)
             );
             return;
         }
@@ -597,13 +598,13 @@ export class WorkflowEditAnnotationsActionHandler implements IActionHandler {
         }
 
         await this.actionDispatcher.dispatch(
-            WorkflowUpdateDefinitionAnnotationOperation.create({
+            begunOn(WorkflowUpdateDefinitionAnnotationOperation.create({
                 isOperation: true,
                 elementId: action.elementId,
                 action: 'upsert',
                 annotationName,
                 annotationText
-            })
+            }), asked)
         );
     }
 }

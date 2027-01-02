@@ -82,6 +82,7 @@ import {
 } from './layout-snapshot';
 import { LayoutRecordingCommand } from './layout-recording-command';
 import { modelToShow } from './recorded-place';
+import { noteDrawing } from './source-revisions';
 
 /**
  * Custom ModelSubmissionHandler - minimal logging version.
@@ -228,6 +229,7 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         const layoutMeta = modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as LayoutPersistenceMeta | undefined;
         // The model this submit is for: a load can replace it while it is laid out.
         const submitted = modelState.root;
+        noteDrawing(modelState);
 
         if (
             layoutEngine &&

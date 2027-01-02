@@ -330,12 +330,13 @@ describe('a node made from the palette', () => {
 });
 
 describe('a new node with the name of another', () => {
-    /** What the window says was refused while `body` ran. */
-    const refusals = async (body: () => Promise<unknown>): Promise<string[]> => {
-        const shown = window.showErrorMessage;
-        const said: string[] = [];
-        window.showErrorMessage = async (message: string) => { said.push(message); };
-        await body().finally(() => { window.showErrorMessage = shown; });
+    /** What the window says was refused while `body` ran, and how. */
+    const refusals = async (body: () => Promise<unknown>): Promise<Array<[string, string]>> => {
+        const { showErrorMessage, showWarningMessage } = window;
+        const said: Array<[string, string]> = [];
+        window.showErrorMessage = async (message: string) => { said.push(['error', message]); };
+        window.showWarningMessage = async (message: string) => { said.push(['warning', message]); };
+        await body().finally(() => Object.assign(window, { showErrorMessage, showWarningMessage }));
         return said;
     };
 
@@ -348,18 +349,18 @@ describe('a new node with the name of another', () => {
         expect([on.layout.positions.get('in'), on.layout.positions.get('scope:two::in')]).toEqual([NODES.in, { x: 230, y: 450 }]);
     });
 
-    it('is refused there in the producer’s words, its place taken back', async () => {
+    it('is refused there in the producer’s words alone, a warning as for every other edit, its place taken back', async () => {
         answering('in');
-        const on = product({ answer: { ok: false, failure: 'rejected', message: 'This part has an "in" already.' } });
+        const on = product({ answer: { ok: false, failure: 'rejected', code: 'name_taken', message: 'This part has an "in" already.' } });
         expect(await refusals(() => on.create({}, { x: 300, y: 100 }, on.idOf('one'))))
-            .toEqual([expect.stringContaining('This part has an "in" already.')]);
+            .toEqual([['warning', 'This part has an "in" already.']]);
         expect([on.asked.length, on.layout.positions.has('scope:one::in')]).toEqual([1, false]);
     });
 
     it('is refused on the diagram itself before the producer is asked', async () => {
         answering('in');
         const on = product();
-        expect(await refusals(() => on.create({}, { x: 40, y: 300 }))).toEqual(["Instance 'in' already exists."]);
+        expect(await refusals(() => on.create({}, { x: 40, y: 300 }))).toEqual([['error', "Instance 'in' already exists."]]);
         expect([on.asked, Object.fromEntries(on.layout.positions)]).toEqual([[], NODES]);
     });
 });

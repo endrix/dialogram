@@ -160,7 +160,7 @@ describe('workflow create node handler', () => {
             await (command as any).execute();
 
             expect(errors).toEqual([
-                'CalPy sidecar failed to list available actor types (unknown_operation): unsupported operation calpy.listTaskTypes'
+                'unsupported operation calpy.listTaskTypes. Could not list available actor types.'
             ]);
         } finally {
             workspaceAny.openTextDocument = originalOpenTextDocument;
@@ -1373,7 +1373,8 @@ describe('workflow create node handler', () => {
             expect(taken.sent).toEqual([['createNode', null]]);
             const unasked = await createWith(op => (op.endsWith('createNode') ? notFound : ok), { type: 'Reader', name: 'reader' });
             expect(unasked.sent).toEqual([['createNode', null]]);
-            expect(unasked.rejected[0]).toContain("Type 'Reader' not found");
+            // Which one, since an agent may ask for several at once, and the producer's own reason.
+            expect(unasked.rejected).toEqual(["The node 'reader' was not made: Type 'Reader' not found"]);
         });
 
         it('puts the file back when the node still cannot be made', async () => {

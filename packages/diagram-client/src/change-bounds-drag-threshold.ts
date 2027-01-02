@@ -30,7 +30,7 @@ import {
 } from '@eclipse-glsp/client';
 import type { ISelectionListener } from '@eclipse-glsp/client';
 import type { MouseListener } from '@eclipse-glsp/sprotty';
-import { WorkflowDiagramCss } from '@dialogram/shared';
+import { asWritten, WorkflowDiagramCss } from '@dialogram/shared';
 import { injectable } from 'inversify';
 import { absoluteOf, BetweenGroupsMovementRestrictor, ContainedMovementRestrictor, groupChanges } from './contained-movement-restrictor';
 import { DRAG_THRESHOLD_PX } from './drag-threshold';
@@ -123,7 +123,7 @@ export class WorkflowChangeBoundsListener extends ChangeBoundsListener {
      * another group that takes nodes, or outside them, is no change of place:
      * it is asked for as a change of its container, and drawn there when the
      * producer has written it (the routes of its edges too). Those of one
-     * drop are one edit to undo.
+     * drop are one edit to undo, asked for in the order they are written in.
      */
     protected override handleMoveOnServer(target: GModelElement): Action[] {
         const moved = this.getElementsToMove(target);
@@ -140,7 +140,7 @@ export class WorkflowChangeBoundsListener extends ChangeBoundsListener {
         const places = [...this.handleMoveElementsOnServer(stays), ...this.handleMoveRoutingPointsOnServer(stays)];
         return [
             ...(places.length > 0 ? [CompoundOperation.create(places)] : []),
-            CompoundOperation.create(changes.map(({ element, container }) => ChangeContainerOperation.create({
+            CompoundOperation.create(asWritten(changes, change => change.element).map(({ element, container }) => ChangeContainerOperation.create({
                 elementId: element.id, targetContainerId: container.id, location: absoluteOf(element)
             })))
         ];

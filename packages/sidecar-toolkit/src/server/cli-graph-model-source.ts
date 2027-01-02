@@ -30,6 +30,7 @@ import {
     parseViewArg
 } from '@dialogram/diagram-server/server/graph-load-request-options';
 import { HierarchyCache, definitionFiles, fileHash, findInstance, graphsOf, outlineOf, withRecordedUnits, type HierarchyExport } from './hierarchy-cache';
+import { answerOfFiles, readsAs } from './answer-of-files';
 import { FileMemo } from '@dialogram/diagram-server/services/file-memo';
 import { analyzeWorkflowRelationships } from './source-analysis';
 import { normalizeSourceUriKey } from '@dialogram/diagram-server/server/uri-keys';
@@ -47,13 +48,23 @@ import { resolveRunRoot } from '../run-root';
 import { SidecarModelSource, type SidecarModelSourceResult, nodeIdentitiesFromDoc } from './sidecar-model-source';
 
 /**
- * A plan kept: its output, and the files the definitions it draws are
- * declared in, as they read when it was made. The key hashes the workflow's
- * own file; a class it imports is in another.
+ * A plan kept: its output, and the files it was made from as they read before
+ * and after it (answer-of-files.ts): the workflow's own, which the key hashes
+ * too, and those the definitions it draws are declared in, since a class it
+ * imports is in another.
  */
 interface CachedPlan {
     json: string;
-    definitions: Map<string, string | undefined>;
+    hashes: Map<string, string | undefined>;
+}
+
+/** The graph document a plan printed; throws for an output that is none. */
+function planIn(stdout: string): GraphDocument {
+    const parsed = JSON.parse(stdout);
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.graph !== 'object' || parsed.graph === null) {
+        throw new Error('parsed document missing graph payload');
+    }
+    return parsed as GraphDocument;
 }
 
 /**
@@ -99,7 +110,8 @@ export class CliGraphModelSource implements DiagramModelSource {
      * the plan started in). The runtime path re-elaborates the workflow on every load/refresh;
      * debounced live updates and reopens of an unchanged file re-read identical disk content and
      * become cache hits. A save changes the content hash and misses, so edits always re-run; a
-     * workspace folder opened since moves the run root and misses too. Bounded LRU-ish.
+     * workspace folder opened since moves the run root and misses too. A plan during which one of
+     * its files was written is of neither text for sure, and is not kept. Bounded LRU-ish.
      */
     private readonly planGraphCache = new Map<string, CachedPlan>();
     private static readonly PLAN_GRAPH_CACHE_MAX = 24;
@@ -167,11 +179,12 @@ export class CliGraphModelSource implements DiagramModelSource {
         // updates, reopen). The key includes the content hash, so a save misses and re-runs,
         // and the folder the plan starts in, which a workspace folder opened since moves.
         const variables = this.cliVariables(workflowFilePath, cwd);
-        const planCacheKey = await this.computePlanCacheKey(
-            workflowFilePath, view ? `${selectedWorkflowName ?? ''}@${view}` : selectedWorkflowName, cwd, variables);
+        const planCacheKeyFor = (hash: string | undefined) => this.planCacheKey(
+            workflowFilePath, hash, view ? `${selectedWorkflowName ?? ''}@${view}` : selectedWorkflowName, cwd, variables);
+        const planCacheKey = planCacheKeyFor(await fileHash(workflowFilePath));
+        const entry = planCacheKey ? this.planGraphCache.get(planCacheKey) : undefined;
         if (planCacheKey) {
-            const entry = this.planGraphCache.get(planCacheKey);
-            const cached = entry && (await this.definitionsUnchanged(entry)) ? entry.json : undefined;
+            const cached = entry && (await readsAs(entry.hashes, fileHash)) ? entry.json : undefined;
             if (entry && cached === undefined) {
                 this.planGraphCache.delete(planCacheKey); // a file a definition is in changed
             }
@@ -191,14 +204,26 @@ export class CliGraphModelSource implements DiagramModelSource {
         // code can hang it, and this run is what "model loading" is waiting on. An
         // unstartable command (ENOENT) reports as an event rather than a throw, which is
         // the other way this used to never settle. Both end up as `failure` below.
-        const result = await runChildProcess(cliInvocation.cmd, args, {
-            cwd,
-            timeoutMs: this.graphLoadTimeoutMs(workflowFilePath),
-            env: cliProcessEnv(variables)
-        });
-        const { stdout } = result;
-
-        const failure = describeChildFailure(cliInvocation.cmd, result);
+        // Run again, a few times at most, where a file it was made from was written meanwhile:
+        // one that failed on a file half written is then not this load's answer.
+        const { answer: { result, failure, parsed, invalid }, whole, hashes } = await answerOfFiles(
+            async () => {
+                const ran = await runChildProcess(cliInvocation.cmd, args, {
+                    cwd,
+                    timeoutMs: this.graphLoadTimeoutMs(workflowFilePath),
+                    env: cliProcessEnv(variables)
+                });
+                const failed = describeChildFailure(cliInvocation.cmd, ran);
+                try {
+                    return { result: ran, failure: failed, parsed: failed ? undefined : planIn(ran.stdout), invalid: undefined };
+                } catch (error) {
+                    return { result: ran, failure: failed, parsed: undefined, invalid: error };
+                }
+            },
+            made => made.parsed && { files: [workflowFilePath, ...definitionFiles(made.parsed)] },
+            [workflowFilePath, ...(entry?.hashes.keys() ?? [])],
+            fileHash
+        );
         if (failure) {
             const detail = result.spawnError
                 ? `failed to start '${cliInvocation.cmd}': ${result.spawnError.message}`
@@ -220,16 +245,12 @@ export class CliGraphModelSource implements DiagramModelSource {
         }
 
         try {
-            const parsed = JSON.parse(stdout);
-            if (!parsed || typeof parsed !== 'object' || !('graph' in parsed) || typeof (parsed as any).graph !== 'object' || (parsed as any).graph === null) {
-                throw new Error('parsed document missing graph payload');
+            if (!parsed) {
+                throw invalid;
             }
-            if (planCacheKey) {
-                const definitions = new Map<string, string | undefined>();
-                for (const file of definitionFiles(parsed)) {
-                    definitions.set(file, await fileHash(file));
-                }
-                this.planGraphCache.set(planCacheKey, { json: stdout, definitions });
+            const keptUnder = whole ? planCacheKeyFor(hashes.get(workflowFilePath)) : undefined;
+            if (keptUnder) {
+                this.planGraphCache.set(keptUnder, { json: result.stdout, hashes });
                 while (this.planGraphCache.size > CliGraphModelSource.PLAN_GRAPH_CACHE_MAX) {
                     const oldest = this.planGraphCache.keys().next().value;
                     if (oldest === undefined) {
@@ -238,7 +259,7 @@ export class CliGraphModelSource implements DiagramModelSource {
                     this.planGraphCache.delete(oldest);
                 }
             }
-            return this.fallback.attachDiagnostics({ ...(parsed as GraphDocument), resolvedOptions: opts });
+            return this.fallback.attachDiagnostics({ ...parsed, resolvedOptions: opts });
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             const fallback = await this.fallback.renderStaticSidecarFallback(graphFilePath, opts, workflowFilePath, `CLI plan returned invalid JSON: ${message}`);
@@ -511,26 +532,14 @@ export class CliGraphModelSource implements DiagramModelSource {
         }
     }
 
-    /** Whether every file a definition drawn in `entry` is declared in reads as it did. */
-    private async definitionsUnchanged(entry: CachedPlan): Promise<boolean> {
-        for (const [file, hash] of entry.definitions) {
-            if ((await fileHash(file)) !== hash) {
-                return false;
-            }
-        }
-        return true;
-    }
-
     /**
      * Cache key for a runtime plan: (file, workflow, sha256 of on-disk content, the folder it
      * starts in). undefined if unreadable.
      */
-    private async computePlanCacheKey(
-        filePath: string, workflowName: string | undefined, cwd: string, variables: Record<string, string>
-    ): Promise<string | undefined> {
-        // The same hash the definition files are checked by: a large file's is kept (file-memo.ts).
+    private planCacheKey(
+        filePath: string, hash: string | undefined, workflowName: string | undefined, cwd: string, variables: Record<string, string>
+    ): string | undefined {
         // A plan made with other variables is another plan.
-        const hash = await fileHash(filePath);
         return hash === undefined ? undefined : `${filePath}::${workflowName ?? ''}::${hash}::${cwd}::${JSON.stringify(variables)}`;
     }
 }

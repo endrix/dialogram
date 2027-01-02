@@ -184,9 +184,9 @@ export function editsGroups(root: FrameElement | undefined): boolean {
 export interface NodeAddress {
     /** The producer's own id of the node. */
     nodeId?: string;
-    /** The id of the group it is in; none for a node in no group. (`scope`, in a request, is the group a node is made in or goes to.) */
+    /** The id of the group it is in; none beside a `nodeId` says that the node is in no group. (`scope`, in a request, is the group a node is made in or goes to.) */
     nodeScope?: string;
-    /** Where it is written, as the producer's document says it. */
+    /** Where it is written, as the producer's document says it. Of that version alone: a request made on a later one leaves it out. */
     nodeSource?: unknown;
 }
 
@@ -210,4 +210,25 @@ export function nodeAddressOf(root: FrameElement | undefined, node: FrameElement
         ...(typeof nodeScope === 'string' ? { nodeScope } : {}),
         ...(nodeSource !== undefined ? { nodeSource } : {})
     };
+}
+
+/**
+ * `items` in the order their nodes are written in, for an edit that asks for
+ * one after the other; what says no line stays where it is.
+ *
+ * The line of a node goes with the first request on a file alone
+ * ({@link NodeAddress}), and the next are found by their names. But a producer
+ * may draw a node whose name is given to another further down by a name that
+ * is nowhere in the text (`s_1`), which its line alone finds: the upper of the
+ * two has to go first.
+ */
+export function asWritten<T>(items: readonly T[], nodeOf: (item: T) => FrameElement | undefined): T[] {
+    const written = items.flatMap((item, at) => {
+        const source = argsOf(nodeOf(item))[WorkflowDiagramMetadata.GRAPH_NODE_SOURCE] as { file?: unknown; line?: unknown } | undefined;
+        return typeof source?.line === 'number' ? [{ item, at, file: String(source.file ?? ''), line: source.line }] : [];
+    });
+    const inOrder = [...written].sort((one, other) => one.file === other.file ? one.line - other.line : one.file < other.file ? -1 : 1);
+    const so = [...items];
+    written.forEach(({ at }, nth) => { so[at] = inOrder[nth].item; });
+    return so;
 }
