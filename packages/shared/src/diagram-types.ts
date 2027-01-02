@@ -773,6 +773,9 @@ export namespace WorkflowDiagramMetadata {
      *  `meta.lines`): bands across the bottom of its body, their text drawn
      *  only close in. */
     export const NODE_LINES = 'wf:nodeLines';
+    /** On a node: a few words its producer adds about it (`note` of the node
+     *  in the document), said on its hover and in the panel. */
+    export const NODE_NOTE = 'wf:nodeNote';
     /** On a node: what it says, wrapped (`string[]`, from `meta.summary`;
      *  node-summary.ts): a paragraph in its body, a code span in backticks. */
     export const NODE_SUMMARY = 'wf:nodeSummary';

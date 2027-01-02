@@ -51,6 +51,7 @@ import { editTitleOf, GROUP_TITLE_ATTR, groupTitleEdit } from './group-title-edi
 import { nodeLinesHeight, nodeLinesOf, renderNodeLines } from './node-lines';
 import { nodeSummaryOf, renderNodeSummary } from './node-summary';
 import { nodeBodyOf, renderNodeBody } from './node-body';
+import { nodeNoteOf } from './node-note';
 import { pictureRoomOf, renderNodePicture } from './node-picture-view';
 import { listRowOf, renderListRow } from './list-row-view';
 import { GROUP_INITIAL_MARK_ROOM_PX, groupInitialMark, isGroupInitial } from './group-initial-mark';
@@ -257,16 +258,20 @@ function renderRunRing(width: number, height: number): VNode {
  * The node and its run state, said (`writer: failed`): an SVG title, the
  * group's name for a screen reader and its hover. A failed firing's reason
  * follows on a line of its own, after a full stop (`writer: failed.` and the
- * error's line, `nodeRunState`'s `error`, which only a failed firing has).
+ * error's line, `nodeRunState`'s `error`, which only a failed firing has),
+ * and so does what the node's producer adds about it (`NODE_NOTE`). Nothing
+ * for a node with neither a state nor a note.
  */
-function renderRunStateTitle(node: { id: string; args?: Record<string, unknown> }, word: string | undefined, error?: string): VNode[] {
-    if (!word) {
+function renderNodeTitle(node: { id: string; args?: Record<string, unknown> }, word?: string, error?: string): VNode[] {
+    const note = nodeNoteOf(node);
+    if (!word && !note) {
         return [];
     }
     const named = node.args?.[WorkflowDiagramMetadata.ENTITY_NAME];
     const name = typeof named === 'string' && named.trim() !== '' ? named.trim() : node.id;
-    const said = error ? `${name}: ${word}.\n${error}` : `${name}: ${word}`;
-    return [svg('title', { class: { 'node-run-state': true } }, said)];
+    const more = [...(word && error ? [error] : []), ...(note ? [note] : [])];
+    const said = [`${word ? `${name}: ${word}` : name}${more.length > 0 ? '.' : ''}`, ...more].join('\n');
+    return [svg('title', { class: { 'node-run-state': word !== undefined } }, said)];
 }
 
 /** Internals reached by the family, mark and ring tests; not part of the module's surface. */
@@ -1223,7 +1228,7 @@ function renderEntityNode(
                 transform: `translate(${node.position.x}, ${node.position.y})`
             }
         },
-            ...renderRunStateTitle(node as any, runState.word, runState.error),
+            ...renderNodeTitle(node as any, runState.word, runState.error),
             ...renderSymbolBody(symbol, { width, height }, symbolPinsOf(node.children ?? [], width), operator, caption),
             ...(isExecuting ? [renderRunRing(width, SymbolGeometry.bodyHeight(symbol, height, SymbolGeometry.isCaptioned(symbol, caption)))] : []),
             ...context.renderChildren(node)
@@ -1276,7 +1281,7 @@ function renderEntityNode(
             transform: `translate(${node.position.x}, ${node.position.y})`
         }
     },
-        ...renderRunStateTitle(node as any, runState.word, runState.error),
+        ...renderNodeTitle(node as any, runState.word, runState.error),
         svg('rect', {
             class: { 'node-body': true },
             attrs: {
@@ -1570,6 +1575,7 @@ export class BoundaryInputNodeView extends ShapeView {
                 transform: `translate(${node.position.x}, ${node.position.y})`
             }
         },
+            ...renderNodeTitle(node as any),
             // No body: the symbol on the axis IS the port — glyph, name and
             // type together, drawn as one thing.
             ...boundaryPort(true, width, boundaryText(node, WorkflowDiagramMetadata.PORT_NAME),
@@ -1606,6 +1612,7 @@ export class BoundaryOutputNodeView extends ShapeView {
                 transform: `translate(${node.position.x}, ${node.position.y})`
             }
         },
+            ...renderNodeTitle(node as any),
             // No body — see the input view above.
             ...boundaryPort(false, width, boundaryText(node, WorkflowDiagramMetadata.PORT_NAME),
                 boundaryText(node, WorkflowDiagramMetadata.PORT_TYPE), boundaryMirrored(node, false), boundaryBus(node)),

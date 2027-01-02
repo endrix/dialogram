@@ -326,6 +326,12 @@ platform API version.
   refusal is shown. Each of two nodes of one name keeps its own place,
   whichever of them the document lists first.
 
+- **A node can say a few words about itself.** `note` on a node of a graph
+  document, a port of the diagram too: a text, such as what the producer
+  could not draw of it. It is said on the node's hover, after its state in
+  a run if it has one, and as the row Note of its panel's Basic Info. A
+  node with no `note` is drawn as before.
+
 - **The title of a group's frame can be edited.** A `group` scope with
   `editTitle`, the text an edit starts from, has the word "edit" at the
   right end of its band, after the note. A click on it, or a double-click

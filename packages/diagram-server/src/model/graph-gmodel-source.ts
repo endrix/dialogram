@@ -67,6 +67,9 @@ export type PyGraphNode = {
     /** It takes no part in what runs: drawn dimmed, and left out of what is
      *  about a run (`WorkflowDiagramMetadata.INACTIVE`). Only `true` counts. */
     inactive?: boolean;
+    /** A few words about it, which its drawing does not say (what could not
+     *  be drawn of it): on its hover and in the panel. */
+    note?: string;
 };
 
 export type PyGraphEdge = {
@@ -579,6 +582,7 @@ export class GraphGModelSource {
                 if (node.inactive === true) {
                     markInactive(boundaryNode);
                 }
+                addNote(boundaryNode, node);
                 children.push(boundaryNode);
                 irNodeToStableId.set(node.id, boundaryNode.id);
                 for (const port of node.ports) {
@@ -989,6 +993,7 @@ export class GraphGModelSource {
             if (node.inactive === true) {
                 markInactive(gnode);
             }
+            addNote(gnode, node);
             if (node.meta) {
                 gnode.args = {
                     ...(gnode.args ?? {}),
@@ -2863,6 +2868,13 @@ function sourceDiagnosisOf(meta: Record<string, unknown>): { severity?: 'error' 
         ? own.trim()
         : (diagnostics.find(d => typeof d?.message === 'string')?.message as string | undefined)?.trim();
     return { ...(severity ? { severity } : {}), ...(message ? { message } : {}) };
+}
+
+/** What the producer adds about the node, on the one drawn for it. */
+function addNote(drawn: GNode, { note }: PyGraphNode): void {
+    if (typeof note === 'string' && note.trim() !== '') {
+        drawn.args = { ...(drawn.args ?? {}), [WorkflowDiagramMetadata.NODE_NOTE]: note.trim() };
+    }
 }
 
 /** What makes a group a block of its producer's source, beside a title of code and being inactive (`GROUP_BLOCK`). */

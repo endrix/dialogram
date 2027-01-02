@@ -27,6 +27,7 @@ import { classifyLink, decodeURIComponentSafe, openTargetOf, referenceAction, ty
 import { producerFields, type ProducerField } from './producer-fields';
 import { AnnotationEditor } from './annotation-editor';
 import { lastPerKey } from './contributions';
+import { nodeNoteOf } from './node-note';
 import { NodeSectionContribution, type NodeInfoRow, type NodeSectionContext } from './node-section';
 import { createPropertySection, shortenPath } from './property-section';
 import { bringIntoSight, focusInSight } from './in-sight';
@@ -939,7 +940,11 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
 
         const contributions = this.nodeSections();
         const sectionContext: NodeSectionContext = { entityName };
-        const infoRows = contributions.flatMap(contribution => contribution.infoRows?.(node) ?? []);
+        const note = nodeNoteOf(node);
+        const infoRows = [
+            ...(note ? [{ label: 'Note', value: note }] : []),
+            ...contributions.flatMap(contribution => contribution.infoRows?.(node) ?? [])
+        ];
 
         content.appendChild(
             this.buildBasicInfoSection(node, {

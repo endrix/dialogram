@@ -118,6 +118,15 @@ describe('what a payload says is inactive', () => {
     });
 });
 
+describe('what a payload adds about a node, its `note`', () => {
+    it('reaches the document when it is a text', () => {
+        const nodes = [{ id: 'a', note: 'One connection of it is not drawn.' }, { id: 'b', note: 3 }, { id: 'c' }];
+        const doc = graphPayloadToDoc({ network: 'top', nodes, edges: [], scopes: [] }) as any;
+        expect(doc.graph.nodes.map((node: any) => node.note)).toEqual(['One connection of it is not drawn.', undefined, undefined]);
+        expect('note' in doc.graph.nodes[2]).toBe(false);
+    });
+});
+
 describe('what is wrong with a group in its source', () => {
     const scopes = [{
         id: 'block:1', kind: 'group', label: 'if x', source: { file: '/src/flow.src', line: 26 },

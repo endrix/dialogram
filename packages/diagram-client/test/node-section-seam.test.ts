@@ -110,6 +110,14 @@ describe('a node section contribution', () => {
         expect(sectionTitles()).toEqual(['Basic Info', 'Annotations', 'probe after', 'Definition Parameters', 'probe last']);
     });
 
+    it('comes after the note the producer adds about the node, a row of its own', () => {
+        const noted = taskNode('noted', []);
+        noted.args[WorkflowDiagramMetadata.NODE_NOTE] = 'One connection of it is not drawn.';
+        panelWith([probe()]).show(noted);
+        expect(infoKeys()).toEqual(['Name', 'Type', 'Note', 'probe row']);
+        expect(section('Basic Info')!.textContent).toContain('One connection of it is not drawn.');
+    });
+
     it('asks contributions in the order they were bound', () => {
         panelWith([probe([], 'first'), probe([], 'second')]).show(taskNode('two', []));
         expect(infoKeys().slice(2)).toEqual(['first row', 'second row']);

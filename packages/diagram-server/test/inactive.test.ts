@@ -207,6 +207,18 @@ describe('a document that says all of it', () => {
     });
 });
 
+describe('the note of a node', () => {
+    it('is what its producer adds about it, a text, on the node and on a port of the diagram; no other node is drawn otherwise', () => {
+        const wired = (more: Record<string, unknown>) => transform(docOf([
+            node('a', more), node('b'), { ...node('out', more), kind: 'wf-output', ports: [port('out', 'in', 'in')] }
+        ], [edge('a', 'b')]));
+        const notes = (root: Element): unknown[] => root.children!.map(child => child.args?.[WorkflowDiagramMetadata.NODE_NOTE]).filter(note => note !== undefined);
+        expect(notes(wired({ note: ' One connection of it is not drawn. ' }))).toEqual(Array(2).fill('One connection of it is not drawn.'));
+        expect(wired({ note: '  ' })).toEqual(wired({}));
+        expect(wired({ note: 3 })).toEqual(wired({}));
+    });
+});
+
 const tempDirs: string[] = [];
 afterEach(async () => {
     await Promise.all(tempDirs.splice(0).map(dir => fs.rm(dir, { recursive: true, force: true })));

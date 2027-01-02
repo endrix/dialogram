@@ -180,6 +180,8 @@ export function graphPayloadToDoc(graphPayload: Record<string, unknown>): GraphD
                 : [],
                 // It takes no part in what runs.
                 ...(node.inactive === true ? { inactive: true } : {}),
+                // What its drawing does not say of it.
+                ...(typeof node.note === 'string' ? { note: node.note } : {}),
                 meta: metadata
             };
         });

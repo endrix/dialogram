@@ -12,6 +12,7 @@
 import type { VNode } from 'snabbdom';
 import { svg, type RenderingContext } from '@eclipse-glsp/client';
 import { WorkflowDiagramConstants, WorkflowDiagramMetadata, type ListRow } from '@dialogram/shared';
+import { nodeNoteOf } from './node-note';
 import { markLinkEnd } from './selection-links';
 
 /** What a node's row shows, when it is a member of a list. */
@@ -30,6 +31,7 @@ export function renderListRow(
 ): VNode {
     const { width, height } = size;
     const name = node.args?.[WorkflowDiagramMetadata.ENTITY_NAME];
+    const note = nodeNoteOf(node);
     const middle = height / 2;
     const text = (cssClass: string, x: number, value: string, kind?: string): VNode => svg('text', {
         class: { 'list-row-text': true, [cssClass]: true, ...(kind && /^[a-z][a-z0-9-]*$/.test(kind) ? { [`list-row-cell-${kind}`]: true } : {}) },
@@ -47,6 +49,7 @@ export function renderListRow(
         },
         attrs: { transform: `translate(${node.position.x}, ${node.position.y})` }
     },
+        ...(note ? [svg('title', {}, `${name}.\n${note}`)] : []),
         svg('rect', { class: { 'node-body': true, 'list-row-body': true }, attrs: { x: 0, y: 0, width, height } }),
         svg('rect', { class: { 'list-row-mark': true }, attrs: { x: 0, y: 0, width: WorkflowDiagramConstants.LIST_ROW_MARK_PX, height } }),
         text('list-row-name', row.nameX, typeof name === 'string' ? name : ''),
