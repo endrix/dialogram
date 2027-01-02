@@ -116,10 +116,10 @@ describe('the parts of a block', () => {
 describe('what makes a group a block', () => {
     it('is any of the fields a block of a source says, each alone, and nothing else', () => {
         const isBlock = (fields: Fields): boolean => at(model(fields), 'choice').cssClasses.includes(WorkflowDiagramCss.GROUP_BLOCK);
-        for (const fields of [{ titleStyle: 'code' }, { titleLead: 'if' }, { titleKeywords: ['a'] }, { note: 'n' }, { editTitle: 'a' }, { accepts: true }, { inactive: true }, { edgesThrough: true }]) {
+        for (const fields of [{ titleStyle: 'code' }, { titleLead: 'if' }, { titleKeywords: ['a'] }, { note: 'n' }, { editTitle: 'a' }, { edits: [{ id: 'a', label: 'A' }] }, { accepts: true }, { inactive: true }, { edgesThrough: true }]) {
             expect(isBlock(fields), JSON.stringify(fields)).toBe(true);
         }
-        for (const fields of [{}, { titled: true }, { column: true }, { meta: {} }, { edgesThrough: 'yes' as never }, { titleKeywords: 'a' as never }, { titleKeywords: [''] }]) {
+        for (const fields of [{}, { titled: true }, { column: true }, { meta: {} }, { edits: [] }, { edgesThrough: 'yes' as never }, { titleKeywords: 'a' as never }, { titleKeywords: [''] }]) {
             expect(isBlock(fields), JSON.stringify(fields)).toBe(false);
         }
         // A group in one is one too.

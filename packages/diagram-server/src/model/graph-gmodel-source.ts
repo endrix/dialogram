@@ -3,7 +3,7 @@ import { parseBadgesMeta, parseBodyMeta, parseFactsMeta, parseLinesMeta, parseVi
 import { BoundaryPortGeometry, estimatePinLabelSize, estimateTextSize, headerHeight, headerLines, headerTextWidth, isBoundaryNodeType, summaryHeight, summaryLines, summaryWidth, portLabelSlot, SymbolGeometry, textColumns, WorkflowDiagramCss, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, normalizePortSide, portSide, portColumnCentres, portColumnsWidth, portLabelX, portLabelY, portRowOffset, stateSize, ToggleNodeOpenOperation, transitionLabelWidth, transitionLabelsOf, viewCreatesOf, viewEditsOf, type NodeBody, type PortSide, type StateStep, type SelectionLink, type SymbolKind } from '@dialogram/shared';
 import { normalizeViewOptionGroups, VIEW_OPTIONS_ARG } from '@dialogram/shared';
 import { nodeFamilyName, resolveNodeFamily } from '@dialogram/shared';
-import { isBoundaryNodeKind } from '@dialogram/shared';
+import { isBoundaryNodeKind, parseGroupEdits } from '@dialogram/shared';
 import { ProductReadOnlyParameters } from './product-read-only-parameters';
 import * as path from 'node:path';
 import { findLoopEdges } from './feedback-edges';
@@ -151,6 +151,11 @@ export type PyGraphScope = {
     /** What the prompt for that text says, in the producer's words (what is
      *  asked, an example); "Edit Title" without it. */
     editTitlePrompt?: string;
+    /** What else the producer offers to do to the group, in the order of its
+     *  frame's context menu: each an `id` of its own, the `label` the menu
+     *  shows and, where a text is needed first, what the prompt for it says
+     *  (`ask`). The one chosen goes to the producer as `editScope`. */
+    edits?: Array<{ id: string; label: string; ask?: string }>;
     /** The group takes nodes: one made with the palette where it is drawn is
      *  made in it (`createNode` carries its id as `scope`), and a node may be
      *  dragged into it, out of it, and between it and another that says so
@@ -469,7 +474,7 @@ export class GraphGModelSource {
         doc = resolveSourceFiles(doc);
         // Where each node is written, for the producer's own edits of it (`nodeAddressOf`).
         const nodesEdited = (doc.graph?.subgraphs ?? []).some(scope =>
-            scope.kind === 'group' && (scope.accepts === true || typeof scope.editTitle === 'string'));
+            scope.kind === 'group' && (scope.accepts === true || typeof scope.editTitle === 'string' || parseGroupEdits(scope.edits).length > 0));
         // A large automaton's runs folded and the ways into its hubs made stubs
         // (automaton-compress.ts); a run the reader unfolded is kept, as its
         // choice is kept: under the run's id, opened. A caller may say which
@@ -2195,6 +2200,10 @@ export class GraphGModelSource {
                 args[WorkflowDiagramMetadata.GROUP_EDIT_TITLE_PROMPT] = prompt;
             }
         }
+        const edits = scope.openNodeKey ? [] : parseGroupEdits(scope.edits);
+        if (edits.length > 0) {
+            args[WorkflowDiagramMetadata.GROUP_EDITS] = edits;
+        }
         // (What a node opened in place holds is another graph's.)
         if (scope.accepts === true && !scope.openNodeKey) {
             args[WorkflowDiagramMetadata.GROUP_ACCEPTS] = true;
@@ -2880,7 +2889,8 @@ function addNote(drawn: GNode, { note }: PyGraphNode): void {
 /** What makes a group a block of its producer's source, beside a title of code and being inactive (`GROUP_BLOCK`). */
 const BLOCK_ARGS = [
     WorkflowDiagramMetadata.GROUP_TITLE_LEAD, WorkflowDiagramMetadata.GROUP_TITLE_KEYWORDS, WorkflowDiagramMetadata.GROUP_NOTE,
-    WorkflowDiagramMetadata.GROUP_EDIT_TITLE, WorkflowDiagramMetadata.GROUP_ACCEPTS, WorkflowDiagramMetadata.GROUP_EDGES_THROUGH
+    WorkflowDiagramMetadata.GROUP_EDIT_TITLE, WorkflowDiagramMetadata.GROUP_EDITS, WorkflowDiagramMetadata.GROUP_ACCEPTS,
+    WorkflowDiagramMetadata.GROUP_EDGES_THROUGH
 ];
 
 type SourceLocation = { file?: string; line?: number } | null | undefined;

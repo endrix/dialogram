@@ -8,6 +8,7 @@
  * alone, the client's and the server's being two classes.
  */
 import { WorkflowDiagramConstants } from './diagram-constants';
+import { groupEditsOf } from './group-edits';
 import { isBoundaryNodeType, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypeGuards, WorkflowDiagramTypes } from './diagram-types';
 
 type Point = { x: number; y: number };
@@ -166,15 +167,16 @@ const IN_GROUPS: ReadonlySet<string> = new Set([
 
 /**
  * Whether the producer of the drawing `root` writes of its groups what an edit
- * of them needs (a title to edit, or that they take nodes). Such a producer
- * may draw two nodes of one name, one in each of two groups, and takes what
- * tells them apart with every edit of a node ({@link nodeAddressOf}); one
- * that says nothing of it is sent the name alone, as before.
+ * of them needs (a title to edit, edits of its own, or that they take nodes).
+ * Such a producer may draw two nodes of one name, one in each of two groups,
+ * and takes what tells them apart with every edit of a node
+ * ({@link nodeAddressOf}); one that says nothing of it is sent the name
+ * alone, as before.
  */
 export function editsGroups(root: FrameElement | undefined): boolean {
     return root !== undefined && childrenOf(root).some(child =>
         child.type === WorkflowDiagramTypes.NODE_GROUP
-        && (takesNodes(child) || typeof argsOf(child)[WorkflowDiagramMetadata.GROUP_EDIT_TITLE] === 'string')
+        && (takesNodes(child) || groupEditsOf(child).length > 0 || typeof argsOf(child)[WorkflowDiagramMetadata.GROUP_EDIT_TITLE] === 'string')
         || editsGroups(child));
 }
 

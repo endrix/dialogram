@@ -9,6 +9,8 @@ import {
     Point
 } from '@eclipse-glsp/protocol';
 import {
+    EditScopeOperation,
+    groupEditsOf,
     isBoundaryNodeType,
     hierarchyTrailTo,
     isInactive,
@@ -45,6 +47,8 @@ const EDITING_MENU_ITEMS: ReadonlySet<string> = new Set([
     'dialogram.duplicate',
     'dialogram.editParameters'
 ]);
+/** The menu's group of what the producer of a frame offers on it: each of them writes to the source too. */
+const FRAME_EDITS_GROUP = 'frame-edits';
 const GO_TO_ERROR_KIND = 'dialogram.goToError';
 const OPEN_VIEW_KIND = 'dialogram.openView';
 
@@ -621,11 +625,23 @@ export class WorkflowContextMenuItemProvider extends ContextMenuItemProvider {
             });
         }
 
+        // What the producer of a frame offers on it, in its order, after the
+        // rest: each is an edit of the one frame the menu was opened on.
+        for (const [index, edit] of (selectedElementIds.length === 1 ? groupEditsOf(element) : []).entries()) {
+            items.push({
+                id: `${EditScopeOperation.KIND}.${edit.id}`,
+                label: edit.label,
+                sortString: `y${String(index).padStart(2, '0')}`,
+                group: FRAME_EDITS_GROUP,
+                actions: [EditScopeOperation.create(String((element as any).id), edit.id)]
+            });
+        }
+
         // A read-only view keeps what reads, navigates and lays out, and
         // loses what would write to the source.
         const rootArgs = (this.modelState.root as any)?.args as Args | undefined;
         if (rootArgs?.[WorkflowDiagramMetadata.READ_ONLY_VIEW] === true) {
-            return items.filter(item => !EDITING_MENU_ITEMS.has(item.id));
+            return items.filter(item => !EDITING_MENU_ITEMS.has(item.id) && item.group !== FRAME_EDITS_GROUP);
         }
         return items;
     }

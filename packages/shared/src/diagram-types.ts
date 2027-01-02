@@ -706,6 +706,9 @@ export namespace WorkflowDiagramMetadata {
     /** On such a group: what the prompt for that text says, where its
      *  producer words it (`editTitlePrompt` on its scope). */
     export const GROUP_EDIT_TITLE_PROMPT = 'wf:groupEditTitlePrompt';
+    /** On a group: what its producer offers on it in the context menu of its
+     *  frame, as `GroupEditSpec`s (`edits` on its scope); absent for none. */
+    export const GROUP_EDITS = 'wf:groupEdits';
     /** On a group, `true` when it takes nodes: one may be made in it, or moved
      *  into it and out of it (`accepts` on its scope). */
     export const GROUP_ACCEPTS = 'wf:groupAccepts';

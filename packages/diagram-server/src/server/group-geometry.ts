@@ -237,6 +237,25 @@ export function lowerPartsOf(group: GNode, carry: CarryRoutes): GNode[] {
     return lowered;
 }
 
+/**
+ * A place (absolute) for a group its producer is about to make in `frame`, whose
+ * turn among the parts is not known yet: at the first part, where the parts are
+ * kept one under another, since it then goes down under the ones it comes after
+ * (`lowerPartsOf`) and those after it no further than it needs; under all the
+ * frame holds otherwise. (A pixel lower than that part: a layout with two
+ * groups at one place is not used.)
+ */
+export function placeForPart(frame: GModelElement): Point {
+    const first = stacksItsParts(frame) ? frame.children.find(isGroup) : undefined;
+    if (first) {
+        const { x, y } = absolutePosition(first);
+        return { x, y: y + 1 };
+    }
+    const { x, y } = absolutePosition(frame);
+    const pad = groupPadding(frame);
+    return { x: x + pad, y: y + (sizeOf(frame)?.height ?? WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX + pad) };
+}
+
 export function idsIn(element: GModelElement, ids = new Set<string>()): Set<string> {
     ids.add(element.id);
     element.children?.forEach(child => idsIn(child, ids));

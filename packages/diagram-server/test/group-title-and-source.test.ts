@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
-    groupBandWidth, WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes
+    EditScopeOperation, groupBandWidth, WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes
 } from '@dialogram/shared';
 import { GraphGModelSource, type PyGraphDocument, type PyGraphScope } from '../src/model/graph-gmodel-source';
 import { WorkflowContextMenuItemProvider } from '../src/server/context-menu-item-provider';
@@ -167,6 +167,53 @@ describe('where a group is written', () => {
     it('is no place without a line, or a file', () => {
         for (const place of [{ file: '/src/flow.src' }, { line: 4 }, { file: '/src/flow.src', line: 0 }, null, undefined]) {
             expect(frameOf({ source: place })).toEqual(PLAIN);
+        }
+    });
+});
+
+describe('what a producer offers on a group', () => {
+    const SIDE = { id: 'add-side', label: 'Add a side…', ask: 'When is it taken' };
+    const LAST = { id: 'add-last', label: 'Add a last side' };
+    /** The menu of `frame`, with `selected` besides it. */
+    const entriesOf = (frame: Element, args: Record<string, unknown> = {}, ...selected: string[]): any[] => {
+        const root: any = { id: 'root', type: 'graph', args, children: [frame] };
+        frame.parent = root;
+        const provider: any = new WorkflowContextMenuItemProvider();
+        provider.modelState = { sourceUri: 'file:///src/flow.src', root, index: { find: (id: string) => id === frame.id ? frame : undefined } };
+        return provider.getItems([frame.id, ...selected], { x: 0, y: 0 });
+    };
+    const offered = (frame: Element): unknown => frame.args![WorkflowDiagramMetadata.GROUP_EDITS];
+
+    it('is in the menu of its frame, in its order, in a group of its own after the rest', () => {
+        const source = { file: '/src/flow.src', line: 26 };
+        const plain = entriesOf(frameOf({ source }));
+        const frame = frameOf({ source, edits: [SIDE, LAST] });
+        const items = entriesOf(frame);
+        expect(items.slice(0, plain.length)).toEqual(plain);
+        const own = items.slice(plain.length);
+        expect(own.map(item => [item.label, item.actions])).toEqual([
+            ['Add a side…', [EditScopeOperation.create(frame.id, 'add-side')]],
+            ['Add a last side', [EditScopeOperation.create(frame.id, 'add-last')]]
+        ]);
+        expect(new Set(own.map(item => item.group)).size).toBe(1);
+        expect(plain.map(item => item.group)).not.toContain(own[0].group);
+    });
+
+    it('is in no menu of a view that is read only, nor of several things selected', () => {
+        const edited = { edits: [SIDE, LAST] };
+        const labels = (items: any[]): string[] => items.map(item => item.label);
+        expect(labels(entriesOf(frameOf(edited), { [WorkflowDiagramMetadata.READ_ONLY_VIEW]: true }))).toEqual(labels(entriesOf(frameOf({}), { [WorkflowDiagramMetadata.READ_ONLY_VIEW]: true })));
+        expect(labels(entriesOf(frameOf(edited), {}, 'other'))).toEqual(labels(entriesOf(frameOf({}), {}, 'other')));
+    });
+
+    it('is read as what somebody else wrote: an entry with no id or no label is left out', () => {
+        const edits = [
+            SIDE, null, 'add', { id: 'x' }, { label: 'x' }, { id: 7, label: 'x' }, { id: ' ', label: 'x' }, { id: 'x', label: '' },
+            { ...SIDE, label: 'again' }, { ...LAST, ask: 3, more: {} }
+        ] as never;
+        expect(offered(frameOf({ edits }))).toEqual([SIDE, LAST]);
+        for (const none of [undefined, null, 'add-side', { id: 'x', label: 'x' }, [], [{}]]) {
+            expect(frameOf({ edits: none as never })).toEqual(PLAIN);
         }
     });
 });

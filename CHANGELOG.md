@@ -308,8 +308,8 @@ platform API version.
 
 - **A group that is a block of a source reads as one.** A `group` scope
   that says any of `titleStyle: 'code'`, `titleLead`, `titleKeywords`,
-  `note`, `editTitle`, `accepts`, `inactive` or `edgesThrough`, and
-  every group in it: under the pointer, or selected, its own border is
+  `note`, `editTitle`, `edits`, `accepts`, `inactive` or `edgesThrough`,
+  and every group in it: under the pointer, or selected, its own border is
   highlighted and not those of the groups in it; and where it holds two
   groups or more and nothing else, one under another, these have one
   left line and one width. With `column: true` its parts never lie over
@@ -325,12 +325,12 @@ platform API version.
   highlighted, laid out, opened, dragged in and routed as before.
 
 - **The undo of an edit gives the drawing back, not only the source.** In
-  a diagram with groups that take nodes or whose title can be edited, an
-  edit that makes a group grow changes places, sizes and routes that are
-  not in the source. The undo now puts them back as they were drawn before
-  the edit, and the redo as they were drawn after it, however often, and
-  neither moves anything aside once more. Any other diagram is undone as
-  before.
+  a diagram with groups that take nodes, whose title can be edited or that
+  offer `edits`, an edit that makes a group grow changes places, sizes and
+  routes that are not in the source. The undo now puts them back as they
+  were drawn before the edit, and the redo as they were drawn after it,
+  however often, and neither moves anything aside once more. Any other
+  diagram is undone as before.
 
 - **A node can have the name of another in another group.** A new node is
   refused for a name the diagram has already, before the producer is
@@ -353,6 +353,22 @@ platform API version.
   scope's id) and `title`. A refusal is shown as a refused rename is, and
   the edit is undone as any other. A frame that says no `editTitle`, and
   any frame of a read-only view, offers nothing.
+
+- **A group's frame can offer its producer's own edits.** A `group` scope
+  lists in `edits` what can be done to it now, such as a part to add to a
+  block: each an `id`, the producer's own word, which is never read, a
+  `label`, and `ask` where a text is needed first. The frame's context
+  menu has an entry for each, in that order, after the rest and apart from
+  it. An entry with an `ask` first asks for the text, with that as the
+  prompt; with no answer nothing is done. The producer is sent `editScope`
+  with `workflow`, `scope` (the scope's id), `edit` (the `id`) and, where a
+  text was asked, `title`. It answers as to `createScope`: a group it made
+  (`diagnostic.scope`) is drawn in its turn among the parts of a `column`,
+  and the others keep what they hold, under the ids of
+  `diagnostic.renamedScopes`. A refusal and a warning are shown as those
+  of any edit, and the edit is one undo. An entry with no `id` or no
+  `label` is left out. A scope with no `edits`, and any frame of a
+  read-only view, has the menu it had.
 
 - **A palette entry can make a group.** A product's profile names it in
   `createScopeVariants`: the arg that marks its row of
@@ -416,14 +432,14 @@ platform API version.
   port of the diagram and a group are not moved this way.
 
 - **An edit says which node it is of.** In a document with a group that
-  says `accepts` or `editTitle`, each edit of a node the producer is sent
-  (`deleteNode`, `renameNode`, `updateNodeParameter`, `moveNode`) has,
-  beside the name: `nodeId`, the node's `id` in the document; `nodeScope`,
+  says `accepts`, `editTitle` or `edits`, each edit of a node the producer
+  is sent (`deleteNode`, `renameNode`, `updateNodeParameter`, `moveNode`)
+  has, beside the name: `nodeId`, the node's `id` in the document; `nodeScope`,
   the id of the group it is in, absent for none; and `nodeSource`, its
   `meta.source` as the document says it. Two nodes of one name in two
-  groups are told apart by them. A producer that writes `accepts` or
-  `editTitle` has to take the three; any other is sent what it is sent
-  today.
+  groups are told apart by them. A producer that writes `accepts`,
+  `editTitle` or `edits` has to take the three; any other is sent what it
+  is sent today.
 
 - **What takes no part in what runs is drawn dimmed.** `inactive: true`
   on a group scope, a node or an edge of a graph document: the element is

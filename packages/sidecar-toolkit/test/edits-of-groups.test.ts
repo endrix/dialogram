@@ -12,7 +12,7 @@ import * as vscode from 'vscode';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ChangeContainerOperation, CutOperation, DeleteElementOperation } from '@eclipse-glsp/protocol';
 import { GModelIndex } from '@eclipse-glsp/server';
-import { WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { EditScopeOperation, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { GraphGModelSource, type PyGraphDocument } from '@dialogram/diagram-server/model/graph-gmodel-source';
 import { convertToGModelRoot } from '@dialogram/diagram-server/server/gmodel-convert';
 import { collectEdgeRoutes } from '@dialogram/diagram-server/server/layout-snapshot';
@@ -23,6 +23,7 @@ import { CreateNodeOperationHandler } from '../src/server/operations/create-node
 import { CutOperationHandler } from '../src/server/operations/cut-handler';
 import { DeleteElementOperationHandler } from '../src/server/operations/delete-handler';
 import { DuplicateOperationHandler } from '../src/server/operations/duplicate-handler';
+import { EditScopeOperationHandler } from '../src/server/operations/edit-scope-handler';
 import { MoveNodeOperationHandler } from '../src/server/operations/move-node-handler';
 import { RenameEntityOperation, RenameEntityOperationHandler } from '../src/server/operations/rename-entity-handler';
 import { UpdateEntityParameterOperation, UpdateEntityParameterOperationHandler } from '../src/server/operations/update-entity-parameter-handler';
@@ -39,12 +40,12 @@ beforeEach(() => writeFileSync(FILE, 'as it was\n'));
 afterAll(() => { unlinkSync(FILE); rmdirSync(folder); });
 
 /** `out` on the diagram; `in` in the group `one`, which takes nodes where `accepts`; the group `two`, empty; `out` feeds `in`, and `far`. */
-function drawing(accepts: boolean) {
+function drawing(accepts: boolean, edits?: object[]) {
     const node = (name: string, scope: string) => ({
         id: `id:${name}`, kind: 'task', label: name, type: 'T', scope, meta: { source: { file: FILE, line: name.length } },
         ports: [{ id: `in:${name}`, name: 'In', direction: 'in', type: 't' }, { id: `out:${name}`, name: 'Out', direction: 'out', type: 't' }]
     });
-    const group = (id: string, nodes: string[]) => ({ id, kind: 'group', label: id, parent: 'root', nodes, ...(accepts ? { accepts } : {}) });
+    const group = (id: string, nodes: string[]) => ({ id, kind: 'group', label: id, parent: 'root', nodes, ...(accepts ? { accepts } : {}), ...(edits && { edits }) });
     const root: any = convertToGModelRoot(new GraphGModelSource().transform({
         version: '1',
         graph: {
@@ -88,8 +89,8 @@ const LOOP: CreateScopeVariant = { paletteArg: 'makesLoop', kind: 'repeat', prom
 const NODES = { out: { x: 0, y: 0 }, in: { x: 220, y: 60 }, far: { x: 0, y: 600 } };
 
 /** A product's edits of the drawing above, with the producer's `answer`. */
-function product(options: { accepts?: boolean; answer?: unknown; variants?: CreateScopeVariant[] } = {}) {
-    const { root, index } = drawing(options.accepts ?? true);
+function product(options: { accepts?: boolean; edits?: object[]; answer?: unknown; variants?: CreateScopeVariant[] } = {}) {
+    const { root, index } = drawing(options.accepts ?? true, options.edits);
     const asked: unknown[] = [];
     const layout = layoutOf(NODES);
     let whenAsked: unknown;
@@ -227,6 +228,65 @@ describe('a palette entry that makes a group', () => {
             expect(said).toEqual(['The name "n" is not known here.']);
         });
         expect(refused.layout.positions.has('scope:')).toBe(false);
+    });
+});
+
+describe('an edit a producer offers on a group', () => {
+    const edits = [{ id: 'add-side', label: 'Add a side…', ask: 'When is it taken' }, { id: 'add-last', label: 'Add a last side' }];
+    const choose = (on: ReturnType<typeof product>, edit: string, group = 'one') => on.run(EditScopeOperationHandler, EditScopeOperation.create(on.idOf(group), edit));
+
+    it('is sent with the group and the edit, and is one step to undo', async () => {
+        const questions = answering('not asked');
+        const on = product({ accepts: false, edits });
+        const command = await choose(on, 'add-last');
+        expect(questions).toEqual([]);
+        expect(on.asked).toEqual(request('editScope', { workflow: 'two', scope: 'one', edit: 'add-last' }));
+        // A place is there before the producer writes, for a group the edit may make.
+        expect(on.whenAsked()).toHaveProperty(['scope:']);
+        await onDisk(FILE, () => command.undo());
+        expect([readFileSync(FILE, 'utf8'), on.layout.positions.has('scope:')]).toEqual(['as it was\n', false]);
+        await onDisk(FILE, () => command.redo());
+        expect([readFileSync(FILE, 'utf8'), on.asked.length]).toEqual([WRITTEN, 1]);
+    });
+
+    it('asks first where it needs a text, in the producer’s words, and does nothing without one', async () => {
+        const questions = answering(' n > 1 ');
+        const on = product({ edits });
+        await choose(on, 'add-side', 'two');
+        expect(questions).toEqual([{ prompt: 'When is it taken' }]);
+        expect(on.asked).toEqual(request('editScope', { workflow: 'two', scope: 'two', edit: 'add-side', title: 'n > 1' }));
+        for (const none of [undefined, '  ']) {
+            answering(none);
+            const left = product({ edits });
+            const command = await choose(left, 'add-side');
+            expect([left.asked, command.changedNothing(), Object.fromEntries(left.layout.positions)]).toEqual([[], true, NODES]);
+        }
+    });
+
+    it('is refused in the producer’s words, and leaves nothing behind', async () => {
+        const on = product({ edits, answer: { ok: false, failure: 'rejected', message: 'This group has a last side.' } });
+        await saying(async said => {
+            const command = await choose(on, 'add-last');
+            expect([said, command.changedNothing()]).toEqual([['This group has a last side.'], true]);
+        });
+        expect(on.layout.positions.has('scope:')).toBe(false);
+    });
+
+    it('makes the group its answer names', async () => {
+        const on = product({ edits, answer: { ok: true, response: { status: 'ok', diagnostic: { scope: 'two' } } } });
+        await choose(on, 'add-last');
+        expect(groupsBefore(on.services.modelState as any, FILE, 'two').made).toMatchObject({ key: 'scope:two', written: true });
+    });
+
+    it('is not sent where the group does not offer it any more, nor from a view that is read only', () => {
+        const command = (on: ReturnType<typeof product>, edit: string): unknown =>
+            on.command(EditScopeOperationHandler, EditScopeOperation.create(on.idOf('one'), edit));
+        expect(command(product({ edits }), 'add-other')).toBeUndefined();
+        expect(command(product(), 'add-last')).toBeUndefined();
+        const shown = product({ edits });
+        expect(command(shown, 'add-last')).toBeDefined();
+        shown.root.args[WorkflowDiagramMetadata.READ_ONLY_VIEW] = true;
+        expect(command(shown, 'add-last')).toBeUndefined();
     });
 });
 
@@ -412,10 +472,12 @@ describe('every edit of a node', () => {
             ['out', { nodeId: 'id:out', nodeSource: { file: FILE, line: 3 } }]
         ] as const) {
             for (const at of [0, 1, 2, 3]) {
-                const on = product();
-                const [Handler, operation, op, args] = edits(on, name)[at];
-                await on.run(Handler, operation);
-                expect(on.asked).toEqual(request(op, { ...args, ...address }));
+                for (const groups of [{}, { accepts: false, edits: [{ id: 'add-side', label: 'Add a side' }] }]) {
+                    const on = product(groups);
+                    const [Handler, operation, op, args] = edits(on, name)[at];
+                    await on.run(Handler, operation);
+                    expect(on.asked).toEqual(request(op, { ...args, ...address }));
+                }
             }
         }
     });
