@@ -7,7 +7,8 @@
  * a node goes where the drag showed it would. An element is read by its shape
  * alone, the client's and the server's being two classes.
  */
-import { isBoundaryNodeType, WorkflowDiagramMetadata, WorkflowDiagramTypeGuards, WorkflowDiagramTypes } from './diagram-types';
+import { WorkflowDiagramConstants } from './diagram-constants';
+import { isBoundaryNodeType, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypeGuards, WorkflowDiagramTypes } from './diagram-types';
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -21,6 +22,7 @@ export interface FrameElement {
     size?: unknown;
     parent?: unknown;
     children?: unknown;
+    cssClasses?: unknown;
 }
 
 const argsOf = (element: FrameElement | undefined): Record<string, unknown> => (element?.args ?? {}) as Record<string, unknown>;
@@ -36,13 +38,46 @@ export function takesNodes(element: FrameElement | undefined): boolean {
     return element?.type === WorkflowDiagramTypes.NODE_GROUP && argsOf(element)[WorkflowDiagramMetadata.GROUP_ACCEPTS] === true;
 }
 
+/** Whether `element` is a group drawn as a block of its producer's source (`GROUP_BLOCK`). */
+export function isSourceBlock(element: FrameElement | undefined): boolean {
+    return element?.type === WorkflowDiagramTypes.NODE_GROUP && Array.isArray(element.cssClasses)
+        && element.cssClasses.includes(WorkflowDiagramCss.GROUP_BLOCK);
+}
+
+/**
+ * The block of the producer's source an edge between `source` and `target`
+ * (its ports) runs in: the innermost group both are in, a port on a group's
+ * own border being in that group. Nothing where that is another group, or the
+ * diagram.
+ */
+export function blockOfEdge<T extends FrameElement>(source: T | undefined, target: T | undefined): T | undefined {
+    const groupsOver = (element: FrameElement | undefined): FrameElement[] => {
+        const groups: FrameElement[] = [];
+        for (let at = element; at; at = parentOf(at)) {
+            if (at.type === WorkflowDiagramTypes.NODE_GROUP) {
+                groups.push(at);
+            }
+        }
+        return groups;
+    };
+    const over = groupsOver(target);
+    const group = groupsOver(source).find(each => over.includes(each));
+    return isSourceBlock(group) ? group as T : undefined;
+}
+
+/** Whether `route` stays in the group drawn at `frame` (absolute), off its border and under its title, between its two ends. */
+export function staysInFrame(route: readonly Point[], frame: Point & Size): boolean {
+    return route.slice(1, -1).every(({ x, y }) => x > frame.x && x < frame.x + frame.width
+        && y > frame.y + WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX && y < frame.y + frame.height);
+}
+
 /** A group that takes nodes, and where its frame is drawn (absolute). */
 export interface GroupFrame<T extends FrameElement> extends Point, Size {
     group: T;
 }
 
-/** Every group of the drawing `root` that takes nodes, each after the one it is in and after those drawn before it. */
-export function groupsTakingNodes<T extends FrameElement>(root: T | undefined): Array<GroupFrame<T>> {
+/** Every group of the drawing `root` that takes nodes, or that is as `wanted`, each after the one it is in and after those drawn before it. */
+export function groupsTakingNodes<T extends FrameElement>(root: T | undefined, wanted: (element: FrameElement) => boolean = takesNodes): Array<GroupFrame<T>> {
     const found: Array<GroupFrame<T>> = [];
     const visit = (element: FrameElement, origin: Point): void => {
         for (const child of childrenOf(element)) {
@@ -51,7 +86,7 @@ export function groupsTakingNodes<T extends FrameElement>(root: T | undefined): 
             }
             const place = placeOf(child);
             const at = { x: origin.x + place.x, y: origin.y + place.y };
-            if (takesNodes(child)) {
+            if (wanted(child)) {
                 const size = child.size as Partial<Size> | undefined;
                 found.push({ group: child as T, ...at, width: size?.width ?? 0, height: size?.height ?? 0 });
             }
@@ -125,7 +160,7 @@ const IN_GROUPS: ReadonlySet<string> = new Set([
  * tells them apart with every edit of a node ({@link nodeAddressOf}); one
  * that says nothing of it is sent the name alone, as before.
  */
-function editsGroups(root: FrameElement | undefined): boolean {
+export function editsGroups(root: FrameElement | undefined): boolean {
     return root !== undefined && childrenOf(root).some(child =>
         child.type === WorkflowDiagramTypes.NODE_GROUP
         && (takesNodes(child) || typeof argsOf(child)[WorkflowDiagramMetadata.GROUP_EDIT_TITLE] === 'string')

@@ -671,7 +671,7 @@ const GROUP_COLUMN_LAYOUT: Record<string, string> = {
     'elk.layered.considerModelOrder.strategy': 'NODES_AND_EDGES',
     'elk.layered.crossingMinimization.forceNodeModelOrder': 'true',
     'elk.layered.crossingMinimization.greedySwitch.type': 'OFF',
-    'elk.spacing.nodeNode': '16'
+    'elk.spacing.nodeNode': String(WorkflowDiagramConstants.GROUP_PARTS_GAP_PX)
 };
 
 /**

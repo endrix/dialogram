@@ -1,0 +1,119 @@
+/**
+ * The groups whose ids an edit changed, where the producer's answer says so
+ * (`groupIdsOf`): noted in the session from the answer until the diagram is
+ * drawn from what was written, and again at the edit's undo and redo, so that
+ * what the view keeps under a group's id goes to its new one.
+ *
+ * The file is on disk before the answer comes, so the diagram may be drawn
+ * from it first. The groups are noted as they were drawn before the producer
+ * was asked, and nothing is saved under their ids until it has answered.
+ */
+import type { ModelState } from '@eclipse-glsp/server';
+import { groupIdsOf, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
+import type { LayoutPersistenceService } from '../services/layout-persistence-service';
+import { drawnGroupsOf, groupPlaceKeyOf, withGroupsRenamed, type DrawnGroup } from './frame-places';
+import { layoutTargetOf, type LayoutTarget } from './layout-target';
+
+/** The new key of each group whose key has changed, by the one it had; keys as a layout file has them. */
+export type GroupIds = ReadonlyMap<string, string>;
+
+const NONE: GroupIds = new Map();
+/** The groups of the view shown, until it is drawn again. */
+const NOTED_KEY = 'dialogram.groupIds';
+/** What the edit being made has changed so far, for its undo. */
+const EDIT_KEY = 'dialogram.groupIdsOfTheEdit';
+
+/** The groups of one view as they were drawn, and what has become of their ids since; `written` once the producer has answered. */
+export interface NotedGroupIds extends LayoutTarget {
+    drawn: DrawnGroup[];
+    ids: GroupIds;
+    written: boolean;
+}
+
+/** `first`, then `then`, as one change. */
+export function idsAfter(first: GroupIds, then: GroupIds): GroupIds {
+    const now = new Set(first.values());
+    return new Map([
+        ...[...first].map(([was, is]) => [was, then.get(is) ?? is] as const),
+        ...[...then].filter(([was]) => !first.has(was) && !now.has(was))
+    ].filter(([was, is]) => was !== is));
+}
+
+/** What the undo of an edit that changed `ids` changes. */
+export function idsUndone(ids: GroupIds): GroupIds {
+    return new Map([...ids].map(([was, is]) => [is, was]));
+}
+
+function shownIn(modelState: ModelState | undefined): LayoutTarget | undefined {
+    const shown = modelState?.get(WORKFLOW_NETWORK_MODEL_KEY) as Parameters<typeof layoutTargetOf>[0] | undefined;
+    return shown && layoutTargetOf(shown);
+}
+
+/** What is noted of the groups of the view whose layout is `target`. */
+export function notedGroupIds(modelState: ModelState | undefined, target: LayoutTarget | undefined): NotedGroupIds | undefined {
+    const noted = modelState?.get(NOTED_KEY) as NotedGroupIds | undefined;
+    return noted && noted.filePath === target?.filePath && noted.networkId === target.networkId ? noted : undefined;
+}
+
+/** The view was drawn with what `noted` says: no more to be done for it. */
+export function groupIdsDrawn(modelState: ModelState, noted: NotedGroupIds | undefined): void {
+    if (noted && modelState.get(NOTED_KEY) === noted) {
+        modelState.set(NOTED_KEY, undefined);
+    }
+}
+
+/**
+ * The producer is about to be asked for an edit. Answers what to call with
+ * its answer, or with none for an edit it refused.
+ */
+export function groupsBeforeAnEdit(modelState: ModelState | undefined): (answer?: unknown) => void {
+    const target = shownIn(modelState);
+    const root = modelState?.root;
+    const drawn = target ? drawnGroupsOf(root) : [];
+    if (!modelState || !target || drawn.length === 0) {
+        return () => undefined;
+    }
+    const asked: NotedGroupIds = { ...(notedGroupIds(modelState, target) ?? { ...target, drawn, ids: NONE }), written: false };
+    modelState.set(NOTED_KEY, asked);
+    return answer => {
+        const changed = new Map([...groupIdsOf(answer).renamed].map(([was, is]) => [groupPlaceKeyOf(was), groupPlaceKeyOf(is)] as const));
+        const ids = idsAfter(asked.ids, changed);
+        // A drawing made meanwhile has saved nothing: the next one does.
+        modelState.set(NOTED_KEY, ids.size > 0 || modelState.root !== root ? { ...asked, ids, written: true } : undefined);
+        modelState.set(EDIT_KEY, idsAfter((modelState.get(EDIT_KEY) as GroupIds | undefined) ?? NONE, changed));
+    };
+}
+
+/** What the edit just made has changed; from here on, another's. */
+export function takeGroupIds(modelState: ModelState | undefined): GroupIds {
+    const ids = modelState?.get(EDIT_KEY) as GroupIds | undefined;
+    if (ids) {
+        modelState!.set(EDIT_KEY, undefined);
+    }
+    return ids ?? NONE;
+}
+
+/** An edit made before is undone or made again, and changes `ids`. */
+export function noteGroupIds(modelState: ModelState | undefined, ids: GroupIds): void {
+    const target = shownIn(modelState);
+    if (!modelState || !target || ids.size === 0) {
+        return;
+    }
+    const noted = notedGroupIds(modelState, target) ?? { ...target, drawn: drawnGroupsOf(modelState.root), ids: NONE };
+    const all = idsAfter(noted.ids, ids);
+    modelState.set(NOTED_KEY, all.size > 0 ? { ...noted, ids: all, written: true } : undefined);
+}
+
+/** Save the groups of the layout `target`, which is not the one shown, under their new ids: their places, and the routes at their frames. */
+export async function renameGroupsIn(layout: LayoutPersistenceService, { filePath, networkId }: LayoutTarget, ids: GroupIds): Promise<void> {
+    const places = await layout.loadLayout(filePath, networkId);
+    if (!places || ![...places.keys()].some(key => ids.has(key))) {
+        return;
+    }
+    // All at once: the new id of one is often the old one of the next.
+    const gone = new Set([...ids.keys(), ...ids.values()]);
+    const now = new Map([...places].filter(([key]) => !gone.has(key)));
+    ids.forEach((is, was) => places.has(was) && now.set(is, places.get(was)!));
+    const routes = await layout.loadEdgeRoutes(filePath, networkId);
+    await layout.saveLayoutImmediate(filePath, networkId, now, routes && withGroupsRenamed(routes, ids));
+}

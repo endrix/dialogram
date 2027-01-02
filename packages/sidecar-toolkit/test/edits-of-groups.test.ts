@@ -16,11 +16,13 @@ import { WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTyp
 import { GraphGModelSource, type PyGraphDocument } from '@dialogram/diagram-server/model/graph-gmodel-source';
 import { convertToGModelRoot } from '@dialogram/diagram-server/server/gmodel-convert';
 import { collectEdgeRoutes } from '@dialogram/diagram-server/server/layout-snapshot';
+import { groupsBefore } from '@dialogram/diagram-server/server/recorded-place';
 import { showsWhatItWrote } from '@dialogram/diagram-server/server/command-stack';
 import { WorkflowOperationActionHandler } from '@dialogram/diagram-server/server/operation-action-handler';
 import { CreateNodeOperationHandler } from '../src/server/operations/create-node-handler';
 import { CutOperationHandler } from '../src/server/operations/cut-handler';
 import { DeleteElementOperationHandler } from '../src/server/operations/delete-handler';
+import { DuplicateOperationHandler } from '../src/server/operations/duplicate-handler';
 import { MoveNodeOperationHandler } from '../src/server/operations/move-node-handler';
 import { RenameEntityOperation, RenameEntityOperationHandler } from '../src/server/operations/rename-entity-handler';
 import { UpdateEntityParameterOperation, UpdateEntityParameterOperationHandler } from '../src/server/operations/update-entity-parameter-handler';
@@ -100,10 +102,12 @@ function product(options: { accepts?: boolean; answer?: unknown; variants?: Crea
         writeFileSync(FILE, WRITTEN);
         return { ok: true, response: { status: 'ok' } };
     };
+    const state = new Map<unknown, unknown>([[WORKFLOW_NETWORK_MODEL_KEY, { documentUri: URI, workflowName: 'two' }]]);
     const services = {
         modelState: {
             root, index, sourceUri: URI,
-            get: (key: unknown) => key === WORKFLOW_NETWORK_MODEL_KEY ? { documentUri: URI, workflowName: 'two' } : undefined
+            get: (key: unknown) => state.get(key),
+            set: (key: unknown, value: unknown) => state.set(key, value)
         },
         layoutPersistence: layout,
         sidecar: {
@@ -116,6 +120,7 @@ function product(options: { accepts?: boolean; answer?: unknown; variants?: Crea
             createScopeVariants: () => options.variants ?? [LOOP],
             edgeRoles: async () => false,
             sendSidecarOpDetailed: send,
+            sendSidecarList: async () => ({ diagnostic: { names: ['out', 'in', 'far'] } }),
             sendSidecarListDetailed: async (_uri: string, payload: { op: string }) => ({
                 ok: true, response: { status: 'ok', diagnostic: payload.op === 'product.listInstanceNames' ? { names: ['out', 'in'] } : { types: ['T'] } }
             })
@@ -195,6 +200,18 @@ describe('a palette entry that makes a group', () => {
         expect(plain.asked).toEqual(request('createScope', { workflow: 'two', kind: 'repeat', title: 'n' }));
     });
 
+    it('is known to the diagram by the id its producer answers with, until it is undone', async () => {
+        answering('n');
+        const on = product({ answer: { ok: true, response: { status: 'ok', diagnostic: { scope: 'two' } } } });
+        const made = () => groupsBefore(on.services.modelState as any, FILE, 'two').made;
+        const command = await on.create({ makesLoop: true }, { x: 40, y: 300 });
+        expect(made()).toMatchObject({ at: { x: 40, y: 300 }, key: 'scope:two', written: true });
+        await onDisk(FILE, () => command.undo());
+        expect(made()).toBeUndefined();
+        await onDisk(FILE, () => command.redo());
+        expect(made()).toMatchObject({ key: 'scope:two', written: true });
+    });
+
     it('makes nothing without a title, and says a refusal', async () => {
         for (const none of [undefined, '  ']) {
             answering(none);
@@ -223,6 +240,14 @@ describe('a node made from the palette', () => {
         expect(on.layout.positions.get('made')).toEqual({ x: 300, y: 38 });
     });
 
+    it('is made in the group the request names, which the pointer was in, whatever the grid made of its place', async () => {
+        answering('made');
+        // The group `one` ends at 500.
+        const inside = product();
+        await inside.create({}, { x: 502, y: 100 }, inside.idOf('one'));
+        expect((inside.asked[0] as any).payload.args.scope).toBe('one');
+    });
+
     it('is made as before anywhere else, and by an agent, which clicks nowhere', async () => {
         answering('made');
         for (const [on, at, args] of [
@@ -235,6 +260,22 @@ describe('a node made from the palette', () => {
             expect(Object.keys((on.asked[0] as any).payload.args)).not.toContain('scope');
             expect(on.layout.positions.get('made')).toEqual(at);
         }
+    });
+});
+
+describe('the duplicate of a node', () => {
+    const copied = async (accepts: boolean, ...names: string[]) => {
+        const on = product({ accepts });
+        await on.run(DuplicateOperationHandler, { kind: 'dialogram.duplicate', isOperation: true, elementIds: names.map(on.idOf) });
+        return on.asked.map((each: any) => [each.payload.op, each.payload.args]);
+    };
+
+    it('is made in the group of the node, when that one takes nodes', async () => {
+        expect(await copied(true, 'in', 'far')).toEqual([
+            ['product.createNode', { workflow: 'two', type: 'T', name: 'in2', scope: 'one' }],
+            ['product.createNode', { workflow: 'two', type: 'T', name: 'far2' }]
+        ]);
+        expect(await copied(false, 'in')).toEqual([['product.createNode', { workflow: 'two', type: 'T', name: 'in2' }]]);
     });
 });
 

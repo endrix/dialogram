@@ -11,7 +11,7 @@ import { ChangeBoundsOperation } from '@eclipse-glsp/protocol';
 import { DiagramConfiguration, GModelChangeBoundsOperationHandler, GModelSerializer, type Command, type MaybePromise } from '@eclipse-glsp/server';
 import { inject, injectable, optional } from 'inversify';
 import type { Dimension, Point } from '@eclipse-glsp/protocol';
-import { growGroupsToFit, restoreGroupGeometry } from '../server/group-geometry';
+import { edgesAcross, growGroupsToFit, lowerParts, restoreGroupGeometry } from '../server/group-geometry';
 import { isStructureFrame, settleStructureFrames } from '../server/structure-frame-geometry';
 
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
@@ -24,7 +24,7 @@ import {
 } from './reroute-edges-avoid-overlaps-handler';
 import { layoutTargetOf } from '../server/layout-target';
 import { LayoutRecordingCommand } from '../server/layout-recording-command';
-import { collectEdgeRoutes, collectNodePositions } from '../server/layout-snapshot';
+import { collectEdgeRoutes, collectNodePositions, persistLayout } from '../server/layout-snapshot';
 
 @injectable()
 export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOperationHandler {
@@ -46,6 +46,9 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
 
     /** The ports the frames of an `if` or a loop moved when the last change of bounds settled them. */
     private settledPorts = new Set<string>();
+
+    /** The parts of a group the last change of bounds took down, under one that grew. */
+    private lowered: GNode[] = [];
 
     /** The nodes a change of bounds moved out of a frame's way, saved with the nodes it moved. */
     private readonly clearedBy = new WeakMap<ChangeBoundsOperation, GNode[]>();
@@ -81,7 +84,10 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
             const recent = Number.isFinite(lastClientRerouteAtMs) && Date.now() - lastClientRerouteAtMs < 400;
             // The client's reroute after a drag routes the dragged nodes'
             // edges, not the edges of the pins and members a frame moved.
-            const incidentEdgeIds = this.collectIncidentEdgeIds(operation, recent);
+            const incidentEdgeIds = [...new Set([
+                ...this.collectIncidentEdgeIds(operation, recent),
+                ...edgesAcross(this.modelState.root, this.lowered).map(edge => edge.id)
+            ])];
             if (incidentEdgeIds.length > 0) {
                 await this.rerouteHandler.runReroute({
                     isOperation: true,
@@ -97,7 +103,12 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
             // size, and a frame grown by the drop alone would open otherwise.
             const holding = this.groupsHolding(operation);
             if (holding.size > 0) {
-                restoreGroupGeometry(this.modelState.root, collectEdgeRoutes(this.modelState.root), holding);
+                const lowered: GNode[] = [];
+                restoreGroupGeometry(this.modelState.root, collectEdgeRoutes(this.modelState.root), holding, lowered);
+                // A part went down for what the routes made of the one above it.
+                if (lowered.length > 0) {
+                    await persistLayout(this.modelState, this.layoutPersistence, { noteInMeta: false });
+                }
             }
         }, this.layoutPersistence);
         drop.role = 'drop';
@@ -175,6 +186,9 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
         // pins on its edge), so the drop draws, and saves, what the next
         // opening will.
         this.settledPorts = this.settleFramesOf(operation);
+        // The parts under one that grew make room for it.
+        this.lowered = lowerParts(this.modelState.root, this.grownGroups);
+        this.clearedBy.set(operation, [...(this.clearedBy.get(operation) ?? []), ...this.lowered]);
     }
 
     /** The groups that hold a node `operation` moves, at any depth. */

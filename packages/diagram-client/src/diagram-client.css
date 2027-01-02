@@ -1366,6 +1366,13 @@ body.vscode-high-contrast-light .node-picture-border {
     stroke-opacity: 1;
 }
 
+/* While a node is dragged over it: where the node would be put. */
+.workflow-node-group.workflow-group-takes > .group-frame {
+    stroke: var(--vscode-focusBorder, #007fd4);
+    stroke-opacity: 1;
+    stroke-width: 2px;
+}
+
 /* A title its producer gave the frame says what a source says (a block's
    kind and the signals that activate it): as written, where a group's name
    is set in capitals. */

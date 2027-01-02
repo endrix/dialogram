@@ -1,5 +1,7 @@
+import { ModelState } from '@eclipse-glsp/server';
 import { inject, injectable, optional } from 'inversify';
 import { AgentEditOutcomeSink } from '@dialogram/diagram-server/server/agent-edit-outcome';
+import { groupsBeforeAnEdit } from '@dialogram/diagram-server/server/group-ids';
 import * as vscode from 'vscode';
 import { editWarningsText } from '@dialogram/shared';
 import { URI } from 'vscode-uri';
@@ -27,6 +29,11 @@ export class SidecarInvoker {
     @inject(AgentEditOutcomeSink)
     @optional()
     protected readonly editOutcomes?: AgentEditOutcomeSink;
+
+    /** The view the edits are asked from, whose groups an answer may give other ids (group-ids.ts). */
+    @inject(ModelState)
+    @optional()
+    protected readonly modelState?: ModelState;
 
     constructor(
         @inject(SidecarRuntimeService)
@@ -97,7 +104,9 @@ export class SidecarInvoker {
         payload: { op: string; args: Record<string, unknown> },
         options?: { warningsSaidByCaller?: boolean }
     ): Promise<SidecarInvocationResult> {
+        const answered = groupsBeforeAnEdit(this.modelState);
         const result = await this.invokeSidecar(sourceUri, payload);
+        answered(result.ok ? result.response : undefined);
         this.editOutcomes?.record({ op: payload.op, ok: result.ok, ...(result.ok ? {} : { message: result.message }) });
         if (result.warnings && result.warnings.length > 0 && options?.warningsSaidByCaller !== true) {
             void vscode.window.showWarningMessage(editWarningsText(result.warnings));

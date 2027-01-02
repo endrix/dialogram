@@ -22,6 +22,7 @@ import {
 import type { ApplyPhase } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
 import type { CommandShownAlready } from '@dialogram/diagram-server/server/command-stack';
 import type { RecordedPlace } from '@dialogram/diagram-server/server/recorded-place';
+import { groupIdsOf } from '@dialogram/shared';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
 import type { SidecarInvoker } from './sidecar-invoker';
 import { sendSidecarEdit, type EditOutcomeReport } from './sidecar-edit';
@@ -151,7 +152,8 @@ export function producerWriteCommand(options: ProducerWriteOptions): ReversibleM
             placed = await options.place?.();
             let written = false;
             try {
-                written = await sendSidecarEdit(options.sidecar, asked.fileUri, asked.payload, options.failed, options.outcome);
+                written = await sendSidecarEdit(options.sidecar, asked.fileUri, asked.payload, options.failed, options.outcome,
+                    answer => placed?.written?.(groupIdsOf(answer).made));
             } finally {
                 if (!written) {
                     await placed?.undo();

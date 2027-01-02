@@ -25,32 +25,82 @@
  * listener this does not touch, so arrow-key moves of any size still commit.
  */
 import {
-    ChangeBoundsListener, ChangeBoundsTool, ChangeContainerOperation, CompoundOperation, FeedbackMoveMouseListener,
-    type Action, type GModelElement
+    applyCssClasses, ChangeBoundsListener, ChangeBoundsTool, ChangeContainerOperation, CompoundOperation, deleteCssClasses,
+    FeedbackMoveMouseListener, isMoveable, type Action, type GModelElement, type Point
 } from '@eclipse-glsp/client';
 import type { ISelectionListener } from '@eclipse-glsp/client';
 import type { MouseListener } from '@eclipse-glsp/sprotty';
+import { WorkflowDiagramCss } from '@dialogram/shared';
 import { injectable } from 'inversify';
 import { absoluteOf, BetweenGroupsMovementRestrictor, ContainedMovementRestrictor, groupChanges } from './contained-movement-restrictor';
 import { DRAG_THRESHOLD_PX } from './drag-threshold';
 
 export { DRAG_THRESHOLD_PX };
 
+/** The rule `tool` asks of a move: GLSP's manager keeps it, and its interface does not say so. */
+function restrictorOf(tool: ChangeBoundsTool): unknown {
+    return (tool.changeBoundsManager as { movementRestrictor?: unknown } | undefined)?.movementRestrictor;
+}
+
+/** That rule, where the mouse may take a node from one group to another. */
+function betweenGroups(tool: ChangeBoundsTool): BetweenGroupsMovementRestrictor | undefined {
+    const restrictor = restrictorOf(tool);
+    return restrictor instanceof BetweenGroupsMovementRestrictor ? restrictor : undefined;
+}
+
+/** Note which node the button went down on: the one the pointer holds. */
+function hold(tool: ChangeBoundsTool, target: GModelElement): void {
+    const pointer = betweenGroups(tool)?.pointer;
+    let held: GModelElement | undefined = target;
+    while (held && !isMoveable(held)) {
+        held = (held as { parent?: GModelElement }).parent;
+    }
+    if (pointer) {
+        pointer.held = held?.id;
+    }
+}
+
 /**
  * Move-feedback listener that ignores sub-threshold pointer travel, measured
  * as Chebyshev distance from the press point (`Point.maxDistance`), GLSP's own
- * comparison.
+ * comparison. The group that would take the node is highlighted while it is
+ * dragged.
  */
 export class WorkflowFeedbackMoveMouseListener extends FeedbackMoveMouseListener {
+    private readonly takingFeedback = this.tool.createFeedbackEmitter();
+    private taking: string | undefined;
+
     constructor(tool: ChangeBoundsTool) {
         super(tool);
         this._dragSensitivity = DRAG_THRESHOLD_PX;
     }
-}
 
-/** The rule `tool` asks of a move: GLSP's manager keeps it, and its interface does not say so. */
-function restrictorOf(tool: ChangeBoundsTool): unknown {
-    return (tool.changeBoundsManager as { movementRestrictor?: unknown } | undefined)?.movementRestrictor;
+    override mouseDown(target: GModelElement, event: MouseEvent): Action[] {
+        hold(this.tool, target);
+        return super.mouseDown(target, event);
+    }
+
+    override draggingMouseMove(target: GModelElement, event: MouseEvent): Action[] {
+        const actions = super.draggingMouseMove(target, event);
+        // At each step of the pointer: the node moves from line to line of the grid.
+        const taking = betweenGroups(this.tool)?.takes(this.getElementsToMove(target));
+        if (taking?.id !== this.taking) {
+            this.takingFeedback.dispose();
+            this.taking = taking?.id;
+            if (taking) {
+                this.takingFeedback
+                    .add(applyCssClasses(taking, WorkflowDiagramCss.GROUP_TAKES), deleteCssClasses(taking, WorkflowDiagramCss.GROUP_TAKES))
+                    .submit();
+            }
+        }
+        return actions;
+    }
+
+    override dispose(): void {
+        this.takingFeedback.dispose();
+        this.taking = undefined;
+        super.dispose();
+    }
 }
 
 /**
@@ -63,6 +113,11 @@ export class WorkflowChangeBoundsListener extends ChangeBoundsListener {
         this._dragSensitivity = DRAG_THRESHOLD_PX;
     }
 
+    override mouseDown(target: GModelElement, event: MouseEvent): Action[] {
+        hold(this.tool, target);
+        return super.mouseDown(target, event);
+    }
+
     /**
      * As GLSP's for the nodes that stay in what they are in. One dropped in
      * another group that takes nodes, or outside them, is no change of place:
@@ -72,7 +127,8 @@ export class WorkflowChangeBoundsListener extends ChangeBoundsListener {
      */
     protected override handleMoveOnServer(target: GModelElement): Action[] {
         const moved = this.getElementsToMove(target);
-        const targetOf = this.movesBetweenGroups() ? groupChanges(moved) : undefined;
+        const pointer = betweenGroups(this.tool)?.pointer;
+        const targetOf = pointer ? groupChanges(moved, pointer) : undefined;
         const changes = targetOf ? moved.flatMap(element => {
             const container = targetOf(element, element.bounds);
             return container ? [{ element, container }] : [];
@@ -88,10 +144,6 @@ export class WorkflowChangeBoundsListener extends ChangeBoundsListener {
                 elementId: element.id, targetContainerId: container.id, location: absoluteOf(element)
             })))
         ];
-    }
-
-    private movesBetweenGroups(): boolean {
-        return restrictorOf(this.tool) instanceof BetweenGroupsMovementRestrictor;
     }
 }
 
@@ -123,7 +175,9 @@ export class WorkflowChangeBoundsTool extends ChangeBoundsTool {
         if (!(restrictorOf(this) instanceof ContainedMovementRestrictor)) {
             return this;
         }
-        const movementRestrictor = { value: new BetweenGroupsMovementRestrictor() };
+        // Where GLSP's own trackers of a move read the pointer.
+        const tracker = (this.changeBoundsManager as { positionTracker?: { lastPositionOnDiagram?: Point } }).positionTracker;
+        const movementRestrictor = { value: new BetweenGroupsMovementRestrictor({ place: () => tracker?.lastPositionOnDiagram }) };
         return Object.create(this, {
             changeBoundsManager: { value: Object.create(this.changeBoundsManager, { movementRestrictor }) }
         }) as this;

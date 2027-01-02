@@ -26,15 +26,19 @@ import { Container, ContainerModule } from 'inversify';
 import {
     GLSPClientProxy,
     GLSPServer,
+    ClientSessionFactory,
+    CommandStack,
     ModelState,
     OperationHandler,
     type OperationHandlerConstructor
 } from '@eclipse-glsp/server';
 import { initializeContainer } from '@eclipse-glsp/protocol/lib/di/container-configuration';
+import { WORKFLOW_DIAGRAM_TYPE } from '@dialogram/shared';
 import { createWorkflowServerModules } from '@dialogram/diagram-server/server/server-module';
 import { LayoutPersistenceService } from '@dialogram/diagram-server/services/layout-persistence-service';
 import type { DiagramOperationModule } from '@dialogram/diagram-server/server/operation-modules';
 import { createSidecarDiagramProfile, type SidecarProfileInput } from '../src/sidecar-diagram-profile.js';
+import { SidecarInvoker } from '../src/server/operations/sidecar-invoker.js';
 import type { CreateNodeStrings, CreateNodeBehavior } from '../src/server/sidecar-runtime-config.js';
 
 const CREATE_NODE_STRINGS: CreateNodeStrings = {
@@ -163,6 +167,18 @@ describe('createSidecarDiagramProfile — GLSP server-start topology (DefaultGlo
             const container = buildGlspServerContainer(profileInput(prefix, ns));
             expect(() => container.get(GLSPServer)).not.toThrow();
         }
+    });
+
+    it('gives the command stack and the invoker of each view the state of that view', () => {
+        const sessions = buildGlspServerContainer(profileInput('product', 'productLang')).get<ClientSessionFactory>(ClientSessionFactory);
+        const states = ['one', 'two'].map(clientSessionId => {
+            const { container } = sessions.create({ clientSessionId, diagramType: WORKFLOW_DIAGRAM_TYPE, clientActionKinds: [] }) as unknown as { container: Container };
+            const state = container.get(ModelState);
+            expect((container.get(CommandStack) as any).modelState).toBe(state);
+            expect((container.get(SidecarInvoker) as any).modelState).toBe(state);
+            return state;
+        });
+        expect(states[0]).not.toBe(states[1]);
     });
 });
 

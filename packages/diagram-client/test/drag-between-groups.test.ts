@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { GNode, moveFeature } from '@eclipse-glsp/client';
-import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { WorkflowChangeBoundsTool } from '../src/change-bounds-drag-threshold';
 import { ContainedMovementRestrictor } from '../src/contained-movement-restrictor';
 
@@ -34,24 +34,56 @@ function drawing(accepts = true) {
     const root: any = { type: 'graph', id: 'root', args: {}, children };
     children.forEach(child => { child.parent = root; });
 
+    const positionTracker: { lastPositionOnDiagram?: Point } = {};
     const manager = {
+        positionTracker,
         movementRestrictor: new ContainedMovementRestrictor(),
         hasValidPosition(moved: any, at?: Point) { return this.movementRestrictor.validate(moved, at ?? moved.position); },
-        createTracker: () => ({ isTracking: () => false, startTracking: () => undefined, dispose: () => undefined })
+        isValid(moved: any) { return this.hasValidPosition(moved); },
+        createTracker: () => ({ isTracking: () => false, startTracking: () => undefined, stopTracking: () => undefined, dispose: () => undefined })
     };
-    const emitter = { add: () => emitter, submit: () => emitter, dispose: () => emitter };
+    /** The classes feedback has put on an element now, by its id. */
+    const lit = new Map<string, string[]>();
+    const emitterOf = (): any => {
+        const waiting: any[] = [];
+        let undo: any[] = [];
+        const put = (action: any): void => action?.elements?.forEach((each: any) => lit.set(each.id,
+            [...(lit.get(each.id) ?? []).filter(name => !(action.remove ?? []).includes(name)), ...(action.add ?? [])]));
+        const emitter = {
+            add: (action: unknown, back: unknown) => { waiting.push([action, back]); return emitter; },
+            submit: () => { waiting.splice(0).forEach(([action, back]) => { put(action); undo.push(back); }); return emitter; },
+            dispose: () => { undo.forEach(put); undo = []; return emitter; }
+        };
+        return emitter;
+    };
     const tool: any = Object.assign(new (WorkflowChangeBoundsTool as any)(), {
-        changeBoundsManager: manager, createFeedbackEmitter: () => emitter, movementOptions: { allElementsNeedToBeValid: true }
+        changeBoundsManager: manager, createFeedbackEmitter: emitterOf, movementOptions: { allElementsNeedToBeValid: true }
     });
     const listener = tool.createChangeBoundsListener();
-    /** What is sent when `moved` are dropped, each at a place in what it is in. */
-    const drop = (...moved: Array<[any, Point]>): unknown[] => {
+    /** What is sent when `moved` are dropped, each at a place in what it is in, the first held by the pointer at `pointer`. */
+    const drop = (pointer: Point, ...moved: Array<[any, Point]>): unknown[] => {
+        listener.mouseDown(moved[0][0], BUTTON);
+        positionTracker.lastPositionOnDiagram = pointer;
         moved.forEach(([each, at]) => Object.assign(each, { position: at, selected: true }));
         listener.getElementsToMove = () => moved.every(([each]) => listener.isValidMove(each)) ? moved.map(([each]) => each) : [];
         return listener.handleMoveOnServer(root);
     };
-    return { root, inside, out, inner, two: children[1], manager, drop, mayDrag: (each: any, at: Point) => listener.tool.changeBoundsManager.hasValidPosition(each, at) };
+    /** Which groups are highlighted while `held` is dragged to `at`, the pointer at `pointer`; and once it is dropped. */
+    const shower = tool.createMoveMouseListener();
+    const drag = (pointer: Point, held: any, at: Point): string[] => {
+        shower.mouseDown(held, BUTTON);
+        positionTracker.lastPositionOnDiagram = pointer;
+        [inside, out].forEach(each => Object.assign(each, { selected: each === held }));
+        Object.assign(held, { position: at });
+        shower.getElementsToMove = () => [held];
+        shower.draggingMouseMove(held, BUTTON);
+        return [...lit].filter(([, classes]) => classes.includes(WorkflowDiagramCss.GROUP_TAKES)).map(([id]) => id);
+    };
+    const release = (): string[] => { shower.dispose(); return [...lit].filter(([, classes]) => classes.length > 0).map(([id]) => id); };
+    return { root, inside, out, inner, one: children[0], two: children[1], manager, drop, drag, release,
+        mayDrag: (each: any, at: Point) => listener.tool.changeBoundsManager.hasValidPosition(each, at) };
 }
+const BUTTON = { button: 0, clientX: 0, clientY: 0 } as MouseEvent;
 const compound = (...operationList: unknown[]) => expect.objectContaining({ kind: 'compound', operationList });
 const container = (elementId: string, targetContainerId: string, location: Point) =>
     ({ kind: 'changeContainer', isOperation: true, elementId, targetContainerId, location });
@@ -60,38 +92,75 @@ const bounds = (elementId: string, newPosition: Point) => expect.objectContainin
 });
 
 describe('a node dragged between groups that take nodes', () => {
-    it('is asked for in the group its middle is over, at the place it was dropped', () => {
-        // Into the other group, its corner still outside; into the innermost of two; out to the diagram; in from it.
+    it('is asked for in the group the pointer is in, at the place it was dropped', () => {
+        // Held by its corner, its middle outside: into the other group; into the innermost of two; out to the diagram; in from it.
         const into = drawing();
-        expect(into.drop([into.inside, { x: 360, y: 120 }])).toEqual([compound(container('in', 'two', { x: 360, y: 120 }))]);
+        expect(into.drop({ x: 690, y: 190 }, [into.inside, { x: 685, y: 185 }])).toEqual([compound(container('in', 'two', { x: 685, y: 185 }))]);
         const innermost = drawing();
-        expect(innermost.drop([innermost.inside, { x: 430, y: 70 }])).toEqual([compound(container('in', 'inner', { x: 430, y: 70 }))]);
+        expect(innermost.drop({ x: 425, y: 65 }, [innermost.inside, { x: 420, y: 62 }])).toEqual([compound(container('in', 'inner', { x: 420, y: 62 }))]);
         const outside = drawing();
-        expect(outside.drop([outside.inside, { x: -200, y: 60 }])).toEqual([compound(container('in', 'root', { x: -200, y: 60 }))]);
+        expect(outside.drop({ x: -5, y: 70 }, [outside.inside, { x: -45, y: 60 }])).toEqual([compound(container('in', 'root', { x: -45, y: 60 }))]);
         const from = drawing();
-        expect(from.drop([from.out, { x: 10, y: -5 }])).toEqual([compound(container('out', 'one', { x: 10, y: -5 }))]);
+        expect(from.drop({ x: 295, y: 20 }, [from.out, { x: 290, y: 15 }])).toEqual([compound(container('out', 'one', { x: 290, y: 15 }))]);
     });
 
     it('is a change of place as before where it stays in what it is in', () => {
+        // Its middle over the group's right edge, the pointer in it: the group grows.
         const within = drawing();
-        expect(within.drop([within.inside, { x: 80, y: 90 }])).toEqual([compound(bounds('in', { x: 80, y: 90 }))]);
-        // Its middle in its group, its corner on the title: refused, as before.
+        expect(within.drop({ x: 290, y: 95 }, [within.inside, { x: 280, y: 90 }])).toEqual([compound(bounds('in', { x: 280, y: 90 }))]);
+        // Held in its group, its corner on the title: refused, as before.
         const onTitle = drawing();
-        expect(onTitle.drop([onTitle.inside, { x: 80, y: 10 }])).toEqual([]);
+        expect(onTitle.drop({ x: 90, y: 40 }, [onTitle.inside, { x: 80, y: 10 }])).toEqual([]);
+        // Over a group with its middle, and the pointer beside it.
         const onDiagram = drawing();
-        expect(onDiagram.drop([onDiagram.out, { x: 50, y: 500 }])).toEqual([compound(bounds('out', { x: 50, y: 500 }))]);
-        // Two dropped together: the one that stays, and the one that goes.
+        expect(onDiagram.drop({ x: 50, y: 210 }, [onDiagram.out, { x: 40, y: 175 }])).toEqual([compound(bounds('out', { x: 40, y: 175 }))]);
+    });
+
+    it('takes those dragged with it along: those beside it with it, one of another group where its middle is', () => {
         const both = drawing();
-        expect(both.drop([both.inside, { x: 450, y: 130 }], [both.out, { x: 400, y: 470 }])).toEqual([
+        expect(both.drop({ x: 460, y: 140 }, [both.inside, { x: 450, y: 130 }], [both.out, { x: 400, y: 470 }])).toEqual([
             compound(bounds('out', { x: 400, y: 470 })), compound(container('in', 'two', { x: 450, y: 130 }))
         ]);
+        const beside = drawing();
+        const other = node('other', { x: 0, y: 500 });
+        beside.root.children.push(other);
+        other.parent = beside.root;
+        expect(beside.drop({ x: 410, y: 130 }, [beside.out, { x: 400, y: 120 }], [other, { x: 400, y: 220 }])).toEqual([
+            compound(container('out', 'two', { x: 400, y: 120 }), container('other', 'two', { x: 400, y: 220 }))
+        ]);
+    });
+
+    it('is refused over a block of the source that takes no nodes, as the palette is', () => {
+        const on = drawing();
+        on.two.args = {};
+        expect(on.mayDrag(on.out, { x: 500, y: 20 })).toBe(true);
+        on.two.cssClasses = [WorkflowDiagramCss.GROUP_BLOCK];
+        expect(on.drop({ x: 510, y: 30 }, [on.out, { x: 500, y: 20 }])).toEqual([]);
+        // Its part takes it, and the diagram beside it.
+        expect(on.drop({ x: 430, y: 70 }, [on.out, { x: 500, y: 20 }])).toEqual([compound(container('out', 'inner', { x: 500, y: 20 }))]);
+        expect(on.drop({ x: 710, y: 30 }, [on.out, { x: 650, y: 20 }])).toEqual([compound(bounds('out', { x: 650, y: 20 }))]);
+    });
+
+    it('has the group it would go to highlighted, that one alone, until it is dropped', () => {
+        const on = drawing();
+        expect(on.drag({ x: 50, y: 410 }, on.out, { x: 0, y: 400 })).toEqual([]);
+        expect(on.drag({ x: 680, y: 190 }, on.out, { x: 680, y: 190 })).toEqual(['two']);
+        expect(on.drag({ x: 425, y: 65 }, on.out, { x: 420, y: 62 })).toEqual(['inner']);
+        // Where it is already too; not where it would go back to its place.
+        expect(on.drag({ x: 60, y: 70 }, on.inside, { x: 50, y: 60 })).toEqual(['one']);
+        expect(on.drag({ x: 60, y: 20 }, on.inside, { x: 50, y: 10 })).toEqual([]);
+        expect(on.drag({ x: 680, y: 190 }, on.out, { x: 680, y: 190 })).toEqual(['two']);
+        expect(on.release()).toEqual([]);
+        // And no group that does not take nodes.
+        const plain = drawing(false);
+        expect(plain.drag({ x: 680, y: 190 }, plain.out, { x: 680, y: 190 })).toEqual([]);
     });
 
     it('stays in its group where no group takes nodes, where the arrow keys move it, and beside what cannot leave', () => {
         const plain = drawing(false);
         expect(plain.mayDrag(plain.inside, { x: -200, y: 60 })).toBe(false);
-        expect(plain.drop([plain.inside, { x: 450, y: 130 }])).toEqual([compound(bounds('in', { x: 450, y: 130 }))]);
-        expect(plain.drop([plain.out, { x: 10, y: 50 }])).toEqual([compound(bounds('out', { x: 10, y: 50 }))]);
+        expect(plain.drop({ x: 460, y: 140 }, [plain.inside, { x: 450, y: 130 }])).toEqual([compound(bounds('in', { x: 450, y: 130 }))]);
+        expect(plain.drop({ x: 20, y: 60 }, [plain.out, { x: 10, y: 50 }])).toEqual([compound(bounds('out', { x: 10, y: 50 }))]);
 
         // The keys ask the bound rule, which the tool's own manager has.
         const keys = drawing();
@@ -100,7 +169,7 @@ describe('a node dragged between groups that take nodes', () => {
 
         // With a group selected beside it, and in a view that is not edited.
         const mixed = drawing();
-        expect(mixed.drop([mixed.inside, { x: -200, y: 60 }], [mixed.two, { x: 150, y: 0 }])).toEqual([]);
+        expect(mixed.drop({ x: -190, y: 70 }, [mixed.inside, { x: -200, y: 60 }], [mixed.two, { x: 150, y: 0 }])).toEqual([]);
         for (const args of [{ [WorkflowDiagramMetadata.READ_ONLY_VIEW]: true }, { [WorkflowDiagramMetadata.STALE_SINCE]: 1 }]) {
             const shown = drawing();
             shown.root.args = args;

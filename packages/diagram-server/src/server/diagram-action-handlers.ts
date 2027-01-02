@@ -65,7 +65,7 @@ import { layoutFromClearedRoutes } from '../routing/clear-edge-routes';
 import { releaseBoundaryNodeConstraints, restoreNodeLayoutOptions, runBoundaryFlowLayout } from '../operations/boundary-flow-layout';
 import { perfNow } from './graph-load-perf';
 import { type FreshNode, type NodeLink, type PlacedNode, placeBesideNeighbours, routeCrosses } from './incremental-placement';
-import { absolutePosition, alignParts, placeMembersUnder } from './group-geometry';
+import { absolutePosition, alignParts, edgesAcross, lowerParts, placeMembersUnder } from './group-geometry';
 import { boxOfRootNode, madeNodesToPark, nodesMadeAlone, othersAllPlaced } from './agent-made-nodes';
 import { keptPortOrderChanges } from '../model/definition-port-order';
 import {
@@ -626,8 +626,13 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         };
         const placedNow = new Set<any>();
 
-        const grown = this.placeNewMembers(root, hasPlace, placedNow);
-        const toRoute = layoutMeta.incremental ? this.placeGrowth(root, hasPlace, placedNow, grown) : [];
+        const { grown, lowered } = this.placeNewMembers(root, hasPlace, placedNow);
+        const across = edgesAcross(root, lowered);
+        across.forEach(edge => { edge.routingPoints = []; });
+        const toRoute = [...new Set([
+            ...(layoutMeta.incremental ? this.placeGrowth(root, hasPlace, placedNow, grown) : []),
+            ...across.map(edge => edge.id)
+        ])];
         this.placeNewNodes(root, hasPlace, placedNow);
         if (placedNow.size === 0) {
             return toRoute;
@@ -662,9 +667,10 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
      * Step 1: the nodes without a place that sit inside another node, each
      * under the members of the node it is in. Innermost first, so a frame
      * inside a frame has its size when the outer one is fitted round it.
-     * Returns the groups that grew.
+     * Returns the groups that grew, and the parts that went down under one
+     * of them, whose places are new too.
      */
-    private placeNewMembers(root: GModelRoot, hasPlace: (element: any) => boolean, placedNow: Set<any>): any[] {
+    private placeNewMembers(root: GModelRoot, hasPlace: (element: any) => boolean, placedNow: Set<any>): { grown: any[]; lowered: GNode[] } {
         const containers: Array<{ container: any; members: any[] }> = [];
         const visit = (element: any): void => {
             const members: any[] = [];
@@ -688,10 +694,18 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
             }
             members.forEach(member => placedNow.add(member));
         }
+        const lowered = grown.length > 0 ? lowerParts(root, grown) : [];
         if (grown.length > 0) {
             alignParts(root);
         }
-        return grown;
+        const placed = (element: any): void => {
+            if (isMovableNode(element)) {
+                placedNow.add(element);
+            }
+            (element.children ?? []).forEach(placed);
+        };
+        lowered.forEach(placed);
+        return { grown: [...new Set(grown)], lowered };
     }
 
     /**

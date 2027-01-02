@@ -1,6 +1,7 @@
-import { Command, CompoundCommand, CompoundOperationHandler, DefaultCommandStack } from '@eclipse-glsp/server';
+import { Command, CompoundCommand, CompoundOperationHandler, DefaultCommandStack, ModelState } from '@eclipse-glsp/server';
 import type { CompoundOperation } from '@eclipse-glsp/protocol';
 import { inject, injectable, optional } from 'inversify';
+import { idsAfter, idsUndone, noteGroupIds, takeGroupIds, type GroupIds } from './group-ids';
 import { OUT_OF_BAND_WRITE_SINK, type CommandThatWritesOutOfBand, type OutOfBandWrite, type OutOfBandWriteSink } from './out-of-band-writes';
 
 /**
@@ -248,12 +249,22 @@ export class WorkflowCompoundOperationHandler extends CompoundOperationHandler {
  * else in VS Code saw the write. So is an undo or redo that wrote them on
  * disk, the editor's copy lagging them; one made in the editor is saved, and
  * the save reloads it.
+ *
+ * What a producer said of the new ids of its groups (group-ids.ts) is kept
+ * with the command, and said the other way round when it is undone.
  */
 @injectable()
 export class WorkflowCommandStack extends DefaultCommandStack {
     @inject(OUT_OF_BAND_WRITE_SINK)
     @optional()
     protected readonly outOfBandWriteSink?: OutOfBandWriteSink;
+
+    @inject(ModelState)
+    @optional()
+    protected readonly modelState?: ModelState;
+
+    /** The groups whose ids each command changed. */
+    private readonly groupIds = new WeakMap<Command, GroupIds>();
 
     /** The command being executed, and whether VS Code took it back meanwhile. */
     private executing: Command | undefined;
@@ -276,6 +287,7 @@ export class WorkflowCommandStack extends DefaultCommandStack {
         }
         this.executing = command;
         this.takenBack = false;
+        takeGroupIds(this.modelState);
         try {
             await command.execute();
         } catch (error) {
@@ -283,9 +295,13 @@ export class WorkflowCommandStack extends DefaultCommandStack {
         } finally {
             this.executing = undefined;
         }
+        const ids = takeGroupIds(this.modelState);
         if (changedNothing(command)) {
+            // (A step refused puts back what the steps before it wrote.)
+            noteGroupIds(this.modelState, idsUndone(ids));
             return;
         }
+        this.keepGroupIds(command, ids);
         this.tellOutOfBandWrites(command);
         // The rest is DefaultCommandStack.execute's (GLSP 2.7): the edits to
         // redo go, the command goes on top, and a save made at a state no
@@ -304,7 +320,9 @@ export class WorkflowCommandStack extends DefaultCommandStack {
         // it has landed): one undo takes both back.
         const previous = this.commands[this.top - 1];
         if (previous && (command as Partial<CommandThatMayJoin>).joins?.(previous) === true) {
-            this.commands.splice(this.top - 1, 2, new CompoundCommandThatMayChangeNothing(previous, command));
+            const both = new CompoundCommandThatMayChangeNothing(previous, command);
+            this.keepGroupIds(both, idsAfter(this.idsOf(previous), ids));
+            this.commands.splice(this.top - 1, 2, both);
             --this.top;
             if (this.saveIndex >= this.top) {
                 this.saveIndex = -2;
@@ -330,6 +348,28 @@ export class WorkflowCommandStack extends DefaultCommandStack {
             --this.top;
         } else if (done(this.commands[this.top + 1], 'redo')) {
             ++this.top;
+        }
+    }
+
+    private keepGroupIds(command: Command, ids: GroupIds): void {
+        if (ids.size > 0) {
+            this.groupIds.set(command, ids);
+        }
+    }
+
+    private idsOf(command: Command | undefined): GroupIds {
+        return (command && this.groupIds.get(command)) ?? new Map();
+    }
+
+    /** `turn`, an undo or a redo, which changes `ids`: noted before it writes the file, and taken back where it has not `done` so. */
+    private async withGroupIds(ids: GroupIds, turn: () => Promise<void>, done: () => boolean): Promise<void> {
+        noteGroupIds(this.modelState, ids);
+        try {
+            await turn();
+        } finally {
+            if (!done()) {
+                noteGroupIds(this.modelState, idsUndone(ids));
+            }
         }
     }
 
@@ -363,7 +403,8 @@ export class WorkflowCommandStack extends DefaultCommandStack {
     override async undo(): Promise<void> {
         const at = this.top;
         this.saidNo = undefined;
-        await super.undo();
+        await this.withGroupIds(idsUndone(this.idsOf(this.commands[at])), () => super.undo(),
+            () => this.top === at - 1 && !refused(this.commands[at]));
         if (this.top !== at - 1) {
             return;
         }
@@ -379,7 +420,8 @@ export class WorkflowCommandStack extends DefaultCommandStack {
     override async redo(): Promise<void> {
         const at = this.top;
         this.saidNo = undefined;
-        await super.redo();
+        await this.withGroupIds(this.idsOf(this.commands[at + 1]), () => super.redo(),
+            () => this.top === at + 1 && !refused(this.commands[at + 1]));
         if (this.top !== at + 1) {
             return;
         }

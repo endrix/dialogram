@@ -55,8 +55,10 @@ import { STORAGE_RUNTIME_OPTIONS, type StorageRuntimeOptions } from './storage-r
 import { LoadProgressReporter, counted, isBackgroundLoad } from './load-progress';
 import { convertToGModelRoot } from './gmodel-convert';
 import { applyPersistedEdgeRoutes } from '../routing/persisted-edge-routes';
-import { withGroupPlaces } from './frame-places';
-import { relativeToParent, restoreGroupGeometry } from './group-geometry';
+import { withGroupPlaces, withGroupsRenamed, type GroupPlaces } from './frame-places';
+import { groupIdsDrawn, renameGroupsIn } from './group-ids';
+import { groupsBefore, recordGroupPlaces } from './recorded-place';
+import { edgesAcross, edgesOutOfTheirBlock, relativeToParent, restoreGroupGeometry } from './group-geometry';
 import { clearAround, coversASibling, savedForOtherFrames, settleStructureFrames, unrouteEdgesOf, unstairFrameRoutes } from './structure-frame-geometry';
 import { withBoundaryBusPositions } from './boundary-bus-positions';
 import { withOpenNodePositions } from '../model/open-nodes';
@@ -825,6 +827,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // A rebuild keeps the diagram as it is now: a move undone in memory, or
         // one the layout file could not take, is not the file's.
         const fromCurrent = current !== undefined && current.positions.size > 0;
+        // The groups this view shows, which its producer may have numbered anew.
+        const before = groupsBefore(this.modelState, workflowFilePath, networkId);
         let loadedLayoutPositions = fromCurrent
             ? new Map(current!.positions)
             : await this.layoutPersistence.loadLayout(workflowFilePath, networkId);
@@ -892,12 +896,17 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         }
         // A bundle of the unit's ports drawn as one, and its members opened,
         // are placed from the layout around them rather than re-laying out
-        // the whole diagram for want of a saved place. So is a group that takes
-        // nodes, which an edit in the diagram makes.
+        // the whole diagram for want of a saved place. So is a group whose
+        // producer edits it, which an edit in the diagram makes.
+        let groupPlaces: GroupPlaces | undefined;
         if (loadedLayoutPositions) {
             loadedLayoutPositions = withBoundaryBusPositions((diagramModel as any).graph, loadedLayoutPositions);
             loadedLayoutPositions = withOpenNodePositions((diagramModel as any).graph, loadedLayoutPositions, !fromCurrent);
-            loadedLayoutPositions = withGroupPlaces((diagramModel as any).graph, loadedLayoutPositions);
+            groupPlaces = withGroupPlaces((diagramModel as any).graph, loadedLayoutPositions, before.drawn, before.made, before.noted?.ids);
+            loadedLayoutPositions = groupPlaces.positions;
+            if (edgeRoutes && groupPlaces.renamed.size > 0) {
+                edgeRoutes = withGroupsRenamed(edgeRoutes, groupPlaces.renamed);
+            }
         }
         (diagramModel as any).workflowName = workflowName;
         (diagramModel as any).documentUri = sourceUri;
@@ -1126,6 +1135,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // saved positions and routes before the routes are snapped to ports.
         let framed = false;
         const cleared: GNode[] = [];
+        // The parts of a group that went down, under one that is higher than
+        // it was when the record was written (an edit put a node in it).
+        const lowered: GNode[] = [];
         // The rooms the record kept for its picture nodes, as it was written:
         // read for a drawing that has picture nodes only. A drawing without
         // (none in the view, or the pictures off) neither reads nor writes
@@ -1136,7 +1148,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             layoutIsFallbacks && fallbackLayout ? fallbackLayout.networkId : networkId
         );
         if (hasPersistedLayout) {
-            restoreGroupGeometry(gmodelRoot as any, edgeRoutes);
+            restoreGroupGeometry(gmodelRoot as any, edgeRoutes, undefined, lowered);
             // A node whose room grew where it stands, over its neighbours, is
             // a node that opened: the view is laid out again as for a new
             // node and saved (the submission's first layout), or, making
@@ -1171,9 +1183,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // frame an edit grew) goes beside it, and the record is written
             // with its new place once the client has measured.
             framed = settleStructureFrames(gmodelRoot as any, false, { moved: cleared });
-            if (cleared.length > 0) {
+            if (cleared.length + lowered.length > 0) {
                 layoutMeta['placesMoved'] = true;
-                layoutMeta['movedNodeIds'] = cleared.map(node => String(node.id));
+                layoutMeta['movedNodeIds'] = [...cleared, ...lowered].map(node => String(node.id));
                 layoutMeta['unroutedEdgesUnsaved'] = layoutIsFallbacks;
             }
         }
@@ -1190,6 +1202,14 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // The edges of a node moved out of a frame's way are routed again,
             // as a move routes them, not put back onto their ports.
             unrouted.push(...unrouteEdgesOf(gmodelRoot, cleared).filter(id => !unrouted.includes(id)));
+            // So are those into and out of a part that went down (those in it
+            // went with it), and those drawn out of the block they run in.
+            for (const edge of new Set([...edgesAcross(gmodelRoot, lowered), ...edgesOutOfTheirBlock(gmodelRoot)])) {
+                edge.routingPoints = [];
+                if (!unrouted.includes(edge.id)) {
+                    unrouted.push(edge.id);
+                }
+            }
             // In a frame, members stand nearer than two stubs: a route put
             // onto a port that moved goes straight across, not by a stair.
             // A route whose ports did not move is drawn as it was saved,
@@ -1278,6 +1298,16 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             recordedRun
         );
         perf?.mark('ov:history');
+        if (groupPlaces && !fromCurrent) {
+            if (!layoutIsFallbacks) {
+                await recordGroupPlaces(this.modelState, this.layoutPersistence, workflowFilePath, networkId, groupPlaces, before);
+            }
+            // The layout of the drawing on its own has the same groups.
+            if (fallbackLayout && before.noted?.written) {
+                await renameGroupsIn(this.layoutPersistence, fallbackLayout, before.noted.ids);
+                groupIdsDrawn(this.modelState, before.noted);
+            }
+        }
         // In one step with no wait between them (see `layoutMeta` above).
         this.modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
         this.modelState.set(WORKFLOW_NETWORK_MODEL_KEY, diagramModel as any);

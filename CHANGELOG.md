@@ -68,6 +68,11 @@ platform API version.
 
 ### Fixed
 
+- **A route that moves by less than a pixel is drawn straight there.** A
+  saved route can step by half a pixel where a port was rounded. The line
+  was given a rounded corner at each side of the step, which was seen as a
+  small kink. This is in every diagram; no other route is drawn otherwise.
+
 - **"Jump to a caller" shows after a cold open.** The callers of the
   workflow on screen are found after its first drawing where the server
   has not found them recently, and come back in a quiet redelivery, an
@@ -296,8 +301,13 @@ platform API version.
   group in it: under the pointer, or selected, its own border is
   highlighted and not those of the groups in it; and where it holds two
   groups or more and nothing else, one under another, these have one left
-  line and one width. Any other group is highlighted and laid out as
-  before.
+  line and one width. These parts never lie over each other: one that
+  grows, or is opened from a layout where it had less room, moves those
+  under it down, and none is dragged, or moved by the arrow keys, over the
+  next. An edge between two nodes of such a group stays in its frame and
+  off its title, and is drawn over the frame's body, so that a click
+  reaches it in a diagram just opened too. Any other group is highlighted,
+  laid out and routed as before.
 
 - **The title of a group's frame can be edited.** A `group` scope with
   `editTitle`, the text an edit starts from, has the word "edit" at the
@@ -316,8 +326,19 @@ platform API version.
   `placeHolder`. The producer is sent `createScope` with `workflow`,
   `kind`, `title` (the answer) and, where the click was in a group that
   takes nodes, `scope` (that group's id). The group is drawn where the
-  click was. Test for `scopes` in `createNodeFeatures` before declaring
+  click was: the producer's answer names it (`diagnostic.scope`), and no
+  other group is given its place, nor it the place of another whose id it
+  has taken. Test for `scopes` in `createNodeFeatures` before declaring
   one: an older platform would make a node.
+
+- **A producer can say which groups its edit gave other ids.** One that
+  numbers its groups by their order in the source gives others new ids when
+  it writes one before them. It says so in its answer to any edit, in
+  `diagnostic.renamedScopes`: an object of each id that changed, a part's
+  too, to its new one (`{"block:2": "block:3"}`). Each group then keeps its
+  place, and the edges at its frame their routes, in the view shown and in
+  the saved layout, and so at the edit's undo and redo. Without it a group
+  is known by what is drawn of it, as before.
 
 - **A node is made in the group the click was in.** A `group` scope with
   `accepts: true` takes nodes. A node made from the palette with the click
@@ -326,18 +347,21 @@ platform API version.
   a saved place, as one just made, goes round its members and no longer
   has the whole diagram laid out again. A group that says no `accepts` is
   read as before, and a click of the palette in it makes nothing, as
-  before.
+  before. The group the pointer is in decides, up to its edge, and the
+  copy of a node made by Duplicate is sent with the `scope` of that node.
 
 - **A node is dragged into such a group, out of it, or to another one.**
-  The producer is sent `moveNode` with `workflow`, `name`, what tells the
-  node from another of its name (below) and `scope`, the group it goes to,
-  absent for the diagram itself. It goes to the group its middle is over.
-  The diagram does not move the node by itself: what the producer writes is
-  drawn next, and a refused move puts the node back. Its new place is saved
-  with the move and both are one undo. The arrow keys do not take a node
-  out of its group, and a group without `accepts` holds its members as
-  before. An open node, a port of the diagram and a group are not moved
-  this way.
+  The producer is sent `moveNode` with `workflow`, `name`, what tells
+  the node from another of its name (below) and `scope`, the group it
+  goes to, absent for the diagram itself. It goes to the group the
+  pointer is in, as a click of the palette does, and that group's frame
+  is highlighted while the node is dragged over it. Dropped on a frame
+  that takes nothing, it goes back. The diagram does not move the node
+  by itself: what the producer writes is drawn next, and a refused move
+  puts the node back. Its new place is saved with the move and both are
+  one undo. The arrow keys do not take a node out of its group, and a
+  group without `accepts` holds its members as before. An open node, a
+  port of the diagram and a group are not moved this way.
 
 - **An edit says which node it is of.** In a document with a group that
   says `accepts` or `editTitle`, each edit of a node the producer is sent

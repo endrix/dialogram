@@ -7,7 +7,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
 import { URI } from 'vscode-uri';
-import { PLACED_FROM_CATALOG_ARG, NODE_ARGS_FEATURE_ARG, nodeArgsOf, isBoundaryNodeType, groupAt, groupsTakingNodes, WorkflowDiagramMetadata, WorkflowDiagramTypes, portTypesUsed, withArticle } from '@dialogram/shared';
+import { PLACED_FROM_CATALOG_ARG, NODE_ARGS_FEATURE_ARG, nodeArgsOf, isBoundaryNodeType, groupAt, groupsTakingNodes, takesNodes, WorkflowDiagramMetadata, WorkflowDiagramTypes, portTypesUsed, withArticle } from '@dialogram/shared';
 import { LayoutPersistenceService } from '@dialogram/diagram-server/services/layout-persistence-service';
 import { NEW_GROUP_PLACE_KEY, placeInGroup } from '@dialogram/diagram-server/server/frame-places';
 import { recordPlace } from '@dialogram/diagram-server/server/recorded-place';
@@ -191,14 +191,16 @@ export class CreateNodeOperationHandler extends OperationHandler {
     /**
      * Where the palette was clicked: the group there, by its producer's id,
      * when it takes nodes, and the place for what is made, which in a group
-     * is never on its title. An agent gives a place and clicks nowhere: what
-     * it makes is in no group.
+     * is never on its title. The client names what the pointer was in; the
+     * place is the new node's, on the grid. An agent gives a place and clicks
+     * nowhere: what it makes is in no group.
      */
     private clickedAt(operation: CreateNodeOperation): { scope?: string; place?: { x: number; y: number } } {
         const at = operation.location;
-        const group = at && operation.args?.['headless'] !== true
-            ? groupAt(groupsTakingNodes(this.modelState.root as GModelElement), at)
-            : undefined;
+        const named = operation.containerId !== undefined ? this.modelState.index.find(operation.containerId) : undefined;
+        const group = !at || operation.args?.['headless'] === true ? undefined
+            : takesNodes(named) ? named
+                : groupAt(groupsTakingNodes(this.modelState.root as GModelElement), at);
         const scope = group?.args?.[WorkflowDiagramMetadata.GROUP_SCOPE_ID];
         return group && typeof scope === 'string' ? { scope, place: placeInGroup(group, at!) } : { place: at };
     }

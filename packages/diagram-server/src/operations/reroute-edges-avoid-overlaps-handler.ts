@@ -11,11 +11,12 @@ import {
 } from '@eclipse-glsp/server';
 import { inject, injectable } from 'inversify';
 import { LayoutPersistenceService } from '../services/layout-persistence-service';
-import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
-import { portAnchor } from '@dialogram/shared';
-import { GModelSerializer } from '@eclipse-glsp/server';
+import { blockOfEdge, staysInFrame, verticalPortSide, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { portAnchor, type PortAnchor } from '@dialogram/shared';
+import { GModelSerializer, type GModelElement } from '@eclipse-glsp/server';
 import { routeOrthogonal, type RouterConnector, type RouterObstacle } from '../routing/libavoid-router';
 import { routeInsideFrames } from '../routing/persisted-edge-routes';
+import { routesInFrame } from '../routing/routes-in-a-frame';
 import { persistLayout } from '../server/layout-snapshot';
 import { LayoutRecordingCommand } from '../server/layout-recording-command';
 
@@ -35,6 +36,13 @@ export function isOrthogonalPolyline(points: readonly { x: number; y: number }[]
         }
     }
     return true;
+}
+
+/** An edge to route, and where its two ends are. */
+interface RoutableEdge {
+    edge: GEdge;
+    src: PortAnchor & { nodeId: string | undefined };
+    tgt: PortAnchor & { nodeId: string | undefined };
 }
 
 interface RerouteTiming {
@@ -1047,7 +1055,8 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
                 const el = this.modelState.index.find(edgeId);
                 if (!(el instanceof GEdge) || isTransition(el)) { continue; }
                 const route = this.slideRoute(el, nodeBoxes);
-                if (route) {
+                const block = route && this.blockAround(el);
+                if (route && (!block || staysInFrame(route, block.frame))) {
                     (el as any).routingPoints = routeInsideFrames(this.modelState.index, el, route);
                     slidEdgeIds.add(String((el as any).id));
                 }
@@ -1100,11 +1109,7 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
         // Resolve every endpoint once — both routers need the same anchors, and
         // an edge whose ports have gone missing is skipped by both.
         const anchorStartedAt = Date.now();
-        const routable: Array<{
-            edge: GEdge;
-            src: NonNullable<ReturnType<typeof this.portAnchorInfo>>;
-            tgt: NonNullable<ReturnType<typeof this.portAnchorInfo>>;
-        }> = [];
+        const routable: RoutableEdge[] = [];
         for (const edge of edgesToRoute) {
             const srcId = typeof edge.sourceId === 'string' ? edge.sourceId : undefined;
             const tgtId = typeof edge.targetId === 'string' ? edge.targetId : undefined;
@@ -1131,6 +1136,9 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
         if (timing) { timing.anchorMs = Date.now() - anchorStartedAt; }
         const routeStartedAt = Date.now();
         let usedLibavoid = false;
+        if (this.useLibavoid) {
+            await this.routeInFrames(routable, applyRoute);
+        }
         if (this.useLibavoid && routable.length <= WorkflowRerouteEdgesAvoidOverlapsOperationHandler.LIBAVOID_MAX_EDGES) {
             const shapes: RouterObstacle[] = obstacles.map(o => ({
                 id: o.id,
@@ -1199,6 +1207,46 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
 
         await this.persistRoutes(operation);
         this.logPerf(operation, startedAt, slidEdgeIds.size, routed, usedLibavoid ? 'libavoid' : 'manhattan');
+    }
+
+    /** The block of the source `edge` runs in, and where its frame is drawn; none for an edge of any other group or of the diagram. */
+    private blockAround(edge: GEdge): { group: GNode; frame: { x: number; y: number; width: number; height: number } } | undefined {
+        const end = (id: string): GPort | undefined => this.modelState.index.findByClass(id, GPort);
+        const [source, target] = [end(edge.sourceId), end(edge.targetId)];
+        const group = source && target && blockOfEdge<GModelElement>(source, target);
+        return group instanceof GNode ? { group, frame: { ...this.absPos(group), ...this.sizeOf(group) } } : undefined;
+    }
+
+    /** Route the edges of `routable` that run in a block of the source, each block's by themselves, and take them out of it. */
+    private async routeInFrames(routable: RoutableEdge[], applyRoute: (edge: GEdge, route: { x: number; y: number }[]) => void): Promise<void> {
+        const blocks = new Map<GNode, { frame: { x: number; y: number; width: number; height: number }; edges: RoutableEdge[] }>();
+        for (const each of routable) {
+            const block = this.blockAround(each.edge);
+            const vertical = [each.edge.sourceId, each.edge.targetId].some(id =>
+                verticalPortSide(this.modelState.index.find(id)?.args?.[WorkflowDiagramMetadata.PORT_SIDE]) !== undefined);
+            if (block && !vertical && block.frame.width > 0 && block.frame.height > 0) {
+                const held = blocks.get(block.group) ?? { frame: block.frame, edges: [] };
+                held.edges.push(each);
+                blocks.set(block.group, held);
+            }
+        }
+        for (const [group, { frame, edges }] of blocks) {
+            if (edges.length > WorkflowRerouteEdgesAvoidOverlapsOperationHandler.LIBAVOID_MAX_EDGES) {
+                continue;
+            }
+            const routes = await routesInFrame(group, frame, edges.map(({ edge, src, tgt }) => ({
+                id: String(edge.id),
+                source: { ...src, onFrame: src.nodeId === group.id },
+                target: { ...tgt, onFrame: tgt.nodeId === group.id }
+            })), WorkflowRerouteEdgesAvoidOverlapsOperationHandler.EDGE_GAP);
+            for (const each of edges) {
+                const route = routes.get(String(each.edge.id));
+                if (route) {
+                    applyRoute(each.edge, route);
+                    routable.splice(routable.indexOf(each), 1);
+                }
+            }
+        }
     }
 
     /** Always-on breadcrumb, like the layout's: what a persisted reroute did and how long it took. */

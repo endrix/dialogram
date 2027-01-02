@@ -496,10 +496,16 @@ export const ChangeBoundsListener = changeBoundsToolModule.ChangeBoundsListener;
 export const FeedbackMoveMouseListener = moveFeedbackModule.FeedbackMoveMouseListener;
 // What a tool of the palette asks of the element under the pointer.
 export const ContainerManager = requireGlsp('@eclipse-glsp/client/lib/features/tools/node-creation/container-manager').ContainerManager;
+// The tool itself, whose module loads style sheets, which Node does not read.
+requireGlsp.extensions['.css'] = () => undefined;
+const nodeCreationModule = requireGlsp('@eclipse-glsp/client/lib/features/tools/node-creation/node-creation-tool');
+export const NodeCreationTool = nodeCreationModule.NodeCreationTool;
+export const NodeCreationToolMouseListener = nodeCreationModule.NodeCreationToolMouseListener;
 // What a drop sends, as the protocol writes it.
 const protocolModule = requireGlsp('@eclipse-glsp/protocol');
 export const ChangeContainerOperation = protocolModule.ChangeContainerOperation;
 export const CompoundOperation = protocolModule.CompoundOperation;
+export const DisposableCollection = protocolModule.DisposableCollection;
 
 // Sprotty's own Center and Fit, and the limits they apply: the viewport tests
 // run Fit and Center as Sprotty does (`initialize`, `getNewViewport`,
@@ -532,6 +538,9 @@ export const ModifyCSSFeedbackAction = {
     KIND: 'modifyCSSFeedback',
     create: (options: { elements?: unknown[]; add?: string[]; remove?: string[] } = {}) => ({ kind: 'modifyCSSFeedback', ...options })
 };
+
+export const applyCssClasses = (element: unknown, ...add: string[]) => ModifyCSSFeedbackAction.create({ elements: [element], add });
+export const deleteCssClasses = (element: unknown, ...remove: string[]) => ModifyCSSFeedbackAction.create({ elements: [element], remove });
 
 /** The viewport actions the export redraws the diagram with (svg-export-command.ts). */
 export const InitializeCanvasBoundsAction = {

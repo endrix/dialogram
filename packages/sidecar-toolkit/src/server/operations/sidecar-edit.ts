@@ -45,11 +45,22 @@ export function sayEditOutcome(outcome: EditOutcome): void {
 /**
  * Ask for one edit; a refusal is said, and answered false. Given `report`,
  * the outcome goes there instead, warnings and refusal alike, and nothing
- * is said here.
+ * is said here. `written` is told what the producer answers of an edit it
+ * wrote.
  */
-export async function sendSidecarEdit(sidecar: Sender, sourceUri: string, payload: Payload, failed: string, report?: EditOutcomeReport): Promise<boolean> {
+export async function sendSidecarEdit(
+    sidecar: Sender,
+    sourceUri: string,
+    payload: Payload,
+    failed: string,
+    report?: EditOutcomeReport,
+    written?: (answer: unknown) => void
+): Promise<boolean> {
+    const result = await sidecar.sendSidecarOpDetailed(sourceUri, payload, ...(report ? [{ warningsSaidByCaller: true }] : []));
+    if (result.ok) {
+        written?.(result.response);
+    }
     if (report) {
-        const result = await sidecar.sendSidecarOpDetailed(sourceUri, payload, { warningsSaidByCaller: true });
         report(result.ok
             ? { ok: true, warnings: result.warnings ?? [] }
             : {
@@ -62,7 +73,6 @@ export async function sendSidecarEdit(sidecar: Sender, sourceUri: string, payloa
             });
         return result.ok;
     }
-    const result = await sidecar.sendSidecarOpDetailed(sourceUri, payload);
     if (!result.ok) {
         void vscode.window.showWarningMessage(result.message ?? failed);
     }

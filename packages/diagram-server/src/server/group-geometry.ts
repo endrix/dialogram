@@ -30,7 +30,7 @@
  * ports where the routes expect them.
  */
 import { GEdge, GModelElement, GModelIndex, GModelRoot, GNode, GPort } from '@eclipse-glsp/server';
-import { WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes, verticalPortSide } from '@dialogram/shared';
+import { blockOfEdge, isSourceBlock, staysInFrame, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, verticalPortSide } from '@dialogram/shared';
 import { frameRoomOf } from '../model/group-edges';
 import { buildEdgeSignatureCounts, edgeRouteKeyFor, normalizePersistedRouteToFullPolyline, routeInsideFrames } from '../routing/persisted-edge-routes';
 
@@ -154,7 +154,7 @@ export function groupSizeAroundMembers(group: GNode): Size {
 
 /** The members of `group` where it is a block of its producer's source (`GROUP_BLOCK`) that holds other groups and nothing else: its parts. */
 function partsOf(group: GModelElement | undefined): GNode[] {
-    if (!group || !isGroup(group) || !group.cssClasses?.includes(WorkflowDiagramCss.GROUP_BLOCK)) {
+    if (!group || !isSourceBlock(group)) {
         return [];
     }
     const members = group.children.filter((child): child is GNode => child instanceof GNode);
@@ -204,6 +204,101 @@ function alignPartsOf(block: GNode): GPort[] {
     return moved;
 }
 
+/**
+ * Keep the parts of a group that stacks them (`GROUP_COLUMN`) one under
+ * another, in the order its producer gave: a part that lies over the one
+ * before it, or all but touches it, goes down to leave the room the layout
+ * leaves (`GROUP_PARTS_GAP_PX`), and so do those after it. A part grows round
+ * what it holds, and the next one stood where it was. The routes inside a part
+ * go with it (`carry`). Returns the parts that moved.
+ */
+function lowerPartsOf(group: GNode, carry: (inside: ReadonlySet<string>, by: number) => void): GNode[] {
+    if (group.args?.[WorkflowDiagramMetadata.GROUP_COLUMN] !== true) {
+        return [];
+    }
+    const gap = WorkflowDiagramConstants.GROUP_PARTS_GAP_PX;
+    const lowered: GNode[] = [];
+    let foot = Number.NEGATIVE_INFINITY;
+    for (const part of group.children) {
+        const size = part instanceof GNode ? sizeOf(part) : undefined;
+        if (!(part instanceof GNode) || !size) {
+            continue;
+        }
+        const { x, y } = part.position ?? { x: 0, y: 0 };
+        if (y < foot + gap / 2) {
+            const by = Math.ceil(foot + gap - y);
+            part.position = { x, y: y + by };
+            carry(idsIn(part), by);
+            lowered.push(part);
+        }
+        foot = part.position!.y + size.height;
+    }
+    return lowered;
+}
+
+function idsIn(element: GModelElement, ids = new Set<string>()): Set<string> {
+    ids.add(element.id);
+    element.children?.forEach(child => idsIn(child, ids));
+    return ids;
+}
+
+function edgesIn(element: GModelElement, edges: GEdge[] = []): GEdge[] {
+    if (element instanceof GEdge) {
+        edges.push(element);
+    }
+    element.children?.forEach(child => edgesIn(child, edges));
+    return edges;
+}
+
+const lowerRoute = (route: readonly Point[], by: number): Point[] => route.map(({ x, y }) => ({ x, y: y + by }));
+
+/** Take the routes drawn now of the edges with both ends `inside` down by `by`. */
+function lowerRoutes(edges: readonly GEdge[], inside: ReadonlySet<string>, by: number): void {
+    for (const edge of edges) {
+        if (edge.routingPoints && inside.has(edge.sourceId) && inside.has(edge.targetId)) {
+            edge.routingPoints = lowerRoute(edge.routingPoints, by);
+        }
+    }
+}
+
+/** The edges that go in or out of one of `parts`: the ones to route again when those moved. */
+export function edgesAcross(root: GModelElement, parts: readonly GModelElement[]): GEdge[] {
+    const insides = parts.map(part => idsIn(part));
+    return insides.length === 0 ? [] : edgesIn(root).filter(edge => insides.some(inside => inside.has(edge.sourceId) !== inside.has(edge.targetId)));
+}
+
+/**
+ * {@link lowerPartsOf} for every group of `root`, each grown to hold its parts
+ * and the groups round it with it: after a part grew. Returns the parts that
+ * moved, and adds the groups that grew to `grown`.
+ */
+export function lowerParts(root: GModelElement, grown: GNode[] = []): GNode[] {
+    const edges = edgesIn(root);
+    return groupsInnermostFirst(root).flatMap(group => {
+        const lowered = lowerPartsOf(group, (inside, by) => lowerRoutes(edges, inside, by));
+        lowered.slice(-1).forEach(last => grown.push(...growGroupsToFit(last)));
+        return lowered;
+    });
+}
+
+/** What a frame leaves between its border and a route beside or under its members. */
+const ROUTE_MARGIN_PX = 4;
+
+/**
+ * The edges of `root` that run in a block of the source and are drawn out of
+ * it, or over its title: routed before a frame held its edges, or for a frame
+ * that has another size now.
+ */
+export function edgesOutOfTheirBlock(root: GModelRoot): GEdge[] {
+    const index = new GModelIndex();
+    index.indexRoot(root);
+    return index.getAllByClass(GEdge).filter(edge => {
+        const block = edge.routingPoints?.length ? blockOfEdge(index.find(edge.sourceId), index.find(edge.targetId)) : undefined;
+        const size = block && sizeOf(block);
+        return size !== undefined && !staysInFrame(edge.routingPoints!, { ...absolutePosition(block), ...size });
+    });
+}
+
 /** Put the ends of the routes drawn now back on the ports that moved. */
 function followPorts(root: GModelRoot, moved: readonly GPort[]): void {
     if (moved.length === 0) {
@@ -224,6 +319,8 @@ export function alignParts(root: GModelRoot): void {
     followPorts(root, groupsInnermostFirst(root).flatMap(alignPartsOf));
 }
 
+const portsOf = (parts: readonly GNode[]): GPort[] => parts.flatMap(part => part.children.filter((child): child is GPort => child instanceof GPort));
+
 /** The right edge of the furthest member of `group`, from its corner. */
 function membersRight(group: GNode): number {
     let right = 0;
@@ -240,22 +337,15 @@ function membersRight(group: GNode): number {
  * Size every group around its members and put each boundary port back on its
  * frame, from the saved routes (absolute, under the key a layout file keeps
  * an edge's route by) where there are any; `only` those groups, when given.
+ * A part that the one above it would lie over goes down, `routes` and the
+ * routes drawn now with it, and is added to `lowered` (`lowerPartsOf`).
  */
-export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Point[]>, only?: ReadonlySet<GModelElement>): void {
+export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Point[]>, only?: ReadonlySet<GModelElement>, lowered: GNode[] = []): void {
     const groups = groupsInnermostFirst(root).filter(group => !only || only.has(group));
     if (groups.length === 0) {
         return;
     }
-    const edges: GEdge[] = [];
-    const collectEdges = (element: GModelElement): void => {
-        if (element instanceof GEdge) {
-            edges.push(element);
-        }
-        for (const child of (element as any).children ?? []) {
-            collectEdges(child);
-        }
-    };
-    collectEdges(root);
+    const edges = edgesIn(root);
     const byId = new Map<string, GModelElement>();
     const index = (element: GModelElement): void => {
         byId.set(element.id, element);
@@ -268,16 +358,28 @@ export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Poin
     // A route is kept under its edge's ends where the edge names them (a wire
     // on a frame's pin does), else under its id.
     const signatures = routes ? buildEdgeSignatureCounts(root) : new Map<string, number>();
-    const routeOf = (edge: GEdge): Point[] | undefined => {
+    const keyOf = (edge: GEdge): string => {
         const key = edgeRouteKeyFor(edge.args as Record<string, unknown> | undefined, signatures);
-        return (key !== undefined ? routes?.get(key) : undefined) ?? routes?.get(edge.id);
+        return key !== undefined && routes?.get(key) ? key : edge.id;
+    };
+    const routeOf = (edge: GEdge): Point[] | undefined => routes?.get(keyOf(edge));
+    const carry = (inside: ReadonlySet<string>, by: number): void => {
+        lowerRoutes(edges, inside, by);
+        for (const edge of edges) {
+            const route = inside.has(edge.sourceId) && inside.has(edge.targetId) ? routeOf(edge) : undefined;
+            if (route) {
+                routes!.set(keyOf(edge), lowerRoute(route, by));
+            }
+        }
     };
     const portSize = WorkflowDiagramConstants.GROUP_BOUNDARY_PORT_SIZE_PX;
     const header = WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX;
     const aligned: GPort[] = [];
     for (const group of groups) {
         // Its parts first, which have their sizes by now.
-        aligned.push(...alignPartsOf(group));
+        const down = lowerPartsOf(group, carry);
+        lowered.push(...down);
+        aligned.push(...portsOf(down), ...alignPartsOf(group));
         const pad = groupPadding(group);
         const room = frameRoomOf(group);
         // Under a port that is the lowest thing on the frame: the padding a
@@ -349,6 +451,18 @@ export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Poin
             // member, so the port stays where its route meets it.
             if (crossing.at) {
                 size.height = Math.max(size.height, crossing.at.y - origin.y + crossing.size.height / 2 + below);
+            }
+        }
+        // A block of the source holds the edges between its members too: a
+        // route past them on the right or under them (an edge that goes back)
+        // has the frame round it. One that leaves the frame on another side
+        // is not followed: it is routed again (`edgesOutOfTheirBlock`).
+        for (const edge of routes && isSourceBlock(group) ? edges : []) {
+            const ends = [byId.get(edge.sourceId), byId.get(edge.targetId)];
+            const route = ends.some(end => (end as any)?.parent === group) || blockOfEdge(ends[0], ends[1]) !== group ? undefined : routeOf(edge);
+            if (route && staysInFrame(route, { ...origin, width: Infinity, height: Infinity })) {
+                size.width = Math.max(size.width, ...route.map(({ x }) => x - origin.x + ROUTE_MARGIN_PX));
+                size.height = Math.max(size.height, ...route.map(({ y }) => y - origin.y + ROUTE_MARGIN_PX));
             }
         }
         group.size = size;

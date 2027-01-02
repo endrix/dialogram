@@ -153,6 +153,8 @@ export namespace WorkflowDiagramCss {
      *  every group in such a one. It is highlighted without the frames in it,
      *  and the parts stacked in it have one width (`alignParts`). */
     export const GROUP_BLOCK = 'workflow-group-block';
+    /** A frame that would take the node dragged over it, while it is dragged. */
+    export const GROUP_TAKES = 'workflow-group-takes';
     /** A node, a frame or an edge that takes no part in what runs (`INACTIVE`): dimmed, a frame's border and an edge's line dashed. */
     export const INACTIVE = 'workflow-inactive';
     /** A frame with an error, or a warning, in its source: its scope's, or those of the node it opens. */

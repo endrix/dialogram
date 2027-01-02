@@ -59,6 +59,7 @@ import { nameLinesOf, nodeHeaderHeight } from './header-name-lines';
 import { edgeRoleClasses } from './edge-role-classes';
 import { lineIsHovered, lineIsSelected, runsThroughAt } from './edges-through-frames';
 import { boxOnCanvas, canvasInSight, shapeInView } from './canvas-in-sight';
+import { edgesOfFrame } from './edges-in-frames';
 import { WorkflowDiagramConstants, estimatePinLabelBox, estimatePortLabelSize, headerHeight, portLabelParts } from '@dialogram/shared';
 
 /** Walk to the model root; the drag-active window is tracked per root. */
@@ -500,7 +501,8 @@ export class StructureArmNodeView extends ShapeView {
  * the group's label, a border over both, and the members below the header. The
  * body is only tinted, so the edges the root draws underneath it (every edge
  * stays at the root; see `group-edges.ts`) still show inside the frame. Edges
- * a group holds itself are drawn above the body and below the header.
+ * a group holds itself are drawn above the body and below the header, as are
+ * those of a block of the source (edges-in-frames.ts).
  */
 @injectable()
 export class GroupNodeView extends ShapeView {
@@ -557,6 +559,7 @@ export class GroupNodeView extends ShapeView {
                 attrs: { x: 0, y: 0, width, height, rx: radius, ry: radius }
             }),
             ...children.filter(isEdgeChild).map(child => context.renderElement(child as any)),
+            ...edgesOfFrame(node as any, context),
             ...(titled
                 ? [svg('path', {
                     class: { 'group-header': true },
@@ -661,6 +664,19 @@ function routeLength(points: ReadonlyArray<{ x: number; y: number }>): number {
     return length;
 }
 
+type PathPoint = { x: number; y: number };
+
+/**
+ * Which way a leg of a route goes, along each axis; not at all along one it
+ * moves by less than a pixel on. Two ports half a pixel off a level make such
+ * a leg, and the corner where it starts, rounded as a turn, was drawn as a
+ * kink of the whole corner radius.
+ */
+function legDirection(from: PathPoint, to: PathPoint): PathPoint {
+    const way = (by: number): number => (Math.abs(by) < 1 ? 0 : Math.sign(by));
+    return { x: way(to.x - from.x), y: way(to.y - from.y) };
+}
+
 /**
  * How long an edge's line is as drawn: the path `buildPath` draws for these
  * points, step by step (a straight stretch to each corner, or to the point
@@ -679,8 +695,8 @@ export function drawnRouteLength(points: ReadonlyArray<{ x: number; y: number }>
     };
     for (let k = 1; k < points.length - 1; k++) {
         const prev = points[k - 1], corner = points[k], next = points[k + 1];
-        const inDir = { x: Math.sign(corner.x - prev.x), y: Math.sign(corner.y - prev.y) };
-        const outDir = { x: Math.sign(next.x - corner.x), y: Math.sign(next.y - corner.y) };
+        const inDir = legDirection(prev, corner);
+        const outDir = legDirection(corner, next);
         const turns = inDir.x !== outDir.x || inDir.y !== outDir.y;
         if (!turns || (inDir.x === 0 && inDir.y === 0) || (outDir.x === 0 && outDir.y === 0)) {
             lineTo(corner);
@@ -2697,7 +2713,6 @@ export class WorkflowEdgeView extends PolylineEdgeView {
         // the handle dots lie exactly on the rendered path.
         const effectiveCornerRadiusPx = Math.max(0, cornerRadiusPx);
 
-        const sign = (n: number): number => (n === 0 ? 0 : n > 0 ? 1 : -1);
         const dist = (a: { x: number; y: number }, b: { x: number; y: number }): number => {
             const dx = a.x - b.x;
             const dy = a.y - b.y;
@@ -2712,8 +2727,8 @@ export class WorkflowEdgeView extends PolylineEdgeView {
             const corner = segments[i];
             const next = segments[i + 1];
 
-            const inDir = { x: sign(corner.x - prev.x), y: sign(corner.y - prev.y) };
-            const outDir = { x: sign(next.x - corner.x), y: sign(next.y - corner.y) };
+            const inDir = legDirection(prev, corner);
+            const outDir = legDirection(corner, next);
 
             // If we don't actually turn here, just draw a straight segment.
             const isTurn = (inDir.x !== outDir.x) || (inDir.y !== outDir.y);

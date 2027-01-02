@@ -10,7 +10,8 @@ import { readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { groupTitleParts, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { groupTitleParts, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { leavingEdgesToFrames } from '../src/edges-in-frames';
 import { lineIsHovered, lineIsSelected } from '../src/edges-through-frames';
 import { GroupBoundaryPortView, GroupNodeView } from '../src/views';
 
@@ -72,6 +73,53 @@ describe('an edge through a border with no mark', () => {
             expect(on(true, 'inner')).toEqual([true, true, true]);
             expect(on(false, 'a')).toEqual([true, false, false]);
         }
+    });
+});
+
+describe('the edges of a frame', () => {
+    /** A frame in a frame, a node in each and one on the diagram, and the edges named `from-to`. */
+    const drawnWith = (block: boolean, ...edges: string[]): { root: string[]; outer: string[]; inner: string[]; at: string[] } => {
+        const byId = new Map<string, any>();
+        const made = (id: string, type: string, at: number, children: any[] = []): any => {
+            const element: any = { id, type, position: { x: at, y: at }, size: { width: 300, height: 200 }, children, args: {}, cssClasses: block ? [WorkflowDiagramCss.GROUP_BLOCK] : [] };
+            children.forEach(child => { child.parent = element; });
+            byId.set(id, element);
+            return element;
+        };
+        const inner = made('inner', WorkflowDiagramTypes.NODE_GROUP, 20, [made('c', WorkflowDiagramTypes.NODE_ACTOR, 30), made('d', WorkflowDiagramTypes.NODE_ACTOR, 90)]);
+        const border = made('border', WorkflowDiagramTypes.PORT_GROUP_BOUNDARY, 0);
+        const outer = made('outer', WorkflowDiagramTypes.NODE_GROUP, 100, [border, made('b', WorkflowDiagramTypes.NODE_ACTOR, 40), inner]);
+        const root = made('root', WorkflowDiagramTypes.GRAPH, 0, [
+            ...edges.map(id => ({ id, type: 'edge:connection', sourceId: id.split('-')[0], targetId: id.split('-')[1], children: [] })),
+            outer, made('a', WorkflowDiagramTypes.NODE_ACTOR, 500)
+        ]);
+        root.index = { getById: (id: string) => byId.get(id) };
+        const view = new (GroupNodeView as any)();
+        const context: any = {
+            renderElement: (each: any) => each.type === WorkflowDiagramTypes.NODE_GROUP ? { ...view.render(each, context), id: each.id } : { id: each.id, children: [] },
+            renderChildren: (parent: any) => parent.children.map((each: any) => context.renderElement(each))
+        };
+        const drawn: any[] = (leavingEdgesToFrames(root, context) as any).renderChildren(root);
+        // What a frame draws itself, from the back to the front: its body, its nodes, its edges; and where its edges are put.
+        const of = (frame: any): string[] => (frame?.children ?? []).flatMap((each: any) => each.id ? [each.id]
+            : (each.props ?? each.data).class?.['group-body'] ? ['body'] : (each.children ?? []).flatMap((child: any) => child?.id ? [child.id] : []));
+        const frames = [drawn.find(each => each.id === 'outer'), drawn.find(each => each.id === 'outer').children.find((each: any) => each?.id === 'inner')];
+        return {
+            root: drawn.map(each => each.id), outer: of(frames[0]), inner: of(frames[1]),
+            at: frames.flatMap(frame => frame.children.filter((each: any) => !each.id && each.children?.some((child: any) => child?.id)).map((each: any) => (each.props ?? each.data).attrs.transform))
+        };
+    };
+    const EDGES = ['a-b', 'b-c', 'border-b', 'c-d'];
+
+    it('are drawn over its body and under its nodes, by the innermost frame with both ends, where the diagram has them', () => {
+        expect(drawnWith(true, ...EDGES)).toEqual({
+            root: ['a-b', 'outer', 'a'], outer: ['body', 'b-c', 'border-b', 'border', 'b', 'inner'], inner: ['body', 'c-d', 'c', 'd'],
+            at: ['translate(-100, -100)', 'translate(-120, -120)']
+        });
+    });
+
+    it('stay under every other frame', () => {
+        expect(drawnWith(false, ...EDGES)).toEqual({ root: [...EDGES, 'outer', 'a'], outer: ['body', 'border', 'b', 'inner'], inner: ['body', 'c', 'd'], at: [] });
     });
 });
 
