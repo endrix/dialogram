@@ -392,9 +392,17 @@ platform API version.
   Where the source does not build right after the edit, this waits for
   the next document that does. Without it, and where the source is
   edited as a text, a group is known by its title and by what it holds:
-  put in another order, taken out or put in, none of the others moves,
-  and the text put back, each is where it was. A group that these do not
-  tell has the place saved under its id.
+  put in another order, taken out or put in, none of the others moves.
+  One put back is where it was if its id is its own; where the groups
+  are numbered it may be put beside the others, as a new one is.
+
+- **What has a place keeps it in a diagram whose groups are edited.** A
+  saved layout without a place for some node has the whole diagram laid
+  out again. Where the producer says of a group that it takes nodes or
+  that its title is edited, it no longer does: a group taken out of the
+  text and put back, a line that does not parse until the next key, a
+  node made in a group that is drawn twice leave everything where it is,
+  and what has no place is put beside its neighbours, in its own group.
 
 - **A node is made in the group the click was in.** A `group` scope with
   `accepts: true` takes nodes. A node made from the palette with the click

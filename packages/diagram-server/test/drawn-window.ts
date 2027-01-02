@@ -67,11 +67,12 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
     for (const nothing of ['publishGraphDiagnostics', 'applyViewerOverlayToEdges', 'applyAgentContextToNodes', 'attachWorkflowRunHistory']) {
         storage[nothing] = async () => undefined;
     }
-    const rerouteHandler = Object.assign(new (WorkflowRerouteEdgesAvoidOverlapsOperationHandler as any)(), { modelState, layoutPersistence });
+    const serializer = { createSchema: () => ({}), createRoot: () => root };
+    const rerouteHandler = Object.assign(new (WorkflowRerouteEdgesAvoidOverlapsOperationHandler as any)(), { modelState, layoutPersistence, serializer });
     const submission: any = Object.assign(new (WorkflowModelSubmissionHandler as any)(), {
         modelState, layoutPersistence, rerouteHandler, layoutEngine: { layout: async () => { throw new Error('laid out again whole'); } },
         diagramConfiguration: { layoutKind: ServerLayoutKind.MANUAL, needsClientLayout: true, animatedUpdate: false },
-        serializer: { createSchema: () => ({}) }, commandStack: { isDirty: false }, requestModelAction: { requestId: 'r' },
+        serializer, commandStack: { isDirty: false }, requestModelAction: { requestId: 'r' },
         agentEditSignal: { isPending: () => false, consumePending: () => false, markPending: () => undefined, noteSourceReloaded: () => undefined }
     });
     const shown = async (): Promise<Record<string, unknown>> => {
@@ -129,10 +130,16 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
                 redo: async () => { await placed?.redo(); source = written; }
             });
         },
+        /** What the view asks for once a drop has landed: the routes of the edges between the node dropped and another. */
+        routesAfterADrop: async (id: string): Promise<void> => {
+            const isEndOf = (port: string): boolean => find(port)?.parent.id === id;
+            const elementIds = [...index(root).values()].filter(element => element.sourceId && (isEndOf(element.sourceId) || isEndOf(element.targetId))).map(edge => edge.id);
+            expect(elementIds).not.toEqual([]);
+            await (await rerouteHandler.createCommand({ kind: rerouteHandler.operationType, elementIds, trigger: 'finished' }))?.execute();
+        },
         drag: async (id: string, dx: number, dy: number): Promise<void> => {
             const handler: any = Object.assign(new (WorkflowChangeBoundsOperationHandler as any)(), {
-                modelState, layoutPersistence, rerouteHandler, diagramConfiguration: new WorkflowDiagramConfiguration(),
-                serializer: { createSchema: () => ({}), createRoot: () => root }
+                modelState, layoutPersistence, rerouteHandler, diagramConfiguration: new WorkflowDiagramConfiguration(), serializer
             });
             const node = find(id) as GNode;
             await handler.createCommand({

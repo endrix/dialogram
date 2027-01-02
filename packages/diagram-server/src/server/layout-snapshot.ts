@@ -38,7 +38,7 @@ export interface LayoutPersistenceMeta {
     placesMoved?: boolean;
     /** The nodes that load moved: the only ones whose new place may route an edge it does not list. */
     movedNodeIds?: string[];
-    /** The graph grows a step at a time (`graph.meta.incremental`): new nodes go beside their neighbours. */
+    /** The graph grows a step at a time (`graph.meta.incremental`), or its groups are edited: new nodes go beside their neighbours. */
     incremental?: boolean;
     /**
      * The places the load gave the nodes, by layout key, absolute: the view's
@@ -245,6 +245,25 @@ export function collectEdgeRoutes(root: GModelRoot): Map<string, Point[]> {
     return result;
 }
 
+/** Where the places are noted that an edit has saved for the next drawing, with the drawing shown until then. */
+const AWAITED_PLACES_KEY = 'dialogram.awaitedPlaces';
+
+/** Note that `at` is the place of the node `key` in the next drawing, whatever this one says of it; with no `at`, that it is not. */
+export function awaitPlace(modelState: ModelState, key: string, at: Point | undefined): void {
+    const places = new Map(awaitedPlaces(modelState));
+    places.delete(key);
+    if (at) {
+        places.set(key, at);
+    }
+    modelState.set(AWAITED_PLACES_KEY, { root: modelState.root, places });
+}
+
+/** The places an edit has saved for what it writes (`recordPlace`), until the view is drawn from that: none for a drawing made since. */
+export function awaitedPlaces(modelState: ModelState): ReadonlyMap<string, Point> {
+    const noted = modelState.get(AWAITED_PLACES_KEY) as { root: GModelRoot; places: ReadonlyMap<string, Point> } | undefined;
+    return noted?.root === modelState.root ? noted.places : new Map();
+}
+
 /**
  * Save the model's layout to the diagram's layout file and note it in the
  * model state. `layoutPerformed`: the whole layout is now persisted, not only
@@ -270,8 +289,11 @@ export async function persistLayout(
     // places, and noted as saved it is never laid out).
     const root = modelState.root;
     const layoutMeta = modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as LayoutPersistenceMeta | undefined;
+    // A node an edit has moved has its new place, not the one it is drawn at still.
+    const awaited = awaitedPlaces(modelState);
     const persisted = options.keepPersistedPositions ? await layoutPersistence.loadLayout(workflowFilePath, networkId) : undefined;
     const positions = persisted ?? collectNodePositions(root);
+    awaited.forEach((at, key) => positions.set(key, at));
     const routes = collectEdgeRoutes(root);
     // The routes end on the ports' rows: the order the definitions are drawn
     // in is saved with them (definition-port-order.ts).

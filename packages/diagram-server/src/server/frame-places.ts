@@ -6,8 +6,7 @@
  * For a group that is edited in the diagram that is not enough:
  *
  * - a new one has no place, its id being known only once the producer has
- *   written it, and a drawing with an element that has no place is laid out
- *   again whole (`savedLayoutIsUsable`), for one frame;
+ *   written it;
  * - a producer may number its groups, so that one made or taken out above
  *   another gives the other's id, and with it its place, to a third.
  *
@@ -15,20 +14,24 @@
  * just made goes where the palette was clicked. Which group is which its
  * producer may say, in its answer to the edit (`groupIdsOf`). Where it does
  * not, as for the source edited as a text, a group is known by its title and
- * by what it holds (`pairsOf`), not by its id nor by its turn. One that these
- * do not tell has the place saved under its id, as any group of a diagram
- * has. One taken out of the text is remembered: put back, it goes where it
- * was, though another has had its id, and its place in the layout file, since
- * (`gone`). Where nothing is known (a diagram just opened), a group goes
- * round its members, whose places are kept under the nodes' names. All this
- * is for the drawings whose producer edits its groups (`editsGroups`); any
- * other is left as it is.
+ * by what it holds (`pairsOf`), not by its id nor by its turn. Where nothing
+ * is known (a diagram just opened), a group goes round its members, whose
+ * places are kept under the nodes' names.
+ *
+ * Nor is the whole diagram laid out again for a group, or a node, that has no
+ * place, as another diagram is (`savedLayoutIsUsable`): what has one stays,
+ * and the rest is put beside it, as in a graph that grows. So is a group put
+ * into the text, unless the layout still has the places of one taken out
+ * before, whole, and nothing else is there by now (`placesOfReturned`).
+ *
+ * All this is for the drawings whose producer edits its groups
+ * (`editsGroups`); any other is left as it is.
  */
 import type { GModelElement } from '@eclipse-glsp/server';
 import { editsGroups, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { absolutePosition, groupPadding } from './group-geometry';
 import { isMovableNode, nodeLayoutKeyOf, type Point } from './layout-snapshot';
-import { placesOfNodes, type DrawnNode } from './nodes-of-one-name';
+import { drawnNodesOf, placesOfNodes, saysNameAndGroup, type DrawnNode } from './nodes-of-one-name';
 
 /**
  * The key the place of a group about to be made is saved under, until the
@@ -60,9 +63,9 @@ interface ToldGroup {
     within?: string;
 }
 
-/** A group of a drawing, where it is drawn (absolute), and its size there. */
+/** A group of a drawing, where it is drawn (absolute; nowhere yet, where it waits for a place), and its size there. */
 export interface DrawnGroup extends ToldGroup {
-    at: Point;
+    at?: Point;
     size?: Size;
 }
 
@@ -124,7 +127,16 @@ function groupsOf(root: GModelElement | undefined): KeyedGroup[] {
 /** The groups of the drawing `root` whose producer edits them, in its order. */
 export function drawnGroupsOf(root: GModelElement | undefined): DrawnGroup[] {
     return groupsOf(root).map(({ group, key, title, names, within }) =>
-        ({ key, title, names, ...(within !== undefined && { within }), at: absolutePosition(group), ...sizeOf(group) }));
+        ({ key, title, names, ...(within !== undefined && { within }), ...placeOf(group), ...sizeOf(group) }));
+}
+
+function placeOf(group: GModelElement): { at?: Point } {
+    for (let each: GModelElement | undefined = group; each && isMovableNode(each); each = (each as { parent?: GModelElement }).parent) {
+        if (!(each as { position?: Point }).position) {
+            return {};
+        }
+    }
+    return { at: absolutePosition(group) };
 }
 
 function sizeOf(group: GModelElement): { size?: Size } {
@@ -147,9 +159,7 @@ export interface GroupPlaces {
     nodes?: ReadonlyMap<string, Point | undefined>;
     /** Drawn from a layout put back with the source (drawn-layout.ts). */
     asPutBack?: boolean;
-    /** The groups no longer drawn, each as it was, where they are others than before. */
-    gone?: readonly DrawnGroup[];
-    /** Whether one of them is drawn again, where it was. */
+    /** Whether a group that had been taken out is drawn again, where it was. */
     back?: boolean;
 }
 
@@ -157,6 +167,8 @@ export interface GroupPlaces {
 export interface KnownBefore {
     /** The groups as they were drawn. */
     drawn?: readonly DrawnGroup[];
+    /** Whether the view was shown before, so that a group not among those is not one it had. */
+    shown?: boolean;
     /** The one an edit has made since. */
     made?: MadeGroup;
     /** The new key of each whose key has changed, where its producer said so. */
@@ -165,12 +177,30 @@ export interface KnownBefore {
     nodes?: readonly DrawnNode[];
     /** Whether the groups had then the ids they have now. */
     sameIds?: boolean;
-    /** Those drawn before these, and gone since (`GroupPlaces.gone`). */
-    gone?: readonly DrawnGroup[];
 }
 
-/** How many groups that are gone are remembered: the last ones. */
-const GONE_AT_MOST = 200;
+/** Whether `key` is a group's in a layout file. */
+export const isOfGroup = (key: string): boolean => key.startsWith(NEW_GROUP_PLACE_KEY) && !saysNameAndGroup(key);
+
+/** The keys in a layout file of all that `graph` draws. */
+function keysDrawn(graph: unknown): Set<string> {
+    const keys = new Set<string>();
+    const visit = (element: GModelElement): void => {
+        const key = isMovableNode(element) ? nodeLayoutKeyOf(element) : undefined;
+        if (key !== undefined) {
+            keys.add(key);
+        }
+        (element.children ?? []).forEach(visit);
+    };
+    visit(graph as GModelElement);
+    return keys;
+}
+
+/** The places of a saved layout that `graph` has something for: one left by a node or a group that is gone is no fault of the layout (`countCoincidentNodes`). */
+export function placesDrawn(graph: unknown, positions: ReadonlyMap<string, Point>): Point[] {
+    const drawn = keysDrawn(graph);
+    return [...positions].flatMap(([key, at]) => drawn.has(key) ? [at] : []);
+}
 
 /**
  * `positions` (absolute, by layout key) with a place for each group of
@@ -178,7 +208,7 @@ const GONE_AT_MOST = 200;
  * `positions` itself when there is nothing to do.
  */
 export function withGroupPlaces(
-    graph: unknown, positions: Map<string, Point>, { drawn = [], made, ids, nodes = [], sameIds = false, gone = [] }: KnownBefore = {}
+    graph: unknown, positions: Map<string, Point>, { drawn = [], shown = drawn.length > 0, made, ids, nodes = [], sameIds = false }: KnownBefore = {}
 ): GroupPlaces {
     const clicked = made?.at ?? positions.get(NEW_GROUP_PLACE_KEY);
     const groups = groupsOf(graph as GModelElement);
@@ -193,10 +223,13 @@ export function withGroupPlaces(
     const at = clicked ? madeGroupAt(groups, positions, drawn, made?.key, known) : -1;
     const fresh = at < 0 ? [] : groups.slice(at, at + groups[at].size);
     const others = groups.filter(each => !fresh.includes(each));
-    let goneNow = gone;
-    let back = new Map<KeyedGroup, DrawnGroup>();
-    if (drawn.length > 0) {
+    let back = false;
+    /** The key each group drawn has now; none for one that is gone. */
+    const keyNow = new Map<string, string | undefined>();
+    if (shown) {
         const pairs = known ?? pairsOf(drawn, others);
+        drawn.forEach(({ key }) => keyNow.set(key, undefined));
+        pairs.forEach((before, { key }) => keyNow.set(before.key, key));
         // A place under the id of a group just made, or of one that has another
         // id now, is not that of the group this id is now. Nor is any other's,
         // where the producer has said of each which it is.
@@ -211,27 +244,19 @@ export function withGroupPlaces(
             if (key !== before.key) {
                 renamed.set(before.key, key);
             }
-            if (key !== before.key || !placed.has(key)) {
+            if (before.at && (key !== before.key || !placed.has(key))) {
                 placed.set(key, before.at);
             }
             if (before.size) {
                 sizes.set(key, before.size);
             }
         }
-        if (!known) {
-            back = pairsOf(gone, others.filter(({ key }) => !placed.has(key)));
-            back.forEach((before, { key }) => placed.set(key, before.at));
-            const still = new Set([...pairs.values(), ...back.values()]);
-            const lost = drawn.filter(before => !still.has(before));
-            if (lost.length + back.size > 0) {
-                goneNow = [...gone.filter(before => !still.has(before)), ...lost].slice(-GONE_AT_MOST);
-            }
-        }
+        back = placesOfReturned(others, pairs, drawn, nodes, placed);
     }
     if (at >= 0) {
         placeMade(groups[at], clicked!, placed);
     }
-    const ofNodes = placesOfNodes(graph as GModelElement, placed, nodes, sameIds ? new Map() : renamed);
+    const ofNodes = placesOfNodes(graph as GModelElement, placed, nodes, sameIds ? new Map() : keyNow);
     ofNodes.forEach((place, key) => place ? placed.set(key, place) : placed.delete(key));
     // Innermost first: a group in a group is one of its members.
     const unknown = others.some(({ key, holds }) => holds && !placed.has(key));
@@ -243,11 +268,112 @@ export function withGroupPlaces(
         const least = corner(group);
         const first = { x: Math.min(...inside.map(place => place.x)), y: Math.min(...inside.map(place => place.y)) };
         const own = placed.get(key);
-        if (!own || (unknown && drawn.length === 0) || own.x > first.x || own.y + WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX > first.y) {
+        if (!own || (unknown && !shown) || own.x > first.x || own.y + WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX > first.y) {
             placed.set(key, { x: first.x - least.x, y: first.y - least.y });
         }
     }
-    return { positions: placed, renamed, sizes, nodes: ofNodes, ...(goneNow !== gone && { gone: goneNow }), ...(back.size > 0 && { back: true }) };
+    onePlaceEach(groups, placed);
+    return { positions: placed, renamed, sizes, nodes: ofNodes, ...(back && { back }) };
+}
+
+/** How far right of its corner, or under it, the first of what a group holds may be for the group to be round it. */
+const ROUND_IT_PX = 200;
+
+/**
+ * Of the groups of `others` that a text has put in, none of those drawn
+ * (`pairs`), the places in `placed`. One goes where it was, if the layout has
+ * still a place for it and for all that is in it, the frames round what they
+ * hold, and nothing else is there by now. (An id may have been another's
+ * since, and its place with it.) If not, it is a new one, and only what was
+ * drawn before in the diagram (`nodes`) has a place in it. An empty one put in
+ * for another, in one edit, takes its place. Says whether one is back.
+ */
+function placesOfReturned(
+    others: readonly KeyedGroup[], pairs: ReadonlyMap<KeyedGroup, DrawnGroup>, drawn: readonly DrawnGroup[],
+    nodes: readonly DrawnNode[], placed: Map<string, Point>
+): boolean {
+    const wereDrawn = new Set([...nodes, ...drawn].map(({ key }) => key));
+    const done = new Set<KeyedGroup>();
+    let back = false;
+    for (const each of others.filter(one => !pairs.has(one))) {
+        const { key, group, holds, within } = each;
+        if (done.has(each)) {
+            continue;
+        }
+        const inIt = keysDrawn(group);
+        const groups = others.filter(one => inIt.has(one.key));
+        groups.forEach(one => done.add(one));
+        const all = [...inIt].every(one => placed.has(one));
+        if (all && !holds && wereDrawn.has(key)) {
+            continue;
+        }
+        const beside = [
+            ...[...pairs].flatMap(([other, before]) => inIt.has(other.key) || isIn(within, other, others) ? [] : [before]),
+            ...nodes.filter(node => placed.has(node.key) && !inIt.has(node.key))
+        ];
+        if (all && ![...inIt].some(one => wereDrawn.has(one)) && groups.every(one => isRound(one, placed))
+            && !beside.some(other => overlap(roomOf(group, placed), other))) {
+            back = true;
+        } else {
+            [...inIt].filter(one => isOfGroup(one) || !wereDrawn.has(one)).forEach(one => placed.delete(one));
+        }
+    }
+    return back;
+}
+
+/** Whether the group called `within` is `outer`, or in it. */
+function isIn(within: string | undefined, outer: KeyedGroup, groups: readonly KeyedGroup[]): boolean {
+    return within !== undefined && (within === outer.key || isIn(groups.find(({ key }) => key === within)?.within, outer, groups));
+}
+
+/** Whether `placed` puts the frame of a group round what is right in it. */
+function isRound({ key, members }: KeyedGroup, placed: ReadonlyMap<string, Point>): boolean {
+    const [at, inside] = [placed.get(key)!, members.flatMap(member => placed.get(nodeLayoutKeyOf(member) ?? '') ?? [])];
+    const right = Math.min(...inside.map(({ x }) => x)) - at.x;
+    const down = Math.min(...inside.map(({ y }) => y)) - at.y - WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX;
+    return inside.length === 0 || (right >= 0 && right <= ROUND_IT_PX && down >= 0 && down <= ROUND_IT_PX);
+}
+
+/** All that `group`, which has a place in `placed`, covers with what is in it. */
+function roomOf(group: GModelElement, placed: ReadonlyMap<string, Point>): { at: Point; size: Size } {
+    const boxes: Array<{ at: Point; size: Size }> = [];
+    const visit = (element: GModelElement): void => {
+        const at = isMovableNode(element) ? placed.get(nodeLayoutKeyOf(element) ?? '') : undefined;
+        if (at) {
+            boxes.push({ at, size: sizeOf(element).size ?? { width: 0, height: 0 } });
+        }
+        (element.children ?? []).forEach(visit);
+    };
+    visit(group);
+    const at = { x: Math.min(...boxes.map(box => box.at.x)), y: Math.min(...boxes.map(box => box.at.y)) };
+    return {
+        at,
+        size: {
+            width: Math.max(...boxes.map(box => box.at.x + box.size.width)) - at.x,
+            height: Math.max(...boxes.map(box => box.at.y + box.size.height)) - at.y
+        }
+    };
+}
+
+/** Whether two lie over one another; of one without a size, its place. */
+function overlap(one: { at: Point; size: Size }, { at, size }: { at?: Point; size?: Size }): boolean {
+    return at !== undefined && one.at.x < at.x + (size?.width || 1) && at.x < one.at.x + one.size.width
+        && one.at.y < at.y + (size?.height || 1) && at.y < one.at.y + one.size.height;
+}
+
+/** Of two of `groups` at one place, the first has it in `placed`, and no group that is gone has it still. */
+function onePlaceEach(groups: readonly KeyedGroup[], placed: Map<string, Point>): void {
+    const textOf = ({ x, y }: Point): string => `${x},${y}`;
+    const taken = new Set<string>();
+    const here = new Set(groups.map(({ key }) => key));
+    for (const key of [...here, ...[...placed.keys()].filter(other => isOfGroup(other) && !here.has(other))]) {
+        const at = placed.get(key);
+        if (at && taken.has(textOf(at))) {
+            placed.delete(key);
+        } else if (at) {
+            taken.add(textOf(at));
+        }
+    }
 }
 
 /**

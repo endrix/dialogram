@@ -173,6 +173,10 @@ export function producerWriteCommand(options: ProducerWriteOptions): ReversibleM
             // The files the producer changed; each as it was when it changed
             // none, which the command then counts as changing nothing.
             const changed = all.filter(each => each.beforeText !== each.afterText);
+            if (changed.length === 0 && options.shownAlready) {
+                // Nothing will be drawn: what was moved goes back, and so does its place.
+                await placed?.undo();
+            }
             snapshots = changed.length > 0 ? changed : all;
             return snapshots.map(each => ({ uri: each.uri, edits: [new vscode.TextEdit(new vscode.Range(0, 0, 0, 0), '')] }));
         }

@@ -14,28 +14,29 @@ import type { GModelElement } from '@eclipse-glsp/server';
 import { editsGroups, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { isMovableNode, nodeLayoutKeyOf, type Point } from './layout-snapshot';
 
-/** A node of a drawing: its key in a layout file, its name, the key of the group it is right in (none on the diagram itself), and its absolute place. */
+/** A node of a drawing: its key in a layout file, its name, the key of the group it is right in (none on the diagram itself), its absolute place (none for one that waits for it), and its size. */
 export interface DrawnNode {
     key: string;
     name: string;
     group: string;
-    at: Point;
+    at?: Point;
+    size?: { width: number; height: number };
 }
 
-/** The nodes of the drawing `root`, where its producer edits its groups; none of any other. */
-export function drawnNodesOf(root: GModelElement | undefined): DrawnNode[] {
+/** The nodes of the drawing `root`, where its producer edits its groups; none of any other, but for `all`. */
+export function drawnNodesOf(root: GModelElement | undefined, all = false): DrawnNode[] {
     const nodes: DrawnNode[] = [];
-    const visit = (holder: GModelElement, group: string, origin: Point): void => (holder.children ?? []).filter(isMovableNode).forEach(child => {
+    const visit = (holder: GModelElement, group: string, origin: Point | undefined): void => (holder.children ?? []).filter(isMovableNode).forEach(child => {
         const key = nodeLayoutKeyOf(child);
-        const { position, args } = child as { position?: Point; args?: Record<string, unknown> };
-        const at = { x: origin.x + (position?.x ?? 0), y: origin.y + (position?.y ?? 0) };
+        const { position, size, args } = child as { position?: Point; size?: DrawnNode['size']; args?: Record<string, unknown> };
+        const at = origin && position && { x: origin.x + position.x, y: origin.y + position.y };
         if (key !== undefined && child.type === WorkflowDiagramTypes.NODE_GROUP) {
             visit(child, key, at);
         } else if (key !== undefined) {
-            nodes.push({ key, group, at, name: String(args?.[WorkflowDiagramMetadata.ENTITY_NAME] || key) });
+            nodes.push({ key, group, ...(at && { at }), ...(size && { size }), name: String(args?.[WorkflowDiagramMetadata.ENTITY_NAME] || key) });
         }
     });
-    if (root && editsGroups(root)) {
+    if (root && (all || editsGroups(root))) {
         visit(root, '', { x: 0, y: 0 });
     }
     return nodes;
@@ -47,6 +48,12 @@ const keyOfBoth = (group: string, name: string): string => `${group}::${name}`;
 /** Whether `key` is that of a node about to be drawn, by its name and its group. */
 export function saysNameAndGroup(key: string): boolean {
     return SAID_BY_BOTH.test(key);
+}
+
+/** Whether a place saved under `key` (`placeKeyIn`) is for `node`. */
+export function isPlaceOf(key: string, node: GModelElement | undefined): boolean {
+    const name = (node as { args?: Record<string, unknown> } | undefined)?.args?.[WorkflowDiagramMetadata.ENTITY_NAME];
+    return key === nodeLayoutKeyOf(node) || (name !== undefined && SAID_BY_BOTH.exec(key)?.[2] === name);
 }
 
 /**
@@ -61,14 +68,14 @@ export function placeKeyIn(root: GModelElement | undefined, group: string, name:
 /**
  * What has to change in `positions` (absolute, by layout key) for each node
  * of `graph` to have its own place: a new one, or none. `drawn` are the nodes
- * as they were drawn before, `renamed` the new key of each group whose
- * producer gave it another since.
+ * as they were drawn before, `groups` the key each group drawn then has now,
+ * or none for one that is gone, whose key may be another's.
  */
 export function placesOfNodes(
-    graph: GModelElement | undefined, positions: ReadonlyMap<string, Point>, drawn: readonly DrawnNode[], renamed: ReadonlyMap<string, string>
+    graph: GModelElement | undefined, positions: ReadonlyMap<string, Point>, drawn: readonly DrawnNode[], groups: ReadonlyMap<string, string | undefined>
 ): Map<string, Point | undefined> {
     const changed = new Map<string, Point | undefined>();
-    const groupNow = (group: string): string => renamed.get(group) ?? group;
+    const groupNow = (group: string): string => groups.has(group) ? groups.get(group) ?? `gone ${group}` : group;
     const asked = new Map<string, Point>();
     for (const [key, at] of positions) {
         const [, group, name] = SAID_BY_BOTH.exec(key) ?? [];
@@ -81,11 +88,12 @@ export function placesOfNodes(
     const was = drawn.map(node => ({ ...node, group: groupNow(node.group) }));
     const same = (one: DrawnNode, other: DrawnNode): boolean => one.name === other.name && one.group === other.group;
     const twice = (name: string): boolean => was.filter(node => node.name === name).length > 1;
-    for (const node of nodes) {
+    const befores = new Map(nodes.map(node => [node, was.find(other => same(other, node))
+        // One of two of a name, called otherwise now: the one that is no more in its group.
+        ?? only(was.filter(other => other.group === node.group && twice(other.name) && !nodes.some(now => same(now, other))))] as const));
+    const known = new Set(befores.values());
+    for (const [node, before] of befores) {
         const place = asked.get(keyOfBoth(node.group, node.name));
-        const before = was.find(other => same(other, node))
-            // One of two of a name, called otherwise now: the one that is no more in its group.
-            ?? only(was.filter(other => other.group === node.group && twice(other.name) && !nodes.some(now => same(now, other))));
         const owner = was.find(other => other.key === node.key);
         if (before && before.key !== node.key && !nodes.some(other => other.key === before.key)) {
             // (Two places alike in a layout, one of them no node's, have the whole diagram laid out again.)
@@ -95,7 +103,7 @@ export function placesOfNodes(
             changed.set(node.key, place);
         } else if (before && (before.key !== node.key || !positions.has(node.key))) {
             changed.set(node.key, before.at);
-        } else if (!before && owner && nodes.some(other => same(other, owner))) {
+        } else if (!before && owner && known.has(owner)) {
             changed.set(node.key, undefined);
         }
     }

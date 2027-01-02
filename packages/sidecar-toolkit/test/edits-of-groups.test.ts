@@ -15,7 +15,7 @@ import { GModelIndex } from '@eclipse-glsp/server';
 import { EditScopeOperation, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { GraphGModelSource, type PyGraphDocument } from '@dialogram/diagram-server/model/graph-gmodel-source';
 import { convertToGModelRoot } from '@dialogram/diagram-server/server/gmodel-convert';
-import { collectEdgeRoutes } from '@dialogram/diagram-server/server/layout-snapshot';
+import { collectEdgeRoutes, persistLayout } from '@dialogram/diagram-server/server/layout-snapshot';
 import { groupsBefore } from '@dialogram/diagram-server/server/recorded-place';
 import { showsWhatItWrote } from '@dialogram/diagram-server/server/command-stack';
 import { WorkflowOperationActionHandler } from '@dialogram/diagram-server/server/operation-action-handler';
@@ -131,6 +131,7 @@ function product(options: { accepts?: boolean; edits?: object[]; answer?: unknow
     const command = (Handler: new () => any, operation: unknown) => Object.assign(new Handler(), services).createCommand(operation);
     /** That command, once it was run with `FILE` on disk. */
     const run = (Handler: new () => any, operation: unknown) => onDisk(FILE, async () => {
+        writeFileSync(FILE, 'as it was\n');
         const made = command(Handler, operation);
         await made.execute();
         return made;
@@ -420,6 +421,15 @@ describe('a node dropped in another group', () => {
             expect(on.layout.positions.get('in')).toEqual(sentAgain ? NODES.in : { x: 230, y: 450 });
             // The edge at the node, in its pieces, has no route any more; the other keeps its own.
             expect([...on.layout.routes.keys()].sort()).toEqual(sentAgain ? [...routes.keys()].sort() : ['out|Out|far|In']);
+        }
+    });
+
+    it('keeps the place it was dropped at where the view is saved before it is drawn there; one that stays keeps its own', async () => {
+        for (const [answer, moved] of [[undefined, true], [{ ok: false, failure: 'rejected', message: 'Not there.' }, false], [{ ok: true, response: { status: 'ok' } }, false]] as const) {
+            const on = product({ answer });
+            await saying(() => on.run(MoveNodeOperationHandler, drop(on, 'in', 'two', { x: 230, y: 450 })));
+            await persistLayout(on.services.modelState as any, on.layout as any, { noteInMeta: false });
+            expect(on.layout.positions.get('in')).toEqual(moved ? { x: 230, y: 450 } : NODES.in);
         }
     });
 
