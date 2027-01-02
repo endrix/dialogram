@@ -11,7 +11,7 @@
 import type { ModelState } from '@eclipse-glsp/server';
 import { groupIdsOf, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
-import { drawnLayoutOf, type DrawnLayout } from './drawn-layout';
+import { drawingShown, drawnLayoutOf, type DrawnLayout } from './drawn-layout';
 import { drawnGroupsOf, groupPlaceKeyOf, withGroupsRenamed, type DrawnGroup } from './frame-places';
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
 
@@ -80,8 +80,8 @@ export function groupIdsDrawn(modelState: ModelState, noted: NotedGroupIds | und
  */
 export function groupsBeforeAnEdit(modelState: ModelState | undefined): (answer?: unknown) => void {
     const target = shownIn(modelState);
-    const root = modelState?.root;
-    const drawn = target ? drawnGroupsOf(root) : [];
+    const root = drawingShown(modelState);
+    const drawn = target ? drawnGroupsOf(modelState?.root) : [];
     if (!modelState || !target || drawn.length === 0) {
         return () => undefined;
     }
@@ -98,7 +98,7 @@ export function groupsBeforeAnEdit(modelState: ModelState | undefined): (answer?
         const changed = new Map([...groupIdsOf(answer).renamed].map(([was, is]) => [groupPlaceKeyOf(was), groupPlaceKeyOf(is)] as const));
         const ids = idsAfter(asked.ids, changed);
         // A drawing made meanwhile has saved nothing: the next one does.
-        modelState.set(NOTED_KEY, ids.size > 0 || modelState.root !== root ? { ...asked, ids, written: true } : undefined);
+        modelState.set(NOTED_KEY, ids.size > 0 || drawingShown(modelState) !== root ? { ...asked, ids, written: true } : undefined);
         const so = takeEditOfGroups(modelState);
         modelState.set(EDIT_KEY, { ...so, ids: idsAfter(so.ids, changed) });
     };
@@ -119,7 +119,7 @@ export function noteGroupIds(modelState: ModelState | undefined, ids: GroupIds):
     if (!modelState || !target || ids.size === 0) {
         return;
     }
-    const noted = notedGroupIds(modelState, target) ?? { ...target, root: modelState.root, drawn: drawnGroupsOf(modelState.root), ids: NONE };
+    const noted = notedGroupIds(modelState, target) ?? { ...target, root: drawingShown(modelState), drawn: drawnGroupsOf(modelState.root), ids: NONE };
     const all = idsAfter(noted.ids, ids);
     modelState.set(NOTED_KEY, all.size > 0 ? { ...noted, ids: all, written: true } : undefined);
 }

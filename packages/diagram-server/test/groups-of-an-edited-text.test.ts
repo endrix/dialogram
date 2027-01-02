@@ -3,8 +3,9 @@
  * order, one taken out, one put in the place of another. Each group is known
  * again by its title and what it holds, whatever id its producer gives it now,
  * so that none moves and nothing in one does; and the text put back, the
- * drawing is what it was. The whole way: the diagram opened from its record,
- * measured and routed after each change of the text.
+ * drawing is what it was. And an edit of the diagram whose source does not
+ * build at once. The whole way: the diagram opened from its record, measured
+ * and routed after each change of the text.
  */
 import { describe, expect, it } from 'vitest';
 import { WorkflowDiagramMetadata } from '@dialogram/shared';
@@ -123,6 +124,47 @@ describe.each([['numbered from the top', true], ['of their own', false]])('the g
             expect(Object.fromEntries(Object.entries(now).filter(([name]) => name in rest && !name.startsWith(changed.title))))
                 .toEqual(Object.fromEntries(Object.entries(rest).filter(([name]) => !name.startsWith(changed.title))));
         }
+    });
+});
+
+describe('a source that does not build at first, after an edit of the diagram', () => {
+    const E: Choice = { title: 'if x' };
+    const edits: Array<[string, Choice[], Choice[], object, { x: number; y: number }?]> = [
+        // Of two drawn the same, only the answer says which is gone.
+        ['one of two drawn the same taken out', [E, E, B], [E, B], { renamedScopes: { 'block:2': 'block:1', 'block:2.then': 'block:1.then', 'block:2.else': 'block:1.else', 'block:3': 'block:2', 'block:3.then': 'block:2.then', 'block:3.else': 'block:2.else' } }],
+        ['a title and what it holds written anew', [A, B], [D, A, B], { scope: 'block:1', renamedScopes: { 'block:1': 'block:2', 'block:1.then': 'block:2.then', 'block:1.else': 'block:2.else', 'block:2': 'block:3', 'block:2.then': 'block:3.then', 'block:2.else': 'block:3.else' } }],
+        ['a group made where the palette was clicked', [A, B], [E, A, B], { scope: 'block:1' }, { x: 900, y: 700 }]
+    ];
+    it.each(edits)('is drawn as if it had built: %s', async (_edit, before, after, answer, at) => {
+        const drawings = async (fails: boolean): Promise<unknown[]> => {
+            const view = await windowOn(documentOf(before, true));
+            const first = nodes(view.root()).find(node => node.type === 'node:group')!;
+            await view.drag(first.id, 700, 500);
+            const all: unknown[] = [await view.shown()];
+            for (const step of [() => view.edit(documentOf(after, true), answer, at), () => view.stack.undo(), () => view.stack.redo()]) {
+                await step();
+                if (fails) {
+                    const [was, saved] = [all[all.length - 1], JSON.stringify([[...view.record.positions], [...view.record.routes]])];
+                    expect(await view.failed(), 'the one before is kept').toEqual(was);
+                    expect(await view.failed(), 'and at the next failure').toEqual(was);
+                    expect(JSON.stringify([[...view.record.positions], [...view.record.routes]]), 'nothing is saved').toBe(saved);
+                }
+                all.push(await view.shown());
+            }
+            return all;
+        };
+        expect(await drawings(true)).toEqual(await drawings(false));
+    });
+
+    it('keeps a frame where it is dragged meanwhile', async () => {
+        const [, before, after, answer] = edits[1];
+        const view = await windowOn(documentOf(before, true));
+        await view.edit(documentOf(after, true), answer);
+        await view.failed();
+        await view.drag(nodes(view.root()).find(node => node.type === 'node:group')!.id, 700, 500);
+        const dragged = places(view);
+        await view.shown();
+        expect(alsoIn(places(view), dragged)).toEqual(dragged);
     });
 });
 

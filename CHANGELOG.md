@@ -367,11 +367,12 @@ platform API version.
   part's too, to its new one (`{"block:2": "block:3"}`). Each group then
   keeps its place, and the edges at its frame their routes, in the view
   shown and in the saved layout, and so at the edit's undo and redo.
-  Without it, and where the source is edited as a text, a group is known
-  by its title and by what it holds: put in another order, taken out or
-  put in, none of the others moves, and the text put back, each is where
-  it was. A group that these do not tell has the place saved under its
-  id.
+  Where the source does not build right after the edit, this waits for
+  the next document that does. Without it, and where the source is
+  edited as a text, a group is known by its title and by what it holds:
+  put in another order, taken out or put in, none of the others moves,
+  and the text put back, each is where it was. A group that these do not
+  tell has the place saved under its id.
 
 - **A node is made in the group the click was in.** A `group` scope with
   `accepts: true` takes nodes. A node made from the palette with the click

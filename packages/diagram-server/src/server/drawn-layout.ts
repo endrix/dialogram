@@ -22,6 +22,24 @@ import { collectEdgeRoutes, collectNodePositions, type LayoutPersistenceMeta, ty
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
 import { saysNameAndGroup } from './nodes-of-one-name';
 
+/** Where the last drawing of a graph kept on screen is noted, with the one it is the same as. */
+const DRAWN_AGAIN_KEY = 'dialogram.drawnAgain';
+
+/**
+ * The drawing the view shows, by which the notes of an edit tell whether the
+ * view has been drawn since. A graph kept while its source does not build
+ * (stale-graph.ts) is the drawing before it, made again: nothing is new in it.
+ */
+export function drawingShown(modelState: ModelState | undefined): GModelRoot | undefined {
+    const again = modelState?.get(DRAWN_AGAIN_KEY) as { root: GModelRoot; of: GModelRoot } | undefined;
+    return again && again.root === modelState?.root ? again.of : modelState?.root;
+}
+
+/** `root`, about to be shown, is the drawing shown now, made again. */
+export function drawnAgain(modelState: ModelState, root: GModelRoot): void {
+    modelState.set(DRAWN_AGAIN_KEY, { root, of: drawingShown(modelState) ?? root });
+}
+
 /** The layout `target` as the view drew it in `root`: absolute places and routes, by the keys a layout file has them under. */
 export interface DrawnLayout extends LayoutTarget {
     root: GModelRoot;
@@ -59,14 +77,15 @@ export function drawnLayoutOf(modelState: ModelState | undefined): DrawnLayout |
     }
     const target = layoutTargetOf(shown);
     const back = layoutPutBack(modelState, target);
-    if (back?.root === root) {
+    const drawing = drawingShown(modelState)!;
+    if (back?.root === drawing) {
         // (Not drawn yet: what the view shows is the layout before it.)
         return back;
     }
     const meta = modelState.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY) as LayoutPersistenceMeta | undefined;
     const placed = meta?.didInitialLayout === true || (meta?.hasPersistedLayout === true && (meta.unpositionedNodeCount ?? 0) === 0);
     return placed
-        ? { ...target, root, groups: drawnGroupsOf(root), positions: collectNodePositions(root), routes: new Map(collectEdgeRoutes(root)) }
+        ? { ...target, root: drawing, groups: drawnGroupsOf(root), positions: collectNodePositions(root), routes: new Map(collectEdgeRoutes(root)) }
         : undefined;
 }
 

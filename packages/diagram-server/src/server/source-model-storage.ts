@@ -57,6 +57,7 @@ import { convertToGModelRoot } from './gmodel-convert';
 import { applyPersistedEdgeRoutes } from '../routing/persisted-edge-routes';
 import { hasGroups, withGroupPlaces, withGroupsRenamed, type GroupPlaces } from './frame-places';
 import { edgesThroughFrames, makeRoomForFrames } from './frames-beside';
+import { drawnAgain } from './drawn-layout';
 import { groupIdsDrawn, renameGroupsIn } from './group-ids';
 import { groupsBefore, recordGroupPlaces } from './recorded-place';
 import { edgesAcross, edgesOutOfTheirBlock, relativeToParent, restoreGroupGeometry } from './group-geometry';
@@ -826,15 +827,19 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             }
         }
         // A rebuild keeps the diagram as it is now: a move undone in memory, or
-        // one the layout file could not take, is not the file's.
-        const fromCurrent = current !== undefined && current.positions.size > 0;
-        // The groups this view shows, which its producer may have numbered anew.
-        const before = groupsBefore(this.modelState, workflowFilePath, networkId);
+        // one the layout file could not take, is not the file's. So does a
+        // graph with groups to edit that is kept while its source does not
+        // build: what an edit noted of them, and saved, is for the next
+        // drawing made from the source, and waits for it.
+        const kept = doc?.stale !== undefined;
+        const before = groupsBefore(this.modelState, workflowFilePath, networkId, kept);
+        const places = current ?? (kept && before.drawn.length > 0 ? this.shownPlacesOf(workflowFilePath, networkId) : undefined);
+        const fromCurrent = places !== undefined && places.positions.size > 0;
         let loadedLayoutPositions = fromCurrent
-            ? new Map(current!.positions)
+            ? new Map(places!.positions)
             : await this.layoutPersistence.loadLayout(workflowFilePath, networkId);
         let edgeRoutes = fromCurrent
-            ? (current!.routes.size > 0 ? new Map(current!.routes) : undefined)
+            ? (places!.routes.size > 0 ? new Map(places!.routes) : undefined)
             : await this.layoutPersistence.loadEdgeRoutes(workflowFilePath, networkId);
         // An agent-context refresh of the view shown, laid out, whose layout
         // no file holds (the profile keeps no record, or its write failed):
@@ -853,6 +858,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             loadedLayoutPositions = await this.layoutPersistence.loadLayout(fallbackLayout.filePath, fallbackLayout.networkId);
             edgeRoutes = await this.layoutPersistence.loadEdgeRoutes(fallbackLayout.filePath, fallbackLayout.networkId);
         }
+        // Routes made for this drawing are not saved where it follows its
+        // fallback, nor where it is a graph kept from before an edit.
+        const unsaved = layoutIsFallbacks || (kept && !current && fromCurrent);
         // Which bundles are open is this view's once it has opened or closed
         // one, and until then the fallback's, as the positions are.
         let portBuses = await this.layoutPersistence.loadPortBuses(workflowFilePath, networkId);
@@ -1197,7 +1205,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             if (cleared.length + lowered.length > 0) {
                 layoutMeta['placesMoved'] = true;
                 layoutMeta['movedNodeIds'] = [...cleared, ...lowered].map(node => String(node.id));
-                layoutMeta['unroutedEdgesUnsaved'] = layoutIsFallbacks;
+                layoutMeta['unroutedEdgesUnsaved'] = unsaved;
             }
         }
         // The rooms this drawing has, which the record keeps with the places
@@ -1244,7 +1252,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                 // A view showing its fallback's layout routes them without
                 // saving: saving would give it a layout of its own, and it
                 // would stop following the fallback's.
-                layoutMeta['unroutedEdgesUnsaved'] = layoutIsFallbacks;
+                layoutMeta['unroutedEdgesUnsaved'] = unsaved;
             }
         }
 
@@ -1312,7 +1320,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             recordedRun
         );
         perf?.mark('ov:history');
-        if (groupPlaces && !fromCurrent) {
+        if (groupPlaces && !fromCurrent && !kept) {
             if (!layoutIsFallbacks) {
                 await recordGroupPlaces(this.modelState, this.layoutPersistence, workflowFilePath, networkId, groupPlaces, before);
             }
@@ -1325,6 +1333,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         // In one step with no wait between them (see `layoutMeta` above).
         this.modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
         this.modelState.set(WORKFLOW_NETWORK_MODEL_KEY, diagramModel as any);
+        if (kept) {
+            drawnAgain(this.modelState, gmodelRoot);
+        }
         this.modelState.updateRoot(gmodelRoot);
         perf?.mark('submit');
         // Now that the model is submitted and `modelState.root` is current, kick off the deferred

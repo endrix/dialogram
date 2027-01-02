@@ -10,7 +10,7 @@
 import type { ModelState } from '@eclipse-glsp/server';
 import { WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramConstants } from '@dialogram/shared';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
-import { layoutDrawn, layoutPutBack, type DrawnLayout } from './drawn-layout';
+import { drawingShown, layoutDrawn, layoutPutBack, type DrawnLayout } from './drawn-layout';
 import { drawnGroupsOf, groupPlaceKeyOf, NEW_GROUP_PLACE_KEY, withGroupsRenamed, type DrawnGroup, type GroupPlaces, type MadeGroup } from './frame-places';
 import { groupIdsDrawn, notedGroupIds, type NotedGroupIds } from './group-ids';
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
@@ -41,6 +41,8 @@ const MADE_GROUP_KEY = 'dialogram.madeGroup';
 interface NotedGroup extends MadeGroup {
     filePath: string;
     networkId: string;
+    /** The drawing they are of. */
+    root: unknown;
     drawn: DrawnGroup[];
     written: boolean;
 }
@@ -109,7 +111,7 @@ export async function recordPlace(
             return taken;
         };
         // Of a group being made the id is known only from the answer.
-        let made: NotedGroup | undefined = key === NEW_GROUP_PLACE_KEY ? { at: to, filePath, networkId, drawn, written: false } : undefined;
+        let made: NotedGroup | undefined = key === NEW_GROUP_PLACE_KEY ? { at: to, filePath, networkId, root: drawingShown(modelState), drawn, written: false } : undefined;
         const note = (noted: NotedGroup | undefined): void => {
             if (made) {
                 modelState.set(MADE_GROUP_KEY, noted);
@@ -149,6 +151,10 @@ export async function recordPlace(
  * The groups a view about to be drawn again had, the one an edit has made
  * since, and what is known of their new ids (`withGroupPlaces`); or the whole
  * layout put back with an edit undone or made again, which says it all.
+ *
+ * For a graph that is `kept`, drawn again while its source does not build,
+ * only the groups it has: the rest is of the source as it is now, and waits
+ * for the next drawing that is made from it.
  */
 export interface GroupsBefore {
     drawn: DrawnGroup[];
@@ -162,18 +168,23 @@ export interface GroupsBefore {
     gone: readonly DrawnGroup[];
 }
 
-export function groupsBefore(modelState: ModelState | undefined, filePath: string, networkId: string): GroupsBefore {
+export function groupsBefore(modelState: ModelState | undefined, filePath: string, networkId: string, kept = false): GroupsBefore {
     const last = modelState?.get(MADE_GROUP_KEY) as NotedGroup | undefined;
     const made = last?.filePath === filePath && last.networkId === networkId ? last : undefined;
     const noted = notedGroupIds(modelState, { filePath, networkId });
     const putBack = layoutPutBack(modelState, { filePath, networkId });
     const shown = (modelState?.get(WORKFLOW_NETWORK_MODEL_KEY) as { layoutTarget?: { filePath: string; networkId: string } } | undefined)?.layoutTarget;
     const root = shown?.filePath === filePath && shown.networkId === networkId ? modelState?.root : undefined;
-    const drawn = (made ?? noted)?.drawn ?? drawnGroupsOf(root);
+    if (kept) {
+        return { drawn: drawnGroupsOf(root), nodes: drawnNodesOf(root), sameIds: true, gone: [] };
+    }
+    const [since, drawing] = [made ?? noted, drawingShown(modelState)];
+    // (Of a drawing still shown, where they are by now: a kept one can be dragged in.)
+    const drawn = since && since.root !== drawing ? since.drawn : drawnGroupsOf(root);
     const remembered = modelState?.get(GONE_GROUPS_KEY) as GoneGroups | undefined;
     const gone = remembered?.filePath === filePath && remembered.networkId === networkId ? remembered.groups : [];
     return {
-        drawn, gone, nodes: drawnNodesOf(root), sameIds: noted !== undefined && noted.root !== root,
+        drawn, gone, nodes: drawnNodesOf(root), sameIds: noted !== undefined && noted.root !== drawing,
         ...(made && { made }), ...(noted && { noted }), ...(putBack && { putBack })
     };
 }
