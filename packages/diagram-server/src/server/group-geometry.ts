@@ -30,7 +30,7 @@
  * ports where the routes expect them.
  */
 import { GEdge, GModelElement, GModelIndex, GModelRoot, GNode, GPort } from '@eclipse-glsp/server';
-import { blockOfEdge, isSourceBlock, staysInFrame, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, verticalPortSide } from '@dialogram/shared';
+import { blockOfEdge, isSourceBlock, stacksItsParts, staysInFrame, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes, verticalPortSide } from '@dialogram/shared';
 import { frameRoomOf } from '../model/group-edges';
 import { buildEdgeSignatureCounts, edgeRouteKeyFor, normalizePersistedRouteToFullPolyline, routeInsideFrames } from '../routing/persisted-edge-routes';
 
@@ -205,7 +205,7 @@ function alignPartsOf(block: GNode): GPort[] {
 }
 
 /**
- * Keep the parts of a group that stacks them (`GROUP_COLUMN`) one under
+ * Keep the parts of a group that stacks them (`stacksItsParts`) one under
  * another, in the order its producer gave: a part that lies over the one
  * before it, or all but touches it, goes down to leave the room the layout
  * leaves (`GROUP_PARTS_GAP_PX`), and so do those after it. A part grows round
@@ -213,7 +213,7 @@ function alignPartsOf(block: GNode): GPort[] {
  * go with it (`carry`). Returns the parts that moved.
  */
 export function lowerPartsOf(group: GNode, carry: CarryRoutes): GNode[] {
-    if (group.args?.[WorkflowDiagramMetadata.GROUP_COLUMN] !== true) {
+    if (!stacksItsParts(group)) {
         return [];
     }
     const gap = WorkflowDiagramConstants.GROUP_PARTS_GAP_PX;

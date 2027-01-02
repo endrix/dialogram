@@ -36,12 +36,12 @@
  * node goes back to where it was. It holds between the nodes of one parent,
  * the root or an arm. An `if` or a loop drawn closed is a node like any
  * other, and nodes, groups among them, may still lie over each other; but
- * not the parts of a group that stacks them (`GROUP_COLUMN`): each stays
+ * not the parts of a group that stacks them (`stacksItsParts`): each stays
  * under the one before it and above the next.
  */
 import { inject, injectable, optional } from 'inversify';
 import { GChildElement, GModelElement, GNode, isMoveable, TYPES, type IMovementRestrictor, type ISnapper, type Point } from '@eclipse-glsp/client';
-import { goesBetweenGroups, groupAt, groupsTakingNodes, isSourceBlock, takesNodes, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { goesBetweenGroups, groupAt, groupsTakingNodes, isSourceBlock, stacksItsParts, takesNodes, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 
 type Size = { width: number; height: number };
 
@@ -170,16 +170,17 @@ export class ContainedMovementRestrictor implements IMovementRestrictor {
 
 /** Whether `node`, at `box`, is under those before it and above those after it, where its parent stacks what it holds; `stays`: those that are not moved. */
 function keepsItsPlaceInAColumn(node: GChildElement, box: { y: number; height: number }, stays: readonly unknown[]): boolean {
-    const parent = node.parent as unknown as { args?: Record<string, unknown>; children?: readonly unknown[] } | undefined;
-    if (parent?.args?.[WorkflowDiagramMetadata.GROUP_COLUMN] !== true) {
+    const parent = node.parent as unknown as { children: readonly unknown[] } | undefined;
+    if (!parent || !stacksItsParts(parent)) {
         return true;
     }
-    const own = parent.children!.indexOf(node);
+    const siblings = parent.children;
+    const own = siblings.indexOf(node);
     return stays.every(other => {
         if (!(other instanceof GNode)) {
             return true;
         }
-        return parent.children!.indexOf(other) < own ? other.position.y + other.size.height <= box.y : box.y + box.height <= other.position.y;
+        return siblings.indexOf(other) < own ? other.position.y + other.size.height <= box.y : box.y + box.height <= other.position.y;
     });
 }
 

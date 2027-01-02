@@ -6,25 +6,13 @@
  * however often. The whole way: the diagram opened from its record, measured
  * and routed after each step, as an editor does it.
  */
-import 'reflect-metadata';
-import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { GModelIndex, GNode, ServerLayoutKind, type GModelElement } from '@eclipse-glsp/server';
-import { groupIdsOf, WORKFLOW_LAYOUT_PERSISTENCE_KEY, WorkflowDiagramMetadata } from '@dialogram/shared';
+import { WorkflowDiagramMetadata } from '@dialogram/shared';
 import type { PyGraphDocument } from '../src/model/graph-gmodel-source';
-import { WorkflowChangeBoundsOperationHandler } from '../src/operations/change-bounds-handler';
-import { WorkflowRerouteEdgesAvoidOverlapsOperationHandler } from '../src/operations/reroute-edges-avoid-overlaps-handler';
-import { WorkflowCommandStack } from '../src/server/command-stack';
-import { WorkflowDiagramConfiguration } from '../src/server/diagram-configuration';
 import { NEW_GROUP_PLACE_KEY } from '../src/server/frame-places';
-import { edgesThroughFrames } from '../src/server/frames-beside';
-import { groupsBeforeAnEdit } from '../src/server/group-ids';
-import { collectEdgeRoutes, collectNodePositions } from '../src/server/layout-snapshot';
 import { placeKeyIn } from '../src/server/nodes-of-one-name';
-import { recordPlace, type RecordedPlace } from '../src/server/recorded-place';
-import { boxOf, build, drawing, index, layOut, nodes, overlap, type Point } from './structure-frames-helpers';
-
-process.env.WORKFLOW_DIAGRAM_LIBAVOID_DIR ??= path.resolve(__dirname, '../../../vendor/libavoid');
+import { windowOn } from './drawn-window';
+import { boxOf, index, nodes, type Point } from './structure-frames-helpers';
 
 /** A choice: what its two parts hold, a name or a choice. */
 interface Choice { title: string; then: Held[]; else: Held[] }
@@ -57,114 +45,6 @@ function documentOf(choice: Choice, block = true, beside = false): PyGraphDocume
     };
     visit(choice, 'root');
     return { version: '1', graph: { id: 'g', meta: { incremental: true }, nodes: graphNodes, edges, subgraphs } } as unknown as PyGraphDocument;
-}
-
-/** `root` as it is seen: every box, and every route without the points that turn nothing. */
-function seen(root: any): Record<string, unknown> {
-    const turns = (route: Point[]): Point[] => route.reduce<Point[]>((points, point) => {
-        const [before, last] = points.slice(-2);
-        if (last && last.x === point.x && last.y === point.y) {
-            return points;
-        }
-        const straight = last && ((before.x === last.x && last.x === point.x) || (before.y === last.y && last.y === point.y));
-        return [...(straight ? points.slice(0, -1) : points), point];
-    }, []);
-    return Object.fromEntries(Object.entries(drawing(root)).map(([id, at]) => [id, Array.isArray(at) ? turns(at) : at]));
-}
-
-/** The diagram of `first`, laid out and then opened; each `shown` is a drawing of what its source is by then, measured and routed. */
-async function windowOn(first: PyGraphDocument, change: (root: any) => void = () => undefined) {
-    const { WorkflowSourceModelStorage, WorkflowModelSubmissionHandler } = await import('../src/server/diagram-glsp-module');
-    const laid = build(first);
-    await layOut(laid);
-    change(laid);
-    const record = { positions: collectNodePositions(laid), routes: collectEdgeRoutes(laid) };
-    const copy = <T>(saved: ReadonlyMap<string, T>): Map<string, T> => new Map(JSON.parse(JSON.stringify([...saved])));
-    const save = (_file: string, _id: string, positions: Map<string, Point>, routes?: Map<string, Point[]>): void => {
-        Object.assign(record, { positions: copy(positions), ...(routes && { routes: copy(routes) }) });
-    };
-    const layoutPersistence: any = new Proxy({
-        loadLayout: async () => copy(record.positions), loadEdgeRoutes: async () => copy(record.routes),
-        saveLayout: save, saveLayoutImmediate: async (...args: Parameters<typeof save>) => save(...args)
-    } as Record<string, unknown>, { get: (target, name: string) => name in target ? target[name] : async () => undefined });
-    const state = new Map<unknown, any>();
-    let root: any;
-    const ids = (): GModelIndex => { const all = new GModelIndex(); all.indexRoot(root); return all; };
-    const find = (id: string): GModelElement | undefined => ids().find(id);
-    const modelState: any = {
-        set: (key: unknown, value: unknown) => state.set(key, value), get: (key: unknown) => state.get(key),
-        updateRoot: (drawn: unknown) => { root = drawn; }, get root() { return root; },
-        index: { get: find, find, findByClass: (id: string, type: any) => find(id) instanceof type ? find(id) : undefined }
-    };
-    let source = first;
-    const storage: any = Object.assign(new (WorkflowSourceModelStorage as any)(), {
-        injectedModelSource: { getGraph: async () => JSON.parse(JSON.stringify(source)) },
-        storageOptions: { settingsNamespace: 'x', operationPrefix: 'x' }, modelState, layoutPersistence, getWorkflowCallerReferences: async () => []
-    });
-    for (const nothing of ['publishGraphDiagnostics', 'applyViewerOverlayToEdges', 'applyAgentContextToNodes', 'attachWorkflowRunHistory']) {
-        storage[nothing] = async () => undefined;
-    }
-    const rerouteHandler = Object.assign(new (WorkflowRerouteEdgesAvoidOverlapsOperationHandler as any)(), { modelState, layoutPersistence });
-    const submission: any = Object.assign(new (WorkflowModelSubmissionHandler as any)(), {
-        modelState, layoutPersistence, rerouteHandler, layoutEngine: { layout: async () => { throw new Error('laid out again whole'); } },
-        diagramConfiguration: { layoutKind: ServerLayoutKind.MANUAL, needsClientLayout: true, animatedUpdate: false },
-        serializer: { createSchema: () => ({}) }, commandStack: { isDirty: false }, requestModelAction: { requestId: 'r' },
-        agentEditSignal: { isPending: () => false, consumePending: () => false, markPending: () => undefined, noteSourceReloaded: () => undefined }
-    });
-    const shown = async (): Promise<Record<string, unknown>> => {
-        await storage.loadSourceModelDocument({ options: {} }, 'file:///w/flow.src');
-        expect(state.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY).hasPersistedLayout, 'the saved places are used').toBe(true);
-        state.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY).hasClientBounds = true;
-        await submission.submitModelDirectly();
-        return seen(root);
-    };
-    await shown();
-    const stack = Object.assign(new WorkflowCommandStack(), { modelState, layoutPersistence });
-    return {
-        shown, stack, record, root: () => root, nodes: () => nodes(root), drawn: () => seen(root),
-        box: (id: string) => boxOf(nodes(root).find(node => node.id === id || (node.args as any)?.[WorkflowDiagramMetadata.GROUP_SCOPE_ID] === id)),
-        routeFrom: (port: string): Point[] => [...index(root).values()].find(element => element.sourceId === port).routingPoints,
-        /** The edge out of `port` as one line, through every frame it crosses. */
-        lineFrom: (port: string): Point[] => {
-            const line: Point[] = [];
-            for (let at = port, piece; (piece = [...index(root).values()].find(element => element.sourceId === at)); at = piece.targetId) {
-                line.push(...piece.routingPoints);
-            }
-            return line;
-        },
-        /** What lies over what in the drawing, and which edges run through a frame they have no end in. */
-        faults: (): string[] => [
-            ...nodes(root).flatMap((node, k) => nodes(root).slice(k + 1)
-                .filter(other => other.parent === node.parent && overlap(boxOf(node), boxOf(other))).map(other => `${node.id} over ${other.id}`)),
-            ...edgesThroughFrames(root).map(edge => `${edge.id} through a frame`)
-        ],
-        /** An edit whose producer writes `written` and answers `diagnostic`, with a place saved before it: of a group it makes, or under `key`. */
-        edit: async (written: PyGraphDocument, diagnostic: object = {}, at?: Point, key = NEW_GROUP_PLACE_KEY): Promise<void> => {
-            const was = source;
-            let placed: RecordedPlace | undefined;
-            await stack.execute({
-                execute: async () => {
-                    placed = at && await recordPlace(modelState, layoutPersistence, key, at);
-                    const answered = groupsBeforeAnEdit(modelState);
-                    source = written;
-                    answered({ status: 'ok', diagnostic });
-                    placed?.written!(groupIdsOf({ diagnostic }).made);
-                },
-                undo: async () => { await placed?.undo(); source = was; },
-                redo: async () => { await placed?.redo(); source = written; }
-            });
-        },
-        drag: async (id: string, dx: number, dy: number): Promise<void> => {
-            const handler: any = Object.assign(new (WorkflowChangeBoundsOperationHandler as any)(), {
-                modelState, layoutPersistence, rerouteHandler, diagramConfiguration: new WorkflowDiagramConfiguration(),
-                serializer: { createSchema: () => ({}), createRoot: () => root }
-            });
-            const node = find(id) as GNode;
-            await handler.createCommand({
-                kind: 'changeBounds', newBounds: [{ elementId: id, newSize: { ...node.size }, newPosition: { x: node.position.x + dx, y: node.position.y + dy } }]
-            }).execute();
-        }
-    };
 }
 
 const CHOICE: Choice = { title: 'if long', then: ['shorten'], else: ['pad'] };

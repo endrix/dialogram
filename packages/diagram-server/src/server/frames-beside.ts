@@ -10,7 +10,7 @@
  * beside the frame and still is clear of it stays.
  */
 import { GEdge, GModelIndex, GNode, GPort, type GModelElement, type GModelRoot } from '@eclipse-glsp/server';
-import { isSourceBlock, verticalPortSide, WorkflowDiagramConstants, WorkflowDiagramMetadata } from '@dialogram/shared';
+import { isSourceBlock, stacksItsParts, verticalPortSide, WorkflowDiagramConstants, WorkflowDiagramMetadata } from '@dialogram/shared';
 import { absolutePosition, alignParts, growGroupsToFit, groupsInnermostFirst, idsIn, lowerPartsOf, routesCarrier } from './group-geometry';
 import { nodeLayoutKeyOf } from './layout-snapshot';
 import { clearAround } from './structure-frame-geometry';
@@ -46,7 +46,7 @@ export function makeRoomForFrames(root: GModelRoot, before: ReadonlyMap<string, 
         lowered.forEach(part => moved.add(part));
         const was = before.get(nodeLayoutKeyOf(frame) ?? '');
         const parent = (frame as { parent?: GModelElement }).parent;
-        if (!was || !parent || !isSourceBlock(frame) || (parent as GNode).args?.[WorkflowDiagramMetadata.GROUP_COLUMN] === true || !reachesMore(frame, was, parent)) {
+        if (!was || !parent || !isSourceBlock(frame) || stacksItsParts(parent) || !reachesMore(frame, was, parent)) {
             continue;
         }
         const places = new Map(parent.children.filter((child): child is GNode => child instanceof GNode).map(child => [child, { x: 0, y: 0, ...child.position }]));

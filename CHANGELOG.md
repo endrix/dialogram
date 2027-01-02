@@ -302,20 +302,21 @@ platform API version.
 
 - **A group that is a block of a source reads as one.** A `group` scope
   that says any of `titleStyle: 'code'`, `titleLead`, `titleKeywords`,
-  `note`, `editTitle`, `accepts`, `inactive` or `edgesThrough`, and every
-  group in it: under the pointer, or selected, its own border is
+  `note`, `editTitle`, `accepts`, `inactive` or `edgesThrough`, and
+  every group in it: under the pointer, or selected, its own border is
   highlighted and not those of the groups in it; and where it holds two
-  groups or more and nothing else, one under another, these have one left
-  line and one width. These parts never lie over each other: one that
-  grows, or is opened from a layout where it had less room, moves those
-  under it down, and none is dragged, or moved by the arrow keys, over the
-  next. Such a group that grows, by an edit or by a drag, also moves aside
-  what it would lie over: a node, another group, a port of the diagram. An
-  edge between two nodes of such a group stays in its frame and off its
-  title, and is drawn over the frame's body, so that a click reaches it in
-  a diagram just opened too; and no edge runs through such a group it has
-  no end in, where there is a way round. Any other group is highlighted,
-  laid out and routed as before.
+  groups or more and nothing else, one under another, these have one
+  left line and one width. With `column: true` its parts never lie over
+  each other: one that grows, or is opened from a layout where it had
+  less room, moves those under it down, and none is dragged, or moved
+  by the arrow keys, over the next. A group of this kind that grows, by
+  an edit or by a drag, also moves aside what it would lie over: a
+  node, another group, a port of the diagram. An edge between two nodes
+  of such a group stays in its frame and off its title, and is drawn
+  over the frame's body, so that a click reaches it in a diagram just
+  opened too; and no edge runs through such a group it has no end in,
+  where there is a way round. Any other group, a column too, is
+  highlighted, laid out, opened, dragged in and routed as before.
 
 - **The undo of an edit gives the drawing back, not only the source.** In
   a diagram with groups that take nodes or whose title can be edited, an

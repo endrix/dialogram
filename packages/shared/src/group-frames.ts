@@ -45,6 +45,17 @@ export function isSourceBlock(element: FrameElement | undefined): boolean {
 }
 
 /**
+ * Whether `element` keeps what it holds one under another, in the order its
+ * producer gave, as it grows and as a node in it is dragged: a block of its
+ * producer's source that is a column (`GROUP_COLUMN`). Any other column is
+ * laid out as one and no more: its members may stand side by side, as where
+ * one feeds the next, and a person may have put them so.
+ */
+export function stacksItsParts(element: FrameElement | undefined): boolean {
+    return isSourceBlock(element) && argsOf(element)[WorkflowDiagramMetadata.GROUP_COLUMN] === true;
+}
+
+/**
  * The block of the producer's source an edge between `source` and `target`
  * (its ports) runs in: the innermost group both are in, a port on a group's
  * own border being in that group. Nothing where that is another group, or the

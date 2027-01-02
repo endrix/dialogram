@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { GChildElement, GNode, moveFeature } from '@eclipse-glsp/client';
-import { WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { WorkflowDiagramConstants, WorkflowDiagramCss, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import {
     ContainedGridSnapper,
     ContainedMovementRestrictor,
@@ -83,10 +83,13 @@ describe('the restrictor', () => {
         expect(restrictor.cssClasses).toEqual(['movement-not-allowed']);
     });
 
-    it('keeps a part of a column under the one before it and above the next; in any other group it may lie over them', () => {
-        const group = (column: boolean): GNode[] => {
+    it('keeps a part of a column of blocks under the one before it and above the next; in any other group it may lie over them', () => {
+        const group = (column: boolean, block = true): GNode[] => {
             const parent = new GNode();
-            Object.assign(parent, { type: GROUP, size: { width: 300, height: 400 }, args: column ? { [WorkflowDiagramMetadata.GROUP_COLUMN]: true } : {} });
+            Object.assign(parent, {
+                type: GROUP, size: { width: 300, height: 400 }, cssClasses: block ? [WorkflowDiagramCss.GROUP_BLOCK] : [],
+                args: column ? { [WorkflowDiagramMetadata.GROUP_COLUMN]: true } : {}
+            });
             const parts = [40, 140, 240].map(y => {
                 const part = new GNode();
                 Object.assign(part, { type: GROUP, position: { x: 14, y }, size: { width: 200, height: 80 }, parent });
@@ -96,10 +99,12 @@ describe('the restrictor', () => {
             Object.assign(parent, { children: parts });
             return parts;
         };
-        const allowed = (column: boolean): boolean[] =>
-            [120, 160, 119, 161, 330].map(y => restrictor.validate(group(column)[1] as any, { x: 14, y }));
+        const allowed = (column: boolean, block?: boolean): boolean[] =>
+            [120, 160, 119, 161, 330].map(y => restrictor.validate(group(column, block)[1] as any, { x: 14, y }));
         expect(allowed(true)).toEqual([true, true, false, false, false]);
         expect(allowed(false)).toEqual([true, true, true, true, true]);
+        // A column that is no block of a source: its members go where a person puts them.
+        expect(allowed(true, false)).toEqual([true, true, true, true, true]);
         // Those moved together keep their places among themselves.
         const [, second, third] = group(true);
         [second, third].forEach(part => Object.assign(part, { selected: true }));
