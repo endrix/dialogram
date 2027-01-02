@@ -18,8 +18,9 @@ import { routeOrthogonal, type RouterConnector, type RouterObstacle } from '../r
 import { routeInsideFrames } from '../routing/persisted-edge-routes';
 import { routesInFrame } from '../routing/routes-in-a-frame';
 import { crossesAFrame, framesOf, goesRound } from '../server/frames-beside';
-import { persistLayout } from '../server/layout-snapshot';
+import { awaitedPlaces, persistLayout } from '../server/layout-snapshot';
 import { LayoutRecordingCommand } from '../server/layout-recording-command';
+import { isPlaceOf } from '../server/nodes-of-one-name';
 
 /**
  * A transition of an automaton has no route: the client draws it from where
@@ -116,6 +117,9 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
         // The routes the diagram asks for once a drop has landed are one
         // edit with the drop (command-stack.ts, `CommandThatMayJoin`).
         const role = operation.trigger === 'finished' && !operation.preview ? 'routesAfterADrop' as const : undefined;
+        if (role && this.isAwaitedElsewhere(operation)) {
+            return undefined;
+        }
         if (!this.timeReroute) {
             const command = new LayoutRecordingCommand(this.modelState, this.serializer, () => this.executeOperation(operation), this.layoutPersistence);
             command.role = role;
@@ -1215,6 +1219,21 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
 
         await this.persistRoutes(operation);
         this.logPerf(operation, startedAt, slidEdgeIds.size, routed, usedLibavoid ? 'libavoid' : 'manhattan');
+    }
+
+    /**
+     * Whether the node dropped is about to be drawn there from what its
+     * producer writes (a drop in another group): the view shows it where it
+     * was dropped, and the model as it still is, sent with its edges routed,
+     * would take it back.
+     */
+    private isAwaitedElsewhere(operation: WorkflowRerouteEdgesAvoidOverlapsOperation): boolean {
+        const awaited = [...awaitedPlaces(this.modelState).keys()];
+        return awaited.length > 0 && (operation.elementIds ?? []).some(id => {
+            const edge = this.modelState.index.findByClass(id, GEdge);
+            const nodes = [edge?.sourceId, edge?.targetId].map(port => port === undefined ? undefined : this.modelState.index.find(port)?.parent);
+            return nodes.some(node => awaited.some(key => isPlaceOf(key, node)));
+        });
     }
 
     /** The block of the source `edge` runs in, and where its frame is drawn; none for an edge of any other group or of the diagram. */

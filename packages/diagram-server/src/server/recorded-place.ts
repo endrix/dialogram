@@ -8,13 +8,13 @@
  * diagram laid out again for a node without one.
  */
 import type { ModelState } from '@eclipse-glsp/server';
-import { WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramConstants } from '@dialogram/shared';
+import { editsGroups, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramConstants } from '@dialogram/shared';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
 import { drawingShown, layoutDrawn, layoutPutBack, type DrawnLayout } from './drawn-layout';
 import { drawnGroupsOf, groupPlaceKeyOf, isOfGroup, NEW_GROUP_PLACE_KEY, withGroupsRenamed, type DrawnGroup, type GroupPlaces, type MadeGroup } from './frame-places';
 import { groupIdsDrawn, notedGroupIds, type NotedGroupIds } from './group-ids';
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
-import type { Point } from './layout-snapshot';
+import { awaitPlace, type Point } from './layout-snapshot';
 import { drawnNodesOf, type DrawnNode } from './nodes-of-one-name';
 
 /** A place saved, which goes with the edit it was saved for. */
@@ -110,13 +110,21 @@ export async function recordPlace(
                 modelState.set(MADE_GROUP_KEY, noted);
             }
         };
+        // A save of the view as it still is (a node dragged meanwhile) leaves this place.
+        const awaits = (at: Point | undefined): void => {
+            if (editsGroups(modelState.root)) {
+                awaitPlace(modelState, key, at);
+            }
+        };
         note(made);
+        awaits(to);
         const taken = await change(to);
         // (The layout put back with the source has every place in it.)
         const putBack = (): boolean => layoutPutBack(modelState, { filePath, networkId }) !== undefined;
         return {
             undo: async () => {
                 note(undefined);
+                awaits(undefined);
                 if (!putBack()) {
                     await change(before, taken);
                 }
@@ -124,6 +132,7 @@ export async function recordPlace(
             redo: async () => {
                 note(putBack() ? undefined : made);
                 if (!putBack()) {
+                    awaits(to);
                     await change(to);
                 }
             },
