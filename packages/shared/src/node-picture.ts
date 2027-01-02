@@ -188,10 +188,10 @@ export function hasExtension(path: string, extensions: readonly string[]): boole
  * is known of the file (`facts`, absent before it is looked at): a picture
  * or a video by its bytes, too large to draw, or missing or not read (a
  * path to another machine) with a picture's or a video's extension; or there
- * with a picture's extension and other bytes, to say it is not a picture. A
- * folder, a URL, a file of other bytes or a missing file of another
- * extension take none. A sound takes one where `sounds`, the extensions the
- * product shows as sounds, has the file's.
+ * with a picture's extension and other bytes, a sound's too, to say it is
+ * not a picture. A folder, a URL, a file of other bytes or a missing file of
+ * another extension take none. A sound takes one where `sounds`, the
+ * extensions the product shows as sounds, has the file's.
  */
 export function takesPictureRoom(path: string, facts: NodePictureFacts | undefined, sounds: readonly string[] = []): boolean {
     if (isRemotePicturePath(path)) {
@@ -209,7 +209,7 @@ export function takesPictureRoom(path: string, facts: NodePictureFacts | undefin
         case 'too-large':
             return true;
         case 'sound':
-            return sound;
+            return sound || hasExtension(path, PICTURE_EXTENSIONS);
         case 'missing':
             return named;
         case 'unsupported':

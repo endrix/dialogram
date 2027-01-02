@@ -196,6 +196,18 @@ describe('a sound at a node\'s path', () => {
         expect(takesPictureRoom('https://example.org/a.wav', undefined, ['.wav'])).toBe(false);
     });
 
+    it.each([['no sounds', PICTURES], ['sounds', SOUNDS]])('is no picture under a picture\'s extension, and its node says so, in a product that shows %s', async (_shows, specs) => {
+        const dir = await tempDir();
+        const file = path.join(dir, 'made.png');
+        await fs.writeFile(file, WAV);
+        const facts = new Map([[file, await pictureFactsOf(file)]]);
+        const { model, node, room } = drawn(documentOf(file), specs, { facts });
+        expect(room('held')).toMatchObject({ path: file });
+        expect(room('held').kind).toBeUndefined();
+        expect(await applyNodePictures(model, dir)).toEqual([]);
+        expect(node('held').args[WorkflowDiagramMetadata.PICTURE]).toMatchObject({ state: 'unsupported', path: file });
+    });
+
     it('is said by its kind to a screen reader', () => {
         expect(nodePictureLabel('sound', { path: '/x/voice.wav' })).toBe('Sound: voice.wav');
         expect(nodePictureLabel('none', undefined, undefined, 'sound')).toBe('Sound: none yet');

@@ -19,10 +19,12 @@
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import {
+    hasExtension,
     isAnotherMachinesPath,
     isDrawablePicture,
     isRemotePicturePath,
     NodePictureRule,
+    PICTURE_EXTENSIONS,
     sniffPicture,
     sniffSound,
     withinPictureSides,
@@ -268,8 +270,9 @@ export async function applyNodePictures(root: Element, base: string | undefined,
             file = tokenFileInto(node, room.inputs, tokenInto, base);
         }
         const found: NodePictureFacts = file ? await pictureFactsOf(file, io, base) : { state: 'none' };
-        // A sound in a node whose product shows none: a file it cannot show, as it was.
-        const facts: NodePictureFacts = found.state === 'sound' && !room.sounds ? { ...found, state: 'unsupported' } : found;
+        // A sound in a node whose product shows none, or in a file named as a picture: a file it cannot show, as it was.
+        const plays = room.sounds && (room.kind === 'sound' || !hasExtension(room.path ?? '', PICTURE_EXTENSIONS));
+        const facts: NodePictureFacts = found.state === 'sound' && !plays ? { ...found, state: 'unsupported' } : found;
         node.args![WorkflowDiagramMetadata.PICTURE] = facts as any;
         if ((facts.state === 'image' || facts.state === 'animated' || facts.state === 'sound') && facts.path) {
             shown.add(facts.path);
