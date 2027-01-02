@@ -890,7 +890,11 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         if (!entityName && isBoundary) {
             entityName = args[WorkflowDiagramMetadata.PORT_NAME] as string;
         }
-        if (!entityName) {
+        // A frame that is no node opened in place has a title, and none of what a node is.
+        const isFrame = node.type === WorkflowDiagramTypes.NODE_GROUP && typeof args[WorkflowDiagramMetadata.OPEN_NODE_KEY] !== 'string';
+        if (isFrame) {
+            entityName = (readStringArg(args, WorkflowDiagramMetadata.GROUP_LABEL) ?? '').trim();
+        } else if (!entityName) {
             entityName = node.id;
         }
 
@@ -946,6 +950,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                 isNetworkInstance,
                 entityType,
                 infoRows,
+                isFrame,
             })
         );
 
@@ -963,7 +968,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         }
 
         const sections = clientBehavior().propertySections;
-        if (sections?.annotations !== false) {
+        if (sections?.annotations !== false && !isFrame) {
             content.appendChild(this.buildDefinitionAnnotationsSection(node.id, args, undefined, requestAgentDiscovery));
         }
 
@@ -984,7 +989,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
 
         if (isNetworkModel) {
             content.appendChild(this.buildNetworkDefinitionParamsSection(node.id, args));
-        } else if (!hasEditableNetworkParams && fields.length === 0 && sections?.parameters !== false) {
+        } else if (!hasEditableNetworkParams && fields.length === 0 && sections?.parameters !== false && !isFrame) {
             content.appendChild(this.buildDefinitionParametersSection(node.id, args));
         }
 
@@ -2799,11 +2804,14 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             isNetworkInstance: boolean;
             entityType: string;
             infoRows: readonly NodeInfoRow[];
+            /** A frame that is no node: its title for a name, unless a product says its own, and no type. */
+            isFrame: boolean;
         }
     ): HTMLElement {
         // The platform's kind of node (task, workflow) means nothing to a
         // product whose kinds are its own.
-        const showType = clientBehavior().propertySections?.entityType !== false;
+        const showType = clientBehavior().propertySections?.entityType !== false && !info.isFrame;
+        const showName = !info.isFrame || (info.infoRows.length === 0 && info.entityName !== '');
         // The file the node stands for, a double-click away and here a click away.
         const opens = openTargetOf(node);
         const opensPath = opens ? decodeURIComponentSafe(opens.uri.replace(/^file:\/\//, '')) : '';
@@ -2817,10 +2825,12 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
               </div>`
             : nothing;
         const body = html`
-            <div class="pp-arow">
-                <span class="pp-akey">Name</span>
-                <span class="pp-aval">${info.entityName}</span>
-            </div>
+            ${showName
+                ? html`<div class="pp-arow">
+                    <span class="pp-akey">Name</span>
+                    <span class="pp-aval">${info.entityName}</span>
+                </div>`
+                : nothing}
             ${showType
                 ? html`<div class="pp-arow">
                     <span class="pp-akey">Type</span>

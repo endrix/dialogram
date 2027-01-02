@@ -350,6 +350,18 @@ platform API version.
   before. The group the pointer is in decides, up to its edge, and the
   copy of a node made by Duplicate is sent with the `scope` of that node.
 
+- **A product can say why a click of the palette made nothing.** It binds
+  a `CreationRefusalContribution` (`@dialogram/diagram-client`), which is
+  given the element that does not take what the tool makes and returns
+  one line, or nothing. The line is shown as the client's other notices
+  are. With none, nothing is shown, as before.
+
+- **The property panel of a group's frame has the rows of a frame.** A
+  frame that is not a node opened in place has no Type, no Annotations and
+  no Definition Parameters. Its Name is its title and not its id, and is
+  left out where a product gives rows of its own. The frame of a node
+  opened in place has what it had.
+
 - **A node is dragged into such a group, out of it, or to another one.**
   The producer is sent `moveNode` with `workflow`, `name`, what tells
   the node from another of its name (below) and `scope`, the group it

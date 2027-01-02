@@ -4,19 +4,26 @@
  * names it; any other refuses, as it did. The server's own type hints are
  * applied here by GLSP's own command, and GLSP's own tool is clicked: this is
  * where every group refused.
+ *
+ * Where the click makes nothing, a product may say why (creation-refusal.ts).
  */
 import 'reflect-metadata';
 import { createRequire } from 'node:module';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { WorkflowDiagramConfiguration } from '../../diagram-server/src/server/diagram-configuration';
+import { diagramBaseModule } from '../src/base.module';
+import { ExplainingNodeCreationTool, type CreationRefusalContribution } from '../src/creation-refusal';
 import { GroupContainerManager } from '../src/group-container-manager';
+import { NodeCreationTool } from './glsp-stub';
+import { ui } from './panel-harness/harness';
+
+vi.mock('../src/vscode-ui', async () => (await import('./panel-harness/harness')).vscodeUiModule());
 
 const require = createRequire(import.meta.url);
 // The tool's module loads its style sheets, which Node does not read.
 require.extensions['.css'] = () => undefined;
 const { ApplyTypeHintsCommand } = require('@eclipse-glsp/client/lib/features/hints/type-hint-provider.js');
-const { NodeCreationToolMouseListener } = require('@eclipse-glsp/client/lib/features/tools/node-creation/node-creation-tool.js');
 const sprotty = require('@eclipse-glsp/sprotty');
 
 // Asked which key makes another of the same.
@@ -45,16 +52,20 @@ function diagram(...frames: Array<Record<string, unknown>>): any {
     return root;
 }
 
-/** What a click at `AT` with the tool of `elementTypeId` sends to the server. */
-function clicked(root: any, elementTypeId: string): any[] {
+/** What a click with the tool of `elementTypeId` sends to the server: the ghost at `ghostAt`, on the grid, and the pointer at `pointer`. */
+function clicked(root: any, elementTypeId: string, pointer = AT, ghostAt = AT, refusals?: CreationRefusalContribution[]): any[] {
     const containerManager: any = new GroupContainerManager();
-    containerManager.changeBoundsManager = { hasValidPosition: () => true };
+    containerManager.changeBoundsManager = { hasValidPosition: () => true, positionTracker: { lastPositionOnDiagram: pointer } };
     const feedback: any = { add: () => feedback, submit: () => feedback, discard: () => feedback, dispose: () => undefined };
     const ghost = new sprotty.GNode();
-    Object.assign(ghost, { id: 'ghost', type: elementTypeId, position: AT, features: new Set([sprotty.boundsFeature, sprotty.moveFeature]), cssClasses: ['ghost-element'] });
+    Object.assign(ghost, { id: 'ghost', type: elementTypeId, position: ghostAt, features: new Set([sprotty.boundsFeature, sprotty.moveFeature]), cssClasses: ['ghost-element'] });
     root.add(ghost);
-    const listener = new NodeCreationToolMouseListener(
-        { elementTypeId, args: { entry: true } }, { createFeedbackEmitter: () => feedback, containerManager }, { template: { id: 'ghost', type: elementTypeId } });
+    let listener: any;
+    const tool: any = Object.assign(new ExplainingNodeCreationTool(), {
+        triggerAction: { elementTypeId, args: { entry: true } }, createFeedbackEmitter: () => feedback, containerManager, contributions: refusals,
+        mouseTool: { registerListener: (each: any) => { listener = each; return { dispose: () => undefined }; } }
+    });
+    tool.createNodeCreationListener({ template: { id: 'ghost', type: elementTypeId } });
     return listener.nonDraggingMouseUp(root, { ctrlKey: false, metaKey: false }).filter((action: any) => action.kind === 'createNode');
 }
 const NODE = WorkflowDiagramTypes.NODE_TASK;
@@ -73,9 +84,51 @@ describe('a click with a tool of the palette', () => {
         expect(clicked(diagram(TAKES, {}), NODE)).toEqual([]);
     });
 
+    it('asks the group the pointer is in, at its edge too, where the ghost on the grid is past it', () => {
+        // The right edge of the group is at 410.
+        const [edge, past] = [{ x: 407, y: 150 }, { x: 411, y: 150 }];
+        expect(clicked(diagram(TAKES), NODE, edge, past)).toEqual([expect.objectContaining({ containerId: 'frame0', location: past })]);
+        // A part in a block that takes none: the pointer in the part, the ghost already beside it.
+        const part = diagram({}, TAKES);
+        expect(clicked(part, NODE, { x: 388, y: 150 }, { x: 392, y: 150 })).toEqual([expect.objectContaining({ containerId: 'frame1' })]);
+        // Where no group takes nodes, GLSP's own rule.
+        expect(clicked(diagram({}), NODE, edge, past)).toHaveLength(1);
+    });
+
     it('makes nothing in a group that says nothing of it, nor a port of the diagram in any', () => {
         expect(clicked(diagram({}), NODE)).toEqual([]);
         expect(clicked(diagram(TAKES), WorkflowDiagramTypes.NODE_BOUNDARY_INPUT)).toEqual([]);
         expect(clicked(diagram(), NODE)).toHaveLength(1);
+    });
+});
+
+describe('a click that makes nothing', () => {
+    const said = (): unknown[] => ui.calls.splice(0).map(({ method, args }) => [method, ...args]);
+    const asked: unknown[] = [];
+    const words = (id: string, line: string | undefined): CreationRefusalContribution => ({
+        id, refusalOf: (element, type) => { asked.push([element.id, type]); return line; }
+    });
+
+    it('is explained in the words of the product, which is asked about the group under the pointer', () => {
+        expect(clicked(diagram(TAKES, {}), NODE, AT, AT, [words('a', undefined), words('b', 'Click in a part.'), words('c', 'Not this.')])).toEqual([]);
+        expect(said()).toEqual([['infoMessage', 'Click in a part.']]);
+        expect(asked.splice(0)).toEqual([['frame1', NODE], ['frame1', NODE]]);
+    });
+
+    it('says nothing where the product does not, and asks nothing of a click that makes a node', () => {
+        for (const refusals of [undefined, [words('a', undefined)], [words('a', ' ')]]) {
+            clicked(diagram({}), NODE, AT, AT, refusals);
+        }
+        asked.length = 0;
+        expect(clicked(diagram(TAKES), NODE, AT, AT, [words('a', 'No.')])).toHaveLength(1);
+        expect(said()).toEqual([]);
+        expect(asked).toEqual([]);
+    });
+
+    it('has the tool that explains it in every diagram', () => {
+        const bound = new Map<unknown, unknown>();
+        const syntax = (id: unknown): any => new Proxy({}, { get: (_target, name) => (to: unknown) => { if (name === 'to') { bound.set(id, to); } return syntax(id); } });
+        (diagramBaseModule as any).registry(syntax, () => undefined, (id: unknown) => id === NodeCreationTool, syntax);
+        expect(bound.get(NodeCreationTool)).toBe(ExplainingNodeCreationTool);
     });
 });

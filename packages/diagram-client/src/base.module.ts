@@ -52,6 +52,7 @@ import {
     ZoomKeyListener,
     ZoomMouseListener,
     ComputedBoundsApplicator,
+    NodeCreationTool,
     DefaultPngDiagramExporter,
     DefaultSvgDiagramExporter,
     type DiagramExporter,
@@ -73,6 +74,7 @@ import { GraphStatusView } from './graph-status';
 import { RunAgentStreamActionHandler } from './editing-action-handlers';
 import { ContainedMovementRestrictor } from './contained-movement-restrictor';
 import { GroupContainerManager } from './group-container-manager';
+import { ExplainingNodeCreationTool } from './creation-refusal';
 import { NodeSizePreservingBoundsApplicator } from './node-size-preserving-bounds-applicator';
 import { ExecutionStatesFeedbackCommand, FiringOutcomePostprocessor } from './execution-states';
 import { NodePictureRedrawStartup, RedrawPicturesCommand } from './node-picture-redraw';
@@ -124,6 +126,12 @@ export const diagramBaseModule = new ContainerModule((bind, unbind, isBound, reb
         rebind(TYPES.IContainerManager).to(GroupContainerManager).inSingletonScope();
     } else {
         bind(TYPES.IContainerManager).to(GroupContainerManager).inSingletonScope();
+    }
+
+    // A product may say why a click of the palette's tool made nothing: see
+    // `creation-refusal.ts`.
+    if (isBound(NodeCreationTool)) {
+        rebind(NodeCreationTool).to(ExplainingNodeCreationTool).inSingletonScope();
     }
 
     // A node's size comes from the server: measured bounds move it but never

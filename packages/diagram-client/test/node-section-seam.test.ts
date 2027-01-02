@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Container, ContainerModule } from 'inversify';
 import { ChangeBoundsTool, TYPES } from '@eclipse-glsp/client';
-import { WorkflowDiagramMetadata } from '@dialogram/shared';
+import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { NodeSectionContribution, type NodeSectionHost } from '../src/node-section';
 import { createPropertySection } from '../src/property-section';
 import { PropertyPanel } from '../src/property-panel';
@@ -86,6 +86,28 @@ describe('a node section contribution', () => {
         expect(titles.at(-1)).toBe('probe last');
         expect(calls.map(c => c[0])).toEqual(['prepare', 'infoRows', 'afterAnnotations', 'last']);
         expect(calls[2]).toEqual(['afterAnnotations', 'node:scope:root:probed', 'probed']);
+    });
+
+    it('has the rows of a frame that is no node to itself: its title alone without them, and no type, annotations nor parameters', () => {
+        const frame = (args: Record<string, unknown>): any => ({ id: 'scope:one', type: WorkflowDiagramTypes.NODE_GROUP, args, children: [] });
+        const titled = { [WorkflowDiagramMetadata.GROUP_LABEL]: 'if a > 3' };
+        const row = (key: string) => [...section('Basic Info')!.querySelectorAll('.pp-arow')].find(each => each.querySelector('.pp-akey')?.textContent === key)?.querySelector('.pp-aval')?.textContent?.trim();
+        panelWith(undefined).show(frame(titled));
+        expect(infoKeys()).toEqual(['Name']);
+        expect(row('Name')).toBe('if a > 3');
+        expect(sectionTitles()).toEqual(['Basic Info']);
+
+        const calls: Call[] = [];
+        panelWith([probe(calls)]).show(frame(titled));
+        expect(infoKeys()).toEqual(['probe row']);
+        expect(sectionTitles()).toEqual(['Basic Info', 'probe after', 'probe last']);
+        expect(calls.at(-1)).toEqual(['last', 'scope:one', 'if a > 3']);
+
+        // The frame a node opened in place is drawn as is that node.
+        panelWith([probe()]).show(frame({ ...titled, ...taskNode('opened', []).args, [WorkflowDiagramMetadata.OPEN_NODE_KEY]: 'opened' }));
+        expect(infoKeys()).toEqual(['Name', 'Type', 'probe row']);
+        expect(row('Name')).toBe('opened');
+        expect(sectionTitles()).toEqual(['Basic Info', 'Annotations', 'probe after', 'Definition Parameters', 'probe last']);
     });
 
     it('asks contributions in the order they were bound', () => {

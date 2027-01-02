@@ -106,6 +106,7 @@ export {
     type NodeSectionHost,
     type PanelModelRoot
 } from './node-section';
+export { CreationRefusalContribution } from './creation-refusal';
 export { createPropertySection, escapeHtml, shortenPath } from './property-section';
 export { NodeOpener, type NodeOpenerContext, detachedElement, nodeOpenability, openNode, openersInOrder } from './node-opener';
 export {
