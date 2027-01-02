@@ -792,6 +792,63 @@ body.vscode-high-contrast-light .node-center-image-light {
     pointer-events: none;
 }
 
+/* A sound's player: its button and its line in the glyphs' colour. */
+.node-sound-button,
+.node-sound-line {
+    cursor: pointer;
+    outline: none;
+}
+
+.node-sound-button circle {
+    fill: none;
+    pointer-events: all;
+    stroke: var(--vscode-descriptionForeground, #8b8b8b);
+    stroke-width: 1.5px;
+}
+
+.node-sound-button:hover circle {
+    fill: var(--vscode-toolbar-hoverBackground, #80808033);
+}
+
+.node-sound-button path,
+.node-sound-done,
+.node-sound-thumb {
+    fill: var(--vscode-descriptionForeground, #8b8b8b);
+    stroke: none;
+}
+
+.node-sound .node-sound-pause,
+.node-sound.playing .node-sound-play {
+    display: none;
+}
+
+.node-sound.playing .node-sound-pause {
+    display: inline;
+}
+
+.node-sound-reach {
+    fill: none;
+    stroke: none;
+    pointer-events: all;
+}
+
+.node-sound-track {
+    fill: var(--sprotty-border);
+    stroke: none;
+}
+
+.node-sound-button:focus-visible circle,
+.node-sound-line:focus-visible .node-sound-thumb {
+    stroke: var(--vscode-focusBorder, #007fd4);
+    stroke-width: 2px;
+}
+
+.node-sound.failed .node-sound-button,
+.node-sound.failed .node-sound-line {
+    cursor: default;
+    opacity: 0.4;
+}
+
 body.vscode-high-contrast .node-picture-frame,
 body.vscode-high-contrast .node-picture-border,
 body.vscode-high-contrast-light .node-picture-frame,

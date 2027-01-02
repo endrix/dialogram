@@ -12,6 +12,7 @@ import { EXECUTION_OVERLAY_ACTION_KIND, type ExecutionOverlayActionPayload, unqu
 import { showExecutionStates, showFiringOutcomes, showLiveRun, type FiringOutcomeState } from './execution-states';
 import { liveFiringError } from './firing-error-line';
 import { releaseChosenRun } from './chosen-run';
+import { stopSound } from './node-sound-player';
 import { keptRunOptions, keptStepOptions } from './kept-step';
 
 export { liveFiringError };
@@ -899,6 +900,7 @@ export class RunAgentStreamActionHandler implements IActionHandler {
         }
         if (type === 'run.started') {
             store.clear(); // fresh state for a new run
+            stopSound(); // what it plays may be the run's before
             RunAgentStreamActionHandler.leftDoneByRunEnd.clear();
             RunAgentStreamActionHandler.runActive = true;
             RunAgentStreamActionHandler.runStarts += 1;

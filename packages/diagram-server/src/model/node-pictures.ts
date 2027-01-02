@@ -22,7 +22,10 @@ import {
     type PictureFrame,
     pictureScale,
     resolveNodeFamily,
+    soundRoom,
     takesPictureRoom,
+    hasExtension,
+    type NodeMediaKind,
     type NodeAnnotationList,
     type NodePictureFacts,
     type NodeFamilySpec,
@@ -52,13 +55,15 @@ export interface PictureOptions {
      * room once it is one of them (`NodePictureSpec.growOnFirstPicture`).
      */
     grown?: ReadonlySet<string>;
+    /** Those of {@link PictureOptions.grown} that a sound reached first: a player's room. */
+    grownSounds?: ReadonlySet<string>;
     /**
      * Filled by the transform: the model's nodes that would take a room once
      * a picture reaches their inputs, by model id, with their graph node id
      * and their input ports. The storage looks at their tokens after the
      * run's overlay ({@link PictureOptions.grown}).
      */
-    candidates?: Map<string, { key: string; inputs: string[] }>;
+    candidates?: Map<string, { key: string; inputs: string[]; sounds?: true }>;
 }
 
 /** What a node's picture is, before its room is sized. */
@@ -71,6 +76,12 @@ export interface PicturePlan {
     portTypes?: readonly string[];
     /** An `inputs` node of the profile's spec whose types say no picture takes its room once one reaches it. */
     grows?: boolean;
+    /** Which types and extensions say a video and a sound (`NodePictureSpec.kinds`). */
+    kinds?: NodePictureSpec['kinds'];
+    /** What the node will show, where it is known before the ports are read: a producer's word, or a file's extension. */
+    kind?: NodeMediaKind;
+    /** The product shows sounds in this node. */
+    sounds?: true;
     scale: number;
     aspect?: number;
     alt?: string;
@@ -145,12 +156,14 @@ export function picturePlanOf(node: PlanNode, options: PictureOptions | undefine
         const alt = typeof given.alt === 'string' && given.alt.trim() !== '' ? given.alt.trim() : undefined;
         const aspect = typeof given.aspect === 'number' && Number.isFinite(given.aspect) && given.aspect > 0 ? given.aspect : undefined;
         const scale = pictureScale(given.scale);
+        const kind: NodeMediaKind | undefined = given.kind === 'video' || given.kind === 'sound' ? given.kind : undefined;
+        const said = { ...(kind ? { kind } : {}), ...(kind === 'sound' ? { sounds: true as const } : {}) };
         if (typeof given.path === 'string' && given.path.trim() !== '') {
-            return { path: resolvePicturePath(given.path, options?.base), scale, aspect, alt };
+            return { path: resolvePicturePath(given.path, options?.base), scale, aspect, alt, ...said };
         }
         const port = typeof given.port === 'string' ? given.port : undefined;
         const inputs = port && inputNames.includes(port) ? [port, ...inputNames.filter(name => name !== port)] : inputNames;
-        return { inputs, scale, aspect, alt };
+        return { inputs, scale, aspect, alt, ...said };
     }
     if (!options || options.specs.length === 0) {
         return undefined;
@@ -166,13 +179,16 @@ export function picturePlanOf(node: PlanNode, options: PictureOptions | undefine
         return undefined;
     }
     const scale = pictureScale(spec.scale);
+    const kinds = { ...(spec.kinds ? { kinds: spec.kinds } : {}), ...(spec.kinds?.sound?.length ? { sounds: true as const } : {}) };
     if (spec.from === 'argument') {
         const annotation = (Array.isArray(annotations) ? annotations : []).find(a => a?.name === spec.argument?.annotation);
         const value = annotation?.arguments?.find(arg => arg?.name === spec.argument?.name)?.value;
-        return { path: typeof value === 'string' ? resolvePicturePath(value, options.base) : undefined, scale };
+        const file = typeof value === 'string' ? resolvePicturePath(value, options.base) : undefined;
+        const sound = !!file && hasExtension(file, spec.kinds?.sound ?? []);
+        return { path: file, scale, ...kinds, ...(sound ? { kind: 'sound' as const } : {}) };
     }
     if (spec.from === 'inputs') {
-        return { inputs: inputNames, portTypes: spec.portTypes ?? [], grows: spec.growOnFirstPicture !== false, scale };
+        return { inputs: inputNames, portTypes: spec.portTypes ?? [], grows: spec.growOnFirstPicture !== false, scale, ...kinds };
     }
     return undefined;
 }
@@ -211,6 +227,34 @@ export function typedForPicture(
     return node.ports.some(port => port.direction === 'in' && (matches(port) || feeding(port.id).some(matches)));
 }
 
+/**
+ * What an `inputs` node will show, by its ports' types, or none that says a
+ * room from the first drawing: the kind of the first input, in the ports'
+ * order, that says one ({@link typedForPicture} for how a port is matched).
+ * A producer's own word (`meta.picture`) needs no type.
+ */
+export function kindForPicture(
+    node: PlanNode,
+    plan: Pick<PicturePlan, 'portTypes' | 'kinds' | 'kind'>,
+    feeding: (portId: string) => readonly PortTyping[]
+): NodeMediaKind | undefined {
+    if (!plan.portTypes) {
+        return plan.kind ?? 'picture';
+    }
+    for (const port of node.ports.filter(each => each.direction === 'in')) {
+        const one = { ...node, ports: [port] };
+        for (const kind of ['sound', 'video'] as const) {
+            if (typedForPicture(one, plan.kinds?.[kind] ?? [], feeding)) {
+                return kind;
+            }
+        }
+        if (typedForPicture(one, plan.portTypes, feeding)) {
+            return 'picture';
+        }
+    }
+    return undefined;
+}
+
 /** The files the graph's nodes name for a picture, for the storage to read their headers before the transform. */
 export function picturePathsOf(nodes: readonly PlanNode[], options: PictureOptions | undefined): string[] {
     const paths = new Set<string>();
@@ -228,7 +272,7 @@ export function picturePathsOf(nodes: readonly PlanNode[], options: PictureOptio
  * where its size is known, else the room of one not known yet, at the
  * producer's aspect or `NodePictureRule.EMPTY_ASPECT`, in the middle of the
  * node between the columns of its ports' names (`frame`, shared
- * `PictureFrame`). `middle` is where each side's ports are centred.
+ * `PictureFrame`). A sound's room is its player's (`soundRoom`). `middle` is where each side's ports are centred.
  */
 export function pictureRoomOf(
     plan: PicturePlan,
@@ -237,7 +281,9 @@ export function pictureRoomOf(
 ): { width: number; height: number; room: NodePictureRoom; middle: { y: number; height: number } } {
     const box = pictureBox(plan.scale, frame);
     const known = plan.path ? sizes?.get(plan.path) : undefined;
-    const picture = known
+    const picture = plan.kind === 'sound' && !plan.aspect
+        ? soundRoom(box)
+        : known
         ? fitPicture(box, known)
         : fitPicture(box, plan.aspect ? { width: plan.aspect, height: 1 } : undefined, true);
     const sized = pictureNodeSize(picture, frame);
@@ -249,7 +295,9 @@ export function pictureRoomOf(
             ...sized.room,
             ...(plan.path ? { path: plan.path } : {}),
             ...(plan.inputs ? { inputs: plan.inputs } : {}),
-            ...(plan.alt ? { alt: plan.alt } : {})
+            ...(plan.alt ? { alt: plan.alt } : {}),
+            ...(plan.kind && plan.kind !== 'picture' ? { kind: plan.kind } : {}),
+            ...(plan.sounds ? { sounds: true as const } : {})
         }
     };
 }

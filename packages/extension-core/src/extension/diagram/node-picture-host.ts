@@ -6,18 +6,21 @@
  * not (`dialogram.picture.bytes`). Nothing is added to the webview's
  * resource roots and its content security policy is unchanged: the webview
  * makes a small copy of the picture and draws it as a `data:` image, which
- * the policy already allows, and which an export of the drawing carries.
+ * the policy already allows, and which an export of the drawing carries. A
+ * sound is handed over the same way and played from a `blob:` address made of
+ * those bytes, the one kind of address the policy lets media play from.
  *
  * The host hands over a file only when all of these hold:
  *
  * - the server published it for that webview's model, as a picture a node
- *   of it draws (`NodePictureSink`): a path the webview names otherwise is
+ *   of it draws or a sound it plays (`NodePictureSink`): a path the webview names otherwise is
  *   refused;
  * - in a workspace that is not trusted, the file, every link on its way
  *   followed, is inside one of the workspace's folders;
  * - it is a regular file, not larger than `NodePictureRule.MAX_BYTES`;
  * - its bytes, read now, start as a PNG, a JPEG, a WebP or a GIF does, of
- *   no more than `NodePictureRule.MAX_SIDE_PX` a side.
+ *   no more than `NodePictureRule.MAX_SIDE_PX` a side, or as a WAV, an MP3,
+ *   an Ogg or a FLAC does.
  *
  * The checks are made on the file as it is read, not as the server found
  * it: the file may have changed since. The file is opened once (its last
@@ -38,6 +41,8 @@ import {
     NodePictureRule,
     PICTURE_MIME_TYPES,
     sniffPicture,
+    sniffSound,
+    SOUND_MIME_TYPES,
     withinPictureSides,
     type NodePictureBytesMessage,
     type NodePictureRefusal
@@ -208,7 +213,12 @@ export class NodePictureHost {
                 // server's next look at it asks again.
                 return 'unreadable';
             }
-            const sniffed = sniffPicture(bytes.subarray(0, NodePictureRule.HEADER_BYTES));
+            const head = bytes.subarray(0, NodePictureRule.HEADER_BYTES);
+            const sniffed = sniffPicture(head);
+            const sound = sniffed ? undefined : sniffSound(head);
+            if (sound) {
+                return { mimeType: SOUND_MIME_TYPES[sound], bytes };
+            }
             if (!isDrawablePicture(sniffed)) {
                 return 'not-a-picture';
             }

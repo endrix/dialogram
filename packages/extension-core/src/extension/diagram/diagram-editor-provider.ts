@@ -16,6 +16,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import {
     LOADING_MESSAGE_TYPE,
     NODE_PICTURE_READ_MESSAGE,
+    NODE_SOUND_PLAYING_MESSAGE,
+    NODE_SOUND_STOP_MESSAGE,
     OUTLINE_ACTIVATE_MESSAGE,
     OUTLINE_REQUEST_MESSAGE,
     RELOAD_REQUEST_ID_PREFIX,
@@ -503,6 +505,17 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
                     if (typeof requestId === 'string') {
                         const answer = await this.pictures.read(clientId, requestId, message.payload?.path);
                         this.postToClient(clientId, answer);
+                    }
+                    return;
+                }
+
+                // A node of this diagram plays its sound: one sound at a
+                // time in the window, so the other diagrams stop theirs.
+                if (message?.type === NODE_SOUND_PLAYING_MESSAGE) {
+                    for (const other of this.editors.keys()) {
+                        if (other !== clientId) {
+                            this.postToClient(other, { type: NODE_SOUND_STOP_MESSAGE });
+                        }
                     }
                     return;
                 }
@@ -1656,6 +1669,7 @@ export class WorkflowEditorProvider extends GlspEditorProvider {
         connect-src ${webview.cspSource} blob:;
         font-src ${webview.cspSource} data:;
         img-src ${webview.cspSource} data:;
+        media-src blob:;
     ">
     ${styleLink}<title>Workflow Network Diagram</title>
     <style>

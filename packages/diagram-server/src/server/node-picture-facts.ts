@@ -19,11 +19,14 @@
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
 import {
+    hasExtension,
     isAnotherMachinesPath,
     isDrawablePicture,
     isRemotePicturePath,
     NodePictureRule,
+    PICTURE_EXTENSIONS,
     sniffPicture,
+    sniffSound,
     withinPictureSides,
     WorkflowDiagramMetadata,
     type NodePictureFacts,
@@ -100,9 +103,10 @@ export async function pictureFactsOf(
     }
     let facts: NodePictureFacts;
     try {
-        const sniffed = sniffPicture(await io.head(file, Math.min(stat.size, NodePictureRule.HEADER_BYTES)));
+        const head = await io.head(file, Math.min(stat.size, NodePictureRule.HEADER_BYTES));
+        const sniffed = sniffPicture(head);
         if (!sniffed) {
-            facts = { state: 'unsupported', ...at };
+            facts = { state: sniffSound(head) ? 'sound' : 'unsupported', ...at };
         } else if (!isDrawablePicture(sniffed)) {
             facts = { state: 'video', ...at };
         } else {
@@ -215,13 +219,15 @@ function tokenFileInto(node: Element, inputs: readonly string[], tokenInto: Map<
  * Of the nodes that take a room only once a picture reaches them
  * (`candidates`: model node id to the key the storage keeps it under and its
  * input ports), the keys of those whose inputs hold a token that names a
- * picture or a video now, by the file's bytes.
+ * picture or a video now, by the file's bytes, or a sound where the product
+ * shows sounds in the node; `sounds` is given the keys of those.
  */
 export async function picturesArrived(
     root: Element,
-    candidates: ReadonlyMap<string, { key: string; inputs: readonly string[] }>,
+    candidates: ReadonlyMap<string, { key: string; inputs: readonly string[]; sounds?: true }>,
     base: string | undefined,
-    io: PictureFileSystem = nodeFileSystem
+    io: PictureFileSystem = nodeFileSystem,
+    sounds?: Set<string>
 ): Promise<string[]> {
     if (candidates.size === 0) {
         return [];
@@ -237,6 +243,9 @@ export async function picturesArrived(
         const facts = await pictureFactsOf(file, io, base);
         if (facts.state === 'image' || facts.state === 'animated' || facts.state === 'video' || (facts.state === 'too-large' && facts.width)) {
             arrived.push(candidate.key);
+        } else if (facts.state === 'sound' && candidate.sounds) {
+            sounds?.add(candidate.key);
+            arrived.push(candidate.key);
         }
     }));
     return arrived;
@@ -248,7 +257,7 @@ export async function picturesArrived(
  * on an edge into its ports (`cal:viewerLastToken`, which the run's overlay
  * put there at the step shown; `applyViewerOverlayToEdges`). Nothing else of
  * the model changes: not a size, not a place. Returns the files found to be
- * pictures a node draws.
+ * pictures a node draws or sounds it plays.
  */
 export async function applyNodePictures(root: Element, base: string | undefined, io: PictureFileSystem = nodeFileSystem): Promise<string[]> {
     const { byId, tokenInto } = walk(root);
@@ -260,9 +269,12 @@ export async function applyNodePictures(root: Element, base: string | undefined,
         if (!file && Array.isArray(room.inputs)) {
             file = tokenFileInto(node, room.inputs, tokenInto, base);
         }
-        const facts: NodePictureFacts = file ? await pictureFactsOf(file, io, base) : { state: 'none' };
+        const found: NodePictureFacts = file ? await pictureFactsOf(file, io, base) : { state: 'none' };
+        // A sound in a node whose product shows none, or in a file named as a picture: a file it cannot show, as it was.
+        const plays = room.sounds && (room.kind === 'sound' || !hasExtension(room.path ?? '', PICTURE_EXTENSIONS));
+        const facts: NodePictureFacts = found.state === 'sound' && !plays ? { ...found, state: 'unsupported' } : found;
         node.args![WorkflowDiagramMetadata.PICTURE] = facts as any;
-        if ((facts.state === 'image' || facts.state === 'animated') && facts.path) {
+        if ((facts.state === 'image' || facts.state === 'animated' || facts.state === 'sound') && facts.path) {
             shown.add(facts.path);
         }
     }));

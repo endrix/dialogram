@@ -11,6 +11,7 @@ import { FeedbackCommand, TYPES, type IActionDispatcher, type IDiagramStartup } 
 import type { Action, CommandExecutionContext, GModelRoot } from '@eclipse-glsp/sprotty';
 import { inject, injectable } from 'inversify';
 import { setPictureRedraw } from './node-picture-thumbnails';
+import { installSoundControls } from './node-sound-player';
 
 export interface RedrawPicturesAction extends Action {
     kind: typeof RedrawPicturesAction.KIND;
@@ -37,15 +38,20 @@ export class RedrawPicturesCommand extends FeedbackCommand {
     }
 }
 
-/** Hands the container's dispatcher to the copies, once there is one. Several copies made at once draw the diagram once. */
+/** Hands the container's dispatcher to the copies, once there is one, and the players' controls to the page. Several copies made at once draw the diagram once. */
 @injectable()
 export class NodePictureRedrawStartup implements IDiagramStartup {
     @inject(TYPES.IActionDispatcher)
     protected readonly dispatcher!: IActionDispatcher;
 
     private queued = false;
+    private controls = false;
 
     postModelInitialization(): void {
+        if (!this.controls) {
+            this.controls = true;
+            installSoundControls();
+        }
         setPictureRedraw(() => {
             if (this.queued) {
                 return;

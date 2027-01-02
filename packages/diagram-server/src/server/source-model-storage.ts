@@ -380,6 +380,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
     private readonly squareRooms = new Set<string>();
     /** By file shown, the graph's node ids whose inputs a picture has reached in this session. */
     private readonly grownRooms = new Map<string, Set<string>>();
+    /** Of {@link grownRooms}, by source file, those a sound reached. */
+    private readonly grownSounds = new Map<string, Set<string>>();
     /**
      * By file shown, the model's ids of the nodes whose room grows at the
      * next drawing, with their size before: that drawing makes room for
@@ -1237,7 +1239,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // again with it, once, when one has (after this model is in).
             if (pictures?.candidates && pictures.candidates.size > 0) {
                 const grown = this.grownRoomsOf(workflowFilePath);
-                for (const key of await picturesArrived(gmodelRoot as any, pictures.candidates, runBase)) {
+                for (const key of await picturesArrived(gmodelRoot as any, pictures.candidates, runBase, undefined, this.grownSoundsOf(workflowFilePath))) {
                     if (!grown.has(key)) {
                         grown.add(key);
                         picturesGrew = true;
@@ -1322,6 +1324,7 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             families: this.storageOptions?.clientNodeFamilies ?? this.storageOptions?.nodeFamilies ?? [],
             base: await this.pictureBaseOf(workflowFilePath),
             grown: this.grownRoomsOf(workflowFilePath),
+            grownSounds: this.grownSoundsOf(workflowFilePath),
             candidates: new Map()
         };
         try {
@@ -1437,6 +1440,16 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         if (!grown) {
             grown = new Set();
             this.grownRooms.set(file, grown);
+        }
+        return grown;
+    }
+
+    /** Of {@link grownRoomsOf}, those a sound reached: a player's room, not a picture's. */
+    private grownSoundsOf(file: string): Set<string> {
+        let grown = this.grownSounds.get(file);
+        if (!grown) {
+            grown = new Set();
+            this.grownSounds.set(file, grown);
         }
         return grown;
     }

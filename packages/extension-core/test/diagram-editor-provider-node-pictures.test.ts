@@ -7,7 +7,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { NODE_PICTURE_BYTES_MESSAGE, NODE_PICTURE_READ_MESSAGE } from '@dialogram/shared';
+import { NODE_PICTURE_BYTES_MESSAGE, NODE_PICTURE_READ_MESSAGE, NODE_SOUND_PLAYING_MESSAGE, NODE_SOUND_STOP_MESSAGE } from '@dialogram/shared';
 import type { DiagramProfile } from '../src/api';
 import { NodePictureHost } from '../src/extension/diagram/node-picture-host';
 
@@ -131,5 +131,26 @@ describe('a node picture asked for by a webview', () => {
         const { captured } = makeProvider(baseProfile());
         await captured.onMessage!({ type: NODE_PICTURE_READ_MESSAGE, payload: { path: '/x.png' } });
         expect(captured.posted).toEqual([]);
+    });
+});
+
+describe('a node\'s sound', () => {
+    it('is handed over as a picture is, by its bytes', async () => {
+        const { provider, captured } = makeProvider(baseProfile());
+        const file = path.join(path.dirname(await picture()), 'out.wav');
+        await fs.writeFile(file, Buffer.from('RIFF\0\0\0\0WAVEfmt '));
+        withHost(provider, path.dirname(file));
+        provider.publishPictures(CLIENT_ID, [file]);
+        await captured.onMessage!({ type: NODE_PICTURE_READ_MESSAGE, payload: { requestId: 's1', path: file } });
+        expect((captured.posted[0] as any).payload).toMatchObject({ requestId: 's1', ok: true, mimeType: 'audio/wav' });
+    });
+
+    it('that plays stops the window\'s other diagrams, not its own', async () => {
+        const { provider, captured } = makeProvider(baseProfile());
+        const other = makeWebviewPanel();
+        provider.setUpWebview({ uri: vscode.Uri.parse('file:///workspace/other.src') } as vscode.CustomDocument, other.panel, {} as vscode.CancellationToken, 'client-1');
+        await captured.onMessage!({ type: NODE_SOUND_PLAYING_MESSAGE });
+        expect(captured.posted).toEqual([]);
+        expect(other.captured.posted).toEqual([{ type: NODE_SOUND_STOP_MESSAGE }]);
     });
 });
