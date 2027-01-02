@@ -144,7 +144,12 @@ export function groupSizeAroundMembers(group: GNode): Size {
     // The layout insets the members from the left by the padding, and further
     // when edges enter on that side; the right inset mirrors it.
     // (A part's left line is its column's, which says nothing of its right.)
-    const inset = Number.isFinite(left) && !isPart(group) ? Math.max(pad, left) : pad;
+    const mirrored = Number.isFinite(left) && !isPart(group) ? Math.max(pad, left) : pad;
+    // (Nor does a block's whose first member went, by an edit: what is left
+    // may stand far from the left line, and has on the right the room the
+    // edges out of the block take, whatever went before it.)
+    const goesOut = group.children.some(child => child instanceof GPort && child.args?.[WorkflowDiagramMetadata.PORT_SIDE] === 'EAST');
+    const inset = !isSourceBlock(group) || isPart(group) ? mirrored : goesOut ? 2 * pad : Math.min(mirrored, 2 * pad);
     // Its own pins' names on the right take what they take, not what those on the left do.
     const onRight = room.left > 0 || room.right > 0 ? pad + room.right : inset;
     return {

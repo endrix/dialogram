@@ -8,14 +8,19 @@
  * before the producer writes; until then the view keeps the node where it was
  * dropped. One the producer refuses goes back to where it was: the model, as
  * it is, is sent again.
+ *
+ * So the view may still have the node in the group it was in when it is moved
+ * again. Where it is by then is where the last edit put it: moved inside that,
+ * it only has another place, which is a change of place like any other, and
+ * asks for nothing. Moved on from there, it is another edit.
  */
-import { ChangeContainerOperation } from '@eclipse-glsp/protocol';
-import { Command, ModelState, OperationHandler, type Action, type GModelElement } from '@eclipse-glsp/server';
+import { ChangeBoundsOperation, ChangeContainerOperation, type Point } from '@eclipse-glsp/protocol';
+import { Command, GNode, ModelState, OperationHandler, OperationHandlerRegistry, type Action, type GModelElement, type MaybePromise } from '@eclipse-glsp/server';
 import { inject, injectable, optional } from 'inversify';
 import { goesBetweenGroups, nodeAddressOf, takesNodes, WorkflowDiagramMetadata } from '@dialogram/shared';
-import { routeKeysOfEdgesAt } from '@dialogram/diagram-server/routing/persisted-edge-routes';
-import { groupPlaceKeyOf, placeInGroup } from '@dialogram/diagram-server/server/frame-places';
-import { nodeLayoutKeyOf } from '@dialogram/diagram-server/server/layout-snapshot';
+import { absolutePosition, routeKeysOfEdgesAt } from '@dialogram/diagram-server/routing/persisted-edge-routes';
+import { groupIdIn, groupPlaceKeyOf, placeInGroup } from '@dialogram/diagram-server/server/frame-places';
+import { awaitedGroupOf, nodeLayoutKeyOf } from '@dialogram/diagram-server/server/layout-snapshot';
 import { placeKeyIn } from '@dialogram/diagram-server/server/nodes-of-one-name';
 import { recordPlace } from '@dialogram/diagram-server/server/recorded-place';
 import { LayoutPersistenceService } from '@dialogram/diagram-server/services/layout-persistence-service';
@@ -36,7 +41,12 @@ export class MoveNodeOperationHandler extends OperationHandler {
     @inject(SidecarInvoker)
     protected readonly sidecar!: SidecarInvoker;
 
-    createCommand(operation: Action): Command | undefined {
+    /** Has what moves a node in what it is in. */
+    @inject(OperationHandlerRegistry)
+    @optional()
+    protected readonly handlers?: OperationHandlerRegistry;
+
+    createCommand(operation: Action): MaybePromise<Command | undefined> {
         const sourceUri = this.modelState.sourceUri;
         if (!ChangeContainerOperation.is(operation) || !sourceUri) {
             return undefined;
@@ -51,14 +61,21 @@ export class MoveNodeOperationHandler extends OperationHandler {
         // Said again here of the model the server has: the client judged the
         // drop by the one it shows. One that may not be made asks for
         // nothing, and the node goes back.
-        const moves = node !== undefined && goesBetweenGroups(node)
-            && (onDiagram || (takesNodes(group) && typeof scope === 'string'))
-            && node.parent !== (group ?? root);
-        const address = nodeAddressOf(root, node);
+        const mayGo = node !== undefined && goesBetweenGroups(node)
+            && (onDiagram || (takesNodes(group) && typeof scope === 'string'));
         const own = nodeLayoutKeyOf(node);
         const into = typeof scope === 'string' ? groupPlaceKeyOf(scope) : '';
+        const awaited = awaitedGroupOf(this.modelState, node);
+        const isThere = awaited === undefined ? node?.parent === (group ?? root) : awaited === into;
+        const moves = mayGo && !isThere;
+        // (It was drawn with the line it had before the edit that has put it where it is.)
+        const address = { ...nodeAddressOf(root, node), ...(awaited === undefined ? {} : { nodeScope: groupIdIn(awaited), nodeSource: undefined }) };
         const key = own && placeKeyIn(root, into, String(name), own);
         const place = operation.location && group ? placeInGroup(group, operation.location) : operation.location;
+        const again = mayGo && isThere && place && node instanceof GNode ? this.movedTo(node, place) : undefined;
+        if (again) {
+            return again;
+        }
         const outdated = moves ? routeKeysOfEdgesAt(root, node as GModelElement) : undefined;
         return producerWriteCommand({
             label: 'Move Node' + this.sidecar.undoLabelSuffix(),
@@ -81,5 +98,14 @@ export class MoveNodeOperationHandler extends OperationHandler {
                 : undefined,
             place: async () => key === undefined ? undefined : recordPlace(this.modelState, this.layoutPersistence, key, place, outdated, own, into)
         });
+    }
+
+    /** `node` moved to `place` (absolute) in what it is in. */
+    private movedTo(node: GNode, place: Point): MaybePromise<Command | undefined> {
+        const [from, at] = [absolutePosition(node), node.position];
+        const change = ChangeBoundsOperation.create([{
+            elementId: node.id, newSize: { ...node.size }, newPosition: { x: at.x + place.x - from.x, y: at.y + place.y - from.y }
+        }]);
+        return this.handlers?.getOperationHandler(change)?.execute(change);
     }
 }

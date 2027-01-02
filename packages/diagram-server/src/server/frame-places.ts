@@ -89,6 +89,11 @@ export function groupPlaceKeyOf(id: string): string {
     return NEW_GROUP_PLACE_KEY + id;
 }
 
+/** The id in `key`, a group's; none in '', which stands for the diagram itself. */
+export function groupIdIn(key: string): string | undefined {
+    return key === '' ? undefined : key.slice(NEW_GROUP_PLACE_KEY.length);
+}
+
 /** A node's name: its key in a layout file is not always that (nodes-of-one-name.ts). */
 function nameOf(node: GModelElement): string {
     return String((node as { args?: Record<string, unknown> }).args?.[WorkflowDiagramMetadata.ENTITY_NAME] || nodeLayoutKeyOf(node));

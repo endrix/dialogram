@@ -104,6 +104,19 @@ describe('a node dragged between groups that take nodes', () => {
         expect(from.drop({ x: 295, y: 20 }, [from.out, { x: 290, y: 15 }])).toEqual([compound(container('out', 'one', { x: 290, y: 15 }))]);
     });
 
+    it('dropped again before it is drawn there, is asked for where it is dropped then: back in the group it came from too', () => {
+        const again = drawing();
+        again.drop({ x: -5, y: 70 }, [again.inside, { x: -45, y: 60 }]);
+        // (It is a child of its group still, in what the client shows.)
+        expect(again.drop({ x: -15, y: 90 }, [again.inside, { x: -55, y: 80 }])).toEqual([compound(container('in', 'root', { x: -55, y: 80 }))]);
+        expect(again.drop({ x: 60, y: 70 }, [again.inside, { x: 50, y: 60 }])).toEqual([compound(container('in', 'one', { x: 50, y: 60 }))]);
+        // Drawn there, it is on the diagram, and a change of place as any.
+        again.one.children = [];
+        again.root.children.push(again.inside);
+        again.inside.parent = again.root;
+        expect(again.drop({ x: -5, y: 470 }, [again.inside, { x: -45, y: 460 }])).toEqual([compound(bounds('in', { x: -45, y: 460 }))]);
+    });
+
     it('is a change of place as before where it stays in what it is in', () => {
         // Its middle over the group's right edge, the pointer in it: the group grows.
         const within = drawing();
@@ -144,7 +157,8 @@ describe('a node dragged between groups that take nodes', () => {
         expect(on.drop({ x: 510, y: 30 }, [on.out, { x: 500, y: 20 }])).toEqual([]);
         // Its part takes it, and the diagram beside it.
         expect(on.drop({ x: 430, y: 70 }, [on.out, { x: 500, y: 20 }])).toEqual([compound(container('out', 'inner', { x: 500, y: 20 }))]);
-        expect(on.drop({ x: 710, y: 30 }, [on.out, { x: 650, y: 20 }])).toEqual([compound(bounds('out', { x: 650, y: 20 }))]);
+        const beside = drawing();
+        expect(beside.drop({ x: 710, y: 30 }, [beside.out, { x: 650, y: 20 }])).toEqual([compound(bounds('out', { x: 650, y: 20 }))]);
     });
 
     it('has the group it would go to highlighted, that one alone, until it is dropped', () => {

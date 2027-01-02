@@ -120,6 +120,8 @@ export async function recordPlace(
         // A save of the view as it still is (a node dragged meanwhile) leaves this place.
         const earlier = awaitedPlaces(modelState).get(key);
         const shown = nodeShown(modelState, key, node);
+        // (Where an edit not drawn yet has put it, if one has.)
+        const from = earlier?.into ?? shown.group;
         const awaits = (place: AwaitedPlace | undefined): void => {
             if (editsGroups(modelState.root)) {
                 awaitPlace(modelState, key, place);
@@ -138,7 +140,7 @@ export async function recordPlace(
                 note(undefined);
                 // (Not drawn there yet, as when it is refused: the view shows it where it goes back to.)
                 const now = nodeShown(modelState, key, node);
-                awaits(now.group === shown.group ? earlier : before && !putBack() ? { at: before, ...now, into: shown.group } : undefined);
+                awaits(now.group === shown.group ? earlier : before && !putBack() ? { at: before, ...now, into: from } : undefined);
                 if (!putBack()) {
                     await change(before, taken);
                 }
@@ -146,7 +148,7 @@ export async function recordPlace(
             redo: async () => {
                 note(putBack() ? undefined : made);
                 const now = nodeShown(modelState, key, node);
-                awaits(now.group === shown.group && !putBack() ? { at: to, ...now, into } : undefined);
+                awaits([shown.group, from].includes(now.group) && !putBack() ? { at: to, ...now, into } : undefined);
                 if (!putBack()) {
                     await change(to);
                 }

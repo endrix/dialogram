@@ -12,12 +12,13 @@ import { groupIdsOf, WORKFLOW_LAYOUT_PERSISTENCE_KEY, WorkflowDiagramMetadata } 
 import type { PyGraphDocument } from '../src/model/graph-gmodel-source';
 import { WorkflowChangeBoundsOperationHandler } from '../src/operations/change-bounds-handler';
 import { WorkflowRerouteEdgesAvoidOverlapsOperationHandler } from '../src/operations/reroute-edges-avoid-overlaps-handler';
+import { routeKeysOfEdgesAt } from '../src/routing/persisted-edge-routes';
 import { WorkflowCommandStack } from '../src/server/command-stack';
 import { WorkflowDiagramConfiguration } from '../src/server/diagram-configuration';
 import { groupPlaceKeyOf, NEW_GROUP_PLACE_KEY } from '../src/server/frame-places';
 import { edgesThroughFrames } from '../src/server/frames-beside';
 import { groupsBeforeAnEdit } from '../src/server/group-ids';
-import { collectEdgeRoutes, collectNodePositions } from '../src/server/layout-snapshot';
+import { collectEdgeRoutes, collectNodePositions, nodeLayoutKeyOf } from '../src/server/layout-snapshot';
 import { recordPlace, type RecordedPlace } from '../src/server/recorded-place';
 import { boxOf, build, drawing, index, layOut, nodes, overlap, type Point } from './structure-frames-helpers';
 
@@ -37,13 +38,13 @@ function seen(root: any): Record<string, unknown> {
 }
 
 /** `document`, of a producer that says which version of its source it has drawn: one word for one text. */
-export function versioned(document: PyGraphDocument): PyGraphDocument {
+export function versioned(document: PyGraphDocument, file = '/w/flow.src'): PyGraphDocument {
     const word = createHash('sha256').update(JSON.stringify(document)).digest('hex');
-    return { ...document, graph: { ...document.graph, meta: { ...document.graph.meta, sourceRevisions: { '/w/flow.src': word } } } };
+    return { ...document, graph: { ...document.graph, meta: { ...document.graph.meta, sourceRevisions: { [file]: word } } } };
 }
 
 /** The diagram of `first`, laid out and then opened; each `shown` is a drawing of what its source is by then, measured and routed. */
-export async function windowOn(first: PyGraphDocument, change: (root: any) => void = () => undefined) {
+export async function windowOn(first: PyGraphDocument, change: (root: any) => void = () => undefined, file = '/w/flow.src') {
     const { WorkflowSourceModelStorage, WorkflowModelSubmissionHandler } = await import('../src/server/diagram-glsp-module');
     const laid = build(first);
     await layOut(laid);
@@ -84,16 +85,19 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
         agentEditSignal: { isPending: () => false, consumePending: () => false, markPending: () => undefined, noteSourceReloaded: () => undefined }
     });
     const shown = async (): Promise<Record<string, unknown>> => {
-        await storage.loadSourceModelDocument({ options: {} }, 'file:///w/flow.src');
+        await storage.loadSourceModelDocument({ options: {} }, `file://${file}`);
         expect(state.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY).hasPersistedLayout, 'the saved places are used').toBe(true);
         state.get(WORKFLOW_LAYOUT_PERSISTENCE_KEY).hasClientBounds = true;
         await submission.submitModelDirectly();
         return seen(root);
     };
     await shown();
+    const changeBounds = (): any => Object.assign(new (WorkflowChangeBoundsOperationHandler as any)(), {
+        modelState, layoutPersistence, rerouteHandler, diagramConfiguration: new WorkflowDiagramConfiguration(), serializer
+    });
     const stack = Object.assign(new WorkflowCommandStack(), { modelState, layoutPersistence });
     return {
-        shown, stack, record, storage, root: () => root, nodes: () => nodes(root), drawn: () => seen(root),
+        shown, stack, record, storage, changeBounds, root: () => root, nodes: () => nodes(root), drawn: () => seen(root),
         box: (id: string) => boxOf(nodes(root).find(node => node.id === id || (node.args as any)?.[WorkflowDiagramMetadata.GROUP_SCOPE_ID] === id)),
         routeFrom: (port: string): Point[] => [...index(root).values()].find(element => element.sourceId === port).routingPoints,
         /** The edge out of `port` as one line, through every frame it crosses. */
@@ -130,9 +134,11 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
             let placed: RecordedPlace | undefined;
             await stack.execute({
                 execute: async () => {
-                    const scope = written.graph.nodes.find(({ id }) => id === key)?.scope;
+                    const scope = written.graph.nodes.find(({ id }) => id === key || id === node)?.scope;
                     const into = scope === undefined ? undefined : scope === 'root' ? '' : groupPlaceKeyOf(String(scope));
-                    placed = at && await recordPlace(modelState, layoutPersistence, key, at, undefined, node, into);
+                    // (As the handler of a move asks: the routes at the node are of where it was.)
+                    const moved = nodes(root).find(each => nodeLayoutKeyOf(each) === node);
+                    placed = at && await recordPlace(modelState, layoutPersistence, key, at, moved && routeKeysOfEdgesAt(root, moved), node, into);
                     const answered = groupsBeforeAnEdit(modelState);
                     source = written;
                     answered({ status: 'ok', diagnostic });
@@ -150,11 +156,8 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
             await (await rerouteHandler.createCommand({ kind: rerouteHandler.operationType, elementIds, trigger: 'finished' }))?.execute();
         },
         drag: async (id: string, dx: number, dy: number): Promise<void> => {
-            const handler: any = Object.assign(new (WorkflowChangeBoundsOperationHandler as any)(), {
-                modelState, layoutPersistence, rerouteHandler, diagramConfiguration: new WorkflowDiagramConfiguration(), serializer
-            });
             const node = find(id) as GNode;
-            await stack.execute(handler.createCommand({
+            await stack.execute(changeBounds().createCommand({
                 kind: 'changeBounds', newBounds: [{ elementId: id, newSize: { ...node.size }, newPosition: { x: node.position.x + dx, y: node.position.y + dy } }]
             }));
         }

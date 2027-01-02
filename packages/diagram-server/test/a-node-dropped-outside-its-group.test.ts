@@ -101,6 +101,30 @@ describe('a node dropped outside its group, fed by one that stays in it', () => 
         await expectDrawn(view, { start: { ...start, y: start.y + 40 }, last: AT, then: THERE });
     });
 
+    it.each([['last', 'mark'], ['mark', 'last'], ['last', 'then'], ['then', 'mark']])('leaves a frame as large as if it was drawn in between, with another dropped after it: %s, then %s', async (first, second) => {
+        const sizes: unknown[] = [];
+        for (const between of [true, false]) {
+            const view = await windowOn(versioned(documentOf()));
+            const was = view.box('b');
+            await view.edit(versioned(documentOf(first)), {}, AT, first);
+            if (between) {
+                await view.shown();
+            }
+            await view.edit(versioned(documentOf(first, second)), {}, THERE, second);
+            for (const _each of ['drawn', 'opened again']) {
+                await view.shown();
+                sizes.push([view.box('b.then'), view.box('b')]);
+            }
+            // It ends beside the node that is left, and not as far from it as that is from its left line.
+            const left = view.box(['mark', 'then', 'last'].find(name => name !== first && name !== second)!);
+            const room = view.box('b').x + view.box('b').width - left.x - left.width;
+            expect(room).toBeGreaterThan(0);
+            expect(room).toBeLessThan(60);
+            expect(view.box('b').x).toBe(was.x);
+        }
+        expect(sizes).toEqual(sizes.map(() => sizes[0]));
+    });
+
     /** What the view is sent shows each of `places`, the edges at it ending there, and everything else as the model has it. */
     const expectSent = async (view: Window, places: Record<string, Point>): Promise<void> => {
         const was = JSON.stringify(view.drawn());

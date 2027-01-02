@@ -288,6 +288,16 @@ export function awaitedPlaces(modelState: ModelState): ReadonlyMap<string, Await
     return awaitedIn(modelState)?.places ?? new Map();
 }
 
+/** The place `node` waits for, with its key: of several (a name two nodes have is a part of the key), the last edit's. */
+function awaitedOf(modelState: ModelState, node: GModelElement): readonly [string, AwaitedPlace] | undefined {
+    return [...awaitedPlaces(modelState)].filter(([, place]) => place.node === nodeLayoutKeyOf(node)).pop();
+}
+
+/** The key of the group an edit has put `node` in ('' for the diagram itself), which the view is still to be drawn with; none where no edit has. */
+export function awaitedGroupOf(modelState: ModelState, node: GModelElement | undefined): string | undefined {
+    return node && awaitedOf(modelState, node)?.[1].into;
+}
+
 /** How many edits have been written so far. */
 const WRITES_KEY = 'dialogram.editsWritten';
 
@@ -335,7 +345,7 @@ export function placesPutBack(modelState: ModelState, putBack: ReadonlyMap<strin
  * to it. Answers whether it waits.
  */
 export function moveAwaited(modelState: ModelState, node: GModelElement, at: Point): boolean {
-    const [key, place] = [...awaitedPlaces(modelState)].find(([, each]) => each.node === nodeLayoutKeyOf(node)) ?? [];
+    const [key, place] = awaitedOf(modelState, node) ?? [];
     if (key !== undefined && place) {
         awaitPlace(modelState, key, { ...place, at });
     }

@@ -26,7 +26,7 @@
  */
 import {
     applyCssClasses, ChangeBoundsListener, ChangeBoundsTool, ChangeContainerOperation, CompoundOperation, deleteCssClasses,
-    FeedbackMoveMouseListener, isMoveable, type Action, type GModelElement, type Point
+    FeedbackMoveMouseListener, isMoveable, type Action, type GChildElement, type GModelElement, type Point
 } from '@eclipse-glsp/client';
 import type { ISelectionListener } from '@eclipse-glsp/client';
 import type { MouseListener } from '@eclipse-glsp/sprotty';
@@ -129,10 +129,14 @@ export class WorkflowChangeBoundsListener extends ChangeBoundsListener {
         const moved = this.getElementsToMove(target);
         const pointer = betweenGroups(this.tool)?.pointer;
         const targetOf = pointer ? groupChanges(moved, pointer) : undefined;
+        const { sentOn } = this.tool as WorkflowChangeBoundsTool;
+        const drawnIn = (element: GModelElement): GModelElement => (element as GChildElement).parent as GModelElement;
         const changes = targetOf ? moved.flatMap(element => {
-            const container = targetOf(element, element.bounds);
+            // One sent on, and not drawn again since, is no more in what it is drawn in: back there is a change too.
+            const container = targetOf(element, element.bounds) ?? (sentOn.get(element.id) === drawnIn(element).id ? drawnIn(element) : undefined);
             return container ? [{ element, container }] : [];
         }) : [];
+        changes.forEach(({ element }) => sentOn.set(element.id, drawnIn(element).id));
         if (changes.length === 0) {
             return super.handleMoveOnServer(target);
         }
@@ -158,6 +162,9 @@ export class WorkflowChangeBoundsListener extends ChangeBoundsListener {
  */
 @injectable()
 export class WorkflowChangeBoundsTool extends ChangeBoundsTool {
+    /** What each node that was dropped in another group is drawn in until the producer's document comes back: both by their ids. */
+    readonly sentOn = new Map<string, string>();
+
     protected override createMoveMouseListener(): MouseListener {
         return new WorkflowFeedbackMoveMouseListener(this.forDrags());
     }

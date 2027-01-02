@@ -48,8 +48,10 @@ import {
     WorkflowDiagramTypes, type SourceRevisions
 } from '@dialogram/shared';
 import { URI } from 'vscode-uri';
-import { groupPlaceKeyOf } from './frame-places';
+import { absolutePosition } from '../routing/persisted-edge-routes';
+import { groupIdIn, groupPlaceKeyOf } from './frame-places';
 import { idsUndone, type GroupIds } from './group-ids';
+import { awaitedPlaces, isMovableNode, nodeLayoutKeyOf, type Point } from './layout-snapshot';
 import { fileIdentitySync, sameFileSync } from './same-file';
 
 /** What an edit of the diagram's own made of one version of a file: the next, in which the groups of the view it was made in have these new ids. */
@@ -59,7 +61,12 @@ export interface SourceStep {
     from: string;
     to: string;
     ids: GroupIds;
+    /** The id, in the version made, of the group each node is in that was moved, by its key in a layout; null for the diagram itself. */
+    moved?: ReadonlyMap<string, string | null>;
 }
+
+/** The id now of the group `id`, or of the one that `node`, which was in it, is in by now: null for the diagram itself, none for one that is gone. */
+type GroupNow = (id: string | null, node?: string) => string | null | undefined;
 
 /** The steps made since a drawing, by the version each is from. */
 type Steps = Map<string, SourceStep>;
@@ -123,10 +130,12 @@ function note(steps: Steps, step: SourceStep): void {
 
 /**
  * The version that `steps`, one after the other, made of `word`, and the id a
- * group of `view` has in it: none for one that is gone, nor for any where a
- * step was made in another view.
+ * group of `view` has in it, or the one a node was moved to: none for one that
+ * is gone, nor for any where a step was made in another view.
  */
-function sinceThen(view: string | undefined, steps: readonly Steps[], file: string, word: string): { word: string; idNow: (id: string) => string | undefined } {
+function sinceThen(
+    view: string | undefined, steps: readonly Steps[], file: string, word: string
+): { word: string; idNow: (id: string) => string | undefined; groupNow: GroupNow } {
     const made: SourceStep[] = [];
     for (const some of steps) {
         for (let step = some.get(keyOf(file, word)); step; step = some.get(keyOf(file, word))) {
@@ -137,7 +146,10 @@ function sinceThen(view: string | undefined, steps: readonly Steps[], file: stri
     // An id that is another group's now, and not said to be changed, was that of a group taken out.
     const next = (id: string, { ids }: SourceStep): string | undefined => ids.get(id) ?? ([...ids.values()].includes(id) ? undefined : id);
     const ofTheView = made.every(step => step.view === view);
-    return { word, idNow: id => made.reduce<string | undefined>((now, step) => now === undefined ? now : next(now, step), ofTheView ? id : undefined) };
+    const groupNow: GroupNow = (id, node = '') => ofTheView
+        ? made.reduce((now: string | null | undefined, step) => step.moved?.has(node) ? step.moved.get(node) : now && next(now, step), id)
+        : id === null ? null : undefined;
+    return { word, idNow: id => groupNow(id) ?? undefined, groupNow };
 }
 
 const isGroup = (element: GModelElement): boolean => element.type === WorkflowDiagramTypes.NODE_GROUP
@@ -148,6 +160,16 @@ function groupIdOf(element: GModelElement | undefined): string | undefined {
     for (let up = element; up; up = (up as { parent?: GModelElement }).parent) {
         if (isGroup(up)) {
             return argsOf(up)[WorkflowDiagramMetadata.GROUP_SCOPE_ID] as string;
+        }
+    }
+    return undefined;
+}
+
+/** The key in a layout of the node `element` is, or is on; none for a group, nor for what is on no node. */
+function nodeKeyOf(element: GModelElement | undefined): string | undefined {
+    for (let up = element; up && !isGroup(up); up = (up as { parent?: GModelElement }).parent) {
+        if (isMovableNode(up)) {
+            return nodeLayoutKeyOf(up);
         }
     }
     return undefined;
@@ -167,16 +189,26 @@ function elementsOf(root: GModelElement | undefined): Map<string, GModelElement>
 
 /**
  * `operation` in the ids of the drawing `now`, where it was begun on `then`;
- * nothing where an element it names is gone, or its id is another's now.
+ * nothing where an element it names is gone, or its id is another's now. A
+ * place it gives a node is in the group the node was in, and is said in the
+ * one the node was moved to.
  */
-function inTheIdsOf<A>(now: Drawing, then: Drawing, operation: A, idNow: (id: string) => string | undefined): A | undefined {
+function inTheIdsOf<A>(now: Drawing, then: Drawing, operation: A, groupNow: GroupNow): A | undefined {
     const [was, is] = [elementsOf(then.root), elementsOf(now.root)];
     let found = true;
     const same = (one: GModelElement, other: GModelElement | undefined): boolean => {
-        const group = groupIdOf(one);
         return other !== undefined && other.type === one.type
             && argsOf(other)[WorkflowDiagramMetadata.ENTITY_NAME] === argsOf(one)[WorkflowDiagramMetadata.ENTITY_NAME]
-            && groupIdOf(other) === (group === undefined ? undefined : idNow(group) ?? null);
+            && (groupIdOf(other) ?? null) === groupNow(groupIdOf(one) ?? null, nodeKeyOf(one));
+    };
+    const placed = (said: Record<string, unknown>): Record<string, unknown> => {
+        const [one, other] = [was.get(String(said.elementId)), is.get(String(said.elementId))];
+        const at = said.newPosition as Point | undefined;
+        if (!one || !other || !at || isGroup(one) || groupNow(groupIdOf(one) ?? null) === groupNow(groupIdOf(one) ?? null, nodeKeyOf(one))) {
+            return said;
+        }
+        const [from, to] = [one, other].map(each => absolutePosition((each as { parent?: GModelElement }).parent));
+        return { ...said, newPosition: { x: at.x + from.x - to.x, y: at.y + from.y - to.y } };
     };
     const read = (value: unknown): unknown => {
         if (typeof value === 'string') {
@@ -184,15 +216,15 @@ function inTheIdsOf<A>(now: Drawing, then: Drawing, operation: A, idNow: (id: st
             if (!element) {
                 return value;
             }
-            const id = isGroup(element) ? idNow(groupIdOf(element)!) : undefined;
-            const so = id === undefined ? value : groupPlaceKeyOf(id);
+            const id = isGroup(element) ? groupNow(groupIdOf(element)!) : undefined;
+            const so = id ? groupPlaceKeyOf(id) : value;
             found &&= same(element, is.get(so));
             return so;
         }
         if (Array.isArray(value)) {
             return value.map(read);
         }
-        return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, each]) => [key, read(each)])) : value;
+        return value && typeof value === 'object' ? placed(Object.fromEntries(Object.entries(value).map(([key, each]) => [key, read(each)]))) : value;
     };
     const so = read(operation) as A;
     return found ? so : undefined;
@@ -243,7 +275,7 @@ export function beginEdit<A extends object>(modelState: ModelState | undefined, 
         };
         const own = followed(URI.parse(document).fsPath);
         // Without steps it may name what is in no group, and is then an edit of the drawing shown.
-        so = inTheIdsOf(shown, drawings[then], operation, own?.idNow ?? (() => undefined));
+        so = inTheIdsOf(shown, drawings[then], operation, own?.groupNow ?? (id => id === null ? null : undefined));
         if (so) {
             begun = {
                 view,
@@ -318,6 +350,11 @@ export function requestsOnItsVersion(modelState: ModelState | undefined, file: s
             }
             const step: SourceStep = { view: begun.view, file: identity, from, to, ids: groupIdsOf(answer).renamed };
             note(begun.steps, step);
+            const { groupNow } = since(identity, word);
+            step.moved = new Map([...awaitedPlaces(modelState!).values()].flatMap(({ node, into }) => {
+                const group = into === undefined ? undefined : groupNow(groupIdIn(into) ?? null);
+                return group === undefined ? [] : [[node, group] as const];
+            }));
             modelState!.set(STEPS_KEY, [...(modelState!.get(STEPS_KEY) as SourceStep[] | undefined) ?? [], step]);
         }
     });
@@ -348,5 +385,5 @@ export function noteSteps(modelState: ModelState | undefined, steps: readonly So
 
 /** What the undo of an edit that made `steps` makes. */
 export function stepsUndone(steps: readonly SourceStep[]): SourceStep[] {
-    return [...steps].reverse().map(({ from, to, ids, ...step }) => ({ ...step, from: to, to: from, ids: idsUndone(ids) }));
+    return [...steps].reverse().map(({ view, file, from, to, ids }) => ({ view, file, from: to, to: from, ids: idsUndone(ids) }));
 }

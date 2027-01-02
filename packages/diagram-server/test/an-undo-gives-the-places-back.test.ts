@@ -60,7 +60,7 @@ describe('an undo and a redo', () => {
         'drag start, drop last, draw, undo, undo, redo'
     ])('give back the places of each edit: %s', async row => {
         const view = await windowOn(documentOf([]));
-        const [block, routes] = [view.box('b'), JSON.stringify([...view.record.routes])];
+        const [block, routes] = [view.box('b'), Object.fromEntries(view.record.routes)];
         let now = { outside: [] as string[], places: placesIn(view) };
         const first = now;
         const [done, undone]: Array<typeof now>[] = [[], []];
@@ -96,7 +96,7 @@ describe('an undo and a redo', () => {
         if (now === first) {
             // All undone: the group and the routes are as they were too.
             expect(view.box('b')).toEqual(block);
-            expect(JSON.stringify([...view.record.routes])).toEqual(routes);
+            expect(Object.fromEntries(view.record.routes)).toEqual(routes);
         }
     });
 
