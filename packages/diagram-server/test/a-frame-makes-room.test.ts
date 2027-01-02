@@ -6,6 +6,9 @@
  * however often. The whole way: the diagram opened from its record, measured
  * and routed after each step, as an editor does it.
  */
+import { promises as fs } from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { WorkflowDiagramMetadata } from '@dialogram/shared';
 import type { PyGraphDocument } from '../src/model/graph-gmodel-source';
@@ -203,6 +206,42 @@ describe('an edge of the diagram', () => {
         });
         expect(view.faults()).toEqual([]);
         expect(view.routeFrom('start_port_Out').length).toBeGreaterThan(2);
+    });
+});
+
+describe('a picture that reaches a node in a group, where a node that opens makes room', () => {
+    it.each([['a block', true], ['any other group', false]])('leaves the node under it in its frame, as the next drawing does: %s', async (_group, block) => {
+        const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'picture-in-a-group-'));
+        const file = path.join(dir, 'made.png');
+        // A PNG's first bytes, of 512 by 512.
+        await fs.writeFile(file, new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 2, 0, 0, 0, 2, 0, 8, 6, 0, 0, 0]));
+        const doc = documentOf({ ...CHOICE, then: ['shorten', 'under'] }, block);
+        const shown = (doc.graph.nodes as any[]).find(node => node.id === 'shorten');
+        shown.meta = { definitionAnnotations: [{ name: 'display' }] };
+        const view = await windowOn(doc);
+        const families = [{ annotation: 'display', color: '#49a6b8' }];
+        Object.assign(view.storage.storageOptions, {
+            nodeFamilies: families, clientNodeFamilies: families, toggleLayout: 'make-room',
+            nodePictures: [{ family: 'display', from: 'inputs', portTypes: ['.none'] }]
+        });
+        view.storage.actionDispatcher = { dispatch: async () => undefined };
+        // The run has left the picture on the edges.
+        view.storage.applyViewerOverlayToEdges = async (root: any): Promise<object> => {
+            index(root).forEach((element: any) => { element.args = { ...element.args, ...(element.sourceId && { 'cal:viewerLastToken': file }) }; });
+            return { outDir: dir };
+        };
+        // Found in one drawing, which asks for the next.
+        await view.shown();
+        await view.shown();
+        expect(view.box('shorten').height).toBeGreaterThan(200);
+        const [part, under] = [view.box('block:1.then'), view.box('under')];
+        expect(under.y).toBeGreaterThanOrEqual(view.box('shorten').y + view.box('shorten').height);
+        expect(under.y + under.height).toBeLessThan(part.y + part.height);
+        const grown = view.drawn();
+        if (block) {
+            expect(view.faults()).toEqual([]);
+        }
+        expect(await view.shown()).toEqual(grown);
     });
 });
 

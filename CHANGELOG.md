@@ -73,6 +73,12 @@ platform API version.
   was given a rounded corner at each side of the step, which was seen as a
   small kink. This is in every diagram; no other route is drawn otherwise.
 
+- **A node stays in its frame where a picture comes in over it.** In a
+  group, where a node that opens makes room (`make-room`), the picture a
+  node receives moves the nodes under it down. The frame was drawn without
+  room for them until the next drawing: they stood out of it. It is now
+  drawn round them at once, in every group.
+
 - **"Jump to a caller" shows after a cold open.** The callers of the
   workflow on screen are found after its first drawing where the server
   has not found them recently, and come back in a quiet redelivery, an

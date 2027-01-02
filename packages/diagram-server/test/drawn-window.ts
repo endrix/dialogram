@@ -84,7 +84,7 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
     await shown();
     const stack = Object.assign(new WorkflowCommandStack(), { modelState, layoutPersistence });
     return {
-        shown, stack, record, root: () => root, nodes: () => nodes(root), drawn: () => seen(root),
+        shown, stack, record, storage, root: () => root, nodes: () => nodes(root), drawn: () => seen(root),
         box: (id: string) => boxOf(nodes(root).find(node => node.id === id || (node.args as any)?.[WorkflowDiagramMetadata.GROUP_SCOPE_ID] === id)),
         routeFrom: (port: string): Point[] => [...index(root).values()].find(element => element.sourceId === port).routingPoints,
         /** The edge out of `port` as one line, through every frame it crosses. */

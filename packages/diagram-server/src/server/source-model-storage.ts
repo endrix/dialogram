@@ -56,7 +56,7 @@ import { LoadProgressReporter, counted, isBackgroundLoad } from './load-progress
 import { convertToGModelRoot } from './gmodel-convert';
 import { applyPersistedEdgeRoutes } from '../routing/persisted-edge-routes';
 import { hasGroups, withGroupPlaces, withGroupsRenamed, type GroupPlaces } from './frame-places';
-import { edgesThroughFrames, makeRoomForFrames } from './frames-beside';
+import { edgesThroughFrames, frameSizes, makeRoomForFrames } from './frames-beside';
 import { drawnAgain } from './drawn-layout';
 import { groupIdsDrawn, renameGroupsIn } from './group-ids';
 import { groupsBefore, recordGroupPlaces } from './recorded-place';
@@ -1192,7 +1192,19 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
                     layoutMeta['hasPersistedLayout'] = false;
                     layoutMeta['hasPersistedEdgeRoutes'] = false;
                 } else {
+                    const sizes = frameSizes(gmodelRoot);
                     grownOver.forEach(node => clearAround(node, roomGrown.get(String(node.id))!, { moved: cleared }));
+                    // The groups round what moved hold it where it is now, as
+                    // the next drawing has them, and what one of them comes
+                    // over goes aside in turn.
+                    const round = new Set<GModelElement>();
+                    for (const node of cleared) {
+                        for (let at = node.parent as GModelElement | undefined; at; at = (at as { parent?: GModelElement }).parent) {
+                            round.add(at);
+                        }
+                    }
+                    restoreGroupGeometry(gmodelRoot as any, edgeRoutes, round, lowered);
+                    lowered.push(...makeRoomForFrames(gmodelRoot, sizes, edgeRoutes).filter(aside => !lowered.includes(aside)));
                 }
             }
             // And the frames of an `if` or a loop, from their members' places,
