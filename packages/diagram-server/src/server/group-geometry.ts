@@ -484,12 +484,13 @@ export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Poin
         // That route says the width the layout gave, narrower too than the
         // inset on the left mirrored (edges entering on the left widen it,
         // not the right): the ports on the right stay where the routes the
-        // record holds end, as long as the members fit inside.
+        // record holds end, as long as the members fit inside, and, in a block
+        // of the source, the title and the note, which an edit may have changed.
         const size = groupSizeAroundMembers(group);
         const leaving = crossings.filter(crossing => !crossing.entering && crossing.at)
             .map(crossing => crossing.at!.x - origin.x - crossing.size.width / 2);
         if (leaving.length > 0) {
-            size.width = Math.max(...leaving, membersRight(group) + groupPadding(group));
+            size.width = Math.max(...leaving, membersRight(group) + groupPadding(group), isSourceBlock(group) ? room.width : 0);
         }
         for (const crossing of crossings) {
             // A port the layout put below the members (one where edges end at

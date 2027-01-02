@@ -7,7 +7,7 @@
  * whole fails here.
  */
 import { describe, expect, it } from 'vitest';
-import { WorkflowDiagramConstants } from '@dialogram/shared';
+import { groupBandWidth, WorkflowDiagramConstants } from '@dialogram/shared';
 import type { PyGraphDocument } from '../src/model/graph-gmodel-source';
 import { NEW_GROUP_PLACE_KEY } from '../src/server/frame-places';
 import { placeForPart } from '../src/server/group-geometry';
@@ -70,5 +70,31 @@ describe('an edit of a block’s own menu', () => {
         expect(await view.shown()).toEqual(before);
         await view.stack.redo();
         expect(await view.shown()).toEqual(after);
+    });
+
+    it.each([
+        ['added above it', [['a'], ['b']], [['a'], [], ['b']], { scope: 'block:1.1', renamedScopes: { 'block:1.1': 'block:1.2' } }],
+        ['taken out above it', [['a'], ['c'], ['b']], [['a'], ['b']], { renamedScopes: { 'block:1.2': 'block:1.1' } }]
+    ])('has a part as wide as the note it then has, a part %s', async (_name, was, written, answer) => {
+        const note = 'not built: the condition is true in the run that is drawn';
+        /** With an edge from each node to one on the right of the block, out of its frame. */
+        const withEnd = (parts: string[][], noted = ''): PyGraphDocument => {
+            const document = documentOf(...parts);
+            const { nodes: all, edges, subgraphs } = document.graph;
+            all.push({ ...all[0], id: 'end', label: 'end', ports: [{ id: 'end:In', name: 'In', direction: 'in' }] });
+            parts.flat().forEach(name => edges.push({ id: `${name}-end`, from: `${name}:Out`, to: 'end:In', scope: 'root' }));
+            subgraphs!.filter(({ label }) => label === noted).forEach(part => { part.note = note; });
+            return document;
+        };
+        const view = await windowOn(withEnd(was));
+        await view.edit(withEnd(written, 'b'), answer);
+        await view.shown();
+        const parts = written.map((_names, k) => view.box(`block:1.${k}`));
+        expect(parts.at(-1)!.width).toBeGreaterThanOrEqual(groupBandWidth('b', false, note));
+        expect(new Set(parts.map(({ x, width }) => `${x} ${width}`)).size, 'one left line and one width').toBe(1);
+        expect(view.box('block:1').width).toBeGreaterThan(parts[0].width);
+        expect(view.faults()).toEqual([]);
+        const shown = view.drawn();
+        expect(await view.shown(), 'drawn again').toEqual(shown);
     });
 });

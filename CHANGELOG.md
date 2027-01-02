@@ -292,7 +292,8 @@ platform API version.
   keyword, and `titleKeywords` a list of more words of it drawn so, each
   where it stands whole; `note` is a few words at the right end of the
   band. A frame is made wide enough for both, up to a bound, past which
-  they are cut and said whole on hover. `source` (`file`, `line`,
+  they are cut and said whole on hover; that of a block of a source (below)
+  grows for a title or a note that an edit gave it, whatever the edit was. `source` (`file`, `line`,
   `endLine`) is where the group is written, and "Go to Source" on the
   frame opens it; `meta` is what the producer says of it, as on a node:
   its `diagnostics` (`isErrored`, `errorMessage`) mark the frame, and
