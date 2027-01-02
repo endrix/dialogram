@@ -19,9 +19,9 @@ type Point = { x: number; y: number };
 type Size = { width: number; height: number };
 type Box = Point & Size;
 
-/** The size of each block of `root`, by its key in a layout file: what {@link makeRoomForFrames} asks for, taken before one grows. */
-export function frameSizes(root: GModelElement): Map<string, Size> {
-    return new Map(groupsInnermostFirst(root).filter(isSourceBlock).flatMap(frame => {
+/** The size of each block of `root` that `is` lets through, by its key in a layout file: what {@link makeRoomForFrames} asks for, taken before one grows. */
+export function frameSizes(root: GModelElement, is: (frame: GNode) => boolean = () => true): Map<string, Size> {
+    return new Map(groupsInnermostFirst(root).filter(frame => isSourceBlock(frame) && is(frame)).flatMap(frame => {
         const key = nodeLayoutKeyOf(frame);
         return key !== undefined && frame.size ? [[key, { width: frame.size.width, height: frame.size.height }] as const] : [];
     }));

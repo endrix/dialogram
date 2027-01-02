@@ -101,6 +101,8 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
                 .filter(other => other.parent === node.parent && overlap(boxOf(node), boxOf(other))).map(other => `${node.id} over ${other.id}`)),
             ...edgesThroughFrames(root).map(edge => `${edge.id} through a frame`)
         ],
+        /** The source written by hand, outside the diagram. */
+        write: (written: PyGraphDocument): void => { source = written; },
         /** An edit whose producer writes `written` and answers `diagnostic`, with a place saved before it: of a group it makes, or under `key`. */
         edit: async (written: PyGraphDocument, diagnostic: object = {}, at?: Point, key = NEW_GROUP_PLACE_KEY): Promise<void> => {
             const was = source;

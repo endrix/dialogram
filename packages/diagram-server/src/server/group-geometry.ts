@@ -221,17 +221,18 @@ export function lowerPartsOf(group: GNode, carry: CarryRoutes): GNode[] {
     let foot = Number.NEGATIVE_INFINITY;
     for (const part of group.children) {
         const size = part instanceof GNode ? sizeOf(part) : undefined;
-        if (!(part instanceof GNode) || !size) {
+        // (One the source has just gained has no place yet: it is given one under the others.)
+        if (!(part instanceof GNode) || !size || !part.position) {
             continue;
         }
-        const { x, y } = part.position ?? { x: 0, y: 0 };
+        const { x, y } = part.position;
         if (y < foot + gap / 2) {
             const by = Math.ceil(foot + gap - y);
             part.position = { x, y: y + by };
             carry(idsIn(part), { x: 0, y: by });
             lowered.push(part);
         }
-        foot = part.position!.y + size.height;
+        foot = part.position.y + size.height;
     }
     return lowered;
 }

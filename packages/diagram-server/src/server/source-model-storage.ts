@@ -905,8 +905,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             loadedLayoutPositions = withOpenNodePositions((diagramModel as any).graph, loadedLayoutPositions, !fromCurrent);
             const graph = (diagramModel as any).graph;
             groupPlaces = before.putBack && hasGroups(graph, before.putBack.groups)
-                ? { ...withGroupPlaces(graph, loadedLayoutPositions, before.putBack.groups), asPutBack: true }
-                : withGroupPlaces(graph, loadedLayoutPositions, before.drawn, before.made, before.noted?.ids, before.nodes, before.sameIds);
+                ? { ...withGroupPlaces(graph, loadedLayoutPositions, { drawn: before.putBack.groups }), asPutBack: true }
+                : withGroupPlaces(graph, loadedLayoutPositions, { ...before, ids: before.noted?.ids });
             loadedLayoutPositions = groupPlaces.positions;
             if (edgeRoutes && groupPlaces.renamed.size > 0) {
                 edgeRoutes = withGroupsRenamed(edgeRoutes, groupPlaces.renamed);

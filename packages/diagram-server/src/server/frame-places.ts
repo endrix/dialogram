@@ -14,11 +14,15 @@
  * So each keeps the place it was drawn at where the ids changed, and the one
  * just made goes where the palette was clicked. Which group is which its
  * producer may say, in its answer to the edit (`groupIdsOf`). Where it does
- * not, a group is known by what is drawn of it (its title, what it holds, its
- * turn among the others), not by its id. Where that says
- * nothing (a diagram just opened), a group goes round its members, whose
- * places are kept under the nodes' names. All this is for the drawings whose
- * producer edits its groups (`editsGroups`); any other is left as it is.
+ * not, as for the source edited as a text, a group is known by its title and
+ * by what it holds (`pairsOf`), not by its id nor by its turn. One that these
+ * do not tell has the place saved under its id, as any group of a diagram
+ * has. One taken out of the text is remembered: put back, it goes where it
+ * was, though another has had its id, and its place in the layout file, since
+ * (`gone`). Where nothing is known (a diagram just opened), a group goes
+ * round its members, whose places are kept under the nodes' names. All this
+ * is for the drawings whose producer edits its groups (`editsGroups`); any
+ * other is left as it is.
  */
 import type { GModelElement } from '@eclipse-glsp/server';
 import { editsGroups, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
@@ -48,10 +52,16 @@ export function placeInGroup(group: GModelElement, place: Point): Point {
 
 type Size = { width: number; height: number };
 
-/** A group of a drawing: its key in a layout file, what tells it from another, where it is drawn (absolute), and its size there. */
-export interface DrawnGroup {
+/** What tells a group of a drawing from another: its key in a layout file, its title, the names of the nodes right in it, in order, and the key of the group it is in. */
+interface ToldGroup {
     key: string;
-    said: string;
+    title: string;
+    names: string[];
+    within?: string;
+}
+
+/** A group of a drawing, where it is drawn (absolute), and its size there. */
+export interface DrawnGroup extends ToldGroup {
     at: Point;
     size?: Size;
 }
@@ -62,11 +72,8 @@ export interface MadeGroup {
     key?: string;
 }
 
-interface KeyedGroup {
+interface KeyedGroup extends ToldGroup {
     group: GModelElement;
-    key: string;
-    /** What is drawn of it: its title and the nodes right in it. */
-    said: string;
     members: GModelElement[];
     /** How many groups it is, with those in it. */
     size: number;
@@ -87,7 +94,7 @@ function nameOf(node: GModelElement): string {
 /** The groups of `root`, each before those in it, where its producer edits them; none in any other drawing. */
 function groupsOf(root: GModelElement | undefined): KeyedGroup[] {
     const groups: KeyedGroup[] = [];
-    const visit = (element: GModelElement): void => {
+    const visit = (element: GModelElement, within?: string): void => {
         const args = (element as { args?: Record<string, unknown> }).args;
         const id = element.type === WorkflowDiagramTypes.NODE_GROUP ? args?.[WorkflowDiagramMetadata.GROUP_SCOPE_ID] : undefined;
         // (The frame of a node opened in place has its node's key.)
@@ -99,10 +106,10 @@ function groupsOf(root: GModelElement | undefined): KeyedGroup[] {
             const nodes = members.filter(member => member.type !== WorkflowDiagramTypes.NODE_GROUP);
             groups.push({
                 group: element, key, members, size: 0, holds: nodes.length > 0,
-                said: JSON.stringify([args?.[WorkflowDiagramMetadata.GROUP_LABEL], ...nodes.map(nameOf).sort()])
+                title: String(args?.[WorkflowDiagramMetadata.GROUP_LABEL] ?? ''), names: nodes.map(nameOf).sort(), ...(within !== undefined && { within })
             });
         }
-        children.forEach(visit);
+        children.forEach(child => visit(child, key ?? within));
         if (key !== undefined) {
             groups[first].size = groups.length - first;
             groups[first].holds = groups.slice(first).some(({ holds }) => holds);
@@ -116,7 +123,8 @@ function groupsOf(root: GModelElement | undefined): KeyedGroup[] {
 
 /** The groups of the drawing `root` whose producer edits them, in its order. */
 export function drawnGroupsOf(root: GModelElement | undefined): DrawnGroup[] {
-    return groupsOf(root).map(({ group, key, said }) => ({ key, said, at: absolutePosition(group), ...sizeOf(group) }));
+    return groupsOf(root).map(({ group, key, title, names, within }) =>
+        ({ key, title, names, ...(within !== undefined && { within }), at: absolutePosition(group), ...sizeOf(group) }));
 }
 
 function sizeOf(group: GModelElement): { size?: Size } {
@@ -139,24 +147,43 @@ export interface GroupPlaces {
     nodes?: ReadonlyMap<string, Point | undefined>;
     /** Drawn from a layout put back with the source (drawn-layout.ts). */
     asPutBack?: boolean;
+    /** The groups no longer drawn, each as it was, where they are others than before. */
+    gone?: readonly DrawnGroup[];
+    /** Whether one of them is drawn again, where it was. */
+    back?: boolean;
 }
+
+/** What is known of the groups and the nodes of a view about to be drawn again. */
+export interface KnownBefore {
+    /** The groups as they were drawn. */
+    drawn?: readonly DrawnGroup[];
+    /** The one an edit has made since. */
+    made?: MadeGroup;
+    /** The new key of each whose key has changed, where its producer said so. */
+    ids?: ReadonlyMap<string, string>;
+    /** The nodes as they were drawn. */
+    nodes?: readonly DrawnNode[];
+    /** Whether the groups had then the ids they have now. */
+    sameIds?: boolean;
+    /** Those drawn before these, and gone since (`GroupPlaces.gone`). */
+    gone?: readonly DrawnGroup[];
+}
+
+/** How many groups that are gone are remembered: the last ones. */
+const GONE_AT_MOST = 200;
 
 /**
  * `positions` (absolute, by layout key) with a place for each group of
- * `graph`, as said above: `drawn` are the groups as they were drawn before,
- * `made` the one an edit has made since, and `ids` the new key of each whose
- * key has changed, where that is known. `nodes` are the nodes as they were
- * drawn, and `sameIds` says that the groups had then the ids they have now.
- * Answers `positions` itself when there is nothing to do.
+ * `graph`, as said above, by what is known of the view before. Answers
+ * `positions` itself when there is nothing to do.
  */
 export function withGroupPlaces(
-    graph: unknown, positions: Map<string, Point>, drawn: readonly DrawnGroup[] = [], made?: MadeGroup, ids?: ReadonlyMap<string, string>,
-    nodes: readonly DrawnNode[] = [], sameIds = false
+    graph: unknown, positions: Map<string, Point>, { drawn = [], made, ids, nodes = [], sameIds = false, gone = [] }: KnownBefore = {}
 ): GroupPlaces {
     const clicked = made?.at ?? positions.get(NEW_GROUP_PLACE_KEY);
     const groups = groupsOf(graph as GModelElement);
     const renamed = new Map<string, string>();
-    const sizes = new Map(drawn.flatMap(({ key, size }) => size ? [[key, size] as const] : []));
+    const sizes = new Map<string, Size>();
     if (groups.length === 0 && !clicked) {
         return { positions, renamed, sizes };
     }
@@ -166,28 +193,40 @@ export function withGroupPlaces(
     const at = clicked ? madeGroupAt(groups, positions, drawn, made?.key, known) : -1;
     const fresh = at < 0 ? [] : groups.slice(at, at + groups[at].size);
     const others = groups.filter(each => !fresh.includes(each));
-    const was = new Set(drawn.map(({ key }) => key));
-    if (drawn.length > 0 && (known || fresh.length > 0 || others.length !== drawn.length || others.some(({ key }) => !was.has(key)))) {
+    let goneNow = gone;
+    let back = new Map<KeyedGroup, DrawnGroup>();
+    if (drawn.length > 0) {
         const pairs = known ?? pairsOf(drawn, others);
+        // A place under the id of a group just made, or of one that has another
+        // id now, is not that of the group this id is now. Nor is any other's,
+        // where the producer has said of each which it is.
         fresh.forEach(({ key }) => placed.delete(key));
-        // A place under an id another group had is not this group's.
-        others.forEach(other => {
-            if (was.has(other.key) && pairs.get(other)?.key !== other.key) {
-                placed.delete(other.key);
+        const stays = new Set([...pairs].flatMap(([{ key }, before]) => key === before.key ? [key] : []));
+        for (const before of known ? drawn : pairs.values()) {
+            if (!stays.has(before.key)) {
+                placed.delete(before.key);
             }
-        });
+        }
         for (const [{ key }, before] of pairs) {
             if (key !== before.key) {
                 renamed.set(before.key, key);
             }
-            if (!placed.has(key) || (known && key !== before.key)) {
+            if (key !== before.key || !placed.has(key)) {
                 placed.set(key, before.at);
             }
+            if (before.size) {
+                sizes.set(key, before.size);
+            }
         }
-        sizes.clear();
-        pairs.forEach(({ size }, { key }) => size && sizes.set(key, size));
-        const now = new Set(groups.map(({ key }) => key));
-        was.forEach(key => now.has(key) || placed.delete(key));
+        if (!known) {
+            back = pairsOf(gone, others.filter(({ key }) => !placed.has(key)));
+            back.forEach((before, { key }) => placed.set(key, before.at));
+            const still = new Set([...pairs.values(), ...back.values()]);
+            const lost = drawn.filter(before => !still.has(before));
+            if (lost.length + back.size > 0) {
+                goneNow = [...gone.filter(before => !still.has(before)), ...lost].slice(-GONE_AT_MOST);
+            }
+        }
     }
     if (at >= 0) {
         placeMade(groups[at], clicked!, placed);
@@ -208,7 +247,7 @@ export function withGroupPlaces(
             placed.set(key, { x: first.x - least.x, y: first.y - least.y });
         }
     }
-    return { positions: placed, renamed, sizes, nodes: ofNodes };
+    return { positions: placed, renamed, sizes, nodes: ofNodes, ...(goneNow !== gone && { gone: goneNow }), ...(back.size > 0 && { back: true }) };
 }
 
 /**
@@ -228,7 +267,7 @@ function madeGroupAt(
     }
     if (drawn.length > 0) {
         return groups.findIndex(({ size, holds }, k) => !holds && groups.length - size === drawn.length
-            && drawn.every(({ said }, n) => said === groups[n < k ? n : n + size].said));
+            && drawn.every((before, n) => saysTheSame(before, groups[n < k ? n : n + size])));
     }
     const empty = groups.filter(({ holds }) => !holds);
     const unknown = groups.some(({ key: own, holds }) => holds && !positions.has(own));
@@ -244,28 +283,117 @@ function pairsByKey(drawn: readonly DrawnGroup[], groups: readonly KeyedGroup[],
     return new Map(groups.flatMap(group => was.has(group.key) ? [[group, was.get(group.key)!] as const] : []));
 }
 
-/** The group each of `groups` was: in order where as many are there, else the longest row of them that is drawn the same. */
-function pairsOf(drawn: readonly DrawnGroup[], groups: readonly KeyedGroup[]): Map<KeyedGroup, DrawnGroup> {
-    if (drawn.length === groups.length) {
-        return new Map(groups.map((group, k) => [group, drawn[k]]));
+/** Whether two groups have one title and hold nodes of the same names. */
+function saysTheSame(one: ToldGroup, other: ToldGroup): boolean {
+    return one.title === other.title && one.names.length === other.names.length && one.names.every((name, k) => name === other.names[k]);
+}
+
+/** A group with what it holds at any depth: the names of the nodes, the groups right in it, and all of it with its title, as one text. */
+interface WholeGroup<T> {
+    group: T;
+    nodes: Set<string>;
+    parts: WholeGroup<T>[];
+    text: string;
+}
+
+/** `groups`, each before those in it, as wholes: those in none of them, and every one. */
+function wholesOf<T extends ToldGroup>(groups: readonly T[]): { top: WholeGroup<T>[]; all: WholeGroup<T>[] } {
+    const all = groups.map(group => ({ group, nodes: new Set(group.names), parts: [], text: '' }) as WholeGroup<T>);
+    const byKey = new Map(all.map(each => [each.group.key, each] as const));
+    const top: WholeGroup<T>[] = [];
+    all.forEach(each => (byKey.get(each.group.within ?? '')?.parts ?? top).push(each));
+    for (const each of [...all].reverse()) {
+        each.parts.forEach(({ nodes }) => nodes.forEach(name => each.nodes.add(name)));
+        each.text = `[${JSON.stringify([each.group.title, ...each.group.names])}${each.parts.map(({ text }) => text).sort().join('')}]`;
     }
-    const same = Array.from({ length: drawn.length + 1 }, () => new Array<number>(groups.length + 1).fill(0));
-    for (let i = drawn.length - 1; i >= 0; i--) {
-        for (let k = groups.length - 1; k >= 0; k--) {
-            same[i][k] = drawn[i].said === groups[k].said ? same[i + 1][k + 1] + 1 : Math.max(same[i + 1][k], same[i][k + 1]);
+    return { top, all };
+}
+
+/**
+ * The group each of `groups` was, of `drawn`, where its title and what it
+ * holds say so, among those in one group:
+ *
+ * - drawn the same, as many as there were of it, in their order; of more, or
+ *   fewer, the ones the others leave no choice of;
+ * - with its title and a node it had, or all the nodes it had, where no other
+ *   has;
+ * - with its title and its id, what it holds being new.
+ *
+ * Then those in it. And one that is in another group now, or in none any
+ * more, where no other is drawn as it is. Of any other nothing is said.
+ */
+function pairsOf(drawn: readonly DrawnGroup[], groups: readonly KeyedGroup[]): Map<KeyedGroup, DrawnGroup> {
+    type Before = WholeGroup<DrawnGroup>;
+    type After = WholeGroup<KeyedGroup>;
+    const pairs = new Map<After, Before>();
+    const [was, now] = [wholesOf(drawn), wholesOf(groups)];
+    const left = new Set(was.all);
+    const pair = (after: After, before: Before | undefined): void => {
+        if (before && left.delete(before)) {
+            pairs.set(after, before);
+        }
+    };
+    const sameAs = <T extends { text: string }>(all: readonly T[], { text }: { text: string }): T[] => all.filter(each => each.text === text);
+    const among = (before: readonly Before[], after: readonly After[]): void => {
+        let row: Map<After, Before> | undefined;
+        for (const each of after) {
+            const [alike, were] = [sameAs(after, each), sameAs(before, each)];
+            pair(each, alike.length === were.length ? were[alike.indexOf(each)] : (row ??= onlyRow(before, after)).get(each));
+        }
+        const may = after.filter(each => !pairs.has(each)).map(each => ({ each, ones: before.filter(one => left.has(one) && goesOn(one, each)) }));
+        for (const { each, ones } of may) {
+            if (ones.length === 1 && may.filter(other => other.ones.includes(ones[0])).length === 1) {
+                pair(each, ones[0]);
+            }
+        }
+        for (const each of after.filter(one => !pairs.has(one))) {
+            pair(each, before.find(({ group }) => group.key === each.group.key && group.title === each.group.title));
+        }
+        after.filter(each => pairs.has(each)).forEach(each => among(pairs.get(each)!.parts, each.parts));
+    };
+    if (drawn.length > 0 && groups.length > 0) {
+        among(was.top, now.top);
+    }
+    for (const each of now.all.filter(({ nodes, parts }) => nodes.size + parts.length > 0)) {
+        const [alike, were] = [sameAs(now.all, each), sameAs(was.all, each)];
+        if (!pairs.has(each) && alike.length === 1 && were.length === 1 && left.has(were[0])) {
+            pair(each, were[0]);
+            among(were[0].parts, each.parts);
         }
     }
-    const pairs = new Map<KeyedGroup, DrawnGroup>();
-    for (let i = 0, k = 0; i < drawn.length && k < groups.length;) {
-        if (drawn[i].said === groups[k].said) {
-            pairs.set(groups[k++], drawn[i++]);
+    return new Map([...pairs].map(([{ group }, before]) => [group, before.group]));
+}
+
+/** Whether `after` may be `before` with another node, or another title. */
+function goesOn(before: WholeGroup<ToldGroup>, after: WholeGroup<ToldGroup>): boolean {
+    const shared = [...after.nodes].filter(name => before.nodes.has(name)).length;
+    return shared > 0 && (before.group.title === after.group.title || (shared === before.nodes.size && shared === after.nodes.size));
+}
+
+/** The pairs of the longest row of groups drawn the same in `before` and in `after`, where the two ends of the rows find the same one. */
+function onlyRow<B extends { text: string }, A extends { text: string }>(before: readonly B[], after: readonly A[]): Map<A, B> {
+    const [down, up] = [longestRow(before, after), longestRow([...before].reverse(), [...after].reverse())];
+    return new Map([...down].filter(([each, one]) => up.get(each) === one));
+}
+
+function longestRow<B extends { text: string }, A extends { text: string }>(before: readonly B[], after: readonly A[]): Map<A, B> {
+    const same = Array.from({ length: before.length + 1 }, () => new Array<number>(after.length + 1).fill(0));
+    for (let i = before.length - 1; i >= 0; i--) {
+        for (let k = after.length - 1; k >= 0; k--) {
+            same[i][k] = before[i].text === after[k].text ? same[i + 1][k + 1] + 1 : Math.max(same[i + 1][k], same[i][k + 1]);
+        }
+    }
+    const row = new Map<A, B>();
+    for (let i = 0, k = 0; i < before.length && k < after.length;) {
+        if (before[i].text === after[k].text) {
+            row.set(after[k++], before[i++]);
         } else if (same[i + 1][k] >= same[i][k + 1]) {
             i++;
         } else {
             k++;
         }
     }
-    return pairs;
+    return row;
 }
 
 /** The place of a group just made, and of the groups it has from the start, under its title, one under another. */

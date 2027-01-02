@@ -13,7 +13,7 @@ import type { LayoutPersistenceService } from '../services/layout-persistence-se
 import { layoutDrawn, layoutPutBack, type DrawnLayout } from './drawn-layout';
 import { drawnGroupsOf, groupPlaceKeyOf, NEW_GROUP_PLACE_KEY, withGroupsRenamed, type DrawnGroup, type GroupPlaces, type MadeGroup } from './frame-places';
 import { groupIdsDrawn, notedGroupIds, type NotedGroupIds } from './group-ids';
-import { layoutTargetOf } from './layout-target';
+import { layoutTargetOf, type LayoutTarget } from './layout-target';
 import type { Point } from './layout-snapshot';
 import { drawnNodesOf, type DrawnNode } from './nodes-of-one-name';
 
@@ -25,6 +25,13 @@ export interface RecordedPlace {
     redo(): Promise<void>;
     /** The producer has written the edit, and calls the group it made `id`. */
     written?(id: string | undefined): void;
+}
+
+/** Where the groups that are gone from the source are remembered, for the session (`GroupPlaces.gone`). */
+const GONE_GROUPS_KEY = 'dialogram.goneGroups';
+
+interface GoneGroups extends LayoutTarget {
+    groups: readonly DrawnGroup[];
 }
 
 /** Where the group being made is noted, in the session, until the diagram is drawn from what the producer wrote. */
@@ -151,6 +158,8 @@ export interface GroupsBefore {
     /** The nodes as the view shows them, and whether it was drawn since the groups were noted, with the ids they have now. */
     nodes: DrawnNode[];
     sameIds: boolean;
+    /** Those of earlier drawings that are gone. */
+    gone: readonly DrawnGroup[];
 }
 
 export function groupsBefore(modelState: ModelState | undefined, filePath: string, networkId: string): GroupsBefore {
@@ -161,8 +170,10 @@ export function groupsBefore(modelState: ModelState | undefined, filePath: strin
     const shown = (modelState?.get(WORKFLOW_NETWORK_MODEL_KEY) as { layoutTarget?: { filePath: string; networkId: string } } | undefined)?.layoutTarget;
     const root = shown?.filePath === filePath && shown.networkId === networkId ? modelState?.root : undefined;
     const drawn = (made ?? noted)?.drawn ?? drawnGroupsOf(root);
+    const remembered = modelState?.get(GONE_GROUPS_KEY) as GoneGroups | undefined;
+    const gone = remembered?.filePath === filePath && remembered.networkId === networkId ? remembered.groups : [];
     return {
-        drawn, nodes: drawnNodesOf(root), sameIds: noted !== undefined && noted.root !== root,
+        drawn, gone, nodes: drawnNodesOf(root), sameIds: noted !== undefined && noted.root !== root,
         ...(made && { made }), ...(noted && { noted }), ...(putBack && { putBack })
     };
 }
@@ -193,7 +204,13 @@ export async function recordGroupPlaces(
     }
     // (Answered while this was drawn, with no id changed: nothing is noted now.)
     const waits = noted?.written === false && notedGroupIds(modelState, { filePath, networkId }) !== undefined;
-    if (made?.written === false || waits || (!made && !noted?.written && places.renamed.size === 0 && !places.nodes?.size)) {
+    if (made?.written === false || waits) {
+        return;
+    }
+    if (places.gone) {
+        modelState.set(GONE_GROUPS_KEY, { filePath, networkId, groups: places.gone } satisfies GoneGroups);
+    }
+    if (!made && !noted?.written && places.renamed.size === 0 && !places.nodes?.size && !places.back) {
         return;
     }
     const now = await layout.loadLayout(filePath, networkId);

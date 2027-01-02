@@ -687,7 +687,8 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         };
         visit(root);
         const grown: any[] = [];
-        const sizes = frameSizes(root);
+        // (A frame without a place is not yet where it will be: nothing goes aside for it.)
+        const sizes = frameSizes(root, hasPlace);
         for (const { container, members } of containers) {
             for (const group of placeMembersUnder(container, members)) {
                 if (!grown.includes(group)) {

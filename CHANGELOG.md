@@ -361,13 +361,17 @@ platform API version.
   one: an older platform would make a node.
 
 - **A producer can say which groups its edit gave other ids.** One that
-  numbers its groups by their order in the source gives others new ids when
-  it writes one before them. It says so in its answer to any edit, in
-  `diagnostic.renamedScopes`: an object of each id that changed, a part's
-  too, to its new one (`{"block:2": "block:3"}`). Each group then keeps its
-  place, and the edges at its frame their routes, in the view shown and in
-  the saved layout, and so at the edit's undo and redo. Without it a group
-  is known by what is drawn of it, as before.
+  numbers its groups by their order in the source gives others new ids
+  when it writes one before them. It says so in its answer to any edit,
+  in `diagnostic.renamedScopes`: an object of each id that changed, a
+  part's too, to its new one (`{"block:2": "block:3"}`). Each group then
+  keeps its place, and the edges at its frame their routes, in the view
+  shown and in the saved layout, and so at the edit's undo and redo.
+  Without it, and where the source is edited as a text, a group is known
+  by its title and by what it holds: put in another order, taken out or
+  put in, none of the others moves, and the text put back, each is where
+  it was. A group that these do not tell has the place saved under its
+  id.
 
 - **A node is made in the group the click was in.** A `group` scope with
   `accepts: true` takes nodes. A node made from the palette with the click
