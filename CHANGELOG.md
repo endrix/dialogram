@@ -464,9 +464,11 @@ platform API version.
   `concurrent_source_modification`. An edit begun before the diagram's own
   last edit is drawn is not refused for it: it goes on from the `revision`
   of that edit's answer, with the ids of its `renamedScopes` followed, and
-  so from an undo and a redo. Where its group is gone it is sent as it was
-  begun, for the producer to refuse; where nothing in the new drawing has
-  its id, the diagram says so itself. In a diagram whose groups are edited a
+  so from an undo and a redo; where that is refused it is sent once more as
+  it was begun, since the text may have been put back by hand. Where its
+  group is gone it is sent as it was begun alone, for the producer to
+  refuse; where nothing in the new drawing has its id, the diagram says so
+  itself. In a diagram whose groups are edited a
   request that names no group has the word too, and is sent again without it
   where that is refused. A producer that says no `sourceRevisions` is sent
   what it is sent today.

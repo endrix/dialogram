@@ -18,6 +18,10 @@
  * the view may be drawn again from the steps before it, and the elements it
  * names are then looked for in that drawing.
  *
+ * What is kept here is kept by the version drawn, and by nothing else of the
+ * view: a node moved makes another root of the same version, and a load that
+ * read the source before an edit was written draws the same one again.
+ *
  * Nothing of this is for a producer that says no version.
  */
 import type { GModelElement, GModelRoot, ModelState } from '@eclipse-glsp/server';
@@ -26,7 +30,6 @@ import {
     type SourceRevisions
 } from '@dialogram/shared';
 import { URI } from 'vscode-uri';
-import { drawingShown } from './drawn-layout';
 import { groupPlaceKeyOf } from './frame-places';
 import { idsUndone, type GroupIds } from './group-ids';
 import { fileIdentitySync, sameFileSync } from './same-file';
@@ -42,9 +45,10 @@ export interface SourceStep {
 /** The steps made since a drawing, by the version each is from. */
 type Steps = Map<string, SourceStep>;
 
+/** A version that was drawn, the view of it as an edit last found it, and the steps made since. */
 interface Drawing {
-    root: GModelRoot | undefined;
     words: SourceRevisions;
+    root: GModelRoot | undefined;
     steps: Steps;
 }
 
@@ -71,13 +75,19 @@ function wordOf(words: SourceRevisions, file: string): string | undefined {
     return words[file] ?? Object.entries(words).find(([path]) => sameFileSync(path, file))?.[1];
 }
 
+/** Whether the two say the same of every file. */
+const sameVersion = (one: SourceRevisions, other: SourceRevisions): boolean =>
+    [one, other].every((some, at, both) => Object.entries(some).every(([file, word]) => both[1 - at][file] === word));
+
 function drawingsOf(modelState: ModelState): Drawing[] {
-    const root = drawingShown(modelState);
+    const { root } = modelState;
+    const words = drawnRevisionsOf(root) ?? {};
     const known = (modelState.get(DRAWINGS_KEY) as Drawing[] | undefined) ?? [];
-    if (known.length > 0 && known[0].root === root) {
+    if (known.length > 0 && sameVersion(known[0].words, words)) {
+        known[0].root = root;
         return known;
     }
-    const drawings = [{ root, words: drawnRevisionsOf(root) ?? {}, steps: new Map() }, ...known].slice(0, MOST_DRAWINGS);
+    const drawings = [{ words, root, steps: new Map() }, ...known].slice(0, MOST_DRAWINGS);
     modelState.set(DRAWINGS_KEY, drawings);
     return drawings;
 }
@@ -182,9 +192,7 @@ export function beginEdit<A extends object>(modelState: ModelState | undefined, 
     }
     const drawings = drawingsOf(modelState);
     const [shown] = drawings;
-    const sameWords = (drawing: Drawing): boolean =>
-        [drawing.words, words].every((some, at, both) => Object.entries(some).every(([file, word]) => both[1 - at][file] === word));
-    const then = drawings.findIndex(sameWords);
+    const then = drawings.findIndex(drawing => sameVersion(drawing.words, words));
     let begun: Begun = { words, steps: then === 0 ? shown.steps : new Map() };
     let so = then === 0 ? operation : undefined;
     const document = (modelState.get(WORKFLOW_NETWORK_MODEL_KEY) as { documentUri?: unknown } | undefined)?.documentUri;
@@ -217,33 +225,31 @@ export function begunElsewhere(modelState: ModelState | undefined): boolean {
 /** A request with the version it is made on. */
 export interface RequestOnItsVersion {
     args: Record<string, unknown>;
-    /** It names a group, by an id that is another's in another version. */
-    namesAGroup: boolean;
     /** What the producer answers to it, once it has written it. */
-    answered: (answer: unknown) => void;
+    answered?: (answer: unknown) => void;
 }
 
 /**
  * The request of an edit of `file` with `args`, with the version it is made on
- * (`expectedRevision`), and the groups it names by their ids there. Nothing
- * where the producer says no version of that file, or edits no group: the
- * request is then sent as it is.
+ * (`expectedRevision`) and the groups it names by their ids there; and after
+ * it, where there is one, what to ask if the file is not of that version.
+ *
+ * One that names a group and goes on from an edit made since is then asked as
+ * it was begun: the file may have been put back by hand. One that names none
+ * is asked as it is, and so not refused for a version: it says one only for
+ * the next, which may name a group, to know which this one makes. Where the
+ * producer says no version of the file, or edits no group, it is sent as it is.
  */
-export function requestOnItsVersion(modelState: ModelState | undefined, file: string, args: Record<string, unknown>): RequestOnItsVersion | undefined {
+export function requestsOnItsVersion(modelState: ModelState | undefined, file: string, args: Record<string, unknown>): RequestOnItsVersion[] {
     const begun = modelState && ((modelState.get(BEGUN_KEY) as Begun | undefined) ?? drawingsOf(modelState)[0]);
     const word = begun && wordOf(begun.words, file);
     const names = NAMES_A_GROUP.filter(name => typeof args[name] === 'string');
     if (!begun || word === undefined || (names.length === 0 && !editsGroups(modelState!.root as Parameters<typeof editsGroups>[0]))) {
-        return undefined;
+        return [{ args }];
     }
     const identity = identityOf(file);
-    const now = sinceThen([begun.steps], identity, word);
-    const named = names.map(name => [name, now.idNow(args[name] as string)] as const);
-    const gone = named.some(([, id]) => id === undefined);
-    const from = gone ? word : now.word;
-    return {
-        args: { ...args, ...(gone ? {} : Object.fromEntries(named)), expectedRevision: from },
-        namesAGroup: names.length > 0,
+    const madeOn = (from: string, ids: Record<string, unknown>): RequestOnItsVersion => ({
+        args: { ...args, ...ids, expectedRevision: from },
         answered: answer => {
             const to = (answer as { revision?: unknown } | undefined)?.revision;
             if (typeof to !== 'string' || to === '') {
@@ -253,7 +259,13 @@ export function requestOnItsVersion(modelState: ModelState | undefined, file: st
             note(begun.steps, step);
             modelState!.set(STEPS_KEY, [...(modelState!.get(STEPS_KEY) as SourceStep[] | undefined) ?? [], step]);
         }
-    };
+    });
+    const now = sinceThen([begun.steps], identity, word);
+    const ids = Object.fromEntries(names.map(name => [name, now.idNow(args[name] as string)]));
+    const followed = now.word !== word && Object.values(ids).every(id => id !== undefined);
+    const asBegun = madeOn(word, {});
+    const first = followed ? madeOn(now.word, ids) : asBegun;
+    return names.length === 0 ? [first, { args }] : followed ? [first, asBegun] : [first];
 }
 
 /** The steps of the edit just made; from here on, another's. */

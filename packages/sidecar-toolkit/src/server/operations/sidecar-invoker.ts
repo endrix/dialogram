@@ -2,7 +2,7 @@ import { ModelState } from '@eclipse-glsp/server';
 import { inject, injectable, optional } from 'inversify';
 import { AgentEditOutcomeSink } from '@dialogram/diagram-server/server/agent-edit-outcome';
 import { groupsBeforeAnEdit } from '@dialogram/diagram-server/server/group-ids';
-import { requestOnItsVersion } from '@dialogram/diagram-server/server/source-revisions';
+import { requestsOnItsVersion, type RequestOnItsVersion } from '@dialogram/diagram-server/server/source-revisions';
 import * as vscode from 'vscode';
 import { editWarningsText } from '@dialogram/shared';
 import { URI } from 'vscode-uri';
@@ -104,12 +104,10 @@ export class SidecarInvoker {
      * (`warningsSaidByCaller`: a panel that hears the outcome).
      *
      * A request that names a group is sent with the version of the file its
-     * id is of, where the producer says one (source-revisions.ts), and is
-     * refused by the producer where the file is another by now. One that names
-     * none is sent with it too, where the next may name one: only then is it
-     * known which version this one makes. It is not refused for it: it is
-     * asked again as it is. A request that only reads (`readsOnly`) is no edit,
-     * and its answer says nothing of what an edit made.
+     * id is of, where the producer says one, and is refused by the producer
+     * where the file is another by now (`requestsOnItsVersion`, which says
+     * what is asked then, if anything). A request that only reads
+     * (`readsOnly`) is no edit, and its answer says nothing of what one made.
      */
     async sendSidecarOpDetailed(
         sourceUri: string,
@@ -117,12 +115,15 @@ export class SidecarInvoker {
         options?: { warningsSaidByCaller?: boolean; readsOnly?: boolean }
     ): Promise<SidecarInvocationResult> {
         const answered = groupsBeforeAnEdit(this.modelState);
-        const onItsVersion = options?.readsOnly ? undefined : requestOnItsVersion(this.modelState, URI.parse(sourceUri).fsPath, payload.args);
-        let result = await this.invokeSidecar(sourceUri, onItsVersion ? { ...payload, args: onItsVersion.args } : payload);
-        if (onItsVersion && !onItsVersion.namesAGroup && result.code === CHANGED_SINCE) {
-            result = await this.invokeSidecar(sourceUri, payload);
-        } else if (result.ok) {
-            onItsVersion?.answered(result.response);
+        const requests: RequestOnItsVersion[] = options?.readsOnly ? [payload] : requestsOnItsVersion(this.modelState, URI.parse(sourceUri).fsPath, payload.args);
+        let [request] = requests;
+        let result = await this.invokeSidecar(sourceUri, { ...payload, args: request.args });
+        for (let next = 1; next < requests.length && !result.ok && result.code === CHANGED_SINCE; next++) {
+            request = requests[next];
+            result = await this.invokeSidecar(sourceUri, { ...payload, args: request.args });
+        }
+        if (result.ok) {
+            request.answered?.(result.response);
         }
         answered(result.ok ? result.response : undefined);
         this.editOutcomes?.record({ op: payload.op, ok: result.ok, ...(result.ok ? {} : { message: result.message }) });

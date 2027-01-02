@@ -10,10 +10,12 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { ApplyLabelEditOperation, ChangeContainerOperation, DeleteElementOperation, type Operation } from '@eclipse-glsp/protocol';
-import { GModelIndex } from '@eclipse-glsp/server';
+import { ApplyLabelEditOperation, ChangeBoundsOperation, ChangeContainerOperation, DeleteElementOperation, type Operation } from '@eclipse-glsp/protocol';
+import { DefaultGModelSerializer, GModelIndex } from '@eclipse-glsp/server';
 import { begunOn, EditScopeOperation, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { GraphGModelSource, type PyGraphDocument } from '@dialogram/diagram-server/model/graph-gmodel-source';
+import { WorkflowChangeBoundsOperationHandler } from '@dialogram/diagram-server/operations/change-bounds-handler';
+import { WorkflowDiagramConfiguration } from '@dialogram/diagram-server/server/diagram-configuration';
 import { convertToGModelRoot } from '@dialogram/diagram-server/server/gmodel-convert';
 import { DRAWN_BEFORE_EDIT_REFUSED, WorkflowOperationActionHandler } from '@dialogram/diagram-server/server/operation-action-handler';
 import { ApplyLabelEditRenameHandler } from '../src/server/operations/apply-label-edit-rename-handler';
@@ -107,19 +109,31 @@ function diagram(text: string, says = true) {
         writeFileSync(FILE, `${lines.join('\n')}\n${op === 'deleteEdge' ? '\n' : ''}`);
         return { ok: true, response: { status: 'ok', revision: wordOf(read()), diagnostic: { renamedScopes: renamed } } };
     };
-    const state = new Map<unknown, unknown>([[WORKFLOW_NETWORK_MODEL_KEY, { documentUri: URI, workflowName: 'flow' }]]);
-    const modelState: any = { sourceUri: URI, get: (key: unknown) => state.get(key), set: (key: unknown, value: unknown) => state.set(key, value) };
-    /** The view is drawn from the file as it is. */
-    const draw = (): void => {
-        modelState.root = drawingOf(read(), says);
-        modelState.index = new GModelIndex();
-        modelState.index.indexRoot(modelState.root);
+    const state = new Map<unknown, unknown>();
+    const modelState: any = {
+        sourceUri: URI, get: (key: unknown) => state.get(key), set: (key: unknown, value: unknown) => state.set(key, value),
+        updateRoot: (root: any) => {
+            modelState.root = root;
+            modelState.index = new GModelIndex();
+            modelState.index.indexRoot(root);
+        }
+    };
+    /** The view is drawn, as a load draws it, from the file as it is, or as it was when the load read it. */
+    const draw = (from = read()): void => {
+        state.set(WORKFLOW_NETWORK_MODEL_KEY, { documentUri: URI, filePath: FILE, workflowName: 'flow' });
+        modelState.updateRoot(drawingOf(from, says));
     };
     draw();
     const handlers = [
         EditScopeOperationHandler, ApplyLabelEditRenameHandler, DeleteElementOperationHandler, MoveNodeOperationHandler,
         RenameEntityOperationHandler, UpdateEntityParameterOperationHandler, CreateNodeOperationHandler
     ].map(Handler => Object.assign(new (Handler as any)(), { modelState, sidecar: invoker }));
+    // As in an editor: a move leaves another root of the same drawing, made from the one before.
+    const diagramConfiguration = new WorkflowDiagramConfiguration();
+    handlers.push(Object.assign(new (WorkflowChangeBoundsOperationHandler as any)(), {
+        modelState, diagramConfiguration, serializer: Object.assign(new DefaultGModelSerializer(), { diagramConfiguration }),
+        layoutPersistence: { loadLayout: async () => undefined, saveLayout: async () => undefined }, rerouteHandler: { runReroute: async () => undefined }
+    }));
     const stack = Object.assign(commandStack(), { modelState });
     Object.assign(invoker, { modelState, hasFeature: async (_uri: string, name: string) => name === 'portUsesQuery' });
     const server: any = Object.assign(new WorkflowOperationActionHandler(handlers.map(handler => handler.operationType)), {
@@ -137,7 +151,8 @@ function diagram(text: string, says = true) {
         });
     };
     const edit = (title: string, id: string) => begin(EditScopeOperation.create(idOf(title), id));
-    return { asked, draw, edit, begin, idOf, stack, invoker, root: () => modelState.root };
+    const move = (name: string) => begin(ChangeBoundsOperation.create([{ elementId: idOf(name), newSize: { width: 50, height: 40 }, newPosition: { x: 300, y: 300 } }]));
+    return { asked, draw, edit, move, begin, idOf, stack, invoker, root: () => modelState.root };
 }
 
 /** The person answers every prompt with `text`, once `meanwhile` has happened. */
@@ -202,13 +217,22 @@ describe('an edit that names a group', () => {
 });
 
 describe('an edit begun before the one before it is drawn', () => {
-    it.each([['not drawn yet', false], ['drawn by the time it is made', true]])('is made on the block the person chose: %s', async (_when, drawn) => {
+    it.each([
+        ['not drawn yet', false, false], ['drawn by the time it is made', true, false],
+        ['not drawn yet, a node moved in between', false, true], ['drawn by the time it is made, a node moved before that', true, true]
+    ])('is made on the block the person chose: %s', async (_when, drawn, moved) => {
         const on = diagram(BLOCKS);
         answering('new');
         // All three from one drawing.
         const edits = [on.edit('two', 'above'), on.edit('two', 'out'), on.begin(ApplyLabelEditOperation.create({ labelId: on.idOf('three'), text: 'trois' }))];
         for (const edit of edits) {
             expect(await edit()).toEqual([]);
+            if (moved) {
+                const { root } = on;
+                const before = root();
+                expect(await on.move('out')()).toEqual([]);
+                expect(root(), 'another root').not.toBe(before);
+            }
             if (drawn) {
                 on.draw();
             }
@@ -245,10 +269,20 @@ describe('an edit begun before the one before it is drawn', () => {
         }
     });
 
-    it('is made on the text there is where the person took the one before it back by hand', async () => {
+    it('is made where the text from before it is drawn once more, by a load that read it before the edit was written', async () => {
         const on = diagram(BLOCKS);
         await on.edit('one', 'out')();
-        on.draw();
+        on.draw(BLOCKS);
+        expect(await on.edit('two', 'out')()).toEqual([]);
+        expect(read()).toBe('three:\n');
+    });
+
+    it.each([['drawn', true], ['not drawn yet', false]])('is made on the text there is where the person took the one before it back by hand, when that was %s', async (_when, drawn) => {
+        const on = diagram(BLOCKS);
+        await on.edit('one', 'out')();
+        if (drawn) {
+            on.draw();
+        }
         byHand(BLOCKS);
         on.draw();
         expect(await on.edit('two', 'out')()).toEqual([]);
