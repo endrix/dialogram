@@ -128,6 +128,12 @@ describe('a node dragged between groups that take nodes', () => {
         expect(beside.drop({ x: 410, y: 130 }, [beside.out, { x: 400, y: 120 }], [other, { x: 400, y: 220 }])).toEqual([
             compound(container('out', 'two', { x: 400, y: 120 }), container('other', 'two', { x: 400, y: 220 }))
         ]);
+        // Those whose producer says where they are written go from the top.
+        Object.assign(beside.out.args, { [WorkflowDiagramMetadata.GRAPH_NODE_SOURCE]: { file: '/w/flow', line: 12 } });
+        Object.assign(other.args, { [WorkflowDiagramMetadata.GRAPH_NODE_SOURCE]: { file: '/w/flow', line: 9 } });
+        expect(beside.drop({ x: 410, y: 130 }, [beside.out, { x: 400, y: 120 }], [other, { x: 400, y: 220 }])).toEqual([
+            compound(container('other', 'two', { x: 400, y: 220 }), container('out', 'two', { x: 400, y: 120 }))
+        ]);
     });
 
     it('is refused over a block of the source that takes no nodes, as the palette is', () => {

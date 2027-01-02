@@ -4,7 +4,7 @@ import { inject, injectable } from 'inversify';
 import * as vscode from 'vscode';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
 import { buildClipboardPayload, clipboardDataFromPayload } from '@dialogram/diagram-server/clipboard/clipboard';
-import { nodeAddressOf, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
+import { asWritten, nodeAddressOf, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import type { WorkflowDiagramModel } from '@dialogram/shared';
 import { WorkflowDiagramTypeGuards } from '@dialogram/shared';
 import { ReversibleWorkspaceEditCommand } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
@@ -48,8 +48,9 @@ export class CutOperationHandler extends OperationHandler {
             return undefined;
         }
         // Each item with what tells its node from another of its name, which
-        // the clipboard does not carry: read one element at a time.
-        const items = elementIds.flatMap(id => buildClipboardPayload(this.modelState, sourceUri, [id]).items
+        // the clipboard does not carry: read one element at a time, and the
+        // nodes of a diagram whose groups are edited from the top.
+        const items = asWritten(elementIds, id => this.modelState.index.find(id)).flatMap(id => buildClipboardPayload(this.modelState, sourceUri, [id]).items
             .map(item => ({ ...item, address: nodeAddressOf(root, this.modelState.index.find(id)) })));
         // The connections first: a node taken out takes the connections at
         // it with it, and one cut with its node would then be asked for

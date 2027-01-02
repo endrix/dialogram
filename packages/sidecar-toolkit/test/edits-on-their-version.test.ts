@@ -2,7 +2,11 @@
  * An edit of a group is made on the version of the source its drawing shows,
  * or refused. The producer here keeps a source of one block a line, `title:
  * nodes`, whose ids are their numbers from the top, as many producers number
- * them: with a line written above, each id is another block's.
+ * them: with a line written above, each id is another block's. It says each
+ * node's place by its number from the top too, and finds by that alone a node
+ * it is given one of: a number of an older text is another node's. A node it
+ * is given an id of and no block is one outside every block: the nodes of a
+ * line without a title.
  */
 import 'reflect-metadata';
 import { mkdtempSync, readFileSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -10,16 +14,19 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
-import { ApplyLabelEditOperation, ChangeBoundsOperation, ChangeContainerOperation, DeleteElementOperation, type Operation } from '@eclipse-glsp/protocol';
+import { ApplyLabelEditOperation, ChangeBoundsOperation, ChangeContainerOperation, CompoundOperation, CutOperation, DeleteElementOperation, type Operation } from '@eclipse-glsp/protocol';
 import { DefaultGModelSerializer, GModelIndex } from '@eclipse-glsp/server';
 import { begunOn, EditScopeOperation, WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { GraphGModelSource, type PyGraphDocument } from '@dialogram/diagram-server/model/graph-gmodel-source';
 import { WorkflowChangeBoundsOperationHandler } from '@dialogram/diagram-server/operations/change-bounds-handler';
 import { WorkflowDiagramConfiguration } from '@dialogram/diagram-server/server/diagram-configuration';
 import { convertToGModelRoot } from '@dialogram/diagram-server/server/gmodel-convert';
-import { DRAWN_BEFORE_EDIT_REFUSED, WorkflowOperationActionHandler } from '@dialogram/diagram-server/server/operation-action-handler';
+import { WorkflowCompoundOperationHandler } from '@dialogram/diagram-server/server/command-stack';
+import { noteDrawing } from '@dialogram/diagram-server/server/source-revisions';
+import { ANOTHER_VIEW_EDIT_REFUSED, DRAWN_BEFORE_EDIT_REFUSED, WorkflowOperationActionHandler } from '@dialogram/diagram-server/server/operation-action-handler';
 import { ApplyLabelEditRenameHandler } from '../src/server/operations/apply-label-edit-rename-handler';
 import { CreateNodeOperationHandler } from '../src/server/operations/create-node-handler';
+import { CutOperationHandler } from '../src/server/operations/cut-handler';
 import { DeleteElementOperationHandler } from '../src/server/operations/delete-handler';
 import { EditScopeOperationHandler } from '../src/server/operations/edit-scope-handler';
 import { usesAcrossProject } from '../src/server/operations/entity-port-write';
@@ -34,6 +41,9 @@ const FILE = path.join(folder, 'flow.src');
 const URI = vscode.Uri.file(FILE).toString();
 afterAll(() => { unlinkSync(FILE); rmdirSync(folder); });
 
+/** Another file, where the producer says the nodes in capitals are written. */
+const OTHER = path.join(folder, 'other.src');
+
 const window = vscode.window as any;
 const real = { input: window.showInputBox, pick: window.showQuickPick };
 afterEach(() => { window.showInputBox = real.input; window.showQuickPick = real.pick; });
@@ -43,27 +53,34 @@ const wordOf = (text: string): string => `version of ${JSON.stringify(text)}`;
 const CHANGED = 'The producer says: the file is another by now.';
 const REFUSED = { ok: false, failure: 'rejected', code: 'concurrent_source_modification', message: CHANGED };
 
-/** The source drawn: a group for each line, with its nodes, and the edge from `out`, which is in none, to the first. */
-function drawingOf(text: string, says: boolean): any {
-    const node = (name: string, scope: string) => ({
-        id: `id:${name}`, kind: 'task', label: name, type: 'T', scope,
-        ports: [{ id: `in:${name}`, name: 'In', direction: 'in' }, { id: `out:${name}`, name: 'Out', direction: 'out' }]
+/** The blocks of the source, and its nodes in their order, each with the block it is in (but for `out`, which the text does not have). */
+const blocksOf = (text: string) => text.trim().split('\n').map((line, at) =>
+    ({ id: line.startsWith(':') ? 'root' : `block:${at + 1}`, title: line.split(':')[0], names: line.split(':')[1].trim().split(' ').filter(Boolean) }));
+/** As it is drawn: a `w` with another below it by a name that is nowhere in the text, so that its line alone finds it. */
+const drawnAs = (name: string, at: number, all: ReturnType<typeof nodesOf>): string => name === 'w' && all.slice(at + 1).some(other => other.name === 'w') ? 'w_1' : name;
+const nodesOf = (text: string) => blocksOf(text).flatMap(({ id, names }, block) => names.map((name, at) => ({ name, scope: id, block, at })));
+
+/** The source drawn as `workflow`: a group for each line, with its nodes, and the edge from `out`, which is in none, to the first. */
+function drawingOf(text: string, says: boolean, workflow: string): any {
+    const node = (name: string, scope: string, line: number) => ({
+        id: `id:${line}:${name}`, kind: 'task', label: name, type: 'T', scope, meta: { source: { file: name === name.toUpperCase() ? OTHER : FILE, line } },
+        ports: [{ id: `in:${line}`, name: 'In', direction: 'in' }, { id: `out:${line}`, name: 'Out', direction: 'out' }]
     });
-    const blocks = text.trim().split('\n').map((line, at) => ({ id: `block:${at + 1}`, title: line.split(':')[0], names: line.split(':')[1].trim().split(' ').filter(Boolean) }));
-    const first = blocks.flatMap(block => block.names)[0];
+    const blocks = blocksOf(text).filter(({ id }) => id !== 'root');
+    const nodes = nodesOf(text).map(({ name, scope }, at, all) => node(drawnAs(name, at, all), scope, at + 1));
     const root = convertToGModelRoot(new GraphGModelSource().transform({
         version: '1',
         graph: {
-            id: 'g', nodes: [node('out', 'root'), ...blocks.flatMap(block => block.names.map(name => node(name, block.id)))],
-            edges: first ? [{ id: 'e', from: 'out:out', to: `in:${first}`, scope: 'root' }] : [],
-            subgraphs: [{ id: 'root', kind: 'workflow' }, ...blocks.map(({ id, title, names }) => ({
-                id, kind: 'group', label: title, editTitle: title, accepts: true, parent: 'root', nodes: names.map(name => `id:${name}`),
+            id: 'g', nodes: [node('out', 'root', 0), ...nodes],
+            edges: nodes.length > 0 ? [{ id: 'e', from: 'out:0', to: 'in:1', scope: 'root' }] : [],
+            subgraphs: [{ id: 'root', kind: 'workflow' }, ...blocks.map(({ id, title }) => ({
+                id, kind: 'group', label: title, editTitle: title, accepts: true, parent: 'root', nodes: nodes.filter(each => each.scope === id).map(each => each.id),
                 edits: [{ id: 'above', label: 'Add above', ask: 'Title' }, { id: 'out', label: 'Take out' }]
             }))],
             ...(says && { meta: { sourceRevisions: { [FILE]: wordOf(text) } } })
         }
     } as unknown as PyGraphDocument) as any) as any;
-    root.args = { ...root.args, sourceUri: URI, 'wf:workflowName': 'flow' };
+    root.args = { ...root.args, sourceUri: URI, 'wf:workflowName': workflow };
     return root;
 }
 
@@ -96,14 +113,25 @@ function diagram(text: string, says = true) {
             return { ok: false, failure: 'rejected', message: 'No such block.' };
         }
         const renamed: Record<string, string> = {};
+        const wordsOf = (block: number): string[] => lines[block].split(' ');
+        const named = nodesOf(was).filter(({ name, scope }) => name === args.name && (args.nodeScope ?? (args.nodeId ? 'root' : scope)) === scope);
+        const found = args.nodeSource?.file === FILE && args.name !== 'out' ? nodesOf(was)[args.nodeSource.line - 1] : named[0];
         if (op === 'editScope') {
             const [from, by] = args.edit === 'above' ? [at, 1] : [at + 1, -1];
             lines.slice(from).forEach((_line, k) => { renamed[`block:${from + k + 1}`] = `block:${from + k + 1 + by}`; });
             lines.splice(at, args.edit === 'above' ? 0 : 1, ...(args.edit === 'above' ? [`${args.title}:`] : []));
         } else if (op === 'updateScope') {
             lines[at] = lines[at].replace(/^[^:]*/, args.title);
-        } else if (op === 'deleteNode' && at >= 0) {
-            lines[at] = lines[at].split(' ').filter(name => name !== args.name).join(' ');
+        } else if (op === 'deleteNode' || op === 'moveNode') {
+            if (!found && args.name !== 'out') {
+                return { ok: false, failure: 'rejected', message: `No '${args.name}' there.` };
+            }
+            if (found) {
+                lines[found.block] = wordsOf(found.block).filter((_word, word) => word !== found.at + 1).join(' ');
+            }
+            if (op === 'moveNode' && args.scope !== undefined) {
+                lines[at] += ` ${args.name}`;
+            }
         }
         // (An edge has no line of its own: without one, the text has a blank line more.)
         writeFileSync(FILE, `${lines.join('\n')}\n${op === 'deleteEdge' ? '\n' : ''}`);
@@ -119,14 +147,16 @@ function diagram(text: string, says = true) {
         }
     };
     /** The view is drawn, as a load draws it, from the file as it is, or as it was when the load read it. */
-    const draw = (from = read()): void => {
-        state.set(WORKFLOW_NETWORK_MODEL_KEY, { documentUri: URI, filePath: FILE, workflowName: 'flow' });
-        modelState.updateRoot(drawingOf(from, says));
+    const draw = (from = read(), workflow = 'flow'): void => {
+        state.set(WORKFLOW_NETWORK_MODEL_KEY, { documentUri: URI, filePath: FILE, workflowName: workflow });
+        modelState.updateRoot(drawingOf(from, says, workflow));
+        // As the submit of it does.
+        noteDrawing(modelState);
     };
     draw();
     const handlers = [
         EditScopeOperationHandler, ApplyLabelEditRenameHandler, DeleteElementOperationHandler, MoveNodeOperationHandler,
-        RenameEntityOperationHandler, UpdateEntityParameterOperationHandler, CreateNodeOperationHandler
+        RenameEntityOperationHandler, UpdateEntityParameterOperationHandler, CreateNodeOperationHandler, CutOperationHandler, WorkflowCompoundOperationHandler
     ].map(Handler => Object.assign(new (Handler as any)(), { modelState, sidecar: invoker }));
     // As in an editor: a move leaves another root of the same drawing, made from the one before.
     const diagramConfiguration = new WorkflowDiagramConfiguration();
@@ -136,12 +166,16 @@ function diagram(text: string, says = true) {
     }));
     const stack = Object.assign(commandStack(), { modelState });
     Object.assign(invoker, { modelState, hasFeature: async (_uri: string, name: string) => name === 'portUsesQuery' });
+    const operationHandlerRegistry = { getOperationHandler: (operation: Operation) => handlers.find(handler => handler.operationType === operation.kind) };
+    handlers.forEach(handler => Object.assign(handler, { operationHandlerRegistry }));
     const server: any = Object.assign(new WorkflowOperationActionHandler(handlers.map(handler => handler.operationType)), {
-        modelState, commandStack: stack, modelSubmissionHandler: { submitModel: () => [] },
-        operationHandlerRegistry: { getOperationHandler: (operation: Operation) => handlers.find(handler => handler.operationType === operation.kind) }
+        modelState, commandStack: stack, modelSubmissionHandler: { submitModel: () => [] }, operationHandlerRegistry
     });
     const idOf = (name: string): string => [...(modelState.index as any).idToElement.values()].find((element: any) =>
         element.args?.[WorkflowDiagramMetadata.GROUP_LABEL] === name || element.args?.[WorkflowDiagramMetadata.ENTITY_NAME] === name).id;
+    /** The node `name` in the block of this title. */
+    const inBlock = (title: string, name: string): string => modelState.index.find(idOf(title)).children
+        .find((element: any) => element.args?.[WorkflowDiagramMetadata.ENTITY_NAME] === name).id;
     /** `operation` as the person begins it on the drawing there is now; made when called, with what is said of it. */
     const begin = (operation: object) => {
         const begun = begunOn(operation, modelState.root);
@@ -152,7 +186,7 @@ function diagram(text: string, says = true) {
     };
     const edit = (title: string, id: string) => begin(EditScopeOperation.create(idOf(title), id));
     const move = (name: string) => begin(ChangeBoundsOperation.create([{ elementId: idOf(name), newSize: { width: 50, height: 40 }, newPosition: { x: 300, y: 300 } }]));
-    return { asked, draw, edit, move, begin, idOf, stack, invoker, root: () => modelState.root };
+    return { asked, draw, edit, move, begin, idOf, inBlock, stack, invoker, root: () => modelState.root };
 }
 
 /** The person answers every prompt with `text`, once `meanwhile` has happened. */
@@ -187,7 +221,7 @@ describe('an edit that names a group', () => {
         expect(Object.keys(silent.asked[0].args)).not.toContain('expectedRevision');
     });
 
-    it('is refused in the producer’s words where the text was changed above it, before or after that is drawn', async () => {
+    it('is refused where the text was changed above it: in the producer’s words, and in the diagram’s once that is drawn', async () => {
         for (const drawn of [false, true]) {
             const on = diagram(BLOCKS);
             const takeOut = on.edit('two', 'out');
@@ -195,7 +229,7 @@ describe('an edit that names a group', () => {
             if (drawn) {
                 on.draw();
             }
-            expect(await takeOut()).toEqual([CHANGED]);
+            expect(await takeOut()).toEqual([drawn ? DRAWN_BEFORE_EDIT_REFUSED : CHANGED]);
             expect(read()).toBe(`new: z\n${BLOCKS}`);
         }
     });
@@ -249,7 +283,7 @@ describe('an edit begun before the one before it is drawn', () => {
         if (drawn) {
             on.draw();
         }
-        expect(await twice()).toEqual([CHANGED]);
+        expect(await twice()).toEqual([drawn ? DRAWN_BEFORE_EDIT_REFUSED : CHANGED]);
         expect(read()).toBe('one: a b\nthree:\n');
     });
 
@@ -290,6 +324,85 @@ describe('an edit begun before the one before it is drawn', () => {
     });
 });
 
+describe('the line of a node, in a request', () => {
+    const CHOICE = 'one: a b s\ntwo: s c\nthree:\n';
+    const [A, B, S1, S2] = [['one', 'a'], ['one', 'b'], ['one', 's'], ['two', 's']];
+    const ORDERS = [[A, B, S1, S2], [S2, S1, B, A], [B, S2, A, S1]];
+    const edits: Array<[string, (ids: string[], on: ReturnType<typeof diagram>) => object, (names: string) => string]> = [
+        ['deleted', ids => DeleteElementOperation.create(ids), () => 'three:'],
+        ['cut', ids => CutOperation.create({ selectedElementIds: ids }), () => 'three:'],
+        ['moved', (ids, on) => CompoundOperation.create(ids.map(elementId =>
+            ChangeContainerOperation.create({ elementId, targetContainerId: on.idOf('three'), location: { x: 1, y: 1 } }))), names => `three: ${names}`]
+    ];
+
+    it.each(edits)('is of the version it says: several nodes %s at once all go, whichever was selected first', async (_how, operation, left) => {
+        for (const order of ORDERS) {
+            const on = diagram(CHOICE);
+            expect(await on.begin(operation(order.map(([title, name]) => on.inBlock(title, name)), on))()).toEqual([]);
+            expect(read()).toBe(`one:\ntwo: c\n${left(order.map(([, name]) => name).join(' '))}\n`);
+            expect(on.asked.map(({ args }) => 'nodeSource' in args)).toEqual([true, false, false, false]);
+        }
+    });
+
+    it.each(edits.slice(0, 2))('is the upper node’s, of two of one name %s at once: its drawn name may not be in the text', async (_how, operation) => {
+        for (const order of [['w_1', 'w'], ['w', 'w_1']]) {
+            const on = diagram('one: a w\ntwo: w c\n');
+            expect(await on.begin(operation(order.map(on.idOf), on))()).toEqual([]);
+            expect(read()).toBe('one: a\ntwo: c\n');
+        }
+    });
+
+    it('is left out of an edit begun before the one before it is drawn, which then finds the node the person chose', async () => {
+        const on = diagram('one: x\ntwo: s\nthree: s\n');
+        const [takeOut, second] = [on.edit('one', 'out'), on.begin(DeleteElementOperation.create([on.inBlock('two', 's')]))];
+        await takeOut();
+        // The line it was drawn at is that of the other `s` now.
+        expect(await second()).toEqual([]);
+        expect(read()).toBe('two:\nthree: s\n');
+    });
+
+    it('stays where it is in another file, which no edit wrote', async () => {
+        const on = diagram('one: a B\n');
+        await on.begin(DeleteElementOperation.create([on.idOf('a'), on.idOf('B')]))();
+        expect(on.asked[1].args).toMatchObject({ name: 'B', nodeSource: { file: OTHER, line: 2 }, expectedRevision: wordOf('one: B\n') });
+    });
+});
+
+describe('an edit in an editor that shows one workflow of a file and then another', () => {
+    it('names a group of its own: what an edit in the other made of the ids there says nothing of these', async () => {
+        const on = diagram(BLOCKS);
+        await on.edit('one', 'out')();
+        const text = read();
+        on.draw(text, 'other');
+        await onDisk(FILE, () => on.stack.undo());
+        const takeOut = on.edit('two', 'out');
+        expect(await takeOut()).toEqual([CHANGED]);
+        expect([read(), on.asked.at(-1)!.args]).toEqual([BLOCKS, expect.objectContaining({ workflow: 'other', scope: 'block:1', expectedRevision: wordOf(text) })]);
+        on.draw(BLOCKS, 'other');
+        expect(await on.edit('two', 'out')()).toEqual([]);
+        expect(read()).toBe('one: a b\nthree:\n');
+        // So too where the other is drawn of the text from before that edit.
+        on.draw();
+        const before = read();
+        await on.edit('one', 'out')();
+        on.draw(before, 'other');
+        expect(await on.edit('three', 'out')()).toEqual([CHANGED]);
+        expect(read()).toBe('three:\n');
+    });
+
+    it.each([['says versions', true], ['says none', false]])('is not made on the one shown where it was begun on the one before, and says so: a producer that %s', async (_which, says) => {
+        const on = diagram(BLOCKS, says);
+        const edits = [on.begin(DeleteElementOperation.create([on.idOf('out')])), on.edit('two', 'out'), on.move('out')];
+        on.draw(BLOCKS, 'other');
+        for (const edit of edits) {
+            expect(await edit()).toEqual([ANOTHER_VIEW_EDIT_REFUSED]);
+        }
+        expect([on.asked, read()]).toEqual([[], BLOCKS]);
+        on.draw();
+        expect(await on.edit('two', 'out')()).toEqual([]);
+    });
+});
+
 describe('an edit that names no group', () => {
     it('can come before one that does, in the same edit: a node taken out with the edge at it', async () => {
         const on = diagram(BLOCKS);
@@ -304,8 +417,22 @@ describe('an edit that names no group', () => {
         const [free, takeOut] = [on.begin(DeleteElementOperation.create([on.idOf('out')])), on.edit('two', 'out')];
         byHand(`new: z\n${BLOCKS}`);
         expect(await free()).toEqual([]);
-        expect(Object.keys(on.asked.at(-1)!.args)).not.toContain('expectedRevision');
+        // Nor with the line it was drawn at.
+        expect(on.asked.map(({ args }) => ['expectedRevision' in args, 'nodeSource' in args])).toEqual([[true, true], [false, false]]);
         expect(await takeOut()).toEqual([CHANGED]);
+    });
+
+    it('is made on the drawing that came meanwhile, where that has what it names, in no group there either', async () => {
+        const on = diagram(': p\none: a\ntwo: s\n');
+        const [free, inGroup] = [on.begin(DeleteElementOperation.create([on.idOf('p')])), on.begin(DeleteElementOperation.create([on.idOf('s')]))];
+        // The id is now that of an `s` outside every block.
+        const text = 'one: a\n: p s\n';
+        byHand(text);
+        on.draw();
+        expect(await inGroup()).toEqual([DRAWN_BEFORE_EDIT_REFUSED]);
+        expect([on.asked, read()]).toEqual([[], text]);
+        expect(await free()).toEqual([]);
+        expect([read(), on.asked[0].args]).toEqual(['one: a\n: s\n', expect.objectContaining({ expectedRevision: wordOf(text), nodeSource: { file: FILE, line: 2 } })]);
     });
 
     it('and a question, which writes nothing, make no version known that the drawing does not show', async () => {

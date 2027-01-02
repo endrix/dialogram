@@ -35,6 +35,7 @@ import { readPanelFolds, restorePanelFolds } from './panel-folds';
 import { isReadOnlyView } from './read-only-view';
 import { boundedValueRef, selectValueOnSelectAll } from './read-only-value';
 import { elementPanelSignature, networkPanelSignature } from './panel-signature';
+import { sendingFrom } from './edits-begun';
 import { DiagramSurfaceHost, SURFACE_MOUNTED_EVENT, type SurfaceSelectionCause } from './diagram-surface-host';
 import type { SurfaceRow, SurfaceSelection, SurfaceValue, SurfaceValuePart } from './diagram-surface';
 import { SurfaceFields } from './surface-fields';
@@ -121,8 +122,28 @@ const COMMITS_ON_CHANGE = '[data-commits-on="change"]';
 @injectable()
 export class PropertyPanel implements ISelectionListener, IGModelRootListener {
     
+    /**
+     * Sends what the panel asks for, from the drawing the panel is filled
+     * from (edits-begun.ts): the diagram may be drawn again under a field
+     * being typed in, and what the field names, its element and its value, are
+     * still the older drawing's. One for each filling, so that what was drawn
+     * in it may keep it.
+     */
+    protected get actionDispatcher(): IActionDispatcher {
+        const { shown, dispatcher } = this;
+        return shown ? shown.dispatcher ??= sendingFrom(() => shown.root, dispatcher) : dispatcher;
+    }
     @inject(TYPES.IActionDispatcher)
-    protected readonly actionDispatcher!: IActionDispatcher;
+    protected set actionDispatcher(dispatcher: IActionDispatcher) {
+        this.dispatcher = dispatcher;
+    }
+    private dispatcher!: IActionDispatcher;
+
+    /** The same for what the person is asked now: of this drawing, whatever is drawn before they answer. */
+    private get askedNow(): IActionDispatcher {
+        const root = this.shown?.root;
+        return sendingFrom(() => root, this.dispatcher);
+    }
 
     /** The editors products contributed for annotation cards; see `annotation-editor.ts`. */
     @multiInject(AnnotationEditor) @optional()
@@ -629,8 +650,10 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
      * What the panel shows: the element (none: the network), the node to
      * show if that element is gone (a port's), and the signature of what was
      * drawn, to draw it again when an edit changes it (`panel-signature.ts`).
+     * `root` is the drawing it is of: the one it was filled from, or a later
+     * one it would be filled from with the same; `dispatcher` sends from it.
      */
-    private shown: { id?: string; fallbackId?: string; signature: string } | undefined;
+    private shown: { id?: string; fallbackId?: string; signature: string; root: unknown; dispatcher?: IActionDispatcher } | undefined;
 
     /**
      * One editor per annotation name, in the order the names were first bound.
@@ -708,6 +731,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         }
         const now = element ? elementPanelSignature(element, root) : shown.id === undefined ? networkPanelSignature(root) : undefined;
         if (now === shown.signature) {
+            shown.root = root;
             return false;
         }
         const scrolled = content.scrollTop;
@@ -810,7 +834,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             content.innerHTML = '';
 
             const root = this.lastRoot;
-            this.shown = root ? { signature: networkPanelSignature(root) } : undefined;
+            this.shown = root ? { signature: networkPanelSignature(root), root } : undefined;
             if (!root) {
                 content.innerHTML =
                     '<div class="no-selection">' +
@@ -841,7 +865,8 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         this.shown = {
             id: element.id,
             fallbackId: element.type?.startsWith('port') ? element.parent?.id : undefined,
-            signature: elementPanelSignature(element as any, this.lastRoot)
+            signature: elementPanelSignature(element as any, this.lastRoot),
+            root: this.lastRoot
         };
 
         // Track the rendered node for the sections' in-place updates, and let the
@@ -1057,6 +1082,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         }
 
         const title = field === 'name' ? 'Rename Port' : 'Change Port Type';
+        const actionDispatcher = this.askedNow;
         const next = await VscodeUi.instance.inputBox({
             prompt: title,
             value: currentValue
@@ -1070,7 +1096,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             return;
         }
 
-        await this.actionDispatcher.dispatch(
+        await actionDispatcher.dispatch(
             WorkflowUpdateEntityPortOperation.create({
                 entityType,
                 entityDocumentUri,
@@ -2552,6 +2578,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
     }
 
     protected async promptAndCreateBoundaryPort(direction: 'input' | 'output'): Promise<void> {
+        const actionDispatcher = this.askedNow;
         const name = await VscodeUi.instance.inputBox({
             prompt: `New ${direction} port name`
         });
@@ -2573,7 +2600,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             return;
         }
 
-        await this.actionDispatcher.dispatch(
+        await actionDispatcher.dispatch(
             WorkflowCreateBoundaryPortOperation.create({
                 direction,
                 portName,
@@ -2587,6 +2614,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         if (!kind) {
             return;
         }
+        const actionDispatcher = this.askedNow;
         const portName = (await VscodeUi.instance.inputBox({ prompt: `New ${direction} port name` }))?.trim();
         if (!portName) {
             return;
@@ -2597,7 +2625,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         if (!portType) {
             return;
         }
-        await this.actionDispatcher.dispatch({
+        await actionDispatcher.dispatch({
             kind,
             isOperation: true,
             elementId: node.id,

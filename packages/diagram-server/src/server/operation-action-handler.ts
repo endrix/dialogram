@@ -10,7 +10,7 @@ import { WORKFLOW_LAYOUT_FREE_PORTS_OPERATION_KIND, WORKFLOW_LAYOUT_UNTANGLED_OP
 import { WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND } from '../operations/reroute-edges-avoid-overlaps-handler';
 import { WORKFLOW_RESET_EDGE_ROUTES_OPERATION_KIND } from '../operations/reset-edge-routes-handler';
 import { showsWhatItWrote } from './command-stack';
-import { beginEdit, begunElsewhere } from './source-revisions';
+import { beginEdit, begunElsewhere, begunInAnotherView } from './source-revisions';
 import { changesFileWhileStale } from './stale-graph';
 
 /** What a stale graph still takes: the operations that change only the view, never the file. */
@@ -35,8 +35,11 @@ export function staleGraphViewOperations(): ReadonlySet<string> {
 /** Said when an edit is refused because the graph on screen is the last one the file built. */
 export const STALE_GRAPH_EDIT_REFUSED = 'The diagram is the last one the file built. Fix the error in the file to edit it again.';
 
-/** Said when an edit does nothing because what it was made on is not in the drawing that came meanwhile. */
+/** Said when an edit is not made because what it was made on is not found in the drawing that came meanwhile. */
 export const DRAWN_BEFORE_EDIT_REFUSED = 'The file has changed since this diagram was drawn. Wait for the new drawing, then try again.';
+
+/** Said when an edit is not made because the editor shows another workflow than the one the edit was begun in. */
+export const ANOTHER_VIEW_EDIT_REFUSED = 'This edit was not made: the editor shows another diagram now.';
 
 @injectable()
 export class WorkflowOperationActionHandler extends OperationActionHandler {
@@ -56,6 +59,12 @@ export class WorkflowOperationActionHandler extends OperationActionHandler {
             console.log('[WorkflowOperationActionHandler] operation received', { kind: action.kind });
         }
 
+        // What it names is of the view it was begun in, and the one shown may
+        // have something else of that id (source-revisions.ts).
+        if (begunInAnotherView(this.modelState, action)) {
+            return [MessageAction.create(ANOTHER_VIEW_EDIT_REFUSED, { severity: 'WARNING' })];
+        }
+
         // A stale graph (stale-graph.ts) is read-only for every edit,
         // whichever way it comes (a tool, a key, a paste, the chat): the
         // palette and the menu hide the edits, and this refuses the rest.
@@ -71,6 +80,9 @@ export class WorkflowOperationActionHandler extends OperationActionHandler {
     private async make(action: Operation): Promise<Action[]> {
         const edit = beginEdit(this.modelState, action);
         try {
+            if (edit.lost && changesFileWhileStale(action, staleGraphViewOperations())) {
+                return [MessageAction.create(DRAWN_BEFORE_EDIT_REFUSED, { severity: 'WARNING' })];
+            }
             return await super.execute(edit.operation);
         } finally {
             edit.end();

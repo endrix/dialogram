@@ -446,7 +446,13 @@ platform API version.
   has, beside the name: `nodeId`, the node's `id` in the document; `nodeScope`,
   the id of the group it is in, absent for none; and `nodeSource`, its
   `meta.source` as the document says it. Two nodes of one name in two
-  groups are told apart by them. A producer that writes `accepts`,
+  groups are told apart by them. The three are of one version of the
+  source: where an edit of the diagram's own has written the file since it
+  was drawn, `nodeScope` is followed and `nodeSource` is left out, and the
+  producer finds the node by its group and its name. So several nodes
+  deleted, cut or moved at once all go; they are asked for from the top of
+  the file, since of two nodes of one name a producer may draw the upper by
+  a name that its line alone finds. A producer that writes `accepts`,
   `editTitle` or `edits` has to take the three; any other is sent what it
   is sent today.
 
@@ -467,11 +473,23 @@ platform API version.
   so from an undo and a redo; where that is refused it is sent once more as
   it was begun, since the text may have been put back by hand. Where its
   group is gone it is sent as it was begun alone, for the producer to
-  refuse; where nothing in the new drawing has its id, the diagram says so
-  itself. In a diagram whose groups are edited a
-  request that names no group has the word too, and is sent again without it
-  where that is refused. A producer that says no `sourceRevisions` is sent
-  what it is sent today.
+  refuse; where the diagram was drawn again and what the edit names is not
+  found in the new drawing, the diagram says so itself. The ids are followed
+  in the workflow they are of, and in no other of the same file. What the
+  property panel sends is of the drawing the panel was filled from. In a
+  diagram whose groups are edited a request that names no group has the word
+  too, and is sent again without it where that is refused. A producer that
+  says no `sourceRevisions` is sent what it is sent today.
+
+- **An edit begun in one workflow is not made in another.** An operation now
+  says the view it was begun in (`begunIn`), for every producer. Where the
+  editor shows another workflow by the time it is made, nothing is written,
+  and the diagram says: "This edit was not made: the editor shows another
+  diagram now." A product that binds a model source of its own, or a registry
+  of the context menu's entries, keeps it; a model source that is to say what
+  its edits were begun on extends `WorkflowModelSource`, and a registry
+  `WorkflowContextMenuProviderRegistry`, both of
+  `@dialogram/diagram-client/edits-begun`.
 
 - **What takes no part in what runs is drawn dimmed.** `inactive: true`
   on a group scope, a node or an edge of a graph document: the element is

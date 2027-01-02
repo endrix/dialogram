@@ -3,7 +3,7 @@ import { OperationHandler, MaybePromise, Action, ModelState, Command, GModelElem
 import { inject, injectable, optional } from 'inversify';
 import * as vscode from 'vscode';
 import { readAuthoritativeSourceText } from './authoritative-source-text';
-import { isBoundaryNodeType, nodeAddressOf, type NodeAddress, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
+import { asWritten, isBoundaryNodeType, nodeAddressOf, type NodeAddress, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import { WorkflowDiagramMetadata, WorkflowDiagramTypeGuards, WorkflowDiagramTypes } from '@dialogram/shared';
 
 import { ReversibleWorkspaceEditCommand } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
@@ -184,7 +184,8 @@ export class DeleteElementOperationHandler extends OperationHandler {
     }
 
     /**
-     * What deleting `elementIds` asks the producer to delete, in their order:
+     * What deleting `elementIds` asks the producer to delete, in their order,
+     * the nodes of a diagram whose groups are edited from the top ({@link asWritten}):
      * what may be taken out ({@link mayRemove}), and of that, what names
      * something the producer can find. A read-only view also lets go what a
      * cut does not take: the states the editor holds, and what the producer
@@ -205,7 +206,7 @@ export class DeleteElementOperationHandler extends OperationHandler {
                 deletes.push({ kind: 'port', direction, portName });
             }
         };
-        for (const id of elementIds) {
+        for (const id of asWritten(elementIds, each => this.modelState.index.get(each))) {
             const element = this.modelState.index.get(id) as any;
             const elementArgs = element?.args as Record<string, unknown> | undefined;
             const elementType = element?.type as string | undefined;

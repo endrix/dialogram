@@ -274,7 +274,8 @@ export namespace WorkflowDiagramMetadata {
      *  row) finds it. */
     export const GRAPH_NODE_ID = 'wf:graphNodeId';
     /** Where the node is written, as the producer's document says it (its
-     *  `meta.source`: `{ file, line }`), for an edit of the node to say back.
+     *  `meta.source`: `{ file, line }`), for an edit of the node to say back,
+     *  as long as no edit wrote that file since.
      *  Given only where the document has groups that are edited. */
     export const GRAPH_NODE_SOURCE = 'wf:graphNodeSource';
     export const IS_EXTERNAL_ACTOR = 'cal:isExternalActor';
