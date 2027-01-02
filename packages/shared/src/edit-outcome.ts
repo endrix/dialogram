@@ -21,6 +21,14 @@
  * again after the notification, a hidden card, an answer after the deadline).
  */
 
+/**
+ * The code of a refusal for the version the edit was begun on: the file is
+ * another by then. A producer gives it to a request whose `expectedRevision`
+ * is not the version of the file, and the platform to an edit it does not
+ * make because the diagram was drawn before the file, or the view, changed.
+ */
+export const EDIT_CHANGED_SINCE = 'concurrent_source_modification';
+
 /** One warning of an edit the producer wrote, as it gave it. */
 export interface EditWarning {
     /** The producer's code for it, when it gave one. */

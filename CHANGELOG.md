@@ -376,6 +376,17 @@ platform API version.
   the edit is undone as any other. A frame that says no `editTitle`, and
   any frame of a read-only view, offers nothing.
 
+- **The title of a frame is edited in the property panel too.** Where a
+  frame says `editTitle`, its panel has a field with that text, which
+  grows with it. It sends the edit that the word "edit" on the frame does.
+  A row of `infoRows` with `editsTitle: true` names the field and has it
+  in its place, and is its `value` in a read-only view; with no such row
+  the field is named "Title". Enter, or leaving the field, writes it, and
+  Escape puts the old text back. Text that is refused stays in the field,
+  and text that is typed while the diagram is drawn again is written for
+  the frame it was typed for. Any other frame, and any node, has the panel
+  it had.
+
 - **A group's frame can offer its producer's own edits.** A `group` scope
   lists in `edits` what can be done to it now, such as a part to add to a
   block: each an `id`, the producer's own word, which is never read, a

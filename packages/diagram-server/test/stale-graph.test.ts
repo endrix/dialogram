@@ -9,7 +9,7 @@
  */
 import 'reflect-metadata';
 import { describe, expect, it, vi } from 'vitest';
-import { WorkflowDiagramMetadata, type DiagramModelSource, type GraphDocument } from '@dialogram/shared';
+import { EDIT_CHANGED_SINCE, EditOutcomeAction, WorkflowDiagramMetadata, type DiagramModelSource, type GraphDocument } from '@dialogram/shared';
 import { WorkflowSourceModelStorage } from '../src/server/source-model-storage';
 import { GraphGModelSource, type PyGraphDocument } from '../src/model/graph-gmodel-source';
 import { asksForKeptView, buildFailed, changesFileWhileStale, firstBuildError } from '../src/server/stale-graph';
@@ -226,5 +226,10 @@ describe('an edit while the graph is stale', () => {
         const answer = await handler.execute({ kind: 'createNode', isOperation: true, elementTypeId: 'node:task' });
         expect(answer).toEqual([expect.objectContaining({ kind: 'message', message: STALE_GRAPH_EDIT_REFUSED, severity: 'WARNING' })]);
         expect(handler.executeOperation).not.toHaveBeenCalled();
+        // The field of a title is told too, and keeps what was typed.
+        expect(await handler.execute({ kind: 'applyLabelEdit', isOperation: true, labelId: 'scope:block:1', text: 'slow', outcomeId: 'title-1' })).toEqual([
+            expect.objectContaining({ kind: 'message', message: STALE_GRAPH_EDIT_REFUSED }),
+            EditOutcomeAction.create('title-1', { ok: false, code: EDIT_CHANGED_SINCE, message: STALE_GRAPH_EDIT_REFUSED, warnings: [] })
+        ]);
     });
 });

@@ -1,9 +1,10 @@
-import { Action, ApplyLabelEditOperation, Command, GModelElement, ModelState, OperationHandler } from '@eclipse-glsp/server';
-import { inject, injectable } from 'inversify';
-import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
+import { Action, ActionDispatcher, ApplyLabelEditOperation, Command, GModelElement, ModelState, OperationHandler } from '@eclipse-glsp/server';
+import { inject, injectable, optional } from 'inversify';
+import { EditOutcomeAction, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 
 import { producerWriteCommand } from './producer-write';
 import { RenameEntityOperation, RenameEntityOperationHandler } from './rename-entity-handler';
+import { sayEditOutcome } from './sidecar-edit';
 import { SidecarInvoker } from './sidecar-invoker';
 
 /**
@@ -40,6 +41,10 @@ export class ApplyLabelEditRenameHandler extends OperationHandler {
     @inject(SidecarInvoker)
     protected readonly sidecar!: SidecarInvoker;
 
+    /** Where the field of a title hears what became of its edit (`outcomeId` on the operation). */
+    @inject(ActionDispatcher) @optional()
+    protected readonly actionDispatcher?: ActionDispatcher;
+
     createCommand(operation: Action): Command | undefined {
         if (!ApplyLabelEditOperation.is(operation)) {
             return undefined;
@@ -52,7 +57,7 @@ export class ApplyLabelEditRenameHandler extends OperationHandler {
 
         const element = this.modelState.index.find(operation.labelId);
         if (typeof element?.args?.[WorkflowDiagramMetadata.GROUP_EDIT_TITLE] === 'string') {
-            return this.editTitle(element, newName);
+            return this.editTitle(element, newName, (operation as { outcomeId?: unknown }).outcomeId);
         }
 
         const elementId = this.resolveEntityElementId(operation.labelId);
@@ -70,9 +75,10 @@ export class ApplyLabelEditRenameHandler extends OperationHandler {
 
     /**
      * The title of a group's frame its producer lets be edited (`GROUP_EDIT_TITLE`), for the producer
-     * to write: nothing where the text is the one it has.
+     * to write: nothing where the text is the one it has. What came of it is said here, wherever it was
+     * edited; a field that asked (`outcomeId`) is told too, to keep what was typed where it was refused.
      */
-    private editTitle(frame: GModelElement, title: string): Command | undefined {
+    private editTitle(frame: GModelElement, title: string, outcomeId: unknown): Command | undefined {
         const sourceUri = this.modelState.sourceUri;
         const scope = frame.args?.[WorkflowDiagramMetadata.GROUP_SCOPE_ID];
         const editTitle = frame.args?.[WorkflowDiagramMetadata.GROUP_EDIT_TITLE];
@@ -83,6 +89,12 @@ export class ApplyLabelEditRenameHandler extends OperationHandler {
             label: 'Edit Title' + this.sidecar.undoLabelSuffix(),
             sidecar: this.sidecar,
             failed: `The title '${String(frame.args?.[WorkflowDiagramMetadata.GROUP_LABEL] ?? editTitle)}' was not changed.`,
+            ...(typeof outcomeId === 'string' ? {
+                outcome: answer => {
+                    sayEditOutcome(answer);
+                    void this.actionDispatcher?.dispatch(EditOutcomeAction.create(outcomeId, answer)).catch(() => undefined);
+                }
+            } : {}),
             request: () => ({
                 fileUri: sourceUri,
                 payload: {

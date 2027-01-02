@@ -374,7 +374,10 @@ export const myFeaturesModule = new ContainerModule(bind => {
 - `infoRows` are rows of Basic Info, after the node's type. A frame that is
   not a node opened in place has no type, no annotations and no parameters,
   and its title for a name; where a contribution gives rows, they are all it
-  has.
+  has. Where a person can edit the title of a frame (`editTitle` on its
+  scope), the panel has a field for it, named "Title", before the rows. A row
+  with `editsTitle: true` names the field, and has it in its place; its
+  `value` is shown where the title cannot be edited, as in a read-only view.
 - `afterAnnotations` and `last` return a section, or nothing.
 - `prepare(node, root)` runs before a selected node is drawn.
 - `modelChanged(node, content)` runs on every model change while the panel

@@ -39,6 +39,7 @@ import { sendingFrom } from './edits-begun';
 import { DiagramSurfaceHost, SURFACE_MOUNTED_EVENT, type SurfaceSelectionCause } from './diagram-surface-host';
 import type { SurfaceRow, SurfaceSelection, SurfaceValue, SurfaceValuePart } from './diagram-surface';
 import { SurfaceFields } from './surface-fields';
+import { TitleField } from './title-field';
 
 /**
  * IGModelRootListener interface — fire on every model root change
@@ -144,6 +145,9 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         const root = this.shown?.root;
         return sendingFrom(() => root, this.dispatcher);
     }
+
+    /** The field of the title of the frame shown, where it can be edited; see `title-field.ts`. */
+    private readonly titleField = new TitleField(() => this.shown?.root, operation => { void this.dispatcher.dispatch(operation); });
 
     /** The editors products contributed for annotation cards; see `annotation-editor.ts`. */
     @multiInject(AnnotationEditor) @optional()
@@ -397,6 +401,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             if (!this.leaveSurfaceFields()) {
                 return;
             }
+            this.titleField.redraw(undefined);
             content.innerHTML = '';
             this.drawnSurface = undefined;
         }
@@ -732,6 +737,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         const now = element ? elementPanelSignature(element, root) : shown.id === undefined ? networkPanelSignature(root) : undefined;
         if (now === shown.signature) {
             shown.root = root;
+            this.titleField.follow(element);
             return false;
         }
         const scrolled = content.scrollTop;
@@ -831,6 +837,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
         this.showingSurface = false;
         const content = document.getElementById('property-content');
         if (content) {
+            this.titleField.redraw(undefined);
             content.innerHTML = '';
 
             const root = this.lastRoot;
@@ -859,6 +866,8 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
 
         // What was typed in a surface's field is committed first; the node is drawn whatever it answers.
         this.surfaceFields.leave();
+        // What was typed for a frame's title is kept for that frame, or sent.
+        this.titleField.redraw(element);
         content.innerHTML = '';
         this.typedNotCommitted = false;
         this.showingSurface = false;
@@ -901,6 +910,7 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
             this.addProperty(basicSection, 'ID', element.id);
             content.appendChild(basicSection);
         }
+        this.titleField.drawn();
     }
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1162,9 +1172,11 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
      * page, listens, is not in a collapsed panel or section, and the page is
      * not hidden. When it is not, the server says the outcome in a
      * notification. One the panel did not ask for is
-     * dropped, and answered as not shown.
+     * dropped, and answered as not shown; so is that of a frame's title,
+     * which the server says by itself.
      */
     editOutcomeArrived(outcomeId: string, outcome: EditOutcome): boolean {
+        this.titleField.answered(outcomeId, outcome);
         const key = this.awaitedOutcomes.get(outcomeId);
         if (key === undefined) {
             return false;
@@ -2857,6 +2869,17 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                   </span>
               </div>`
             : nothing;
+        const plainRow = (row: NodeInfoRow) => html`<div class="pp-arow">
+                      <span class="pp-akey">${row.label}</span>
+                      <span class="pp-aval pp-aval-wrap">${row.value}</span>
+                  </div>`;
+        // The text of a frame's title, where a person can edit it, in the place of the product's row for it.
+        const ofTitle = info.infoRows.find(row => row.editsTitle === true);
+        const titleField = this.titleField.template(ofTitle?.label ?? 'Title');
+        const titleRow = titleField && html`<div class="pp-arow">
+                      <span class="pp-akey">${ofTitle?.label ?? 'Title'}</span>
+                      <span class="pp-aval">${titleField}</span>
+                  </div>`;
         const body = html`
             ${showName
                 ? html`<div class="pp-arow">
@@ -2873,10 +2896,8 @@ export class PropertyPanel implements ISelectionListener, IGModelRootListener {
                     </span>
                 </div>`
                 : nothing}
-            ${info.infoRows.map(row => html`<div class="pp-arow">
-                      <span class="pp-akey">${row.label}</span>
-                      <span class="pp-aval pp-aval-wrap">${row.value}</span>
-                  </div>`)}
+            ${titleRow && !ofTitle ? titleRow : nothing}
+            ${info.infoRows.map(row => titleRow && row === ofTitle ? titleRow : plainRow(row))}
             ${opensRow}
         `;
         return this.litSection('Basic Info', { body });
