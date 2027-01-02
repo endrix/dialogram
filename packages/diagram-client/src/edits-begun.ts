@@ -73,7 +73,9 @@ export const modelSourceModule = new ContainerModule((_bind, _unbind, isBound, r
 
 /**
  * GLSP's context menu with the registry above in place of its own, or with a
- * product's where a module loaded before has bound one.
+ * product's where a module loaded before has bound one. It stands where a
+ * product lists GLSP's (`withMenuModule`): a module after that rebinds the
+ * registry, as it does GLSP's.
  */
 export const menuModule = new ContainerModule((bind, unbind, isBound, ...others) => {
     const registry = TYPES.IContextMenuProviderRegistry;
@@ -85,3 +87,12 @@ export const menuModule = new ContainerModule((bind, unbind, isBound, ...others)
     const bindOthers = (id: interfaces.ServiceIdentifier) => (id === registry ? aside : { bind }).bind(id);
     (contextMenuModule as unknown as ContainerModule).registry(bindOthers as interfaces.Bind, unbind, isBound, ...others);
 });
+
+/** `configured`, in order, with the menu above wherever GLSP's own is listed. */
+export function withMenuModule<C>(configured: readonly C[]): C[] {
+    const ours = <M>(module: M): M => (module as unknown) === contextMenuModule ? menuModule as unknown as M : module;
+    return configured.map(each => {
+        const { add } = each as { add?: unknown };
+        return add === undefined ? ours(each) : { ...each, add: Array.isArray(add) ? add.map(ours) : ours(add) };
+    });
+}

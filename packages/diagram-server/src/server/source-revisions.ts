@@ -72,7 +72,7 @@ interface Drawing {
     steps: Steps;
 }
 
-/** The versions an edit is made on, and the steps made since; `elsewhere` on a drawing from which not all it names is found in the one shown. */
+/** The versions an edit is made on, and the steps made since; `elsewhere` where it was begun on another drawing than the one shown. */
 type Begun = Pick<Drawing, 'view' | 'words' | 'steps'> & { elsewhere?: boolean };
 
 /** The drawings edits were made on, the one shown first. */
@@ -253,7 +253,7 @@ export function beginEdit<A extends object>(modelState: ModelState | undefined, 
         }
     }
     const outer = modelState.get(BEGUN_KEY);
-    modelState.set(BEGUN_KEY, { ...begun, elsewhere: so === undefined });
+    modelState.set(BEGUN_KEY, { ...begun, elsewhere: then !== 0 });
     return {
         operation: so ?? operation,
         lost: so === undefined && [shown, drawings[then]].some(drawing => editsGroups(drawing?.root as Parameters<typeof editsGroups>[0])),
@@ -261,7 +261,7 @@ export function beginEdit<A extends object>(modelState: ModelState | undefined, 
     };
 }
 
-/** Whether the edit being made was begun on another drawing than the one shown, and not all it names is found there. */
+/** Whether the edit being made was begun on another drawing than the one shown: what it names may not be there, or not offer it any more. */
 export function begunElsewhere(modelState: ModelState | undefined): boolean {
     return (modelState?.get(BEGUN_KEY) as Begun | undefined)?.elsewhere === true;
 }

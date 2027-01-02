@@ -495,7 +495,8 @@ platform API version.
   it was begun, since the text may have been put back by hand. Where its
   group is gone it is sent as it was begun alone, for the producer to
   refuse; where the diagram was drawn again and what the edit names is not
-  found in the new drawing, the diagram says so itself. The ids are followed
+  found in the new drawing, or does not offer the edit there, the diagram
+  says so itself. The ids are followed
   in the workflow they are of, and in no other of the same file. What the
   property panel sends is of the drawing the panel was filled from. In a
   diagram whose groups are edited a request that names no group has the word

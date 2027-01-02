@@ -75,7 +75,8 @@ function drawingOf(text: string, says: boolean, workflow: string): any {
             edges: nodes.length > 0 ? [{ id: 'e', from: 'out:0', to: 'in:1', scope: 'root' }] : [],
             subgraphs: [{ id: 'root', kind: 'workflow' }, ...blocks.map(({ id, title }) => ({
                 id, kind: 'group', label: title, editTitle: title, accepts: true, parent: 'root', nodes: nodes.filter(each => each.scope === id).map(each => each.id),
-                edits: [{ id: 'above', label: 'Add above', ask: 'Title' }, { id: 'out', label: 'Take out' }]
+                // A block that is kept is not taken out.
+                edits: [{ id: 'above', label: 'Add above', ask: 'Title' }, ...(title === 'kept' ? [] : [{ id: 'out', label: 'Take out' }])]
             }))],
             ...(says && { meta: { sourceRevisions: { [FILE]: wordOf(text) } } })
         }
@@ -247,6 +248,19 @@ describe('an edit that names a group', () => {
         byHand('one: a b\n');
         on.draw();
         expect([await takeOut(), on.asked]).toEqual([[DRAWN_BEFORE_EDIT_REFUSED], []]);
+    });
+
+    it.each([['says a version', true], ['says none', false]])('says so itself where its block is drawn and does not offer it any more, of a producer that %s', async (_which, says) => {
+        const on = diagram(BLOCKS, says);
+        const retitle = ApplyLabelEditOperation.create({ labelId: on.idOf('two'), text: 'kept' });
+        const [takeOut, keep, again] = [on.edit('two', 'out'), on.begin(retitle), on.begin(retitle)];
+        expect(await keep()).toEqual([]);
+        on.draw();
+        const { length } = on.asked;
+        expect(await takeOut()).toEqual([DRAWN_BEFORE_EDIT_REFUSED]);
+        // A title the block has in the drawing that came meanwhile: nothing to write, which only the versions tell from a title left as it was.
+        expect(await again()).toEqual(says ? [DRAWN_BEFORE_EDIT_REFUSED] : []);
+        expect([on.asked.length, read()]).toEqual([length, 'one: a b\nkept: c\nthree:\n']);
     });
 });
 
