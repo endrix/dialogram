@@ -9,7 +9,8 @@ import { readAuthoritativeSourceText } from './authoritative-source-text';
 import { URI } from 'vscode-uri';
 import { PLACED_FROM_CATALOG_ARG, NODE_ARGS_FEATURE_ARG, nodeArgsOf, isBoundaryNodeType, groupAt, groupsTakingNodes, takesNodes, WorkflowDiagramMetadata, WorkflowDiagramTypes, portTypesUsed, withArticle } from '@dialogram/shared';
 import { LayoutPersistenceService } from '@dialogram/diagram-server/services/layout-persistence-service';
-import { NEW_GROUP_PLACE_KEY, placeInGroup } from '@dialogram/diagram-server/server/frame-places';
+import { groupPlaceKeyOf, NEW_GROUP_PLACE_KEY, placeInGroup } from '@dialogram/diagram-server/server/frame-places';
+import { placeKeyIn } from '@dialogram/diagram-server/server/nodes-of-one-name';
 import { recordPlace } from '@dialogram/diagram-server/server/recorded-place';
 
 import { ReversibleWorkspaceEditCommand } from '@dialogram/diagram-server/operations/reversible-workspace-edit-command';
@@ -568,7 +569,9 @@ export class CreateNodeOperationHandler extends OperationHandler {
                     }
                     return undefined;
                 }
-                if (taken.has(entityName)) {
+                // (In a group only its producer knows: two that do not run
+                // together may each have a node of one name.)
+                if (taken.has(entityName) && clicked.scope === undefined) {
                     const base = this.sidecar.createNodeStrings().sidecarDisplayName;
                     const collisionMessage = headless
                         ? `${base}: instance '${entityName}' already exists — pass a unique args.name to create another '${finalTypeName}'.`
@@ -603,7 +606,8 @@ export class CreateNodeOperationHandler extends OperationHandler {
                 }
                 // Where the palette was clicked, saved before the producer
                 // writes, so the diagram the write brings draws it there.
-                const placed = await recordPlace(this.modelState, this.layoutPersistence, entityName, clicked.place);
+                const placed = await recordPlace(this.modelState, this.layoutPersistence,
+                    placeKeyIn(this.modelState.root, clicked.scope === undefined ? '' : groupPlaceKeyOf(clicked.scope), entityName), clicked.place);
                 // The file as it is now, after every question: what undo puts back.
                 (command as any)._fileBeforeWrite = await readAuthoritativeSourceText(vscodeUri);
                 // What the row a node is placed from knows of its definition,

@@ -263,6 +263,41 @@ describe('a node made from the palette', () => {
     });
 });
 
+describe('a new node with the name of another', () => {
+    /** What the window says was refused while `body` ran. */
+    const refusals = async (body: () => Promise<unknown>): Promise<string[]> => {
+        const shown = window.showErrorMessage;
+        const said: string[] = [];
+        window.showErrorMessage = async (message: string) => { said.push(message); };
+        await body().finally(() => { window.showErrorMessage = shown; });
+        return said;
+    };
+
+    it('is the producer’s to take in a group, and each has its own place', async () => {
+        answering('in');
+        const on = product();
+        expect(await refusals(() => on.create({}, { x: 230, y: 450 }, on.idOf('two')))).toEqual([]);
+        expect(on.asked).toEqual(request('createNode', { workflow: 'two', type: 'T', name: 'in', params: undefined, scope: 'two' }));
+        // The place of the other is not written over: this one's says its group too, until it is drawn.
+        expect([on.layout.positions.get('in'), on.layout.positions.get('scope:two::in')]).toEqual([NODES.in, { x: 230, y: 450 }]);
+    });
+
+    it('is refused there in the producer’s words, its place taken back', async () => {
+        answering('in');
+        const on = product({ answer: { ok: false, failure: 'rejected', message: 'This part has an "in" already.' } });
+        expect(await refusals(() => on.create({}, { x: 300, y: 100 }, on.idOf('one'))))
+            .toEqual([expect.stringContaining('This part has an "in" already.')]);
+        expect([on.asked.length, on.layout.positions.has('scope:one::in')]).toEqual([1, false]);
+    });
+
+    it('is refused on the diagram itself before the producer is asked', async () => {
+        answering('in');
+        const on = product();
+        expect(await refusals(() => on.create({}, { x: 40, y: 300 }))).toEqual(["Instance 'in' already exists."]);
+        expect([on.asked, Object.fromEntries(on.layout.positions)]).toEqual([[], NODES]);
+    });
+});
+
 describe('the duplicate of a node', () => {
     const copied = async (accepts: boolean, ...names: string[]) => {
         const on = product({ accepts });

@@ -55,7 +55,8 @@ import { STORAGE_RUNTIME_OPTIONS, type StorageRuntimeOptions } from './storage-r
 import { LoadProgressReporter, counted, isBackgroundLoad } from './load-progress';
 import { convertToGModelRoot } from './gmodel-convert';
 import { applyPersistedEdgeRoutes } from '../routing/persisted-edge-routes';
-import { withGroupPlaces, withGroupsRenamed, type GroupPlaces } from './frame-places';
+import { hasGroups, withGroupPlaces, withGroupsRenamed, type GroupPlaces } from './frame-places';
+import { edgesThroughFrames, makeRoomForFrames } from './frames-beside';
 import { groupIdsDrawn, renameGroupsIn } from './group-ids';
 import { groupsBefore, recordGroupPlaces } from './recorded-place';
 import { edgesAcross, edgesOutOfTheirBlock, relativeToParent, restoreGroupGeometry } from './group-geometry';
@@ -902,7 +903,10 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         if (loadedLayoutPositions) {
             loadedLayoutPositions = withBoundaryBusPositions((diagramModel as any).graph, loadedLayoutPositions);
             loadedLayoutPositions = withOpenNodePositions((diagramModel as any).graph, loadedLayoutPositions, !fromCurrent);
-            groupPlaces = withGroupPlaces((diagramModel as any).graph, loadedLayoutPositions, before.drawn, before.made, before.noted?.ids);
+            const graph = (diagramModel as any).graph;
+            groupPlaces = before.putBack && hasGroups(graph, before.putBack.groups)
+                ? { ...withGroupPlaces(graph, loadedLayoutPositions, before.putBack.groups), asPutBack: true }
+                : withGroupPlaces(graph, loadedLayoutPositions, before.drawn, before.made, before.noted?.ids, before.nodes, before.sameIds);
             loadedLayoutPositions = groupPlaces.positions;
             if (edgeRoutes && groupPlaces.renamed.size > 0) {
                 edgeRoutes = withGroupsRenamed(edgeRoutes, groupPlaces.renamed);
@@ -1136,7 +1140,8 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         let framed = false;
         const cleared: GNode[] = [];
         // The parts of a group that went down, under one that is higher than
-        // it was when the record was written (an edit put a node in it).
+        // it was when the record was written (an edit put a node in it), and
+        // what went aside for a frame that is larger than it was drawn.
         const lowered: GNode[] = [];
         // The rooms the record kept for its picture nodes, as it was written:
         // read for a drawing that has picture nodes only. A drawing without
@@ -1149,6 +1154,12 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
         );
         if (hasPersistedLayout) {
             restoreGroupGeometry(gmodelRoot as any, edgeRoutes, undefined, lowered);
+            // And what a frame came over that is larger than it was drawn.
+            for (const aside of makeRoomForFrames(gmodelRoot, groupPlaces?.sizes ?? new Map(), edgeRoutes)) {
+                if (!lowered.includes(aside)) {
+                    lowered.push(aside);
+                }
+            }
             // A node whose room grew where it stands, over its neighbours, is
             // a node that opened: the view is laid out again as for a new
             // node and saved (the submission's first layout), or, making
@@ -1203,8 +1214,11 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             // as a move routes them, not put back onto their ports.
             unrouted.push(...unrouteEdgesOf(gmodelRoot, cleared).filter(id => !unrouted.includes(id)));
             // So are those into and out of a part that went down (those in it
-            // went with it), and those drawn out of the block they run in.
-            for (const edge of new Set([...edgesAcross(gmodelRoot, lowered), ...edgesOutOfTheirBlock(gmodelRoot)])) {
+            // went with it), those drawn out of the block they run in, and
+            // those drawn through a frame they have no end in.
+            for (const edge of new Set([
+                ...edgesAcross(gmodelRoot, lowered), ...edgesOutOfTheirBlock(gmodelRoot), ...edgesThroughFrames(gmodelRoot)
+            ])) {
                 edge.routingPoints = [];
                 if (!unrouted.includes(edge.id)) {
                     unrouted.push(edge.id);

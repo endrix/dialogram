@@ -88,7 +88,7 @@ async function viewOf(choices: Choice[], file: Map<string, Point>, routes = new 
     };
     await drawn();
     const click = async (at: Point): Promise<RecordedPlace> => (await recordPlace(modelState, layout, NEW_GROUP_PLACE_KEY, at))!;
-    const stack = Object.assign(new WorkflowCommandStack(), { modelState });
+    const stack = Object.assign(new WorkflowCommandStack(), { modelState, layoutPersistence: layout });
     /** An edit whose producer writes `written` and answers `diagnostic`, drawn once before the answer where `early`. */
     const edit = async (written: Choice[], diagnostic: object, { at, early = true }: { at?: Point; early?: boolean } = {}): Promise<void> => {
         const was = source;

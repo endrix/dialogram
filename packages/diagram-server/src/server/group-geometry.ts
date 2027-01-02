@@ -62,7 +62,7 @@ function isGroup(element: GModelElement): element is GNode {
 }
 
 /** Every group under `element`, innermost first. */
-function groupsInnermostFirst(element: GModelElement, out: GNode[] = []): GNode[] {
+export function groupsInnermostFirst(element: GModelElement, out: GNode[] = []): GNode[] {
     for (const child of (element as any).children ?? []) {
         groupsInnermostFirst(child, out);
     }
@@ -212,7 +212,7 @@ function alignPartsOf(block: GNode): GPort[] {
  * what it holds, and the next one stood where it was. The routes inside a part
  * go with it (`carry`). Returns the parts that moved.
  */
-function lowerPartsOf(group: GNode, carry: (inside: ReadonlySet<string>, by: number) => void): GNode[] {
+export function lowerPartsOf(group: GNode, carry: CarryRoutes): GNode[] {
     if (group.args?.[WorkflowDiagramMetadata.GROUP_COLUMN] !== true) {
         return [];
     }
@@ -228,7 +228,7 @@ function lowerPartsOf(group: GNode, carry: (inside: ReadonlySet<string>, by: num
         if (y < foot + gap / 2) {
             const by = Math.ceil(foot + gap - y);
             part.position = { x, y: y + by };
-            carry(idsIn(part), by);
+            carry(idsIn(part), { x: 0, y: by });
             lowered.push(part);
         }
         foot = part.position!.y + size.height;
@@ -236,7 +236,7 @@ function lowerPartsOf(group: GNode, carry: (inside: ReadonlySet<string>, by: num
     return lowered;
 }
 
-function idsIn(element: GModelElement, ids = new Set<string>()): Set<string> {
+export function idsIn(element: GModelElement, ids = new Set<string>()): Set<string> {
     ids.add(element.id);
     element.children?.forEach(child => idsIn(child, ids));
     return ids;
@@ -250,15 +250,37 @@ function edgesIn(element: GModelElement, edges: GEdge[] = []): GEdge[] {
     return edges;
 }
 
-const lowerRoute = (route: readonly Point[], by: number): Point[] => route.map(({ x, y }) => ({ x, y: y + by }));
+/** Take the routes of the edges with both ends `inside` along `by`. */
+type CarryRoutes = (inside: ReadonlySet<string>, by: Point) => void;
 
-/** Take the routes drawn now of the edges with both ends `inside` down by `by`. */
-function lowerRoutes(edges: readonly GEdge[], inside: ReadonlySet<string>, by: number): void {
-    for (const edge of edges) {
-        if (edge.routingPoints && inside.has(edge.sourceId) && inside.has(edge.targetId)) {
-            edge.routingPoints = lowerRoute(edge.routingPoints, by);
+/** The routes of `root` drawn now, and those of `routes` (absolute, by their keys in a layout file) where given, as what {@link CarryRoutes} takes along. */
+export function routesCarrier(root: GModelElement, routes?: Map<string, Point[]>): CarryRoutes {
+    const edges = edgesIn(root);
+    const keyOf = routes && routeKeys(root, routes);
+    const along = (route: readonly Point[], by: Point): Point[] => route.map(({ x, y }) => ({ x: x + by.x, y: y + by.y }));
+    return (inside, by) => {
+        for (const edge of edges) {
+            if (!inside.has(edge.sourceId) || !inside.has(edge.targetId)) {
+                continue;
+            }
+            if (edge.routingPoints) {
+                edge.routingPoints = along(edge.routingPoints, by);
+            }
+            const route = keyOf && routes!.get(keyOf(edge));
+            if (route) {
+                routes!.set(keyOf!(edge), along(route, by));
+            }
         }
-    }
+    };
+}
+
+/** A route is kept under its edge's ends where the edge names them (a wire on a frame's pin does), else under its id. */
+function routeKeys(root: GModelElement, routes: ReadonlyMap<string, Point[]>): (edge: GEdge) => string {
+    const signatures = buildEdgeSignatureCounts(root as GModelRoot);
+    return edge => {
+        const key = edgeRouteKeyFor(edge.args as Record<string, unknown> | undefined, signatures);
+        return key !== undefined && routes.get(key) ? key : edge.id;
+    };
 }
 
 /** The edges that go in or out of one of `parts`: the ones to route again when those moved. */
@@ -273,9 +295,9 @@ export function edgesAcross(root: GModelElement, parts: readonly GModelElement[]
  * moved, and adds the groups that grew to `grown`.
  */
 export function lowerParts(root: GModelElement, grown: GNode[] = []): GNode[] {
-    const edges = edgesIn(root);
+    const carry = routesCarrier(root);
     return groupsInnermostFirst(root).flatMap(group => {
-        const lowered = lowerPartsOf(group, (inside, by) => lowerRoutes(edges, inside, by));
+        const lowered = lowerPartsOf(group, carry);
         lowered.slice(-1).forEach(last => grown.push(...growGroupsToFit(last)));
         return lowered;
     });
@@ -355,23 +377,9 @@ export function restoreGroupGeometry(root: GModelRoot, routes?: Map<string, Poin
     };
     index(root);
 
-    // A route is kept under its edge's ends where the edge names them (a wire
-    // on a frame's pin does), else under its id.
-    const signatures = routes ? buildEdgeSignatureCounts(root) : new Map<string, number>();
-    const keyOf = (edge: GEdge): string => {
-        const key = edgeRouteKeyFor(edge.args as Record<string, unknown> | undefined, signatures);
-        return key !== undefined && routes?.get(key) ? key : edge.id;
-    };
-    const routeOf = (edge: GEdge): Point[] | undefined => routes?.get(keyOf(edge));
-    const carry = (inside: ReadonlySet<string>, by: number): void => {
-        lowerRoutes(edges, inside, by);
-        for (const edge of edges) {
-            const route = inside.has(edge.sourceId) && inside.has(edge.targetId) ? routeOf(edge) : undefined;
-            if (route) {
-                routes!.set(keyOf(edge), lowerRoute(route, by));
-            }
-        }
-    };
+    const keyOf = routes && routeKeys(root, routes);
+    const routeOf = (edge: GEdge): Point[] | undefined => keyOf && routes!.get(keyOf(edge));
+    const carry = routesCarrier(root, routes);
     const portSize = WorkflowDiagramConstants.GROUP_BOUNDARY_PORT_SIZE_PX;
     const header = WorkflowDiagramConstants.GROUP_HEADER_HEIGHT_PX;
     const aligned: GPort[] = [];

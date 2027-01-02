@@ -24,6 +24,7 @@ import type { GModelElement } from '@eclipse-glsp/server';
 import { editsGroups, WorkflowDiagramConstants, WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
 import { absolutePosition, groupPadding } from './group-geometry';
 import { isMovableNode, nodeLayoutKeyOf, type Point } from './layout-snapshot';
+import { placesOfNodes, type DrawnNode } from './nodes-of-one-name';
 
 /**
  * The key the place of a group about to be made is saved under, until the
@@ -45,11 +46,14 @@ export function placeInGroup(group: GModelElement, place: Point): Point {
     return { x: Math.max(place.x, at.x + least.x), y: Math.max(place.y, at.y + least.y) };
 }
 
-/** A group of a drawing: its key in a layout file, what tells it from another, and where it is drawn (absolute). */
+type Size = { width: number; height: number };
+
+/** A group of a drawing: its key in a layout file, what tells it from another, where it is drawn (absolute), and its size there. */
 export interface DrawnGroup {
     key: string;
     said: string;
     at: Point;
+    size?: Size;
 }
 
 /** A group an edit makes: where the palette was clicked, and its key, once the producer has answered with its id. */
@@ -75,6 +79,11 @@ export function groupPlaceKeyOf(id: string): string {
     return NEW_GROUP_PLACE_KEY + id;
 }
 
+/** A node's name: its key in a layout file is not always that (nodes-of-one-name.ts). */
+function nameOf(node: GModelElement): string {
+    return String((node as { args?: Record<string, unknown> }).args?.[WorkflowDiagramMetadata.ENTITY_NAME] || nodeLayoutKeyOf(node));
+}
+
 /** The groups of `root`, each before those in it, where its producer edits them; none in any other drawing. */
 function groupsOf(root: GModelElement | undefined): KeyedGroup[] {
     const groups: KeyedGroup[] = [];
@@ -90,7 +99,7 @@ function groupsOf(root: GModelElement | undefined): KeyedGroup[] {
             const nodes = members.filter(member => member.type !== WorkflowDiagramTypes.NODE_GROUP);
             groups.push({
                 group: element, key, members, size: 0, holds: nodes.length > 0,
-                said: JSON.stringify([args?.[WorkflowDiagramMetadata.GROUP_LABEL], ...nodes.map(nodeLayoutKeyOf).sort()])
+                said: JSON.stringify([args?.[WorkflowDiagramMetadata.GROUP_LABEL], ...nodes.map(nameOf).sort()])
             });
         }
         children.forEach(visit);
@@ -107,30 +116,49 @@ function groupsOf(root: GModelElement | undefined): KeyedGroup[] {
 
 /** The groups of the drawing `root` whose producer edits them, in its order. */
 export function drawnGroupsOf(root: GModelElement | undefined): DrawnGroup[] {
-    return groupsOf(root).map(({ group, key, said }) => ({ key, said, at: absolutePosition(group) }));
+    return groupsOf(root).map(({ group, key, said }) => ({ key, said, at: absolutePosition(group), ...sizeOf(group) }));
 }
 
-/** The groups of a drawing with their places, and the new key of each whose producer gave it another. */
+function sizeOf(group: GModelElement): { size?: Size } {
+    const size = (group as { size?: Size }).size;
+    return size ? { size: { width: size.width, height: size.height } } : {};
+}
+
+/** Whether the groups of `graph` are `drawn`, by their keys. */
+export function hasGroups(graph: unknown, drawn: readonly DrawnGroup[]): boolean {
+    const groups = groupsOf(graph as GModelElement);
+    return groups.length === drawn.length && groups.every(({ key }, k) => key === drawn[k].key);
+}
+
+/** The groups of a drawing with their places, the new key of each whose producer gave it another, and the size each had before, by its key now. */
 export interface GroupPlaces {
     positions: Map<string, Point>;
     renamed: Map<string, string>;
+    sizes: Map<string, Size>;
+    /** The place each node has now whose key, or whose place, an edit has changed (`placesOfNodes`). */
+    nodes?: ReadonlyMap<string, Point | undefined>;
+    /** Drawn from a layout put back with the source (drawn-layout.ts). */
+    asPutBack?: boolean;
 }
 
 /**
  * `positions` (absolute, by layout key) with a place for each group of
  * `graph`, as said above: `drawn` are the groups as they were drawn before,
  * `made` the one an edit has made since, and `ids` the new key of each whose
- * key has changed, where that is known. Answers `positions` itself when there
- * is nothing to do.
+ * key has changed, where that is known. `nodes` are the nodes as they were
+ * drawn, and `sameIds` says that the groups had then the ids they have now.
+ * Answers `positions` itself when there is nothing to do.
  */
 export function withGroupPlaces(
-    graph: unknown, positions: Map<string, Point>, drawn: readonly DrawnGroup[] = [], made?: MadeGroup, ids?: ReadonlyMap<string, string>
+    graph: unknown, positions: Map<string, Point>, drawn: readonly DrawnGroup[] = [], made?: MadeGroup, ids?: ReadonlyMap<string, string>,
+    nodes: readonly DrawnNode[] = [], sameIds = false
 ): GroupPlaces {
     const clicked = made?.at ?? positions.get(NEW_GROUP_PLACE_KEY);
     const groups = groupsOf(graph as GModelElement);
     const renamed = new Map<string, string>();
+    const sizes = new Map(drawn.flatMap(({ key, size }) => size ? [[key, size] as const] : []));
     if (groups.length === 0 && !clicked) {
-        return { positions, renamed };
+        return { positions, renamed, sizes };
     }
     const placed = new Map(positions);
     placed.delete(NEW_GROUP_PLACE_KEY);
@@ -156,12 +184,16 @@ export function withGroupPlaces(
                 placed.set(key, before.at);
             }
         }
+        sizes.clear();
+        pairs.forEach(({ size }, { key }) => size && sizes.set(key, size));
         const now = new Set(groups.map(({ key }) => key));
         was.forEach(key => now.has(key) || placed.delete(key));
     }
     if (at >= 0) {
         placeMade(groups[at], clicked!, placed);
     }
+    const ofNodes = placesOfNodes(graph as GModelElement, placed, nodes, sameIds ? new Map() : renamed);
+    ofNodes.forEach((place, key) => place ? placed.set(key, place) : placed.delete(key));
     // Innermost first: a group in a group is one of its members.
     const unknown = others.some(({ key, holds }) => holds && !placed.has(key));
     for (const { group, key, members } of others.reverse()) {
@@ -176,7 +208,7 @@ export function withGroupPlaces(
             placed.set(key, { x: first.x - least.x, y: first.y - least.y });
         }
     }
-    return { positions: placed, renamed };
+    return { positions: placed, renamed, sizes, nodes: ofNodes };
 }
 
 /**

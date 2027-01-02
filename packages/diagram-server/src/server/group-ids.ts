@@ -11,6 +11,7 @@
 import type { ModelState } from '@eclipse-glsp/server';
 import { groupIdsOf, WORKFLOW_NETWORK_MODEL_KEY } from '@dialogram/shared';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
+import { drawnLayoutOf, type DrawnLayout } from './drawn-layout';
 import { drawnGroupsOf, groupPlaceKeyOf, withGroupsRenamed, type DrawnGroup } from './frame-places';
 import { layoutTargetOf, type LayoutTarget } from './layout-target';
 
@@ -21,10 +22,21 @@ const NONE: GroupIds = new Map();
 /** The groups of the view shown, until it is drawn again. */
 const NOTED_KEY = 'dialogram.groupIds';
 /** What the edit being made has changed so far, for its undo. */
-const EDIT_KEY = 'dialogram.groupIdsOfTheEdit';
+const EDIT_KEY = 'dialogram.groupsOfTheEdit';
+
+/** What an edit changes of the groups: their ids, and the layout as it was drawn before it (drawn-layout.ts). */
+export interface EditOfGroups {
+    ids: GroupIds;
+    before?: DrawnLayout;
+}
+
+/** The drawing an edit was written under: until the view is drawn again, it says nothing of what the next edit finds. */
+const WRITTEN_UNDER_KEY = 'dialogram.editWrittenUnder';
 
 /** The groups of one view as they were drawn, and what has become of their ids since; `written` once the producer has answered. */
 export interface NotedGroupIds extends LayoutTarget {
+    /** The drawing they were noted from. */
+    root: unknown;
     drawn: DrawnGroup[];
     ids: GroupIds;
     written: boolean;
@@ -73,24 +85,32 @@ export function groupsBeforeAnEdit(modelState: ModelState | undefined): (answer?
     if (!modelState || !target || drawn.length === 0) {
         return () => undefined;
     }
-    const asked: NotedGroupIds = { ...(notedGroupIds(modelState, target) ?? { ...target, drawn, ids: NONE }), written: false };
+    const edit = takeEditOfGroups(modelState);
+    // (Of an edit of several steps, as the first of them found it.)
+    const before = 'before' in edit ? edit.before : modelState.get(WRITTEN_UNDER_KEY) === root ? undefined : drawnLayoutOf(modelState);
+    modelState.set(EDIT_KEY, { ...edit, before });
+    const asked: NotedGroupIds = { ...(notedGroupIds(modelState, target) ?? { ...target, root, drawn, ids: NONE }), written: false };
     modelState.set(NOTED_KEY, asked);
     return answer => {
+        if (answer !== undefined) {
+            modelState.set(WRITTEN_UNDER_KEY, root);
+        }
         const changed = new Map([...groupIdsOf(answer).renamed].map(([was, is]) => [groupPlaceKeyOf(was), groupPlaceKeyOf(is)] as const));
         const ids = idsAfter(asked.ids, changed);
         // A drawing made meanwhile has saved nothing: the next one does.
         modelState.set(NOTED_KEY, ids.size > 0 || modelState.root !== root ? { ...asked, ids, written: true } : undefined);
-        modelState.set(EDIT_KEY, idsAfter((modelState.get(EDIT_KEY) as GroupIds | undefined) ?? NONE, changed));
+        const so = takeEditOfGroups(modelState);
+        modelState.set(EDIT_KEY, { ...so, ids: idsAfter(so.ids, changed) });
     };
 }
 
 /** What the edit just made has changed; from here on, another's. */
-export function takeGroupIds(modelState: ModelState | undefined): GroupIds {
-    const ids = modelState?.get(EDIT_KEY) as GroupIds | undefined;
-    if (ids) {
+export function takeEditOfGroups(modelState: ModelState | undefined): EditOfGroups {
+    const edit = modelState?.get(EDIT_KEY) as EditOfGroups | undefined;
+    if (edit) {
         modelState!.set(EDIT_KEY, undefined);
     }
-    return ids ?? NONE;
+    return edit ?? { ids: NONE };
 }
 
 /** An edit made before is undone or made again, and changes `ids`. */
@@ -99,7 +119,7 @@ export function noteGroupIds(modelState: ModelState | undefined, ids: GroupIds):
     if (!modelState || !target || ids.size === 0) {
         return;
     }
-    const noted = notedGroupIds(modelState, target) ?? { ...target, drawn: drawnGroupsOf(modelState.root), ids: NONE };
+    const noted = notedGroupIds(modelState, target) ?? { ...target, root: modelState.root, drawn: drawnGroupsOf(modelState.root), ids: NONE };
     const all = idsAfter(noted.ids, ids);
     modelState.set(NOTED_KEY, all.size > 0 ? { ...noted, ids: all, written: true } : undefined);
 }

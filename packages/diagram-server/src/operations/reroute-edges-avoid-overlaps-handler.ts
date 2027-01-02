@@ -17,6 +17,7 @@ import { GModelSerializer, type GModelElement } from '@eclipse-glsp/server';
 import { routeOrthogonal, type RouterConnector, type RouterObstacle } from '../routing/libavoid-router';
 import { routeInsideFrames } from '../routing/persisted-edge-routes';
 import { routesInFrame } from '../routing/routes-in-a-frame';
+import { crossesAFrame, framesOf, goesRound } from '../server/frames-beside';
 import { persistLayout } from '../server/layout-snapshot';
 import { LayoutRecordingCommand } from '../server/layout-recording-command';
 
@@ -325,17 +326,18 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
     private static readonly STUB = 25;     // horizontal stub length from ports
     private static readonly EDGE_GAP = 8;  // px between parallel edges in same channel
 
-    /** Collect padded bounding boxes for all GNodes in the graph. */
+    /** Collect padded bounding boxes for all GNodes in the graph; one for each of the groups in `whole`, and none for what is in it. */
     private collectObstacles(
         root: GGraph,
-        pad: number = WorkflowRerouteEdgesAvoidOverlapsOperationHandler.PAD
+        pad: number = WorkflowRerouteEdgesAvoidOverlapsOperationHandler.PAD,
+        whole: ReadonlySet<GNode> = new Set()
     ): Array<{ id: string; x: number; y: number; r: number; b: number }> {
         const obs: Array<{ id: string; x: number; y: number; r: number; b: number }> = [];
         const visit = (el: any): void => {
             // A group is a region, not an obstacle: its members are the
             // obstacles, and an edge inside it, or one passing through its
             // frame at a boundary port, has to be able to cross its box.
-            if (el instanceof GNode && el.position && el.type !== WorkflowDiagramTypes.NODE_GROUP) {
+            if (el instanceof GNode && el.position && (el.type !== WorkflowDiagramTypes.NODE_GROUP || whole.has(el))) {
                 const pos = this.absPos(el);
                 const sz = this.sizeOf(el);
                 if (sz.width > 0 && sz.height > 0) {
@@ -348,7 +350,7 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
                     });
                 }
             }
-            const ch = (el as any).children as any[] | undefined;
+            const ch = whole.has(el) ? undefined : (el as any).children as any[] | undefined;
             if (Array.isArray(ch)) { for (const c of ch) { visit(c); } }
         };
         visit(root);
@@ -1049,6 +1051,7 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
 
         // ── Slide: a selected edge keeps its route, with its ends on the ports ──
         // See slideRoute. An edge it refuses goes to the router below.
+        const frames = framesOf(root);
         const slidEdgeIds = new Set<string>();
         if (!resetAll) {
             for (const edgeId of selectedIds) {
@@ -1056,7 +1059,8 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
                 if (!(el instanceof GEdge) || isTransition(el)) { continue; }
                 const route = this.slideRoute(el, nodeBoxes);
                 const block = route && this.blockAround(el);
-                if (route && (!block || staysInFrame(route, block.frame))) {
+                if (route && (!block || staysInFrame(route, block.frame))
+                    && !crossesAFrame(route, this.modelState.index.find(el.sourceId), this.modelState.index.find(el.targetId), frames)) {
                     (el as any).routingPoints = routeInsideFrames(this.modelState.index, el, route);
                     slidEdgeIds.add(String((el as any).id));
                 }
@@ -1139,10 +1143,14 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
         if (this.useLibavoid) {
             await this.routeInFrames(routable, applyRoute);
         }
+        // The rest go round every block of the source none of them has an end in, as round a node.
+        const whole = new Set(frames.filter(frame => routable.every(({ edge }) =>
+            goesRound(frame, this.modelState.index.find(edge.sourceId), this.modelState.index.find(edge.targetId)))));
+        const inTheWay = whole.size > 0 ? this.collectObstacles(root, WorkflowRerouteEdgesAvoidOverlapsOperationHandler.PAD, whole) : obstacles;
         if (this.useLibavoid && routable.length <= WorkflowRerouteEdgesAvoidOverlapsOperationHandler.LIBAVOID_MAX_EDGES) {
-            const shapes: RouterObstacle[] = obstacles.map(o => ({
+            const shapes: RouterObstacle[] = inTheWay.map(o => ({
                 id: o.id,
-                // `obstacles` carries PAD already baked in; libavoid keeps its own
+                // `inTheWay` carries PAD already baked in; libavoid keeps its own
                 // clearance, so hand it the true node box and let it do the padding.
                 x: o.x + WorkflowRerouteEdgesAvoidOverlapsOperationHandler.PAD,
                 y: o.y + WorkflowRerouteEdgesAvoidOverlapsOperationHandler.PAD,
@@ -1174,7 +1182,7 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
                         applyRoute(r.edge, route);
                     } else {
                         const exclude = this.edgeEndpointNodeIds(r.edge);
-                        applyRoute(r.edge, this.computeRoute(r.src, r.tgt, obstacles, exclude, vChannels, hChannels));
+                        applyRoute(r.edge, this.computeRoute(r.src, r.tgt, inTheWay, exclude, vChannels, hChannels));
                     }
                 }
             }
@@ -1183,7 +1191,7 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
         if (!usedLibavoid) {
             for (const r of routable) {
                 const exclude = this.edgeEndpointNodeIds(r.edge);
-                applyRoute(r.edge, this.computeRoute(r.src, r.tgt, obstacles, exclude, vChannels, hChannels));
+                applyRoute(r.edge, this.computeRoute(r.src, r.tgt, inTheWay, exclude, vChannels, hChannels));
             }
         }
 
@@ -1193,7 +1201,7 @@ export class WorkflowRerouteEdgesAvoidOverlapsOperationHandler extends Operation
         }
 
         if (this.dumpRoutingInput) {
-            void this.writeRoutingInput(obstacles, routable, Boolean(operation.preview), usedLibavoid);
+            void this.writeRoutingInput(inTheWay, routable, Boolean(operation.preview), usedLibavoid);
         }
 
         if (this.debugReroute >= 1) {

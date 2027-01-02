@@ -10,10 +10,12 @@
 import type { ModelState } from '@eclipse-glsp/server';
 import { WORKFLOW_NETWORK_MODEL_KEY, WorkflowDiagramConstants } from '@dialogram/shared';
 import type { LayoutPersistenceService } from '../services/layout-persistence-service';
+import { layoutDrawn, layoutPutBack, type DrawnLayout } from './drawn-layout';
 import { drawnGroupsOf, groupPlaceKeyOf, NEW_GROUP_PLACE_KEY, withGroupsRenamed, type DrawnGroup, type GroupPlaces, type MadeGroup } from './frame-places';
 import { groupIdsDrawn, notedGroupIds, type NotedGroupIds } from './group-ids';
 import { layoutTargetOf } from './layout-target';
 import type { Point } from './layout-snapshot';
+import { drawnNodesOf, type DrawnNode } from './nodes-of-one-name';
 
 /** A place saved, which goes with the edit it was saved for. */
 export interface RecordedPlace {
@@ -108,14 +110,20 @@ export async function recordPlace(
         };
         note(made);
         const taken = await change(to);
+        // (The layout put back with the source has every place in it.)
+        const putBack = (): boolean => layoutPutBack(modelState, { filePath, networkId }) !== undefined;
         return {
             undo: async () => {
                 note(undefined);
-                await change(before, taken);
+                if (!putBack()) {
+                    await change(before, taken);
+                }
             },
             redo: async () => {
-                note(made);
-                await change(to);
+                note(putBack() ? undefined : made);
+                if (!putBack()) {
+                    await change(to);
+                }
             },
             written: id => {
                 if (made) {
@@ -130,29 +138,41 @@ export async function recordPlace(
     }
 }
 
-/** The groups a view about to be drawn again had, the one an edit has made since, and what is known of their new ids (`withGroupPlaces`). */
+/**
+ * The groups a view about to be drawn again had, the one an edit has made
+ * since, and what is known of their new ids (`withGroupPlaces`); or the whole
+ * layout put back with an edit undone or made again, which says it all.
+ */
 export interface GroupsBefore {
     drawn: DrawnGroup[];
     made?: NotedGroup;
     noted?: NotedGroupIds;
+    putBack?: DrawnLayout;
+    /** The nodes as the view shows them, and whether it was drawn since the groups were noted, with the ids they have now. */
+    nodes: DrawnNode[];
+    sameIds: boolean;
 }
 
 export function groupsBefore(modelState: ModelState | undefined, filePath: string, networkId: string): GroupsBefore {
     const last = modelState?.get(MADE_GROUP_KEY) as NotedGroup | undefined;
     const made = last?.filePath === filePath && last.networkId === networkId ? last : undefined;
     const noted = notedGroupIds(modelState, { filePath, networkId });
-    if (made || noted) {
-        return { drawn: (made ?? noted)!.drawn, ...(made && { made }), ...(noted && { noted }) };
-    }
+    const putBack = layoutPutBack(modelState, { filePath, networkId });
     const shown = (modelState?.get(WORKFLOW_NETWORK_MODEL_KEY) as { layoutTarget?: { filePath: string; networkId: string } } | undefined)?.layoutTarget;
-    return { drawn: shown?.filePath === filePath && shown.networkId === networkId ? drawnGroupsOf(modelState?.root) : [] };
+    const root = shown?.filePath === filePath && shown.networkId === networkId ? modelState?.root : undefined;
+    const drawn = (made ?? noted)?.drawn ?? drawnGroupsOf(root);
+    return {
+        drawn, nodes: drawnNodesOf(root), sameIds: noted !== undefined && noted.root !== root,
+        ...(made && { made }), ...(noted && { noted }), ...(putBack && { putBack })
+    };
 }
 
 /**
- * Save the groups of `places` under the ids they have now, where the producer
- * changed them, or answered with that of one it made: a place saved under an
- * id another group has now would be that group's at the next opening. Before
- * the answer nothing is saved: which group was made is not known for sure.
+ * Save the groups of `places` under the ids they have now, and the nodes under
+ * the keys they have, where the producer changed them, or answered with that
+ * of one it made: a place saved under an id another group has now would be
+ * that group's at the next opening. Before the answer nothing is saved: which
+ * group was made is not known for sure.
  */
 export async function recordGroupPlaces(
     modelState: ModelState,
@@ -162,10 +182,18 @@ export async function recordGroupPlaces(
     places: GroupPlaces,
     before: GroupsBefore
 ): Promise<void> {
-    const { drawn, made, noted } = before;
+    const { drawn, made, noted, putBack } = before;
+    if (putBack) {
+        // (A drawing of what the source was before it was put back is not from it.)
+        if (places.asPutBack) {
+            layoutDrawn(modelState, putBack);
+            groupIdsDrawn(modelState, noted);
+        }
+        return;
+    }
     // (Answered while this was drawn, with no id changed: nothing is noted now.)
     const waits = noted?.written === false && notedGroupIds(modelState, { filePath, networkId }) !== undefined;
-    if (made?.written === false || waits || (!made && !noted?.written && places.renamed.size === 0)) {
+    if (made?.written === false || waits || (!made && !noted?.written && places.renamed.size === 0 && !places.nodes?.size)) {
         return;
     }
     const now = await layout.loadLayout(filePath, networkId);
@@ -177,6 +205,7 @@ export async function recordGroupPlaces(
                 now.set(key, at);
             }
         }
+        places.nodes?.forEach((at, key) => at ? now.set(key, at) : now.delete(key));
         const routes = await layout.loadEdgeRoutes(filePath, networkId);
         await layout.saveLayoutImmediate(filePath, networkId, now, routes && withGroupsRenamed(routes, places.renamed));
     }

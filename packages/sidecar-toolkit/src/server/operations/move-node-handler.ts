@@ -14,8 +14,9 @@ import { Command, ModelState, OperationHandler, type Action, type GModelElement 
 import { inject, injectable, optional } from 'inversify';
 import { goesBetweenGroups, nodeAddressOf, takesNodes, WorkflowDiagramMetadata } from '@dialogram/shared';
 import { routeKeysOfEdgesAt } from '@dialogram/diagram-server/routing/persisted-edge-routes';
-import { placeInGroup } from '@dialogram/diagram-server/server/frame-places';
+import { groupPlaceKeyOf, placeInGroup } from '@dialogram/diagram-server/server/frame-places';
 import { nodeLayoutKeyOf } from '@dialogram/diagram-server/server/layout-snapshot';
+import { placeKeyIn } from '@dialogram/diagram-server/server/nodes-of-one-name';
 import { recordPlace } from '@dialogram/diagram-server/server/recorded-place';
 import { LayoutPersistenceService } from '@dialogram/diagram-server/services/layout-persistence-service';
 import { producerWriteCommand } from './producer-write';
@@ -54,7 +55,8 @@ export class MoveNodeOperationHandler extends OperationHandler {
             && (onDiagram || (takesNodes(group) && typeof scope === 'string'))
             && node.parent !== (group ?? root);
         const address = nodeAddressOf(root, node);
-        const key = nodeLayoutKeyOf(node);
+        const own = nodeLayoutKeyOf(node);
+        const key = own && placeKeyIn(root, typeof scope === 'string' ? groupPlaceKeyOf(scope) : '', String(name), own);
         const place = operation.location && group ? placeInGroup(group, operation.location) : operation.location;
         const outdated = moves ? routeKeysOfEdgesAt(root, node as GModelElement) : undefined;
         return producerWriteCommand({

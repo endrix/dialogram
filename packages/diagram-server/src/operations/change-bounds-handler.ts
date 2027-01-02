@@ -12,6 +12,7 @@ import { DiagramConfiguration, GModelChangeBoundsOperationHandler, GModelSeriali
 import { inject, injectable, optional } from 'inversify';
 import type { Dimension, Point } from '@eclipse-glsp/protocol';
 import { edgesAcross, growGroupsToFit, lowerParts, restoreGroupGeometry } from '../server/group-geometry';
+import { edgesThroughFrames, frameSizes, makeRoomForFrames } from '../server/frames-beside';
 import { isStructureFrame, settleStructureFrames } from '../server/structure-frame-geometry';
 
 import { WorkflowDiagramMetadata, WorkflowDiagramTypes } from '@dialogram/shared';
@@ -86,7 +87,8 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
             // edges, not the edges of the pins and members a frame moved.
             const incidentEdgeIds = [...new Set([
                 ...this.collectIncidentEdgeIds(operation, recent),
-                ...edgesAcross(this.modelState.root, this.lowered).map(edge => edge.id)
+                ...edgesAcross(this.modelState.root, this.lowered).map(edge => edge.id),
+                ...(this.grownGroups.length > 0 ? edgesThroughFrames(this.modelState.root).map(edge => edge.id) : [])
             ])];
             if (incidentEdgeIds.length > 0) {
                 await this.rerouteHandler.runReroute({
@@ -104,9 +106,21 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
             const holding = this.groupsHolding(operation);
             if (holding.size > 0) {
                 const lowered: GNode[] = [];
+                const sizes = frameSizes(this.modelState.root);
                 restoreGroupGeometry(this.modelState.root, collectEdgeRoutes(this.modelState.root), holding, lowered);
-                // A part went down for what the routes made of the one above it.
-                if (lowered.length > 0) {
+                // Something went aside for what the routes made of a frame: its edges are routed once more.
+                const aside = makeRoomForFrames(this.modelState.root, sizes);
+                const through = aside.length > 0 ? edgesAcross(this.modelState.root, aside).map(edge => edge.id) : [];
+                if (through.length > 0) {
+                    await this.rerouteHandler.runReroute({
+                        isOperation: true,
+                        kind: WORKFLOW_REROUTE_EDGES_AVOID_OVERLAPS_OPERATION_KIND,
+                        elementIds: through,
+                        preview: false,
+                        source: 'changeBounds'
+                    });
+                } else if (lowered.length + aside.length > 0) {
+                    // A part went down for what the routes made of the one above it.
                     await persistLayout(this.modelState, this.layoutPersistence, { noteInMeta: false });
                 }
             }
@@ -172,6 +186,7 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
      */
     protected applyMove(operation: ChangeBoundsOperation): void {
         this.executeChangeBounds(operation);
+        const sizes = frameSizes(this.modelState.root);
         // A member dragged towards its group's edge takes the frame with it.
         this.grownGroups = [];
         for (const element of operation.newBounds) {
@@ -186,8 +201,11 @@ export class WorkflowChangeBoundsOperationHandler extends GModelChangeBoundsOper
         // pins on its edge), so the drop draws, and saves, what the next
         // opening will.
         this.settledPorts = this.settleFramesOf(operation);
-        // The parts under one that grew make room for it.
+        // The parts under one that grew make room for it, and so does what is beside it.
         this.lowered = lowerParts(this.modelState.root, this.grownGroups);
+        if (this.grownGroups.length > 0) {
+            this.lowered.push(...makeRoomForFrames(this.modelState.root, sizes).filter(aside => !this.lowered.includes(aside)));
+        }
         this.clearedBy.set(operation, [...(this.clearedBy.get(operation) ?? []), ...this.lowered]);
     }
 

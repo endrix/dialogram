@@ -66,6 +66,7 @@ import { releaseBoundaryNodeConstraints, restoreNodeLayoutOptions, runBoundaryFl
 import { perfNow } from './graph-load-perf';
 import { type FreshNode, type NodeLink, type PlacedNode, placeBesideNeighbours, routeCrosses } from './incremental-placement';
 import { absolutePosition, alignParts, edgesAcross, lowerParts, placeMembersUnder } from './group-geometry';
+import { edgesThroughFrames, frameSizes, makeRoomForFrames } from './frames-beside';
 import { boxOfRootNode, madeNodesToPark, nodesMadeAlone, othersAllPlaced } from './agent-made-nodes';
 import { keptPortOrderChanges } from '../model/definition-port-order';
 import {
@@ -627,7 +628,7 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         const placedNow = new Set<any>();
 
         const { grown, lowered } = this.placeNewMembers(root, hasPlace, placedNow);
-        const across = edgesAcross(root, lowered);
+        const across = [...new Set([...edgesAcross(root, lowered), ...(placedNow.size > 0 ? edgesThroughFrames(root) : [])])];
         across.forEach(edge => { edge.routingPoints = []; });
         const toRoute = [...new Set([
             ...(layoutMeta.incremental ? this.placeGrowth(root, hasPlace, placedNow, grown) : []),
@@ -668,7 +669,7 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
      * under the members of the node it is in. Innermost first, so a frame
      * inside a frame has its size when the outer one is fitted round it.
      * Returns the groups that grew, and the parts that went down under one
-     * of them, whose places are new too.
+     * of them, or what went aside for it, whose places are new too.
      */
     private placeNewMembers(root: GModelRoot, hasPlace: (element: any) => boolean, placedNow: Set<any>): { grown: any[]; lowered: GNode[] } {
         const containers: Array<{ container: any; members: any[] }> = [];
@@ -686,6 +687,7 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         };
         visit(root);
         const grown: any[] = [];
+        const sizes = frameSizes(root);
         for (const { container, members } of containers) {
             for (const group of placeMembersUnder(container, members)) {
                 if (!grown.includes(group)) {
@@ -697,6 +699,7 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         const lowered = grown.length > 0 ? lowerParts(root, grown) : [];
         if (grown.length > 0) {
             alignParts(root);
+            lowered.push(...makeRoomForFrames(root, sizes).filter(aside => !lowered.includes(aside)));
         }
         const placed = (element: any): void => {
             if (isMovableNode(element)) {

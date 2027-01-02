@@ -304,10 +304,27 @@ platform API version.
   line and one width. These parts never lie over each other: one that
   grows, or is opened from a layout where it had less room, moves those
   under it down, and none is dragged, or moved by the arrow keys, over the
-  next. An edge between two nodes of such a group stays in its frame and
-  off its title, and is drawn over the frame's body, so that a click
-  reaches it in a diagram just opened too. Any other group is highlighted,
+  next. Such a group that grows, by an edit or by a drag, also moves aside
+  what it would lie over: a node, another group, a port of the diagram. An
+  edge between two nodes of such a group stays in its frame and off its
+  title, and is drawn over the frame's body, so that a click reaches it in
+  a diagram just opened too; and no edge runs through such a group it has
+  no end in, where there is a way round. Any other group is highlighted,
   laid out and routed as before.
+
+- **The undo of an edit gives the drawing back, not only the source.** In
+  a diagram with groups that take nodes or whose title can be edited, an
+  edit that makes a group grow changes places, sizes and routes that are
+  not in the source. The undo now puts them back as they were drawn before
+  the edit, and the redo as they were drawn after it, however often, and
+  neither moves anything aside once more. Any other diagram is undone as
+  before.
+
+- **A node can have the name of another in another group.** A new node is
+  refused for a name the diagram has already, before the producer is
+  asked. In a group that takes nodes the producer now decides, and its
+  refusal is shown. Each of two nodes of one name keeps its own place,
+  whichever of them the document lists first.
 
 - **The title of a group's frame can be edited.** A `group` scope with
   `editTitle`, the text an edit starts from, has the word "edit" at the
