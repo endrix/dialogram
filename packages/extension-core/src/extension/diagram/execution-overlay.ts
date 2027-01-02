@@ -42,6 +42,20 @@ function endsTheStop(event: unknown): boolean {
 }
 
 /**
+ * What an event past the cap of the window says of how its agent stands now:
+ * the agent, and the event's kind, of which the last alone counts. Nothing for
+ * an event that names no agent, and for the text and the tool calls of one,
+ * which are a part of its transcript and say nothing of where it is.
+ */
+function standingOf(event: unknown): { instance: string; type: string } | undefined {
+    const { instance, type } = (event && typeof event === 'object' ? event : {}) as { instance?: unknown; type?: unknown };
+    if (typeof instance !== 'string' || instance === '' || typeof type !== 'string') {
+        return undefined;
+    }
+    return type === 'agent.message.delta' || type.startsWith('agent.tool_call') ? undefined : { instance, type };
+}
+
+/**
  * Neutral per-diagram execution-state registry (v2 seam). Consumers push
  * node states from whatever runner they own (a run driver, a profile's status
  * source); the host forwards each change to the diagram, which draws them.
@@ -58,6 +72,16 @@ export class ExecutionOverlayRegistry implements ExecutionOverlaySink {
      * {@link EXECUTION_EVENT_REPLAY_LIMIT}.
      */
     private readonly replayBuffers = new Map<string, unknown[]>();
+    /**
+     * How each agent stands, by the events the cap kept out of the window: the
+     * last of each kind of its last firing, in the order they came. A few an
+     * agent, however long the run. A webview that opens is given them after
+     * the window, or it would show an agent where it was at the cap: one that
+     * has ended as running, and one that began since not at all.
+     */
+    private readonly standings = new Map<string, Map<string, unknown>>();
+    /** The run's end and how its process ended, where they came past the cap. */
+    private readonly runEnds = new Map<string, unknown[]>();
     /**
      * How the stop of each source's run stands: its last `RUN_STOP_EVENT_TYPE`
      * event while the run is stopping, none once it has ended. Held apart from
@@ -99,6 +123,8 @@ export class ExecutionOverlayRegistry implements ExecutionOverlaySink {
         // reopen does not resurrect a stale run's bar.
         const key = this.bufferKeyOf(sourceUri);
         this.replayBuffers.delete(key);
+        this.standings.delete(key);
+        this.runEnds.delete(key);
         this.stopStates.delete(key);
         if (this.states.delete(key)) {
             for (const l of this.listeners) l(sourceUri);
@@ -136,12 +162,18 @@ export class ExecutionOverlayRegistry implements ExecutionOverlaySink {
      * The current replay window for a source URI, as a copy (callers may mutate
      * freely). Empty for a source that never emitted — the host drain then skips
      * the bridge send entirely. The window is anchored at the current run's
-     * run.started and bounded by {@link EXECUTION_EVENT_REPLAY_LIMIT}.
+     * run.started and bounded by {@link EXECUTION_EVENT_REPLAY_LIMIT}; how each
+     * agent stands since, and the run's end, come after it.
      */
     replayEvents(sourceUri: string): unknown[] {
         const key = this.bufferKeyOf(sourceUri);
         const stop = this.stopStates.get(key);
-        return [...(this.replayBuffers.get(key) ?? []), ...(stop !== undefined ? [stop] : [])];
+        return [
+            ...(this.replayBuffers.get(key) ?? []),
+            ...(this.standings.get(key)?.values() ?? []),
+            ...(this.runEnds.get(key) ?? []),
+            ...(stop !== undefined ? [stop] : [])
+        ];
     }
 
     /**
@@ -156,10 +188,10 @@ export class ExecutionOverlayRegistry implements ExecutionOverlaySink {
      *    window (the newest 256th..N are shed), keeping the OLDEST window that
      *    still starts at run.started. Dropping the anchor instead (a newest-N ring)
      *    would leave the client's runActive false and the bar diverging from the
-     *    never-closed case, so the anchor is retained on purpose. The run's
-     *    end (`run.finished`, `run.stream.closing`) is kept past the cap, as
-     *    the window's one entry over it, for the same reason, and so is how
-     *    the run's process ended (`run.process.ended`), one more.
+     *    never-closed case, so the anchor is retained on purpose. How each agent
+     *    stands is kept past the cap (see `standings`), and so are the run's end
+     *    (`run.finished`, `run.stream.closing`) and how its process ended
+     *    (`run.process.ended`), the last of each.
      * The window is rebuilt as a new array (no in-place mutation of the stored one).
      */
     private appendToReplayBuffer(sourceUri: string, events: unknown[]): void {
@@ -180,22 +212,44 @@ export class ExecutionOverlayRegistry implements ExecutionOverlaySink {
             }
             if (isRunStartedEvent(event)) {
                 next = [event];
+                this.standings.delete(key);
+                this.runEnds.delete(key);
             } else if (next.length < EXECUTION_EVENT_REPLAY_LIMIT) {
                 next.push(event);
             } else if (endsTheRun(event)) {
                 // The end is kept past the cap, once, and how the run's process ended
                 // once beside it: without them a webview that opens after a long run
                 // is told the run still runs.
-                const last = next[next.length - 1];
                 const processEnd = (e: unknown): boolean => eventType(e) === 'run.process.ended';
-                if (endsTheRun(last) && processEnd(last) === processEnd(event)) {
-                    next[next.length - 1] = event;
-                } else {
-                    next.push(event);
-                }
+                const others = (this.runEnds.get(key) ?? []).filter(end => processEnd(end) !== processEnd(event));
+                this.runEnds.set(key, [...others, event]);
+            } else {
+                this.keepStanding(key, event);
             }
-            // else: anchor-preserving cap reached — shed the overflow tail.
+            // The rest is shed: anchor-preserving cap reached.
         }
         this.replayBuffers.set(key, next);
+    }
+
+    /** Keep `event`, past the cap, where it says how its agent stands. */
+    private keepStanding(key: string, event: unknown): void {
+        const said = standingOf(event);
+        if (!said) {
+            return;
+        }
+        const standing = this.standings.get(key) ?? new Map<string, unknown>();
+        this.standings.set(key, standing);
+        const agent = `${JSON.stringify(said.instance)} `;
+        if (said.type === 'agent.message.start') {
+            // A firing begins: nothing of the one before says where the agent is.
+            for (const kept of [...standing.keys()]) {
+                if (kept.startsWith(agent)) {
+                    standing.delete(kept);
+                }
+            }
+        }
+        // Deleted first, so that the kept ones stay in the order they came.
+        standing.delete(agent + said.type);
+        standing.set(agent + said.type, event);
     }
 }

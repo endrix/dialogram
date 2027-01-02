@@ -28,16 +28,20 @@ import {
 /** The endpoint's class, made at its first use: GLSP's class is read then, not when this module loads. */
 let endpointClass: (new (options: WebviewEndpointOptions) => WebviewEndpoint) | undefined;
 
-/** What a reloaded webview's endpoint tells its editor, before the webview is answered. */
-const reloadListeners = new WeakMap<WebviewEndpoint, () => void>();
+/** What an endpoint tells its editor. */
+export interface WebviewEndpointListener {
+    /** The webview is loaded again, before it is answered: its client starts with no memory of the view it showed. */
+    onReload?(): void;
+    /** The webview listens, at each of its loads: what was posted to it before may be lost. */
+    onReady?(): void;
+}
+const listeners = new WeakMap<WebviewEndpoint, WebviewEndpointListener>();
 
 /**
  * An endpoint for `options` that answers each `ready` of its webview after
- * the first with the diagram's identifier. `onReload` is called first, at
- * each such `ready` it answers: the webview's client starts again with no
- * memory of the view it showed, which its editor gives it back.
+ * the first with the diagram's identifier, and tells `listener` of its loads.
  */
-export function reloadableWebviewEndpoint(options: WebviewEndpointOptions, onReload?: () => void): WebviewEndpoint {
+export function reloadableWebviewEndpoint(options: WebviewEndpointOptions, listener?: WebviewEndpointListener): WebviewEndpoint {
     endpointClass ??= class ReloadableWebviewEndpoint extends WebviewEndpoint {
         /** How many times this endpoint's webview has said `ready`. */
         private readies = 0;
@@ -54,9 +58,10 @@ export function reloadableWebviewEndpoint(options: WebviewEndpointOptions, onRel
                         // The first is the base's: it answers once the endpoint is hooked up,
                         // and so does it for a later one that comes before the hook-up.
                         if (this.readies++ > 0 && this.hooked && this.diagramIdentifier) {
-                            reloadListeners.get(this)?.();
+                            listeners.get(this)?.onReload?.();
                             this.messenger.sendNotification(InitializeNotification, this.messageParticipant, this.diagramIdentifier);
                         }
+                        listeners.get(this)?.onReady?.();
                     },
                     { sender: this.messageParticipant }
                 )
@@ -69,8 +74,8 @@ export function reloadableWebviewEndpoint(options: WebviewEndpointOptions, onRel
         }
     };
     const endpoint = new endpointClass(options);
-    if (onReload) {
-        reloadListeners.set(endpoint, onReload);
+    if (listener) {
+        listeners.set(endpoint, listener);
     }
     return endpoint;
 }

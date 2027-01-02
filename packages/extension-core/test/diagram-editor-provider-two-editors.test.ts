@@ -312,17 +312,16 @@ describe('two editors on one file', () => {
         expect(refreshedClients().sort()).toEqual(['client-0', 'client-1']);
     });
 
-    it('names the editor that registered, for the replay of a run that only it has not seen', () => {
+    it('names the editor whose page listens, for the replay of a run that only it has not seen', () => {
         const { provider, open } = makeProvider();
         const seen: Array<{ uri: string; clientId: string }> = [];
-        provider.onDidRegisterEditor((e: { uri: string; clientId: string }) => seen.push(e));
+        provider.onDidPageListen((e: { uri: string; clientId: string }) => seen.push(e));
         open(FILE, 'client-0');
         open(FILE, 'client-1');
+        provider.pageListens('client-1', FILE.toString());
 
-        expect(seen).toEqual([
-            { uri: FILE.toString(), clientId: 'client-0' },
-            { uri: FILE.toString(), clientId: 'client-1' }
-        ]);
+        expect(seen).toEqual([{ uri: FILE.toString(), clientId: 'client-1' }]);
+        expect(provider.getListeningClientIds(FILE)).toEqual(['client-1']);
     });
 });
 

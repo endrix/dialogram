@@ -68,6 +68,15 @@ platform API version.
 
 ### Fixed
 
+- **A diagram opened late in a run shows each agent where it is.** The
+  history a run keeps for a diagram that opens later held its first 256
+  events, so after a long run began the diagram showed an agent that had
+  ended as running, and one that began since not at all. How each agent
+  stands is now kept whatever the length of the run. The history is sent
+  once the diagram's page listens: a page that took long to load, the
+  first one of a window above all, lost it and showed no agent. A page
+  loaded again is sent it too.
+
 - **"Jump to a caller" shows after a cold open.** The callers of the
   workflow on screen are found after its first drawing where the server
   has not found them recently, and come back in a quiet redelivery, an
