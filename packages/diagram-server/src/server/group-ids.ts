@@ -35,8 +35,8 @@ const WRITTEN_UNDER_KEY = 'dialogram.editWrittenUnder';
 
 /** The groups of one view as they were drawn, and what has become of their ids since; `written` once the producer has answered. */
 export interface NotedGroupIds extends LayoutTarget {
-    /** The drawing they were noted from. */
-    root: unknown;
+    /** The one they were noted from. */
+    drawing: unknown;
     drawn: DrawnGroup[];
     ids: GroupIds;
     written: boolean;
@@ -80,25 +80,25 @@ export function groupIdsDrawn(modelState: ModelState, noted: NotedGroupIds | und
  */
 export function groupsBeforeAnEdit(modelState: ModelState | undefined): (answer?: unknown) => void {
     const target = shownIn(modelState);
-    const root = drawingShown(modelState);
+    const drawing = drawingShown(modelState);
     const drawn = target ? drawnGroupsOf(modelState?.root) : [];
     if (!modelState || !target || drawn.length === 0) {
         return () => undefined;
     }
     const edit = takeEditOfGroups(modelState);
     // (Of an edit of several steps, as the first of them found it.)
-    const before = 'before' in edit ? edit.before : modelState.get(WRITTEN_UNDER_KEY) === root ? undefined : drawnLayoutOf(modelState);
+    const before = 'before' in edit ? edit.before : modelState.get(WRITTEN_UNDER_KEY) === drawing ? undefined : drawnLayoutOf(modelState);
     modelState.set(EDIT_KEY, { ...edit, before });
-    const asked: NotedGroupIds = { ...(notedGroupIds(modelState, target) ?? { ...target, root, drawn, ids: NONE }), written: false };
+    const asked: NotedGroupIds = { ...(notedGroupIds(modelState, target) ?? { ...target, drawing, drawn, ids: NONE }), written: false };
     modelState.set(NOTED_KEY, asked);
     return answer => {
         if (answer !== undefined) {
-            modelState.set(WRITTEN_UNDER_KEY, root);
+            modelState.set(WRITTEN_UNDER_KEY, drawing);
         }
         const changed = new Map([...groupIdsOf(answer).renamed].map(([was, is]) => [groupPlaceKeyOf(was), groupPlaceKeyOf(is)] as const));
         const ids = idsAfter(asked.ids, changed);
         // A drawing made meanwhile has saved nothing: the next one does.
-        modelState.set(NOTED_KEY, ids.size > 0 || drawingShown(modelState) !== root ? { ...asked, ids, written: true } : undefined);
+        modelState.set(NOTED_KEY, ids.size > 0 || drawingShown(modelState) !== drawing ? { ...asked, ids, written: true } : undefined);
         const so = takeEditOfGroups(modelState);
         modelState.set(EDIT_KEY, { ...so, ids: idsAfter(so.ids, changed) });
     };
@@ -119,7 +119,7 @@ export function noteGroupIds(modelState: ModelState | undefined, ids: GroupIds):
     if (!modelState || !target || ids.size === 0) {
         return;
     }
-    const noted = notedGroupIds(modelState, target) ?? { ...target, root: drawingShown(modelState), drawn: drawnGroupsOf(modelState.root), ids: NONE };
+    const noted = notedGroupIds(modelState, target) ?? { ...target, drawing: drawingShown(modelState), drawn: drawnGroupsOf(modelState.root), ids: NONE };
     const all = idsAfter(noted.ids, ids);
     modelState.set(NOTED_KEY, all.size > 0 ? { ...noted, ids: all, written: true } : undefined);
 }

@@ -81,6 +81,7 @@ import {
     snapshotNodePositionsById
 } from './layout-snapshot';
 import { LayoutRecordingCommand } from './layout-recording-command';
+import { modelToShow } from './recorded-place';
 
 /**
  * Custom ModelSubmissionHandler - minimal logging version.
@@ -475,7 +476,7 @@ export class WorkflowModelSubmissionHandler extends ModelSubmissionHandler {
         // won't be updated by the layout engine. Ensure stable, deterministic placement.
         placePortLabels(modelState.root);
 
-        const root = serializer.createSchema(modelState.root);
+        const root = serializer.createSchema(modelToShow(modelState, serializer));
 
         const result: Action[] = [];
         result.push(

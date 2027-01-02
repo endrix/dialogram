@@ -6,7 +6,7 @@
 import 'reflect-metadata';
 import * as path from 'node:path';
 import { expect } from 'vitest';
-import { GModelIndex, GNode, ServerLayoutKind, type GModelElement } from '@eclipse-glsp/server';
+import { DefaultGModelSerializer, GModelIndex, GNode, ServerLayoutKind, type GModelElement } from '@eclipse-glsp/server';
 import { groupIdsOf, WORKFLOW_LAYOUT_PERSISTENCE_KEY, WorkflowDiagramMetadata } from '@dialogram/shared';
 import type { PyGraphDocument } from '../src/model/graph-gmodel-source';
 import { WorkflowChangeBoundsOperationHandler } from '../src/operations/change-bounds-handler';
@@ -67,7 +67,8 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
     for (const nothing of ['publishGraphDiagnostics', 'applyViewerOverlayToEdges', 'applyAgentContextToNodes', 'attachWorkflowRunHistory']) {
         storage[nothing] = async () => undefined;
     }
-    const serializer = { createSchema: () => ({}), createRoot: () => root };
+    // As in an editor: every command that is recorded leaves another root, made from the one before.
+    const serializer = Object.assign(new DefaultGModelSerializer(), { diagramConfiguration: new WorkflowDiagramConfiguration() });
     const rerouteHandler = Object.assign(new (WorkflowRerouteEdgesAvoidOverlapsOperationHandler as any)(), { modelState, layoutPersistence, serializer });
     const submission: any = Object.assign(new (WorkflowModelSubmissionHandler as any)(), {
         modelState, layoutPersistence, rerouteHandler, layoutEngine: { layout: async () => { throw new Error('laid out again whole'); } },
@@ -96,6 +97,8 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
             }
             return line;
         },
+        /** The model the view is sent after a command, as it shows it. */
+        sent: async (): Promise<any> => serializer.createRoot((await submission.submitModelDirectly()).find((action: any) => action.newRoot).newRoot),
         /** What lies over what in the drawing, and which edges run through a frame they have no end in. */
         faults: (): string[] => [
             ...nodes(root).flatMap((node, k) => nodes(root).slice(k + 1)
@@ -114,13 +117,13 @@ export async function windowOn(first: PyGraphDocument, change: (root: any) => vo
         },
         /** The source written by hand, outside the diagram. */
         write: (written: PyGraphDocument): void => { source = written; },
-        /** An edit whose producer writes `written` and answers `diagnostic`, with a place saved before it: of a group it makes, or under `key`. */
-        edit: async (written: PyGraphDocument, diagnostic: object = {}, at?: Point, key = NEW_GROUP_PLACE_KEY): Promise<void> => {
+        /** An edit whose producer writes `written` and answers `diagnostic`, with a place saved before it: of a group it makes, or under `key`, for the node the layout has under `node`. */
+        edit: async (written: PyGraphDocument, diagnostic: object = {}, at?: Point, key = NEW_GROUP_PLACE_KEY, node = key): Promise<void> => {
             const was = source;
             let placed: RecordedPlace | undefined;
             await stack.execute({
                 execute: async () => {
-                    placed = at && await recordPlace(modelState, layoutPersistence, key, at);
+                    placed = at && await recordPlace(modelState, layoutPersistence, key, at, undefined, node);
                     const answered = groupsBeforeAnEdit(modelState);
                     source = written;
                     answered({ status: 'ok', diagnostic });

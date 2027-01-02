@@ -440,7 +440,7 @@ export class WorkflowCommandStack extends DefaultCommandStack {
         const now = edit.before && drawnLayoutOf(this.modelState);
         // (Not drawn since the edit, the view has given nothing a new place;
         // another view shown has not this one's.)
-        const moved = now !== undefined && now.root !== edit.before!.root && sameLayout(now, edit.before!);
+        const moved = now !== undefined && now.drawing !== edit.before!.drawing && sameLayout(now, edit.before!);
         if (moved) {
             this.groups.set(this.commands[at], { ...edit, after: now });
         }

@@ -59,7 +59,7 @@ import { hasGroups, placesDrawn, withGroupPlaces, withGroupsRenamed, type GroupP
 import { edgesThroughFrames, frameSizes, makeRoomForFrames } from './frames-beside';
 import { drawnAgain } from './drawn-layout';
 import { groupIdsDrawn, renameGroupsIn } from './group-ids';
-import { groupsBefore, recordGroupPlaces } from './recorded-place';
+import { endAwaitedPlaces, groupsBefore, placesUntilWritten, recordGroupPlaces } from './recorded-place';
 import { edgesAcross, edgesOutOfTheirBlock, relativeToParent, restoreGroupGeometry, routesOfPlaced } from './group-geometry';
 import { clearAround, coversASibling, savedForOtherFrames, settleStructureFrames, unrouteEdgesOf, unstairFrameRoutes } from './structure-frame-geometry';
 import { withBoundaryBusPositions } from './boundary-bus-positions';
@@ -918,6 +918,9 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             loadedLayoutPositions = withBoundaryBusPositions((diagramModel as any).graph, loadedLayoutPositions);
             loadedLayoutPositions = withOpenNodePositions((diagramModel as any).graph, loadedLayoutPositions, !fromCurrent);
             const graph = (diagramModel as any).graph;
+            if (before.shown && !fromCurrent) {
+                loadedLayoutPositions = placesUntilWritten(this.modelState, graph, loadedLayoutPositions);
+            }
             groupPlaces = before.putBack && hasGroups(graph, before.putBack.groups)
                 ? { ...withGroupPlaces(graph, loadedLayoutPositions, { drawn: before.putBack.groups }), asPutBack: true }
                 : withGroupPlaces(graph, loadedLayoutPositions, { ...before, ids: before.noted?.ids });
@@ -1355,12 +1358,16 @@ export class WorkflowSourceModelStorage implements SourceModelStorage {
             }
         }
         // In one step with no wait between them (see `layoutMeta` above).
+        const again = kept || current !== undefined;
+        if (again) {
+            drawnAgain(this.modelState, diagramModel);
+        }
         this.modelState.set(WORKFLOW_LAYOUT_PERSISTENCE_KEY, layoutMeta);
         this.modelState.set(WORKFLOW_NETWORK_MODEL_KEY, diagramModel as any);
-        if (kept) {
-            drawnAgain(this.modelState, gmodelRoot);
-        }
         this.modelState.updateRoot(gmodelRoot);
+        if (!again) {
+            endAwaitedPlaces(this.modelState);
+        }
         perf?.mark('submit');
         // Now that the model is submitted and `modelState.root` is current, kick off the deferred
         // caller-reference walk (cold-cache case). Its completion delivers the "Used By" breadcrumb
